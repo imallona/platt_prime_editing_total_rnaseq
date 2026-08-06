@@ -250,6 +250,12 @@ Downloads are idempotent. `manifest.tsv` is the rule's only output and is writte
 
 Interrupting costs nothing but the partial dataset.
 
+Once the manifests exist Snakemake stops there, so rerunning a download target checks nothing. `make euler-download-verify` forces every dataset job to run, which re-reads openBIS and refetches only files that are missing or the wrong size. `DRY=1` turns any download target into a dry run.
+
+### Runtime
+
+`download_dataset` asks for `45 * attempt` minutes rather than a flat limit. Most datasets are about 1.6 GB and transfer in under ten minutes, but the POOL-1532 top ups reach 5.5 GB. A short first attempt backfills into gaps on a full partition, and a timeout is retried with more room instead of failing the run.
+
 ## Running
 
 Snakemake runs on the login node and submits jobs, so it has to stay alive for the whole run. That means tmux. Note the login node, because reattaching needs that exact host and not the round robin alias.

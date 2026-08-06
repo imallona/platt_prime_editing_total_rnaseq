@@ -38,6 +38,9 @@ DL_RES := --resources openbis_slots=$(DL_SLOTS)
 # whole block, silently dropping slurm_account and runtime.
 SET_RESOURCES ?=
 RES_FLAG := $(if $(SET_RESOURCES),--set-resources $(SET_RESOURCES),)
+
+DRY ?=
+DRY_FLAG := $(if $(DRY),-n,)
 # Conda base, taken from whatever conda is on PATH. The laptop has miniconda in
 # $HOME, Euler has miniforge under /cluster/project, and neither is a safe
 # default for the other.
@@ -69,7 +72,7 @@ POOL_1532 := /BSSE_PLATT/POOL-1532
 
 .PHONY: help samples openbis-env openbis-login openbis-check datasets download \
         reference align coverage multiqc qc report prototype euler-prototype \
-        euler-download euler-download-prototype \
+        euler-download euler-download-prototype euler-download-verify \
         publish all dry euler \
         euler-dry euler-envs euler-probe dag test clean
 
@@ -87,8 +90,9 @@ help:
 	@echo "  make qc             alignment and junction QC report"
 	@echo "  make prototype      one variant against one control, 6 libraries, locally"
 	@echo "  make euler-prototype  the same 6 libraries on the cluster"
-	@echo "  make euler-download-prototype  fetch just the prototype fastq, login node"
+	@echo "  make euler-download-prototype  fetch just the prototype fastq"
 	@echo "  make euler-download   fetch every fastq for the current subset"
+	@echo "  make euler-download-verify  re-check downloaded sizes against openBIS"
 	@echo "  make publish        copy results from scratch to project storage (Euler)"
 	@echo "  make all            everything above"
 	@echo "  make dry            dry run of all"
@@ -105,6 +109,7 @@ help:
 	@echo "  JOBS=N caps concurrently queued jobs (default 100)"
 	@echo "  SET_RESOURCES=\"rule:key=value ...\" overrides resources per rule"
 	@echo "  DL_SLOTS=N concurrent openBIS downloads (default 12, they are cluster jobs)"
+	@echo "  DRY=1 makes any euler-download target a dry run"
 	@echo "  override with CORES=N JOBS=N"
 
 # Maintenance only. config/samples.tsv and config/conditions.tsv are committed
@@ -174,6 +179,9 @@ PROTOTYPE_CONDITIONS ?= K700E,chr10
 # line, after the targets.
 PROTOTYPE_CFG := --config only_conditions='$(PROTOTYPE_CONDITIONS)'
 
+# Empty widens euler-download-verify from the prototype to the current subset.
+VERIFY_SCOPE ?= $(PROTOTYPE_CFG)
+
 prototype:
 	$(ACTIVATE) && $(SMK) --cores $(CORES) align_all coverage_all qc_all $(PROTOTYPE_CFG)
 
@@ -190,12 +198,21 @@ prototype:
 euler-download:
 	$(ACTIVATE) && $(SMK) --profile profiles/euler $(EULER_CFG) \
 	    --jobs $(JOBS) --cores $(EULER_CORES) --local-cores $(LOCAL_DL) \
-	    $(EXTRA) download_all $(DL_RES)
+	    $(EXTRA) $(RES_FLAG) $(DRY_FLAG) download_all $(DL_RES)
 
 euler-download-prototype:
 	$(ACTIVATE) && $(SMK) --profile profiles/euler $(EULER_CFG) \
 	    --jobs $(JOBS) --cores $(EULER_CORES) --local-cores $(LOCAL_DL) \
-	    download_all $(DL_RES) $(PROTOTYPE_CFG)
+	    $(RES_FLAG) $(DRY_FLAG) download_all $(DL_RES) $(PROTOTYPE_CFG)
+
+# A plain rerun of the targets above stops at the manifests and never looks at
+# the files. --forcerun makes every job run already_complete(), which compares
+# each file against the size openBIS reports and refetches only the bad ones.
+euler-download-verify:
+	$(ACTIVATE) && $(SMK) --profile profiles/euler $(EULER_CFG) \
+	    --jobs $(JOBS) --cores $(EULER_CORES) --local-cores $(LOCAL_DL) \
+	    --forcerun download_dataset \
+	    $(RES_FLAG) $(DRY_FLAG) download_all $(DL_RES) $(VERIFY_SCOPE)
 
 euler-prototype:
 	$(ACTIVATE) && $(SMK) --profile profiles/euler $(EULER_CFG) \

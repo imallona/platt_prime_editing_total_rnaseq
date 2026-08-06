@@ -95,7 +95,9 @@ def read_dataset_table():
     missing = set(SAMPLES) - set(table["sample_id"])
     if missing:
         raise ValueError(
-            "no openBIS dataset resolved for: " + ", ".join(sorted(missing))
+            f"{path} covers {table['sample_id'].nunique()} libraries but this "
+            f"run needs {len(SAMPLES)}. Missing: {', '.join(sorted(missing))}. "
+            f"Resolve them first with 'make datasets FULL=1'."
         )
     return table
 

@@ -15,6 +15,10 @@ checkpoint resolve_datasets:
         samples=config["samples"],
     output:
         table=config["datasets"],
+    params:
+        url=config["openbis"]["url"],
+        dataset_type=config["openbis"]["dataset_type"],
+        suffix=config["openbis"]["file_suffix"],
     threads: 1
     conda:
         "../envs/openbis.yaml"
@@ -25,9 +29,9 @@ checkpoint resolve_datasets:
         python workflow/scripts/openbis_resolve_datasets.py \
             --samples {input.samples} \
             --output {output.table} \
-            --url {config[openbis][url]} \
-            --dataset-type {config[openbis][dataset_type]} \
-            --suffix {config[openbis][file_suffix]} \
+            --url {params.url} \
+            --dataset-type {params.dataset_type} \
+            --suffix {params.suffix} \
             > {log} 2>&1
         """
 
@@ -41,7 +45,10 @@ rule download_dataset:
     output:
         manifest=op.join(RESOURCES, "openbis", "{permid}", "manifest.tsv"),
     params:
-        destination=op.join(RESOURCES, "openbis", "{permid}"),
+        destination=lambda w, output: op.dirname(output.manifest),
+        url=config["openbis"]["url"],
+        suffix=config["openbis"]["file_suffix"],
+        retries=config["openbis"]["download_retries"],
     threads: 1
     conda:
         "../envs/openbis.yaml"
@@ -54,9 +61,9 @@ rule download_dataset:
             --permid {wildcards.permid} \
             --destination {params.destination} \
             --manifest {output.manifest} \
-            --url {config[openbis][url]} \
-            --suffix {config[openbis][file_suffix]} \
-            --retries {config[openbis][download_retries]} \
+            --url {params.url} \
+            --suffix {params.suffix} \
+            --retries {params.retries} \
             > {log} 2>&1
         """
 

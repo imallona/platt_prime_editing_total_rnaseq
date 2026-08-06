@@ -148,7 +148,7 @@ rule multiqc:
         html=op.join(RESULTS, "reports", "multiqc.html"),
         data=directory(op.join(RESULTS, "reports", "multiqc_data")),
     params:
-        directory=op.join(RESULTS, "reports"),
+        directory=lambda w, output: op.dirname(output.html),
         file_list=op.join(RESULTS, "qc", "multiqc_file_list.txt"),
     threads: 1
     resources:
@@ -189,7 +189,7 @@ rule qc_report:
     output:
         html=op.join(RESULTS, "reports", "alignment_qc.html"),
     params:
-        strandedness_dir=op.join(RESULTS, "qc", "strandedness"),
+        strandedness_dir=lambda w, input: op.dirname(input.strandedness[0]),
         declared_strandedness=config["strandedness"],
     threads: 1
     conda:

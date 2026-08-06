@@ -19,6 +19,8 @@ rule slurm_probe:
     resources:
         mem_mb_per_cpu=1000,
         runtime=5,
+    conda:
+        "../envs/utils.yaml"
     log:
         op.join(LOGS, "probe", "slurm_probe.log"),
     shell:

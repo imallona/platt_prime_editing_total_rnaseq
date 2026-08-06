@@ -4,9 +4,17 @@ SHELL := /bin/bash
 
 CORES ?= 8
 JOBS ?= 100
-CONDA_BASE ?= $$HOME/miniconda3
-CONDA_ENV ?= snakemake
-ACTIVATE := source $(CONDA_BASE)/bin/activate && conda activate $(CONDA_ENV)
+# Conda base, taken from whatever conda is on PATH. The laptop has miniconda in
+# $HOME, Euler has miniforge under /cluster/project, and neither is a safe
+# default for the other.
+CONDA_EXE_PATH := $(shell command -v conda 2>/dev/null)
+CONDA_BASE ?= $(if $(CONDA_EXE_PATH),$(patsubst %/condabin/conda,%,$(patsubst %/bin/conda,%,$(CONDA_EXE_PATH))),$(HOME)/miniconda3)
+
+# Default to the environment already active, unless that is base. Activating a
+# named env would be wrong on Euler, where the env is created at a prefix.
+CONDA_ENV ?= $(if $(filter-out $(CONDA_BASE),$(CONDA_PREFIX)),$(CONDA_PREFIX),snakemake)
+
+ACTIVATE := source $(CONDA_BASE)/etc/profile.d/conda.sh && conda activate $(CONDA_ENV)
 SMK := snakemake --software-deployment-method conda -s workflow/Snakefile
 # Group share and conda prefix, derived from the account running make so no
 # username is stored in the repository. Override on the command line if needed.

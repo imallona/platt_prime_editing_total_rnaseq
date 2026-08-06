@@ -101,9 +101,10 @@ rule ucsc_track_hub:
         genomes=op.join(RESULTS, "hub", "genomes.txt"),
         trackdb=op.join(RESULTS, "hub", REFERENCE["assembly"], "trackDb.txt"),
     params:
-        directory=op.join(RESULTS, "hub"),
+        directory=lambda w, output: op.dirname(output.hub),
         assembly=REFERENCE["assembly"],
-        bigwig_dir=op.join(RESULTS, "coverage"),
+        bigwig_dir=lambda w, input: op.dirname(input.bigwigs[0]),
+        email=config["contact_email"],
     threads: 1
     conda:
         "../envs/utils.yaml"
@@ -118,7 +119,7 @@ rule ucsc_track_hub:
             --hub-dir {params.directory} \
             --assembly {params.assembly} \
             --hub-name sf3b1_prime_editing \
-            --email {config[contact_email]}
+            --email {params.email}
         """
 
 

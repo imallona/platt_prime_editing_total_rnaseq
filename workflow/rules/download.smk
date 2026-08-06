@@ -66,11 +66,13 @@ rule download_dataset:
         # A resource is enforced by the scheduler; --local-cores was not, and a
         # run started dozens at once.
         openbis_slots=1,
-        # A dataset is about 1.6 GB, so this is minutes of transfer, not hours.
-        # Asking for 3 hours and 4 GB made these ineligible for backfill and
-        # they sat behind a full partition; short, small jobs slot into gaps.
         mem_mb_per_cpu=2000,
-        runtime=30,
+        # Datasets are not the same size: most are about 1.6 GB but the POOL-1532
+        # top up ones reach 5.5 GB, and a flat 30 minutes killed three of those.
+        # Growing the limit with the attempt lets Snakemake retry a timeout with
+        # more room rather than failing, and keeps the first attempt short
+        # enough to backfill into gaps on a full partition.
+        runtime=lambda wildcards, attempt: 45 * attempt,
     conda:
         "../envs/openbis.yaml"
     log:

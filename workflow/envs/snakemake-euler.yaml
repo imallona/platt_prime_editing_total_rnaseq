@@ -13,6 +13,9 @@
 # the compute node with an unrecognised argument. pip honours the real
 # constraint, and conda has already installed the shared dependencies at
 # versions both accept, so pip resolves to a straight swap of that one package.
+#
+# throttler is the same story for a different reason: the plugin needs >=1.2.3
+# and conda-forge stops at 1.2.2, so the only source is pip.
 name: snakemake-euler
 channels:
   - conda-forge
@@ -26,3 +29,4 @@ dependencies:
   - pip
   - pip:
       - snakemake-executor-plugin-slurm-jobstep==0.6.1
+      - throttler>=1.2.3

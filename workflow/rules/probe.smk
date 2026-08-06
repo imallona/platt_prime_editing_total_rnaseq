@@ -36,8 +36,16 @@ rule slurm_probe:
         echo "mem per cpu   ${{SLURM_MEM_PER_CPU:-unset}} MB"
         echo "TMPDIR        ${{TMPDIR:-unset}}"
         echo
-        echo "--- local scratch, from the --tmp request ---"
-        df -h "${{TMPDIR:-/tmp}}" 2>&1 || true
+        echo "--- is TMPDIR node local, or inherited from the login shell? ---"
+        echo "TMPDIR        ${{TMPDIR:-unset}}"
+        df -TP "${{TMPDIR:-$HOME/tmp}}" 2>&1 | tail -1
+        echo "filesystem    $(df -TP "${{TMPDIR:-$HOME/tmp}}" 2>/dev/null | tail -1 | awk '{{print $2}}')"
+        echo "  a local type (ext4, xfs, tmpfs) means Slurm set it"
+        echo "  nfs or lustre means the login shell value came through --export=ALL"
+        echo "home is       $(df -TP "$HOME" 2>/dev/null | tail -1 | awk '{{print $2}}')"
+        echo
+        echo "--- space on it ---"
+        df -h "${{TMPDIR:-$HOME/tmp}}" 2>&1 || true
         echo
         echo "--- what slurm recorded for this job ---"
         if [ -n "${{SLURM_JOB_ID:-}}" ]; then

@@ -30,6 +30,21 @@ if as_bool(config["priority_only"], "priority_only"):
 else:
     SAMPLES = SAMPLE_TABLE["sample_id"].tolist()
 
+# A prototype narrows to a couple of conditions. Anything named here must also
+# be in the priority set, or priority_only has to be turned off as well.
+ONLY = config.get("only_conditions") or []
+if isinstance(ONLY, str):
+    ONLY = [c.strip() for c in ONLY.split(",") if c.strip()]
+if ONLY:
+    unknown = set(ONLY) - set(SAMPLE_TABLE["condition_id"])
+    if unknown:
+        raise ValueError(f"only_conditions names unknown conditions: {sorted(unknown)}")
+    SAMPLES = [s for s in SAMPLES if SAMPLE_TABLE.loc[s, "condition_id"] in ONLY]
+    if not SAMPLES:
+        raise ValueError(
+            f"only_conditions {ONLY} selects no library; they are probably "
+            f"outside the priority set, so add --config priority_only=false")
+
 CONDITIONS = sorted(set(SAMPLE_TABLE.loc[SAMPLES, "condition_id"]))
 
 

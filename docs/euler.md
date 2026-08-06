@@ -197,6 +197,12 @@ export NO_PROXY="$no_proxy"
 
 `eth_proxy` routes outbound traffic through a shared, rate limited proxy, and openBIS is an ETH host reachable directly. Without this the whole download would go through the proxy the documentation asks people not to hammer.
 
+Do not export `TMPDIR` from the login shell. The SLURM executor plugin submits with `--export=ALL`, so whatever the login shell holds is pushed to every compute node, and an exported `$HOME/tmp` could override the node local directory Slurm creates. STAR temporaries would then be written over NFS into a 50 GB home quota. The plugin also refuses `--export` inside `slurm_extra`, so it cannot be undone per rule.
+
+Euler reserves `/tmp` for the operating system, so the rules fall back to `$HOME/tmp` when `TMPDIR` is unset and create it if missing. That covers the login node rules without exporting anything. Inside a job Slurm sets `TMPDIR` to node local scratch and the fallback never applies.
+
+`make euler-probe` reports which of the two a job actually got, by printing the filesystem type: a local type such as ext4 or xfs means Slurm set it, while nfs or lustre means the login value came through.
+
 Do not run `conda init` and do not load modules. `conda init` activates the base environment in every shell including the ones batch jobs run in, putting conda's python ahead of everything on `PATH`. Modules loaded in `.bashrc` are inherited by jobs in ways that are hard to reconstruct afterwards. Activate on demand instead.
 
 One Euler quirk if you set `LS_COLORS`: `dircolors -b` can return nothing, in which case assigning the variable leaves `ls` colouring only the extensions you listed and not directories. Fall back to an explicit `di=01;34:ln=01;36:ex=01;32` when `dircolors` comes back empty.

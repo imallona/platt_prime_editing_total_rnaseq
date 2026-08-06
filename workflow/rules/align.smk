@@ -34,13 +34,14 @@ rule star_pass1:
     shell:
         """
         exec > {log} 2>&1
+        mkdir -p "${{TMPDIR:-$HOME/tmp}}"
         STAR --genomeDir {input.index} \
             --readFilesIn {input.r1} {input.r2} \
             --readFilesCommand zcat \
             --runThreadN {threads} \
             --outFileNamePrefix {params.prefix} \
             --outSAMtype None \
-            --outTmpDir ${{TMPDIR:-/tmp}}/star_p1_{wildcards.sample}_{wildcards.pool}_$$ \
+            --outTmpDir ${{TMPDIR:-$HOME/tmp}}/star_p1_{wildcards.sample}_{wildcards.pool}_$$ \
             {params.extra}
         """
 
@@ -93,6 +94,7 @@ rule star_index_pass2:
     shell:
         """
         exec > {log} 2>&1
+        mkdir -p "${{TMPDIR:-$HOME/tmp}}"
         mkdir -p {output}
         STAR --runMode genomeGenerate \
             --runThreadN {threads} \
@@ -101,7 +103,7 @@ rule star_index_pass2:
             --sjdbGTFfile {input.gtf} \
             --sjdbFileChrStartEnd {input.junctions} \
             --sjdbOverhang {params.overhang} \
-            --outTmpDir ${{TMPDIR:-/tmp}}/star_index_pass2_$$
+            --outTmpDir ${{TMPDIR:-$HOME/tmp}}/star_index_pass2_$$
         """
 
 
@@ -139,6 +141,7 @@ rule star_pass2:
     shell:
         """
         exec > {log} 2>&1
+        mkdir -p "${{TMPDIR:-$HOME/tmp}}"
         STAR --genomeDir {input.index} \
             --readFilesIn {input.r1} {input.r2} \
             --readFilesCommand zcat \
@@ -148,7 +151,7 @@ rule star_pass2:
             --outSAMattributes NH HI AS nM NM MD jM jI \
             --outSAMattrRGline {params.read_group} \
             --quantMode GeneCounts \
-            --outTmpDir ${{TMPDIR:-/tmp}}/star_p2_{wildcards.sample}_{wildcards.pool}_$$ \
+            --outTmpDir ${{TMPDIR:-$HOME/tmp}}/star_p2_{wildcards.sample}_{wildcards.pool}_$$ \
             {params.extra}
         """
 

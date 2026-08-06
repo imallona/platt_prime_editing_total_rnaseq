@@ -120,9 +120,10 @@ rule fastqc:
     shell:
         """
         exec > {log} 2>&1
+        mkdir -p "${{TMPDIR:-$HOME/tmp}}"
         mkdir -p {params.directory}
         fastqc --threads {threads} --outdir {params.directory} \
-            --dir ${{TMPDIR:-/tmp}} \
+            --dir ${{TMPDIR:-$HOME/tmp}} \
             {input.r1} {input.r2}
         """
 

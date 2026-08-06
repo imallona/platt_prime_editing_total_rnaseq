@@ -92,6 +92,7 @@ rule star_index_pass1:
     shell:
         """
         exec > {log} 2>&1
+        mkdir -p "${{TMPDIR:-$HOME/tmp}}"
         mkdir -p {output}
         STAR --runMode genomeGenerate \
             --runThreadN {threads} \
@@ -99,7 +100,7 @@ rule star_index_pass1:
             --genomeFastaFiles {input.fasta} \
             --sjdbGTFfile {input.gtf} \
             --sjdbOverhang {params.overhang} \
-            --outTmpDir ${{TMPDIR:-/tmp}}/star_index_pass1_$$
+            --outTmpDir ${{TMPDIR:-$HOME/tmp}}/star_index_pass1_$$
         """
 
 

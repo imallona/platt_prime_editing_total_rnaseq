@@ -21,6 +21,11 @@ datasets: config/datasets.tsv
 # command line with --config priority_only=false.
 priority_only: true
 
+# Narrow the run further to named conditions, for a prototype. Empty means no
+# extra filter. Overridden on the command line, for example
+#   --config only_conditions='["K700E","chr10"]'
+only_conditions: []
+
 reference_id: human_GRCh38_gencode
 
 openbis:

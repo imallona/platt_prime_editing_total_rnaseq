@@ -2,8 +2,22 @@
 SHELL := /bin/bash
 .DEFAULT_GOAL := help
 
+# Local execution: total cores on this machine.
 CORES ?= 8
+
+# Cluster execution. JOBS caps how many jobs are queued at once; EULER_CORES
+# caps the cores they add up to, which is the one that matters because a single
+# STAR job asks for 12. The es_platt share is 208 cores; 64 keeps this analysis
+# to under a third of it so the group's other work is not crowded out.
 JOBS ?= 100
+EULER_CORES ?= 64
+
+# Per rule overrides, for example:
+#   make euler SET_RESOURCES="star_pass2:mem_mb_per_cpu=8000 bigwig:runtime=300"
+# Use this rather than --default-resources: that flag replaces the profile's
+# whole block, silently dropping slurm_account and runtime.
+SET_RESOURCES ?=
+RES_FLAG := $(if $(SET_RESOURCES),--set-resources $(SET_RESOURCES),)
 # Conda base, taken from whatever conda is on PATH. The laptop has miniconda in
 # $HOME, Euler has miniforge under /cluster/project, and neither is a safe
 # default for the other.
@@ -34,7 +48,8 @@ POOL_1507 := /BSSE_PLATT/POOL-1507
 POOL_1532 := /BSSE_PLATT/POOL-1532
 
 .PHONY: help samples openbis-env openbis-login openbis-check datasets download \
-        reference align coverage multiqc qc report prototype publish all dry euler \
+        reference align coverage multiqc qc report prototype euler-prototype \
+        publish all dry euler \
         euler-dry euler-envs euler-probe dag test clean
 
 help:
@@ -49,7 +64,8 @@ help:
 	@echo "  make coverage       stranded bigwigs and the UCSC track hub"
 	@echo "  make multiqc        FastQC and MultiQC over the current library subset"
 	@echo "  make qc             alignment and junction QC report"
-	@echo "  make prototype      first pass end to end: 24 libraries, both QC reports"
+	@echo "  make prototype      one variant against one control, 6 libraries, locally"
+	@echo "  make euler-prototype  the same 6 libraries on the cluster"
 	@echo "  make publish        copy results from scratch to project storage (Euler)"
 	@echo "  make all            everything above"
 	@echo "  make dry            dry run of all"
@@ -62,6 +78,9 @@ help:
 	@echo "  make clean          remove results and logs, keep resources"
 	@echo ""
 	@echo "  FULL=1 runs all 54 libraries instead of the 24 library first pass"
+	@echo "  EULER_CORES=N caps total cores on the cluster (default 200, share is 208)"
+	@echo "  JOBS=N caps concurrently queued jobs (default 100)"
+	@echo "  SET_RESOURCES=\"rule:key=value ...\" overrides resources per rule"
 	@echo "  override with CORES=N JOBS=N"
 
 samples:
@@ -119,11 +138,18 @@ multiqc:
 qc report:
 	$(ACTIVATE) && $(SMK) --cores $(CORES) $(EXTRA) qc_all
 
-# The prototype run. FULL is deliberately not honoured here: the point is to
-# check the pipeline on the four priority variants and the controls before
-# committing compute to all 54 libraries.
+# The prototype: one variant against one control, six libraries. Enough to see
+# whether the K700E cryptic acceptor signal appears at all, at about a quarter
+# of the compute of the priority subset. FULL is deliberately not honoured.
+PROTOTYPE_CONDITIONS ?= K700E,chr10
+PROTOTYPE_CFG := --config only_conditions='$(PROTOTYPE_CONDITIONS)'
+
 prototype:
-	$(ACTIVATE) && $(SMK) --cores $(CORES) align_all coverage_all qc_all
+	$(ACTIVATE) && $(SMK) --cores $(CORES) $(PROTOTYPE_CFG) align_all coverage_all qc_all
+
+euler-prototype:
+	$(ACTIVATE) && $(SMK) --profile profiles/euler $(EULER_CFG) $(PROTOTYPE_CFG) \
+	    --jobs $(JOBS) --cores $(EULER_CORES) $(RES_FLAG) align_all coverage_all qc_all
 
 all:
 	$(ACTIVATE) && $(SMK) --cores $(CORES) $(EXTRA)
@@ -132,10 +158,12 @@ dry:
 	$(ACTIVATE) && $(SMK) -n --cores $(CORES) $(EXTRA)
 
 euler:
-	$(ACTIVATE) && $(SMK) --profile profiles/euler $(EULER_CFG) --jobs $(JOBS) $(EXTRA)
+	$(ACTIVATE) && $(SMK) --profile profiles/euler $(EULER_CFG) \
+	    --jobs $(JOBS) --cores $(EULER_CORES) $(RES_FLAG) $(EXTRA)
 
 euler-dry:
-	$(ACTIVATE) && $(SMK) --profile profiles/euler $(EULER_CFG) --jobs $(JOBS) $(EXTRA) -n
+	$(ACTIVATE) && $(SMK) --profile profiles/euler $(EULER_CFG) \
+	    --jobs $(JOBS) --cores $(EULER_CORES) $(RES_FLAG) $(EXTRA) -n
 
 # Compute nodes reach the internet only through a shared, rate limited proxy, so
 # the environments are built once here rather than by the jobs themselves.
@@ -163,10 +191,30 @@ publish:
 
 # One trivial job through the Euler profile, to see which partition the SLURM
 # plugin actually submits to and whether cores, memory and $TMPDIR arrive.
+
+PROBE_OUT := /cluster/scratch/$(USER)/sf3b1/results/probe/slurm_probe.txt
+
+# One trivial job through the Euler profile. The leading '-' lets the diagnosis
+# run even when the job fails, which is the case worth diagnosing.
 euler-probe:
-	$(ACTIVATE) && $(SMK) --profile profiles/euler $(EULER_CFG) --jobs 1 \
-	    /cluster/scratch/$(USER)/sf3b1/results/probe/slurm_probe.txt
-	@cat /cluster/scratch/$(USER)/sf3b1/results/probe/slurm_probe.txt
+	-$(ACTIVATE) && $(SMK) --profile profiles/euler $(EULER_CFG) --jobs 1 \
+	    --slurm-keep-successful-logs -p $(PROBE_OUT)
+	@echo
+	@echo "=================== probe report ==================="
+	@cat $(PROBE_OUT) 2>/dev/null || echo "no report: the job did not produce output"
+	@echo
+	@echo "=================== slurm accounting ==================="
+	@sacct -X --starttime=now-30minutes \
+	   --format=JobID,JobName%22,Partition%18,State,Elapsed,AllocCPUS,ReqMem,ExitCode 2>/dev/null \
+	   || echo "sacct unavailable"
+	@echo
+	@echo "=================== slurm job logs ==================="
+	@find .snakemake/slurm_logs -name '*.log' -mmin -30 2>/dev/null \
+	   | while read -r f; do echo "--- $$f"; tail -30 "$$f"; done \
+	   || echo "no slurm logs under .snakemake/slurm_logs"
+	@echo
+	@echo "If the job never started, it is queued. Check from another shell:"
+	@echo "  squeue -u $(USER) -o \"%.12i %.24j %.18P %.9T %.10M %R\""
 
 dag:
 	$(ACTIVATE) && $(SMK) -n --quiet rules $(EXTRA)

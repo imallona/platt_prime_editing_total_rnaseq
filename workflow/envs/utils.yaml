@@ -1,0 +1,15 @@
+# Environment for the rules that run this repository's own scripts, plus the
+# two reference downloads. One environment rather than several keeps the file
+# count on Euler down, which the storage quota there is sensitive to.
+#
+# pandas is a real dependency: parse_star_logs.py, junction_stats.py and
+# build_track_hub.py all import it. Without this env those rules would run
+# against whatever python Snakemake itself was started from, which happens to
+# carry pandas today and is not something the workflow states anywhere.
+name: utils
+channels:
+  - conda-forge
+dependencies:
+  - python=3.12
+  - pandas=2.2
+  - curl=8.10

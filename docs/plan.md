@@ -1,0 +1,202 @@
+# Analysis plan
+
+SF3B1 prime editing, total RNA-seq, HAP1 cells. This document records what the pipeline does and why, and carries the to-do list at the bottom.
+
+## Experiment
+
+HAP1 clones carrying prime edits in SF3B1, harvested at day 6, 18 conditions in biological triplicate, 54 libraries. Libraries were prepared with the Illumina Stranded Total RNA Prep with Ribo-Zero Plus kit from 150 ng input, so they are rRNA depleted and directional.
+
+The 18 conditions are 13 missense variants, 1 nonsense (G241ter), 2 synonymous controls (I641I, P363P) and 2 intergenic controls (chr10, chr6a). `config/conditions.tsv` and `config/samples.tsv` are generated from `config/metadata_total_rnaseq.csv` by `workflow/scripts/build_sample_tables.py`; edit the csv, not the tsv files.
+
+The annotation in that csv, meaning the variant assignments, editing efficiencies and fitness calls, comes from the lab Dropbox folder `Platt lab data/Melanie/PLATT LAB - Melanie (SHARED WITH RANDY)/03 PROJECTS/SF3B1/02 DATA/07 bulkRNAseq and total RNAseq/05 TotalRNAseq`, shared at https://www.dropbox.com/scl/fo/24nk68so9ioeuu7t0efxs/ABcDfStiTjy_mpD0_dFMKxo?rlkey=szthx9rzl3e1jo4xy1a7hw6iv&st=74uf1ul1&dl=0
+
+That folder is the upstream source; the copy under `config/` is a snapshot, and if the Dropbox annotation changes the snapshot has to be replaced and the tables regenerated. Nothing in the workflow reads Dropbox directly, so a silent upstream edit will not propagate on its own. The share link carries an `rlkey` token, which means anyone holding the URL can read the folder; treat it as a credential rather than a plain reference.
+
+Editing efficiency ranges from 3 percent (K666R replicate r2) to 62 percent (G915R r1). This is a bulk measurement of a mixed population, not a clonal genotype, so every effect size is diluted by the unedited fraction and the dilution differs between conditions. Effect sizes are not comparable across conditions until they are scaled by editing efficiency, and a condition edited at 3 percent is close to a negative control whatever its biology.
+
+### First pass
+
+The lab asked that the first analysis be restricted to K700E, T358A, L747W and A1076V, compared against the four control conditions. K700E is the literature hotspot and acts as the positive control: if the pipeline does not recover cryptic 3' splice sites in K700E, nothing downstream is trustworthy. The `priority` column in both tables marks these plus all controls. `priority_only` is true by default, so every target runs 24 of the 54 libraries; `--config priority_only=false`, or `make FULL=1`, runs all of them.
+
+### Sequencing and batch structure
+
+All 54 libraries were sequenced in POOL-1507 across four AVITI24 runs at PE125. Eight libraries were then topped up in POOL-1532 at PE150 to reach the 100 million read target, so those eight have fastq files in two pools that must be concatenated before alignment, and they carry a mixture of 125 bp and 150 bp reads.
+
+Read length changes junction detection sensitivity, because a longer read gives a longer overhang across a splice junction and is more likely to be placed. The eight topped up libraries are spread over eight different conditions and all three replicate groups, so the effect is not confounded with any single contrast, but it is an uneven covariate and it points in the direction of finding more junctions in the topped up libraries. Two consequences: pool membership is a covariate in the differential test, and the QC report breaks junction counts down by pool so the size of the effect is visible rather than assumed.
+
+Within the priority subset the imbalance is: K700E, L747W, chr10 and I641I each have one topped up replicate of three; T358A, A1076V, chr6a and P363P have none. Four of the eight topped up libraries are in the priority subset. The positive control has a topped up replicate and so do two of the four controls, which is partial balance rather than clean balance.
+
+### Merging fastq, or aligning per pool
+
+Currently the two pools are concatenated and aligned once. That decision is not settled and is a to-do below.
+
+The two pools are the same library, the same cDNA, sequenced twice to reach depth. They are technical, not biological, so they must end as one count per library whatever happens; the only question is whether they merge before or after alignment. Aligning them as separate samples and testing them separately is not an option, because that would treat one library as two replicates and inflate every effect.
+
+Aligning per pool and merging the BAMs afterwards, with a read group per pool, is probably better than merging the fastq. It gives per-pool alignment statistics for free, which turns the read length effect from an assumption into a measurement, and downstream still sees one BAM per library. The cost is four extra alignments in the priority subset and eight in the full set, against 48 and 108. STAR handles mixed read lengths within one run correctly either way, so this is about what can be measured, not about correctness.
+
+Preferentially using the 150 bp reads is the one thing that must not happen. Only eight libraries have them, spread over eight conditions, so any sensitivity advantage given to those reads becomes a condition-level confounder pointing at whichever conditions happen to be topped up, including K700E. The same argument as the pooled two pass.
+
+Trimming everything to 125 bp is rejected. It discards the last 25 bases of every read in eight libraries to equalise a covariate, which is paying in data for something that can be measured and reported instead. It is kept only as a fallback if the measured effect turns out large enough to swamp the biology, and that is not the expected outcome for the reason below.
+
+The read length difference is almost certainly second order to a depth difference the analysis has to handle anyway. PF clusters across the 54 libraries run from 49.8 to 160.4 million, a 3.2-fold spread, and every count-based method already normalises for that. Against that, 125 against 150 bases in part of eight libraries is a small perturbation on the same axis. Whatever handles the depth spread handles most of this.
+
+So: keep everything, align per pool, merge the BAMs. Nothing is discarded, the per-pool alignment statistics come out as a by-product, and the tools that require one BAM per sample get one. Read length then enters the differential model the same way depth does, as a per-library covariate, with its measured size reported rather than assumed.
+
+MG-C8-d6-C2-r3 (`d6_C2_r3`, a synonymous control replicate) yielded 49.8 million PF clusters against a median of 113.6 million. The facility flagged it as an outlier at library prep. It is flagged `low_yield` in `samples.tsv` and kept, not dropped: dropping it leaves one control condition with n=2, and the correct decision needs the alignment statistics, which do not exist yet.
+
+## Cryptic 3 prime exons
+
+Mutant SF3B1 causes usage of cryptic 3' splice sites, typically 10 to 30 nt upstream of the canonical acceptor, genome-wide rather than in one gene. That is a junction-level event and LeafCutter sees it well. The lab's expectation is that the affected introns are frequently the last intron, which is a different claim: a cryptic acceptor in the last intron shifts the last exon boundary, and if it is accompanied by a new polyadenylation site it becomes an alternative last exon or intronic polyadenylation event, which LeafCutter cannot see at all because there is no downstream junction to count.
+
+So the detection has to be two-sided, and the two sides answer different questions:
+
+- Junction level, LeafCutter, answers "did a new 3' splice site get used". This is the primary readout and the one with published precedent for SF3B1.
+- 3' end level, PAPA, answers "did the transcript end somewhere new". This is what tests the last-intron expectation. PAPA requires stranded libraries, which these are.
+
+LeafCutter does no intron retention. If the phenotype turns out to be a retained last intron rather than a shifted acceptor, both tools are blind to it, so the QC report includes a plain intronic coverage ratio per gene as a cheap third view.
+
+## Tool choices
+
+**LeafCutter, the Python rewrite.** The original R LeafCutter has had no release since 2017, is not on CRAN or Bioconductor, and its `rstan` dependency no longer builds; the maintainers have an open issue asking whether installation is still possible. The same group's Python rewrite is on bioconda, uses Pyro rather than Stan, and its FDR values correlate at R=0.968 with the old version. Speed is not the deciding axis: current benchmarks put MAJIQ and LeafCutter within about 1.5x of each other, and both are far below alignment time.
+
+**LeafCutter2** alongside it, for the productive / unproductive-NMD / ambiguous label on each junction. A cryptic exon that introduces a premature stop is an NMD target, and knowing which junctions are NMD substrates is most of the interpretation. It is MIT licensed.
+
+**MAJIQ is excluded on licensing, not on merit.** Its academic licence makes UPenn a joint owner of derivative works and forbids redistribution except to non-profits who each sign their own agreement. That cannot go into a conda environment or a shareable pipeline, which is why no bioconda recipe or biocontainer exists. MAJIQ is the tool that would give intron retention, so this is a real loss and the intronic coverage ratio is the partial substitute.
+
+**PAPA** from the Fratta lab, published on TDP-43 induced cryptic polyadenylation, classifies events as alternative last exon, 3' UTR extension, or intronic polyadenylation. Those are exactly the three readings of the last-intron expectation.
+
+## rMATS-turbo
+
+Decided on 2026-08-06: rMATS-turbo runs alongside LeafCutter, opt-in through `config.yaml`, off by default. The rules are not written yet; they land with the rest of the splicing module.
+
+The lab's slide deck (`docs/literature/sf3b1_known_mutations_slides.pdf`) shows that the SF3B1 papers it summarises all use rMATS-turbo: Uguen et al. 2026 on K700E, E722K, P780L and N829S at FDR 0.05 and |deltaPSI| 0.1, Beusch et al. 2023, and Kesarwani et al. 2017. Two things argue for including it.
+
+Comparability. Those papers report results as proportions of five event classes (SE, A5SS, A3SS, MXE, RI). Reproducing that breakdown per variant needs the same classification, and no other caller produces it.
+
+Intron retention. rMATS reports RI, which LeafCutter cannot. That is the gap MAJIQ would have filled before it was excluded on licensing, and rMATS is on bioconda with no such restriction.
+
+Against that, the caveat the deck states itself. Kesarwani et al. found skipped exons to be the commonest altered event, "seemingly contrary to the primary role of SF3B1 in 3'SS selection", and gave annotation bias as the first explanation: rMATS tests annotated events, and SE is the commonest annotated class. That is the same argument this plan already makes for an annotation-free caller. rMATS answers the comparability question while being blind, by construction, to a cryptic acceptor that no transcript model contains.
+
+Opt-in rather than default is what keeps those two roles apart. LeafCutter is the primary readout and runs always; rMATS is a comparison against published work and is requested deliberately, so a reader of the results cannot mistake its event proportions for the discovery result. The report states the annotation bias wherever rMATS numbers appear.
+
+Reference: Wang et al. 2024, Nature Protocols, https://www.nature.com/articles/s41596-023-00944-2.
+
+## Alignment
+
+**Multi-sample two-pass, not per-sample `--twopassMode Basic`.** The usual argument for two-pass is sensitivity. The decisive argument here is bias: under per-sample two-pass, an edited library builds a second-pass index containing its own cryptic junction while the control library does not, so the comparison is confounded in the direction of the hypothesis. Pooling the first-pass junctions across all libraries removes the asymmetry. Most published pipelines in this field, including the Fratta lab's, use plain `Basic`; in a differential design that is a mistake.
+
+**Injecting candidate junctions.** For a junction where every supporting read has a short overhang, de novo detection is close to hopeless, because a 7-mer occurs by chance about every 16 kb. STAR's author recommends enumerating candidate junctions and supplying them through `--sjdbFileChrStartEnd` so they are treated as annotated. Cryptic 3' splice sites sit 10 to 30 nt from the canonical acceptor, which is exactly the short-overhang regime, so this step is where the sensitivity comes from. Candidates are enumerated by scanning each annotated acceptor's upstream window for AG dinucleotides and pairing them with the annotated donor. Matched decoy junctions, drawn from the same window but not usable as acceptors, are injected alongside and should collect no reads; if decoys collect reads, the injection is manufacturing signal and the call set is void. This is a later step and is not in the first alignment run.
+
+The reference is GENCODE primary assembly rather than the full analysis set. Scaffolds and alt contigs pull multi-mapping split reads away from the primary locus, and a junction seen only on an alt contig is not interpretable as a cryptic exon.
+
+`--sjdbOverhang` is 149, from the longest read (150) minus 1, and one index serves both read lengths. STAR's manual gives max(ReadLength)-1 as the ideal value for reads of varying length; an overhang longer than a given read needs costs index size, not correctness. A second index at 124 would only shorten the junction flanks for the 125 bp libraries, and the eight topped up libraries mix both lengths inside a single fastq anyway, which STAR handles in one run.
+
+## Coverage tracks
+
+Stranded bigwigs, one file per strand per library, CPM normalised, so the SF3B1 locus and any candidate cryptic exon can be inspected in the UCSC browser before any statistics are run. Splitting by strand matters for a directional library: an intronic signal on the wrong strand is antisense transcription or a mispriming artefact, not a retained intron, and an unstranded track cannot tell those apart.
+
+The bigwigs are the first real deliverable. Reading K700E against a control at a known SF3B1-sensitive intron is the check that the library prep, the strandedness call and the alignment are all right, and it costs nothing but eyes.
+
+## Statistics
+
+LeafCutter and PAPA are both pairwise. With 18 conditions that is 14 tests against the pooled controls, at n=3 per group. n=3 is below LeafCutter's validated calibration range; the R version hard-errors below n=4 and its authors state they only checked calibration down to 4 per group. `--min_samples_per_intron` defaults to 5, which in a 3-against-3 comparison deletes exactly the condition-specific junctions being hunted, so it has to be set to 2.
+
+The grouping the metadata makes available is by predicted consequence: missense, nonsense, synonymous, intergenic. Collapsing to consequence groups gives 39 missense against 12 control libraries, which is far better calibrated than 14 underpowered 3-against-3 tests, and per-condition effects are still readable from the deltaPSI columns. Both are run: the grouped test is the calibrated one, the per-condition tests are exploratory and reported as such.
+
+The two control types are not interchangeable. Intergenic controls carry an unedited SF3B1 and a prime editing event somewhere harmless, so they control for the editing procedure. Synonymous controls carry an edit inside SF3B1 that does not change the protein, so they additionally control for anything the edit does to the transcript locally. A hit present against intergenic but absent against synonymous controls is a property of editing SF3B1 rather than of the amino acid change.
+
+## Genotype QC
+
+Every edit is confirmed from the RNA reads themselves rather than trusted from the metadata. The alleles in `gDNA_change` are written on the SF3B1 coding strand, which is the genomic minus strand; `build_sample_tables.py` records both readings and the QC rule checks the recorded reference base against the genome. The derived genomic allele for K700E, chr2:197402110 T>C, matches the ClinVar representation, which is one independent confirmation, but the check runs for all 18 conditions.
+
+Two limits are known in advance. The measured allele fraction in RNA is not the DNA editing efficiency, because a premature stop triggers NMD and depletes its own transcript; G241ter should read lower in RNA than in DNA, and that discrepancy is a result rather than a failure. The intergenic controls are not transcribed and cannot be confirmed from RNA at all; those rows are reported as uncovered, not as failed.
+
+SF3B1 autoregulates through a poison exon, so total SF3B1 expression is itself a readout and is reported per condition.
+
+## Layout
+
+- `config/` the facility csv, the derived sample tables, the reference definitions
+- `workflow/` Snakefile, `rules/*.smk`, `envs/*.yaml` (one environment per tool), `scripts/`
+- `docs/adr/` decision records, one per choice that would be expensive to reverse
+- `resources/`, `results/`, `logs/` generated, git ignored
+
+## To do
+
+A ticked item means the code is written and its tests pass. Items that need the cluster, credentials or the actual data are not ticked, however complete the code behind them is.
+
+### Setup
+
+- [x] Directory skeleton, `.gitignore`, Makefile with a help target
+- [x] Reference definitions for human GRCh38 and mouse GRCm39 GENCODE
+- [x] Move the facility metadata under `config/`
+- [x] Derive `config/samples.tsv` and `config/conditions.tsv` from the metadata csv
+- [x] Work out the allele strand convention and record both readings
+- [x] Record the Dropbox provenance of the annotation
+- [x] Place the literature misspliced gene list and resolve it against GENCODE
+- [x] pytest suite over the table derivation, the merge, the parsers and the shift direction
+- [x] README
+- [ ] Commit the repository; it has no commits at all
+
+### Euler
+
+- [x] Confirm the conda strategy: environments on `/cluster/project`, built once on a login node
+- [x] `profiles/euler/config.yaml` with the SLURM executor and resource defaults
+- [x] Pin Snakemake and the executor plugin to a tested pair, and pin jobstep around the bioconda recipe bug
+- [x] Establish that compute nodes need `module load eth_proxy`, and that the proxy is rate limited
+- [x] ADR recording the deployment decision
+- [ ] Fill in the shareholder account from `my_share_info` and the group name in the conda prefix
+- [ ] Check whether `sinfo -o %P` reports a starred default partition
+- [ ] Check what variables `module show eth_proxy` sets
+
+### Download
+
+- [x] openBIS login and download scripts
+- [x] Dataset resolution from sample permIds, asserting the pool count matches the metadata
+- [x] Download rule with a per-dataset manifest and size verification
+- [x] Merge rule concatenating pools and runs, holding mate order identical
+- [ ] Switch to per-pool alignment with a read group each, then `samtools merge` into one BAM per library. Nothing is discarded and the per-pool statistics come out as a by-product. See "Merging fastq, or aligning per pool" above
+- [ ] Report the measured read length effect next to the depth effect, and carry both as per-library covariates
+- [x] Read-only openBIS probe (`make openbis-check`) that reports datasets and byte totals without transferring
+- [x] Confirm openbis-gfb.ethz.ch is reachable and its certificate verifies
+- [ ] Run `make openbis-login`, then `make openbis-check`, and read the byte total
+- [ ] Run the resolution against openBIS and commit `config/datasets.tsv`
+- [ ] Decide where the fastq lands, from the byte total
+- [ ] Run the download
+
+### Alignment and coverage
+
+- [x] Reference download and STAR index build, `--sjdbOverhang 149`
+- [x] STAR first pass rule
+- [x] Pooled junction filter across the first pass
+- [x] Second index and STAR second pass against the pooled junctions
+- [x] Stranded, CPM normalised bigwigs at one base resolution
+- [x] UCSC track hub, composites per condition with both strands overlaid
+- [ ] Run the alignment on the priority subset
+- [ ] Serve the hub and inspect K700E against controls at SF3B1 and at a known sensitive intron
+
+### QC
+
+- [x] Rmd over `Log.final.out` and `SJ.out.tab`: mapping rates, novel against annotated junctions, short overhang junctions, per pool and per condition
+- [x] Upstream shifted acceptor counting, which is the SF3B1 signature itself
+- [x] Strandedness measured rather than assumed
+- [x] Coverage of the literature gene set
+- [x] FastQC and MultiQC over the priority subset, for the prototype run
+- [ ] Decide whether `d6_C2_r3` stays, from its alignment statistics rather than its cluster count
+- [ ] Quantify the pool read length effect on junction discovery
+- [ ] Genotype confirmation from RNA, all 18 conditions
+- [ ] SF3B1 expression and poison exon inclusion per condition
+
+### Splicing
+
+- [x] Decide on rMATS-turbo: yes, alongside LeafCutter, opt-in through `splicing.rmats.enabled`, off by default
+- [ ] Implement the rMATS-turbo rules (Wang et al. 2024, Nature Protocols, https://www.nature.com/articles/s41596-023-00944-2), reporting the five event classes per variant
+- [ ] State the rMATS annotation bias wherever its numbers appear in the report
+- [ ] Candidate cryptic junction enumeration, with decoys
+- [ ] LeafCutter clustering and differential test, `--min_samples_per_intron 2`
+- [ ] LeafCutter2 NMD annotation
+- [ ] PAPA, for alternative last exons and intronic polyadenylation
+- [ ] Intronic coverage ratio, as the intron retention stand-in
+- [ ] Grouped test by consequence, and per condition exploratory tests
+- [ ] Check hits against `config/sf3b1_literature_misspliced_genes.csv`
+- [ ] Scale effect sizes by editing efficiency
+- [ ] Report

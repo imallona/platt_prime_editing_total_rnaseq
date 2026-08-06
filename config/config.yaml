@@ -1,0 +1,104 @@
+paths:
+  resources: resources
+  results: results
+  logs: logs
+
+# Written into the UCSC track hub, which requires a contact address.
+contact_email: izaskun.mallona@example.org
+
+metadata: config/metadata_total_rnaseq.csv
+samples: config/samples.tsv
+conditions: config/conditions.tsv
+datasets: config/datasets.tsv
+
+# Restrict every rule to the libraries marked priority in samples.tsv: the four
+# variants the lab picked for the first pass, plus all controls. Override on the
+# command line with --config priority_only=false.
+priority_only: true
+
+reference_id: human_GRCh38_gencode
+
+openbis:
+  url: https://openbis-gfb.ethz.ch
+  space: BSSE_PLATT
+  project: PLATT
+  # RAW_DATA on the gfb server. The retired dsu server used FASTQ_GZ.
+  dataset_type: RAW_DATA
+  # Only files matching this suffix are recorded in the manifest.
+  file_suffix: .fastq.gz
+  download_retries: 3
+
+# Read length per sequencing pool. POOL-1532 is the topup that brought eight
+# libraries to the 100M read target, and it ran longer reads than the main pool,
+# so a topped up library carries a mixture.
+pools:
+  /BSSE_PLATT/POOL-1507:
+    read_length: 125
+    platform: AVITI24
+  /BSSE_PLATT/POOL-1532:
+    read_length: 150
+    platform: AVITI24
+
+# Libraries below this fraction of the median PF cluster count are flagged in
+# samples.tsv. Flagging does not drop them; that decision waits for the
+# alignment statistics.
+low_yield_fraction: 0.6
+
+star:
+  # Longest read minus one, over all libraries. One index serves both read
+  # lengths: STAR's manual gives max(ReadLength)-1 as the ideal value for reads
+  # of varying length, and an overhang longer than a given read needs costs
+  # index size, not correctness. A second index built at 124 would only shorten
+  # the junction flanks for the 125 bp reads, and STAR already handles mixed
+  # lengths within one fastq, which the eight topped up libraries have.
+  sjdb_overhang: 149
+  # Junctions surviving this filter over the whole first pass are inserted into
+  # the second pass index. Filtering on the pooled set rather than per library
+  # is what keeps the two pass step from biasing the edited against control
+  # comparison.
+  pass1_min_unique_reads: 3
+  pass1_drop_noncanonical: true
+  pass1_drop_chrM: true
+  extra: >-
+    --outFilterType BySJout
+    --outFilterMultimapNmax 20
+    --alignSJoverhangMin 8
+    --alignSJDBoverhangMin 1
+    --outFilterMismatchNmax 999
+    --outFilterMismatchNoverReadLmax 0.04
+    --alignIntronMin 20
+    --alignIntronMax 1000000
+    --alignMatesGapMax 1000000
+
+splicing:
+  # LeafCutter is the primary caller and always runs. rMATS-turbo is the
+  # comparison against the published SF3B1 studies, which all used it, and is
+  # opt-in so its event proportions are never mistaken for the discovery result.
+  # rMATS tests annotated events, so it cannot see a cryptic acceptor absent
+  # from every transcript model; novel_splice_sites relaxes that at the cost of
+  # diverging from the published numbers.
+  # The rules behind these keys are not written yet.
+  rmats:
+    enabled: false
+    novel_splice_sites: true
+    fdr: 0.05
+    min_delta_psi: 0.1
+
+coverage:
+  # One base resolution: cryptic 3 prime splice sites sit 10 to 30 nt from the
+  # canonical acceptor, and a coarser bin hides them.
+  bin_size: 1
+  normalize_using: CPM
+  min_mapping_quality: 255
+
+# The library is dUTP based, so read 2 is sense. The workflow does not trust
+# this: infer_strandedness measures it from the data and the QC report compares
+# the measurement against this declaration.
+strandedness: reverse
+
+sf3b1:
+  chrom: chr2
+  start: 197388515
+  end: 197435079
+  strand: "-"
+  gene_id: ENSG00000115524

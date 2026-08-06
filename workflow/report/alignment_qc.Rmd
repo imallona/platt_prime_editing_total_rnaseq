@@ -1,0 +1,465 @@
+---
+title: "Alignment and junction QC"
+subtitle: "SF3B1 prime editing, HAP1 day 6, stranded total RNA-seq"
+output:
+  html_document:
+    toc: true
+    toc_float: true
+    toc_depth: 2
+    code_folding: hide
+    df_print: paged
+params:
+  star_long: "results/qc/star_metrics.long.tsv"
+  star_wide: "results/qc/star_metrics.wide.tsv"
+  junctions: "results/qc/junction_summary.tsv"
+  candidates: "results/qc/cryptic_acceptor_candidates.tsv"
+  pooled: "results/align/pooled_junctions.summary.tsv"
+  strandedness_dir: "results/qc/strandedness"
+  declared_strandedness: "reverse"
+  literature_signal: "results/coverage/literature_genes.signal.tsv"
+  literature_table: "resources/reference/human_GRCh38_gencode/literature_genes.tsv"
+  samples: "config/samples.tsv"
+  conditions: "config/conditions.tsv"
+---
+
+```{r setup, include = FALSE}
+knitr::opts_chunk$set(echo = TRUE, warning = FALSE, message = FALSE,
+                      fig.width = 10, fig.height = 6, dpi = 110)
+
+library(dplyr)
+library(tidyr)
+library(readr)
+library(ggplot2)
+library(stringr)
+library(forcats)
+library(scales)
+library(patchwork)
+
+theme_set(theme_bw(base_size = 11) +
+          theme(panel.grid.minor = element_blank(),
+                strip.background = element_rect(fill = "grey92", colour = NA)))
+
+# Controls grey, the literature hotspot red, the other three first pass variants
+# each their own colour. Anything else stays purple.
+condition_palette <- c(K700E = "#cc0000", T358A = "#0066cc",
+                       L747W = "#009933", A1076V = "#cc6600")
+
+group_colour <- function(condition, group) {
+  ifelse(condition %in% names(condition_palette),
+         condition_palette[condition],
+         ifelse(group == "control", "#808080", "#660099"))
+}
+
+read_optional <- function(path, ...) {
+  if (!file.exists(path)) return(NULL)
+  read_tsv(path, show_col_types = FALSE, ...)
+}
+```
+
+```{r load}
+samples <- read_tsv(params$samples, show_col_types = FALSE) %>%
+  mutate(editing_eff = as.numeric(editing_eff),
+         pf_clusters = as.numeric(pf_clusters),
+         n_pools = str_count(pools, ",") + 1,
+         topped_up = n_pools > 1,
+         qc_flag = ifelse(is.na(qc_flag), "", qc_flag))
+
+conditions <- read_tsv(params$conditions, show_col_types = FALSE)
+
+condition_levels <- samples %>%
+  distinct(condition_id, group, consequence) %>%
+  arrange(group != "control", consequence, condition_id) %>%
+  pull(condition_id)
+
+samples <- samples %>%
+  mutate(condition_id = factor(condition_id, levels = condition_levels))
+
+annotate_samples <- function(x) {
+  left_join(x, samples, by = "sample_id") %>%
+    mutate(condition_id = factor(as.character(condition_id),
+                                 levels = condition_levels))
+}
+```
+
+`r nrow(samples)` libraries, `r n_distinct(samples$condition_id)` conditions. `r sum(samples$topped_up)` were topped up in a second pool and mix 125 bp and 150 bp reads; `r sum(samples$qc_flag != "")` are flagged for low yield.
+
+# Libraries
+
+```{r sample-table}
+samples %>%
+  select(sample_id, condition_id, consequence, group, replicate, priority,
+         editing_eff, pf_clusters, read_length, n_pools, qc_flag) %>%
+  arrange(condition_id, replicate)
+```
+
+Editing efficiency is measured on a mixed population, so it caps every effect size. Effect sizes are not comparable between conditions until divided by it.
+
+```{r editing-efficiency, fig.height = 4}
+samples %>%
+  ggplot(aes(fct_reorder(condition_id, editing_eff), editing_eff,
+             colour = group)) +
+  geom_point(size = 2.5, alpha = 0.8) +
+  stat_summary(fun = mean, geom = "crossbar", width = 0.5, linewidth = 0.3) +
+  scale_colour_manual(values = c(control = "#808080", edited = "#cc0000")) +
+  coord_flip() +
+  labs(x = NULL, y = "editing efficiency (percent of alleles)",
+       title = "Editing efficiency per condition",
+       subtitle = "each point is one replicate; controls carry no intended edit")
+```
+
+# Mapping
+
+```{r star-wide}
+star <- read_tsv(params$star_wide, show_col_types = FALSE) %>%
+  annotate_samples()
+
+metric_of <- function(data, name) {
+  if (!name %in% names(data)) {
+    stop("metric absent from the STAR table: ", name)
+  }
+  data[[name]]
+}
+```
+
+```{r mapping-rates, fig.height = 7}
+mapping <- star %>%
+  filter(`pass` == "pass2") %>%
+  select(sample_id, condition_id, group, topped_up, qc_flag,
+         unique = uniquely_mapped_reads_percent,
+         multi = percent_of_reads_mapped_to_multiple_loci,
+         too_many = percent_of_reads_mapped_to_too_many_loci,
+         unmapped_short = percent_of_reads_unmapped_too_short) %>%
+  pivot_longer(c(unique, multi, too_many, unmapped_short),
+               names_to = "category", values_to = "percent") %>%
+  mutate(category = factor(category,
+                           levels = c("unique", "multi", "too_many",
+                                      "unmapped_short"),
+                           labels = c("uniquely mapped",
+                                      "multi-mapped",
+                                      "too many loci",
+                                      "unmapped, too short")))
+
+ggplot(mapping, aes(percent, fct_rev(sample_id), colour = group,
+                    shape = topped_up)) +
+  geom_point(size = 2) +
+  facet_wrap(~ category, scales = "free_x", nrow = 1) +
+  scale_colour_manual(values = c(control = "#808080", edited = "#cc0000")) +
+  scale_shape_manual(values = c(`FALSE` = 16, `TRUE` = 17),
+                     name = "topped up") +
+  labs(x = "percent of input reads", y = NULL,
+       title = "Second pass mapping rates",
+       subtitle = "a library out of line with the rest here is a library to distrust downstream")
+```
+
+A read spanning a junction absent from the index is soft-clipped until it falls below the length filter and lands in "unmapped, too short". An excess there means lost junctions, not a bad library.
+
+```{r mapping-vs-depth, fig.height = 4}
+depth <- star %>%
+  filter(`pass` == "pass2") %>%
+  mutate(input_reads = number_of_input_reads)
+
+p1 <- ggplot(depth, aes(input_reads, uniquely_mapped_reads_percent,
+                        colour = group, shape = topped_up)) +
+  geom_point(size = 2.5) +
+  scale_x_continuous(labels = label_number(scale = 1e-6, suffix = "M")) +
+  scale_colour_manual(values = c(control = "#808080", edited = "#cc0000")) +
+  scale_shape_manual(values = c(`FALSE` = 16, `TRUE` = 17)) +
+  labs(x = "input reads", y = "uniquely mapped (percent)",
+       title = "Mapping rate against depth")
+
+p2 <- ggplot(depth, aes(input_reads, average_mapped_length,
+                        colour = group, shape = topped_up)) +
+  geom_point(size = 2.5) +
+  scale_x_continuous(labels = label_number(scale = 1e-6, suffix = "M")) +
+  scale_colour_manual(values = c(control = "#808080", edited = "#cc0000")) +
+  scale_shape_manual(values = c(`FALSE` = 16, `TRUE` = 17)) +
+  labs(x = "input reads", y = "average mapped length (bp)",
+       title = "Mapped length against depth")
+
+p1 + p2 + plot_layout(guides = "collect")
+```
+
+Topped up libraries mix 150 bp with 125 bp reads, so their average mapped length should sit above the rest. If it does not, the pool assignment in the metadata is wrong.
+
+## Second pass gain
+
+```{r pass-comparison, fig.height = 5}
+pass_delta <- star %>%
+  select(sample_id, condition_id, group, `pass`,
+         unique_pct = uniquely_mapped_reads_percent,
+         splices = number_of_splices_total,
+         annotated = number_of_splices_annotated_sjdb) %>%
+  pivot_longer(c(unique_pct, splices, annotated),
+               names_to = "metric", values_to = "value") %>%
+  pivot_wider(names_from = `pass`, values_from = value) %>%
+  filter(!is.na(pass1), !is.na(pass2)) %>%
+  mutate(relative_change = (pass2 - pass1) / pass1,
+         metric = recode(metric,
+                         unique_pct = "uniquely mapped percent",
+                         splices = "spliced reads",
+                         annotated = "spliced reads on known junctions"))
+
+ggplot(pass_delta, aes(relative_change, fct_rev(sample_id), colour = group)) +
+  geom_vline(xintercept = 0, colour = "grey60") +
+  geom_point(size = 2) +
+  facet_wrap(~ metric, scales = "free_x") +
+  scale_x_continuous(labels = percent_format()) +
+  scale_colour_manual(values = c(control = "#808080", edited = "#cc0000")) +
+  labs(x = "change from first to second pass", y = NULL,
+       title = "Gain from inserting the pooled junctions")
+```
+
+The gain should be similar in edited and control libraries. A larger gain in the edited group is the bias the pooled two-pass exists to avoid.
+
+# Junctions
+
+```{r junction-summary}
+junctions <- read_tsv(params$junctions, show_col_types = FALSE) %>%
+  annotate_samples()
+```
+
+```{r junction-counts, fig.height = 5}
+junctions %>%
+  select(sample_id, condition_id, group, topped_up,
+         annotated = n_annotated, novel = n_novel,
+         `novel, 3+ reads` = n_novel_expressed) %>%
+  pivot_longer(c(annotated, novel, `novel, 3+ reads`),
+               names_to = "class", values_to = "n") %>%
+  ggplot(aes(n, fct_rev(sample_id), colour = group, shape = topped_up)) +
+  geom_point(size = 2) +
+  facet_wrap(~ class, scales = "free_x") +
+  scale_x_continuous(labels = label_number(scale = 1e-3, suffix = "k")) +
+  scale_colour_manual(values = c(control = "#808080", edited = "#cc0000")) +
+  scale_shape_manual(values = c(`FALSE` = 16, `TRUE` = 17),
+                     name = "topped up") +
+  labs(x = "junctions", y = NULL, title = "Junctions detected per library")
+```
+
+## Read length confound
+
+```{r pool-effect, fig.height = 4}
+pool_effect <- junctions %>%
+  mutate(pool = ifelse(topped_up, "two pools, 125 and 150 bp",
+                       "one pool, 125 bp"))
+
+p1 <- ggplot(pool_effect, aes(pool, n_novel_expressed, colour = pool)) +
+  geom_boxplot(outlier.shape = NA, width = 0.5) +
+  geom_jitter(width = 0.15, size = 2, alpha = 0.7) +
+  scale_colour_manual(values = c("#808080", "#0066cc"), guide = "none") +
+  labs(x = NULL, y = "novel junctions with 3+ reads",
+       title = "Junction discovery by pool")
+
+p2 <- ggplot(pool_effect, aes(unique_reads_on_junctions, n_novel_expressed,
+                              colour = pool)) +
+  geom_point(size = 2.5) +
+  scale_x_continuous(labels = label_number(scale = 1e-6, suffix = "M")) +
+  scale_colour_manual(values = c("#808080", "#0066cc"), name = NULL) +
+  labs(x = "unique reads on junctions", y = "novel junctions with 3+ reads",
+       title = "Discovery against junction depth")
+
+p1 + p2
+```
+
+Junction discovery rises with depth and read length, and the topped up libraries have more of both. Separation beyond what depth explains means pool membership belongs in the differential model.
+
+## Overhang
+
+```{r overhang, fig.height = 4}
+junctions %>%
+  select(sample_id, group, topped_up,
+         all = n_short_overhang, novel = n_novel_short_overhang) %>%
+  pivot_longer(c(all, novel), names_to = "class", values_to = "n") %>%
+  ggplot(aes(n, fct_rev(sample_id), colour = group, shape = topped_up)) +
+  geom_point(size = 2) +
+  facet_wrap(~ class, scales = "free_x") +
+  scale_colour_manual(values = c(control = "#808080", edited = "#cc0000")) +
+  scale_shape_manual(values = c(`FALSE` = 16, `TRUE` = 17), name = "topped up") +
+  labs(x = "junctions with maximum overhang below 12 bp", y = NULL,
+       title = "Short overhang junctions")
+```
+
+A junction crossed by fewer than 12 bases is close to undetectable de novo, since a random 12-mer recurs roughly every 16 kb. Cryptic 3 prime splice sites fall in that regime by construction, so this count measures how much signal depends on junctions being supplied to the index rather than discovered.
+
+# The SF3B1 signature
+
+Mutant SF3B1 activates an alternative 3 prime splice site upstream of the canonical acceptor, shortening the intron. Counted as novel junctions sharing a donor with an annotated intron and placing the acceptor 5 to 50 nt toward it.
+
+```{r cryptic-rate, fig.height = 5}
+cryptic <- junctions %>%
+  mutate(rate_per_million = 1e6 * n_cryptic_upstream_acceptor /
+           unique_reads_on_junctions)
+
+p1 <- ggplot(cryptic, aes(condition_id, n_cryptic_upstream_acceptor,
+                          colour = group)) +
+  geom_point(size = 2.5, alpha = 0.85) +
+  stat_summary(fun = mean, geom = "crossbar", width = 0.5, linewidth = 0.3) +
+  scale_colour_manual(values = c(control = "#808080", edited = "#cc0000")) +
+  coord_flip() +
+  labs(x = NULL, y = "upstream-shifted acceptor junctions",
+       title = "Count per library")
+
+p2 <- ggplot(cryptic, aes(condition_id, rate_per_million, colour = group)) +
+  geom_point(size = 2.5, alpha = 0.85) +
+  stat_summary(fun = mean, geom = "crossbar", width = 0.5, linewidth = 0.3) +
+  scale_colour_manual(values = c(control = "#808080", edited = "#cc0000")) +
+  coord_flip() +
+  labs(x = NULL, y = "per million junction reads",
+       title = "Normalised for junction depth")
+
+p1 + p2 + plot_layout(guides = "collect")
+```
+
+K700E is the published hotspot and should separate from the controls. If it does not, either the alignment is not recovering cryptic junctions or the edited fraction is too low to see them, and nothing downstream will work until that is resolved.
+
+```{r cryptic-vs-efficiency, fig.height = 4.5}
+cryptic %>%
+  filter(group == "edited") %>%
+  ggplot(aes(editing_eff, rate_per_million, colour = condition_id)) +
+  geom_point(size = 3) +
+  geom_smooth(aes(group = 1), method = "lm", se = TRUE, colour = "grey40",
+              linewidth = 0.4) +
+  scale_colour_manual(values = condition_palette, na.value = "#660099") +
+  labs(x = "editing efficiency (percent)", y = "upstream acceptor rate per million",
+       title = "Signature against editing efficiency",
+       subtitle = "a real splicing effect should scale with the edited fraction")
+```
+
+An edit-driven signature should rise with editing efficiency. A flat relationship points at a batch effect.
+
+## Shift distribution
+
+```{r shift-distribution, fig.height = 4.5}
+candidates <- read_tsv(params$candidates, show_col_types = FALSE)
+
+ggplot(candidates, aes(-acceptor_shift)) +
+  geom_histogram(binwidth = 1, fill = "#0066cc", colour = NA) +
+  annotate("rect", xmin = 10, xmax = 30, ymin = -Inf, ymax = Inf,
+           alpha = 0.12, fill = "#cc0000") +
+  labs(x = "acceptor shifted upstream (nt)", y = "distinct junctions",
+       title = "How far upstream the alternative acceptors sit",
+       subtitle = "shaded band is the 10 to 30 nt window reported for mutant SF3B1")
+```
+
+A peak inside the shaded band is the expected result. A flat distribution means ordinary alternative splicing rather than the SF3B1 phenotype.
+
+```{r candidate-table}
+candidates %>%
+  arrange(desc(n_libraries), desc(total_unique_reads)) %>%
+  select(chrom, intron_start, intron_end, strand, acceptor_shift, motif,
+         n_libraries, total_unique_reads) %>%
+  head(200)
+```
+
+# Pooled junction filter
+
+```{r pooled-summary}
+pooled <- read_lines(params$pooled)
+pooled_counts <- pooled %>%
+  str_subset("^(n_libraries|pooled|annotated|too_few|written)") %>%
+  str_split_fixed("\t", 2) %>%
+  as_tibble(.name_repair = ~ c("metric", "value"))
+pooled_counts
+```
+
+# Strandedness
+
+```{r strandedness}
+strand_files <- list.files(params$strandedness_dir, pattern = "\\.txt$",
+                           full.names = TRUE)
+
+parse_strandedness <- function(path) {
+  text <- read_lines(path)
+  fraction <- function(pattern) {
+    line <- str_subset(text, pattern)
+    if (length(line) == 0) return(NA_real_)
+    as.numeric(str_extract(line[1], "[0-9.]+$"))
+  }
+  tibble(
+    sample_id = str_remove(basename(path), "\\.txt$"),
+    failed = fraction("^Fraction of reads failed"),
+    sense = fraction("1\\+\\+,1--,2\\+-,2-\\+"),
+    antisense = fraction("1\\+-,1-\\+,2\\+\\+,2--")
+  )
+}
+
+strandedness <- bind_rows(lapply(strand_files, parse_strandedness)) %>%
+  mutate(measured = case_when(
+    is.na(sense) | is.na(antisense) ~ "undetermined",
+    antisense > 0.8 ~ "reverse",
+    sense > 0.8 ~ "forward",
+    TRUE ~ "unstranded or mixed"
+  ))
+
+strandedness %>%
+  count(measured) %>%
+  mutate(declared = params$declared_strandedness)
+```
+
+```{r strandedness-plot, fig.height = 4}
+strandedness %>%
+  pivot_longer(c(sense, antisense, failed), names_to = "assignment",
+               values_to = "fraction") %>%
+  ggplot(aes(fraction, fct_rev(sample_id), colour = assignment)) +
+  geom_point(size = 2) +
+  scale_x_continuous(limits = c(0, 1), labels = percent_format()) +
+  labs(x = "fraction of sampled reads", y = NULL,
+       title = "Measured strandedness",
+       subtitle = paste("config declares", params$declared_strandedness,
+                        "; a dUTP kit should read as reverse"))
+```
+
+A library disagreeing with the rest is mislabelled or prepared differently, and its coverage tracks are inverted.
+
+# Literature genes
+
+```{r literature}
+literature_meta <- read_optional(params$literature_table)
+literature_signal <- read_optional(params$literature_signal)
+```
+
+```{r literature-coverage, eval = !is.null(literature_signal), fig.height = 8}
+signal <- literature_signal %>%
+  rename_with(~ str_remove_all(.x, "'")) %>%
+  rename(chrom = 1, start = 2, end = 3) %>%
+  pivot_longer(-c(chrom, start, end), names_to = "track", values_to = "signal") %>%
+  mutate(track = str_remove(basename(track), "\\.bw$"),
+         sample_id = str_remove(track, "\\.(forward|reverse)$"),
+         strand = str_extract(track, "(forward|reverse)$"))
+
+gene_signal <- signal %>%
+  left_join(literature_meta %>% select(symbol, chrom, start, end),
+            by = c("chrom", "start", "end")) %>%
+  filter(!is.na(symbol)) %>%
+  group_by(symbol, sample_id) %>%
+  summarise(signal = sum(signal, na.rm = TRUE), .groups = "drop") %>%
+  annotate_samples()
+
+gene_signal %>%
+  group_by(symbol) %>%
+  mutate(detected = median(signal) > 0) %>%
+  ungroup() %>%
+  ggplot(aes(fct_reorder(symbol, signal, .fun = median), signal + 1,
+             colour = group)) +
+  geom_point(size = 1.4, alpha = 0.6) +
+  scale_y_log10(labels = label_number()) +
+  scale_colour_manual(values = c(control = "#808080", edited = "#cc0000")) +
+  coord_flip() +
+  labs(x = NULL, y = "summed CPM coverage over the locus (log scale, +1)",
+       title = "Coverage of the literature misspliced genes",
+       subtitle = "a gene with no coverage cannot be evaluated for missplicing")
+```
+
+```{r literature-unresolved, eval = !is.null(literature_meta)}
+literature_meta %>%
+  select(symbol, gencode_symbol, gene_id, gene_type, renamed, mutants,
+         cancer_types) %>%
+  arrange(desc(renamed), symbol)
+```
+
+The positive control set. A gene with no coverage cannot be assessed, which is different from having no effect.
+
+# Session
+
+```{r session}
+sessionInfo()
+```

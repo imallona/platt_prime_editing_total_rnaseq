@@ -1,0 +1,9 @@
+name: openbis
+channels:
+  - conda-forge
+dependencies:
+  - python=3.11
+  - pandas=2.2
+  - pip
+  - pip:
+      - pybis==1.37.4

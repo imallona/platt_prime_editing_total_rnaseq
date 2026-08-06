@@ -1,0 +1,228 @@
+"""Alignment and junction QC, and the reports that read it.
+
+Answers three questions before any differential test: did the libraries align
+comparably, does the pool read length difference show up in junction discovery,
+and is the SF3B1 signature visible in the priority variants.
+"""
+
+localrules:
+    collect_star_stats,
+    multiqc,
+    qc_report,
+
+
+rule collect_star_stats:
+    input:
+        pass1=expand_samples(op.join(RESULTS, "align", "pass1", "{sample}",
+                                     "Log.final.out")),
+        pass2=expand_samples(op.join(RESULTS, "align", "pass2", "{sample}",
+                                     "Log.final.out")),
+    output:
+        long=op.join(RESULTS, "qc", "star_metrics.long.tsv"),
+        wide=op.join(RESULTS, "qc", "star_metrics.wide.tsv"),
+    threads: 1
+    conda:
+        "../envs/utils.yaml"
+    log:
+        op.join(LOGS, "qc", "collect_star_stats.log"),
+    shell:
+        """
+        exec > {log} 2>&1
+        python workflow/scripts/parse_star_logs.py \
+            --logs {input.pass1} {input.pass2} \
+            --long {output.long} \
+            --wide {output.wide}
+        """
+
+
+rule collect_junction_stats:
+    """Junction summaries and the alternative acceptor candidates."""
+    input:
+        sj=expand_samples(op.join(RESULTS, "align", "pass2", "{sample}",
+                                  "SJ.out.tab")),
+        gtf=ANNOTATION_GTF,
+    output:
+        summary=op.join(RESULTS, "qc", "junction_summary.tsv"),
+        candidates=op.join(RESULTS, "qc", "cryptic_acceptor_candidates.tsv"),
+    threads: 1
+    resources:
+        mem_mb_per_cpu=8000,
+        runtime=120,
+    conda:
+        "../envs/utils.yaml"
+    log:
+        op.join(LOGS, "qc", "collect_junction_stats.log"),
+    shell:
+        """
+        exec > {log} 2>&1
+        python workflow/scripts/junction_stats.py \
+            --sj {input.sj} \
+            --gtf {input.gtf} \
+            --summary {output.summary} \
+            --candidates {output.candidates} \
+            --min-reads 3 \
+            --shift-min 5 \
+            --shift-max 50
+        """
+
+
+rule infer_strandedness:
+    """Measure library strandedness rather than trusting the kit description.
+
+    A wrong strandedness call silently inverts every stranded track and every 3
+    prime end assignment, and it is invisible unless it is measured.
+    """
+    input:
+        bam=op.join(RESULTS, "align", "pass2", "{sample}",
+                    "Aligned.sortedByCoord.out.bam"),
+        bai=op.join(RESULTS, "align", "pass2", "{sample}",
+                    "Aligned.sortedByCoord.out.bam.bai"),
+        bed=op.join(REFERENCE_DIR, "annotation.bed12"),
+    output:
+        report=op.join(RESULTS, "qc", "strandedness", "{sample}.txt"),
+    threads: 1
+    resources:
+        mem_mb_per_cpu=4000,
+        runtime=60,
+    conda:
+        "../envs/rseqc.yaml"
+    log:
+        op.join(LOGS, "qc", "strandedness_{sample}.log"),
+    shell:
+        """
+        infer_experiment.py -i {input.bam} -r {input.bed} -s 400000 \
+            > {output.report} 2> {log}
+        """
+
+
+rule fastqc:
+    """Read level QC on the merged fastq.
+
+    Run after the merge rather than per dataset, because the merge is what the
+    aligner sees. A topped up library mixes 125 bp and 150 bp reads, and the
+    length distribution here is the direct check that both pools arrived.
+    """
+    input:
+        r1=op.join(RESOURCES, "fastq", "{sample}_R1.fastq.gz"),
+        r2=op.join(RESOURCES, "fastq", "{sample}_R2.fastq.gz"),
+    output:
+        r1_zip=op.join(RESULTS, "qc", "fastqc", "{sample}_R1_fastqc.zip"),
+        r2_zip=op.join(RESULTS, "qc", "fastqc", "{sample}_R2_fastqc.zip"),
+    params:
+        directory=op.join(RESULTS, "qc", "fastqc"),
+    # fastqc --threads is files handled at once, not threads per file, and there
+    # are two files here.
+    threads: 2
+    resources:
+        mem_mb_per_cpu=2000,
+        runtime=120,
+    conda:
+        "../envs/multiqc.yaml"
+    log:
+        op.join(LOGS, "qc", "fastqc_{sample}.log"),
+    shell:
+        """
+        exec > {log} 2>&1
+        mkdir -p {params.directory}
+        fastqc --threads {threads} --outdir {params.directory} \
+            --dir ${{TMPDIR:-/tmp}} \
+            {input.r1} {input.r2}
+        """
+
+
+rule multiqc:
+    """One page over FastQC, both STAR passes and RSeQC.
+
+    MultiQC is given the file list explicitly rather than a directory to walk,
+    so a run restricted to the priority libraries reports on those libraries and
+    does not silently pick up leftovers from an earlier full run.
+    """
+    input:
+        fastqc=expand_samples(op.join(RESULTS, "qc", "fastqc",
+                                      "{sample}_R{mate}_fastqc.zip"),
+                              mate=["1", "2"]),
+        pass1=expand_samples(op.join(RESULTS, "align", "pass1", "{sample}",
+                                     "Log.final.out")),
+        pass2=expand_samples(op.join(RESULTS, "align", "pass2", "{sample}",
+                                     "Log.final.out")),
+        strandedness=expand_samples(op.join(RESULTS, "qc", "strandedness",
+                                            "{sample}.txt")),
+    output:
+        html=op.join(RESULTS, "reports", "multiqc.html"),
+        data=directory(op.join(RESULTS, "reports", "multiqc_data")),
+    params:
+        directory=op.join(RESULTS, "reports"),
+        file_list=op.join(RESULTS, "qc", "multiqc_file_list.txt"),
+    threads: 1
+    resources:
+        mem_mb_per_cpu=4000,
+        runtime=60,
+    conda:
+        "../envs/multiqc.yaml"
+    log:
+        op.join(LOGS, "qc", "multiqc.log"),
+    shell:
+        """
+        exec > {log} 2>&1
+        mkdir -p $(dirname {params.file_list})
+        printf '%s\\n' {input.fastqc} {input.pass1} {input.pass2} \
+            {input.strandedness} > {params.file_list}
+        multiqc --force \
+            --file-list {params.file_list} \
+            --outdir {params.directory} \
+            --filename multiqc.html \
+            --title "SF3B1 prime editing total RNA-seq"
+        """
+
+
+rule qc_report:
+    input:
+        star_long=op.join(RESULTS, "qc", "star_metrics.long.tsv"),
+        star_wide=op.join(RESULTS, "qc", "star_metrics.wide.tsv"),
+        junctions=op.join(RESULTS, "qc", "junction_summary.tsv"),
+        candidates=op.join(RESULTS, "qc", "cryptic_acceptor_candidates.tsv"),
+        pooled=op.join(RESULTS, "align", "pooled_junctions.summary.tsv"),
+        strandedness=expand_samples(op.join(RESULTS, "qc", "strandedness",
+                                            "{sample}.txt")),
+        literature=op.join(RESULTS, "coverage", "literature_genes.signal.tsv"),
+        literature_table=op.join(REFERENCE_DIR, "literature_genes.tsv"),
+        samples=config["samples"],
+        conditions=config["conditions"],
+        rmd="workflow/report/alignment_qc.Rmd",
+    output:
+        html=op.join(RESULTS, "reports", "alignment_qc.html"),
+    params:
+        strandedness_dir=op.join(RESULTS, "qc", "strandedness"),
+        declared_strandedness=config["strandedness"],
+    threads: 1
+    conda:
+        "../envs/qc-report.yaml"
+    log:
+        op.join(LOGS, "qc", "qc_report.log"),
+    shell:
+        """
+        exec > {log} 2>&1
+        Rscript -e "rmarkdown::render(
+            input = normalizePath('{input.rmd}'),
+            output_file = normalizePath('{output.html}', mustWork = FALSE),
+            knit_root_dir = getwd(),
+            params = list(
+                star_long = '{input.star_long}',
+                star_wide = '{input.star_wide}',
+                junctions = '{input.junctions}',
+                candidates = '{input.candidates}',
+                pooled = '{input.pooled}',
+                strandedness_dir = '{params.strandedness_dir}',
+                declared_strandedness = '{params.declared_strandedness}',
+                literature_signal = '{input.literature}',
+                literature_table = '{input.literature_table}',
+                samples = '{input.samples}',
+                conditions = '{input.conditions}'
+            ))"
+        """
+
+
+rule qc_all:
+    input:
+        op.join(RESULTS, "reports", "alignment_qc.html"),
+        op.join(RESULTS, "reports", "multiqc.html"),

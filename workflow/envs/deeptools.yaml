@@ -1,0 +1,7 @@
+name: deeptools
+channels:
+  - conda-forge
+  - bioconda
+dependencies:
+  - deeptools=3.5.6
+  - samtools=1.21

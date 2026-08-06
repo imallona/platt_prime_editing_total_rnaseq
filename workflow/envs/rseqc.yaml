@@ -1,0 +1,8 @@
+name: rseqc
+channels:
+  - conda-forge
+  - bioconda
+dependencies:
+  - rseqc=5.0.5
+  - ucsc-gtftogenepred=482
+  - ucsc-genepredtobed=482

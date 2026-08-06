@@ -1,0 +1,13 @@
+reference_id: mouse_GRCm39_gencode
+species: mouse
+assembly: GRCm39
+gencode_release: M35
+
+genome_fasta_url: https://ftp.ebi.ac.uk/pub/databases/gencode/Gencode_mouse/release_M35/GRCm39.primary_assembly.genome.fa.gz
+annotation_gtf_url: https://ftp.ebi.ac.uk/pub/databases/gencode/Gencode_mouse/release_M35/gencode.vM35.primary_assembly.annotation.gtf.gz
+
+star_sjdb_overhang: 100
+
+notes: |
+  Mouse counterpart of human_GRCh38_gencode, same primary assembly reasoning.
+  Select it with reference_id in config/config.yaml.

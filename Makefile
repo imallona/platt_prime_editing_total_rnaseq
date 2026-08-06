@@ -8,6 +8,7 @@ CONDA_BASE ?= $$HOME/miniconda3
 CONDA_ENV ?= snakemake
 ACTIVATE := source $(CONDA_BASE)/bin/activate && conda activate $(CONDA_ENV)
 SMK := snakemake --software-deployment-method conda -s workflow/Snakefile
+EULER_CFG := --configfile config/config.yaml --configfile config/config.euler.yaml
 
 # Every target runs the first analysis pass only: the four variants the lab
 # picked plus all controls, 24 of the 54 libraries. FULL=1 runs all 54.
@@ -20,8 +21,8 @@ POOL_1507 := /BSSE_PLATT/POOL-1507
 POOL_1532 := /BSSE_PLATT/POOL-1532
 
 .PHONY: help samples openbis-env openbis-login openbis-check datasets download \
-        reference align coverage multiqc qc report prototype all dry euler \
-        euler-dry euler-envs dag test clean
+        reference align coverage multiqc qc report prototype publish all dry euler \
+        euler-dry euler-envs euler-probe dag test clean
 
 help:
 	@echo "targets"
@@ -36,11 +37,13 @@ help:
 	@echo "  make multiqc        FastQC and MultiQC over the current library subset"
 	@echo "  make qc             alignment and junction QC report"
 	@echo "  make prototype      first pass end to end: 24 libraries, both QC reports"
+	@echo "  make publish        copy results from scratch to project storage (Euler)"
 	@echo "  make all            everything above"
 	@echo "  make dry            dry run of all"
 	@echo "  make euler          submit through the Euler slurm profile"
 	@echo "  make euler-dry      dry run against the Euler profile"
 	@echo "  make euler-envs     build the conda environments on a login node, before submitting"
+	@echo "  make euler-probe    submit one trivial job and report its partition, cores, memory"
 	@echo "  make dag            job counts for all"
 	@echo "  make test           pytest suite"
 	@echo "  make clean          remove results and logs, keep resources"
@@ -116,16 +119,41 @@ dry:
 	$(ACTIVATE) && $(SMK) -n --cores $(CORES) $(EXTRA)
 
 euler:
-	$(ACTIVATE) && $(SMK) --profile profiles/euler --jobs $(JOBS) $(EXTRA)
+	$(ACTIVATE) && $(SMK) --profile profiles/euler $(EULER_CFG) --jobs $(JOBS) $(EXTRA)
 
 euler-dry:
-	$(ACTIVATE) && $(SMK) --profile profiles/euler --jobs $(JOBS) $(EXTRA) -n
+	$(ACTIVATE) && $(SMK) --profile profiles/euler $(EULER_CFG) --jobs $(JOBS) $(EXTRA) -n
 
 # Compute nodes reach the internet only through a shared, rate limited proxy, so
 # the environments are built once here rather than by the jobs themselves.
 euler-envs:
 	$(ACTIVATE) && module load eth_proxy && \
-	    $(SMK) --profile profiles/euler --conda-create-envs-only $(EXTRA)
+	    $(SMK) --profile profiles/euler $(EULER_CFG) --conda-create-envs-only $(EXTRA)
+
+# Copy the outputs worth keeping from personal scratch, which is purged after 15
+# days, to project storage, which is backed up. The fastq are already on project
+# storage; the BAMs are left behind because they are reproducible.
+publish:
+	$(ACTIVATE) && python -c "import yaml;print(yaml.safe_load(open('config/config.euler.yaml'))['publish_dir'])" \
+	  | { read DEST; \
+	      RES=$$(python -c "import yaml;print(yaml.safe_load(open('config/config.euler.yaml'))['paths']['results'])"); \
+	      LOGS=$$(python -c "import yaml;print(yaml.safe_load(open('config/config.euler.yaml'))['paths']['logs'])"); \
+	      mkdir -p $$DEST; \
+	      rsync -a --info=progress2 $$RES/coverage/ $$DEST/coverage/; \
+	      rsync -a --info=progress2 $$RES/reports/ $$DEST/reports/; \
+	      rsync -a --info=progress2 $$RES/qc/ $$DEST/qc/; \
+	      rsync -a $$RES/hub/ $$DEST/hub/; \
+	      rsync -a $$RES/align/pooled_junctions.summary.tsv $$DEST/; \
+	      rsync -a $$RES/fastq/ $$DEST/merged_from/ 2>/dev/null || true; \
+	      rsync -a $$LOGS/ $$DEST/logs/; \
+	      echo "published to $$DEST"; }
+
+# One trivial job through the Euler profile, to see which partition the SLURM
+# plugin actually submits to and whether cores, memory and $TMPDIR arrive.
+euler-probe:
+	$(ACTIVATE) && $(SMK) --profile profiles/euler $(EULER_CFG) --jobs 1 \
+	    $(shell python -c "import yaml;print(yaml.safe_load(open('config/config.euler.yaml'))['paths']['results'])")/probe/slurm_probe.txt
+	@cat $$(python -c "import yaml;print(yaml.safe_load(open('config/config.euler.yaml'))['paths']['results'])")/probe/slurm_probe.txt
 
 dag:
 	$(ACTIVATE) && $(SMK) -n --quiet rules $(EXTRA)

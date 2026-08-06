@@ -74,9 +74,13 @@ rule pool_fastq:
     input:
         manifests=pool_manifests,
     output:
-        r1=op.join(RESOURCES, "fastq", "{sample}", "{pool}_R1.fastq.gz"),
-        r2=op.join(RESOURCES, "fastq", "{sample}", "{pool}_R2.fastq.gz"),
-        table=op.join(RESOURCES, "fastq", "{sample}", "{pool}.merged_from.tsv"),
+        # Deleted once the alignments have read them. What is archived is the
+        # facility's per dataset delivery under resources/openbis; keeping this
+        # concatenation as well would store every read twice.
+        r1=temp(op.join(SCRATCH, "fastq", "{sample}", "{pool}_R1.fastq.gz")),
+        r2=temp(op.join(SCRATCH, "fastq", "{sample}", "{pool}_R2.fastq.gz")),
+        # Kept: it records which files went into the concatenation.
+        table=op.join(RESULTS, "fastq", "{sample}", "{pool}.merged_from.tsv"),
     threads: 1
     conda:
         "../envs/openbis.yaml"

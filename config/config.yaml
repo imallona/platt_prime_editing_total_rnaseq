@@ -2,6 +2,11 @@ paths:
   resources: resources
   results: results
   logs: logs
+  # Files that cross a job boundary but are not worth keeping: the concatenated
+  # per pool fastq and the per pool BAMs. They cannot live in $TMPDIR because
+  # that is deleted when the producing job ends, so they need a shared
+  # filesystem, just not a backed up one.
+  scratch: scratch
 
 # Written into the UCSC track hub, which requires a contact address.
 contact_email: izaskun.mallona@example.org

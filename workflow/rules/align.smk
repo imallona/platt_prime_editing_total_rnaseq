@@ -114,8 +114,10 @@ rule star_pass2:
         unpack(star_input_fastq),
         index=STAR_INDEX_PASS2,
     output:
-        bam=op.join(RESULTS, "align", "pass2", "{sample}", "{pool}",
-                    "Aligned.sortedByCoord.out.bam"),
+        # Only merge_bam reads this, so it goes once the merge is done. Keeping
+        # both would double the BAM footprint for no downstream use.
+        bam=temp(op.join(SCRATCH, "align", "pass2", "{sample}", "{pool}",
+                         "Aligned.sortedByCoord.out.bam")),
         sj=op.join(RESULTS, "align", "pass2", "{sample}", "{pool}", "SJ.out.tab"),
         log_final=op.join(RESULTS, "align", "pass2", "{sample}", "{pool}",
                           "Log.final.out"),

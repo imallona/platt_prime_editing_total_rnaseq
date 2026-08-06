@@ -9,6 +9,7 @@ configfile: "config/config.yaml"
 RESOURCES = config["paths"]["resources"]
 RESULTS = config["paths"]["results"]
 LOGS = config["paths"]["logs"]
+SCRATCH = config["paths"]["scratch"]
 
 with open(op.join("config", "references", config["reference_id"] + ".yaml")) as handle:
     REFERENCE = yaml.safe_load(handle)
@@ -26,6 +27,7 @@ include: "rules/download.smk"
 include: "rules/align.smk"
 include: "rules/coverage.smk"
 include: "rules/qc.smk"
+include: "rules/probe.smk"
 
 
 rule all:

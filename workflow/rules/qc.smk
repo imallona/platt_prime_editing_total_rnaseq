@@ -100,8 +100,8 @@ rule fastqc:
     instead of averaged away.
     """
     input:
-        r1=op.join(RESOURCES, "fastq", "{sample}", "{pool}_R1.fastq.gz"),
-        r2=op.join(RESOURCES, "fastq", "{sample}", "{pool}_R2.fastq.gz"),
+        r1=op.join(SCRATCH, "fastq", "{sample}", "{pool}_R1.fastq.gz"),
+        r2=op.join(SCRATCH, "fastq", "{sample}", "{pool}_R2.fastq.gz"),
     output:
         r1_zip=op.join(RESULTS, "qc", "fastqc", "{sample}", "{pool}_R1_fastqc.zip"),
         r2_zip=op.join(RESULTS, "qc", "fastqc", "{sample}", "{pool}_R2_fastqc.zip"),

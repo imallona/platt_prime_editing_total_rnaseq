@@ -73,7 +73,7 @@ def expand_sample_pools(pattern, **kwargs):
 
 def sample_pool_bams(wildcards):
     return [
-        op.join(RESULTS, "align", "pass2", wildcards.sample, pool,
+        op.join(SCRATCH, "align", "pass2", wildcards.sample, pool,
                 "Aligned.sortedByCoord.out.bam")
         for sample, pool in SAMPLE_POOLS
         if sample == wildcards.sample
@@ -121,9 +121,9 @@ def pool_manifests(wildcards):
 
 def star_input_fastq(wildcards):
     return {
-        "r1": op.join(RESOURCES, "fastq", wildcards.sample,
+        "r1": op.join(SCRATCH, "fastq", wildcards.sample,
                       f"{wildcards.pool}_R1.fastq.gz"),
-        "r2": op.join(RESOURCES, "fastq", wildcards.sample,
+        "r2": op.join(SCRATCH, "fastq", wildcards.sample,
                       f"{wildcards.pool}_R2.fastq.gz"),
     }
 

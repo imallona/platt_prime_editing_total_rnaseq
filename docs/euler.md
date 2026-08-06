@@ -1,0 +1,222 @@
+# Euler runbook
+
+Account `es_platt` (208 cores, 1584 GiB RAM, 2 GPUs). Login `ssh euler`.
+
+## Storage, as measured on 2026-08-06
+
+| Path | Quota | Used | Backed up | Purged |
+|---|---|---|---|---|
+| `$HOME` = `/cluster/home/imallona` | 50 GB, 500k files | 14 MB, 19 files | nightly, 90 d | no |
+| `/cluster/project/platt` | 50 TB soft, 55 TB hard, 50M files | **40 TB (`df`), 43.7 TB (`lquota`), 6.1M files** | weekly, 90 d | no |
+| `$SCRATCH` = `/cluster/scratch/imallona` | 2.7 TB, 1.5M files | empty | no | **older than 15 days** |
+| `$TMPDIR` | 800 GB per node | n/a | no | at job end |
+
+The two tools disagree slightly: `df -Th` reports 40 TB used and 11 TB free, `lquota` reports 43.69 TB against the 50 TB soft quota. They count differently, so take the headroom as somewhere between 6 and 11 TB. The share sits at about 80 percent either way, so this analysis should not be careless with it.
+
+Check before starting a run, since the share is shared:
+
+```
+lquota /cluster/project/platt
+df -Th | grep platt
+```
+
+There is no `/cluster/work/platt`. The group share is `/cluster/project/platt`.
+
+### Naming
+
+Euler's own terms, which the wiki uses:
+
+| Path | Euler calls it | Technology | Notes |
+|---|---|---|---|
+| `/cluster/scratch/imallona` | personal scratch, `$SCRATCH` | Lustre | fast for large sequential files, poor at many small ones |
+| `/cluster/project/platt` | project storage | NetApp | group share, backed up, copes with small files |
+| `$TMPDIR` | local scratch | node disk | inside one job only |
+
+"Server" is not an Euler term; it usually means a lab NAS. Here the backed up tier is project storage.
+
+### What goes where
+
+Work happens on scratch, and only what is worth keeping is copied to project storage afterwards.
+
+```
+resources: /cluster/project/platt/imallona/sf3b1/resources   fastq and reference
+results:   /cluster/scratch/imallona/sf3b1/results           BAMs, bigwigs, reports
+logs:      /cluster/scratch/imallona/sf3b1/logs
+scratch:   /cluster/scratch/imallona/sf3b1/tmp               deleted within the run
+publish:   /cluster/project/platt/imallona/sf3b1/published   after `make publish`
+```
+
+The fastq sit on project storage rather than scratch for one reason: personal scratch is 2.7 TB, and working entirely there costs about 1.6 TB for the 24 priority libraries but 3.5 TB for all 54. The fastq are most of that bulk. Keeping them on project storage puts scratch at about 1.0 TB and 2.2 TB, both of which fit, and it also archives them the moment they land instead of relying on a later copy.
+
+Reading them from project storage during alignment costs nothing worth measuring, because the reads are large and sequential and NetApp handles that fine.
+
+### Space needed
+
+Measured fastq sizes from openBIS, not estimates: 604 GB for the 24 priority libraries, about 1370 GB for all 54.
+
+| | 24 libraries | all 54 |
+|---|---|---|
+| project: fastq as delivered | 604 | 1370 |
+| project: reference and two STAR indices | 70 | 70 |
+| scratch: concatenated fastq, transient | 604 | 1370 |
+| scratch: per pool BAMs, transient | 248 | 562 |
+| scratch: merged BAMs | 248 | 562 |
+| scratch: bigwigs | 72 | 164 |
+| **project total** | **674 GB** | **1440 GB** |
+| **scratch peak** | **~1.0 TB** | **~2.2 TB** |
+
+Scratch has 2.7 TB, so both fit, the full set with less room. Project storage has 6 to 11 TB free.
+
+### Temporary files, and why they are not in $TMPDIR
+
+`$TMPDIR` is deleted when the job that owns it exits, so it can only hold files produced and consumed inside one job. Two things here cross a job boundary: the concatenated per pool fastq, written by `pool_fastq` and read by both STAR passes, and the per pool BAM, written by `star_pass2` and read by `merge_bam`. Those need a shared filesystem, which is what `paths.scratch` is for. Snakemake marks them `temp()` and deletes them as soon as their last reader finishes.
+
+What does use `$TMPDIR` is each tool's own scratch: STAR's `--outTmpDir` and FastQC's `--dir`. Those never leave the job.
+
+### Publishing
+
+Scratch deletes files older than 15 days, so the outputs worth keeping are copied to project storage when a run finishes:
+
+```
+make publish
+```
+
+That copies coverage, reports, QC tables, the track hub, the pooled junction summary and the logs into `/cluster/project/platt/imallona/sf3b1/published`. The BAMs are deliberately left behind: they are reproducible from the archived fastq and would add 248 GB or 562 GB to a share that is already 80 percent full.
+
+## Modules
+
+No stack is needed, and loading one is more likely to break conda than help it.
+
+Euler's module system is a hierarchy: `module load stack/2024-06` sets a compiler, and only then do scientific packages appear. That gives centrally built software on a consistent toolchain. A miniforge installation brings its own python and libraries and wants none of it. A `python` or `gcc` from a module sits ahead of conda's in `PATH` and `LD_LIBRARY_PATH`, which produces import errors that look like conda bugs.
+
+The rule: activate conda, load nothing else, with one exception.
+
+`module load eth_proxy` is needed wherever something reaches the internet, which is the openBIS download, the GENCODE fetch, and creating conda environments. It is standalone and needs no stack. Nothing else in the workflow touches the network.
+
+The lab cluster-tips page suggests `source /cluster/apps/local/env2lmod.sh`. That switched between the old and new software stacks and predates the move to Ubuntu and the `stack/*` hierarchy. It is not needed.
+
+## The SLURM executor plugin
+
+The workflow submits through `snakemake-executor-plugin-slurm`, selected by `executor: slurm` in `profiles/euler/config.yaml` and pinned in `workflow/envs/snakemake-euler.yaml`:
+
+```
+snakemake=9.25.1
+snakemake-executor-plugin-slurm=2.7.1
+snakemake-executor-plugin-slurm-jobstep=0.6.1
+```
+
+The plugin turns each rule's `threads`, `mem_mb_per_cpu` and `runtime` into `--cpus-per-task`, `--mem-per-cpu` and `--time`. Three Euler specifics:
+
+Euler documents `--mem-per-cpu` and not `--mem`, and Slurm treats them as mutually exclusive. The rules set `mem_mb_per_cpu` only. It is per core, so 4000 with `threads: 12` asks for 48 GB.
+
+`--tmp` requests node local scratch in MB per node, and the plugin has no resource that maps to it, so it goes through `slurm_extra` per rule in the profile: 80 GB for the second STAR pass, 60 GB for the first, 50 GB for the index builds, 20 GB for bigwigs. Slurm reserves none by default, so a job writing large temporaries without asking dies partway.
+
+The jobstep pin is load bearing. The bioconda recipe for the plugin requests jobstep `>=0.4.0,<0.5.0` while the plugin's own code requires `>=0.6.0`. The ranges do not overlap, and conda resolves the broken pair without complaint.
+
+### Default partition, unresolved
+
+`sinfo -o %P` reports **`ultramem.bulk*`**, so that is the cluster default. This matters because the plugin falls back to the starred partition when no `slurm_partition` resource is set, and `ultramem` nodes are scarce and bought by specific shareholders while `.bulk` is the lowest priority queue.
+
+Euler's own documentation says not to choose a partition, because Slurm inspects a job's requirements and routes it. Those two statements conflict, and which wins has not been tested here.
+
+Before submitting a real run, submit one trivial job through the profile and check where it landed:
+
+```
+squeue -u $USER -o "%.18i %.30j %.20P %.8T"
+```
+
+If it shows `ultramem.bulk`, the profile needs an explicit `slurm_partition` in `default-resources`, or `--slurm-no-account` style handling, rather than being left unset.
+
+## Node local scratch
+
+`$TMPDIR` is a directory on the compute node's own disk, created by Slurm and deleted when the job ends.
+
+The rules use it narrowly: STAR writes its own temporary directory there with `--outTmpDir`, and FastQC uses it with `--dir`. Inputs and outputs are read and written straight to project storage.
+
+Copying inputs to `$TMPDIR`, working locally and copying results back is worth doing when a job does small or random I/O. This pipeline reads and writes large files sequentially, so the copy would cost a full extra read and write of every BAM for no gain. Every `/cluster` path is visible from every compute node, so nothing needs staging to be reachable.
+
+## Setup, once
+
+Install conda on project storage rather than in `$HOME`, whose 500k inode budget would go mostly to conda environments:
+
+```
+ssh euler
+mkdir -p /cluster/project/platt/$USER && cd /cluster/project/platt/$USER
+curl -L -O https://github.com/conda-forge/miniforge/releases/latest/download/Miniforge3-Linux-x86_64.sh
+bash Miniforge3-Linux-x86_64.sh -b -p /cluster/project/platt/$USER/miniforge3
+```
+
+Clone and create the Snakemake environment:
+
+```
+cd /cluster/project/platt/$USER
+git clone <this repo> platt_prime_editing_total_rnaseq
+cd platt_prime_editing_total_rnaseq
+source /cluster/project/platt/$USER/miniforge3/bin/activate
+mamba env create -p /cluster/project/platt/$USER/envs/snakemake \
+  -f workflow/envs/snakemake-euler.yaml
+```
+
+Build the per rule environments once on the login node, because compute nodes reach the internet only through a shared, rate limited proxy:
+
+```
+module load eth_proxy
+conda activate /cluster/project/platt/$USER/envs/snakemake
+make euler-envs
+```
+
+## Running
+
+Snakemake runs on the login node and submits jobs, so it has to stay alive for the whole run. That means tmux. Note the login node, because reattaching needs that exact host and not the round robin alias.
+
+```
+ssh euler
+hostname                 # for example eu-login-39, write it down
+tmux new -s sf3b1
+module load eth_proxy
+source /cluster/project/platt/$USER/miniforge3/bin/activate
+conda activate /cluster/project/platt/$USER/envs/snakemake
+cd /cluster/project/platt/$USER/platt_prime_editing_total_rnaseq
+make euler-dry           # check the plan
+make euler               # submit
+```
+
+Detach with `ctrl-b d`. Reattach with:
+
+```
+ssh imallona@eu-login-39.euler.ethz.ch
+tmux a -t sf3b1
+```
+
+`make euler` runs the 24 priority libraries. `make euler FULL=1` runs all 54.
+
+## Copying results to the laptop
+
+The ssh config multiplexes connections, so this reuses the open one and asks for nothing:
+
+```
+rsync -a --info=progress2 \
+  euler:/cluster/project/platt/imallona/sf3b1/results/ ./results-euler/
+```
+
+## SSH
+
+`~/.ssh/config` carries:
+
+```
+Host euler euler.ethz.ch
+  HostName euler.ethz.ch
+  User imallona
+  IdentityFile ~/.ssh/id_rsa
+  AddKeysToAgent yes
+  ControlMaster auto
+  ControlPath ~/.ssh/sockets/%C
+  ControlPersist 12h
+  ServerAliveInterval 60
+  ServerAliveCountMax 30
+  TCPKeepAlive yes
+```
+
+The three `Control*` lines are what stop repeated authentication: the first connection authenticates and every later `ssh`, `scp` or `rsync` rides the same socket for 12 hours. `ssh -O check euler` reports whether a master is alive, `ssh -O exit euler` drops it.
+
+Euler is reachable only from inside the ETH network, so off site needs VPN first.

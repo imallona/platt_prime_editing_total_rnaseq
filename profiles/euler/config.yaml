@@ -1,8 +1,5 @@
 # Snakemake profile for the ETH Euler cluster.
 #
-# Two values must be edited before this works, both marked EDIT below: the
-# shareholder account, and the conda prefix on project storage. Neither has a
-# safe default and neither can be guessed from outside the cluster.
 #
 # See docs/adr/0001-euler-software-deployment.md for why conda environments live
 # on /cluster/project and why --tmp is passed through slurm_extra.
@@ -11,11 +8,11 @@ executor: slurm
 software-deployment-method:
   - conda
 
-# EDIT. Conda writes tens of thousands of small files per environment. Euler's
+# Conda writes tens of thousands of small files per environment. Euler's
 # storage guidance rules out /cluster/work (Lustre, bad at small files), warns
 # that $SCRATCH is purged after 15 days, and caps $HOME at 500k inodes. Project
 # storage is the only location with neither problem.
-conda-prefix: /cluster/project/CHANGE_ME/conda-envs
+conda-prefix: /cluster/project/platt/imallona/conda-envs
 conda-frontend: mamba
 
 # Compute nodes reach the internet only through the ETH proxy, which is rate
@@ -24,10 +21,9 @@ conda-frontend: mamba
 #   snakemake --profile profiles/euler --conda-create-envs-only
 # after loading eth_proxy.
 default-resources:
-  # EDIT. Run my_share_info on a login node to get this. Leaving it unset makes
-  # the plugin guess from the account of your most recent job, which is wrong as
-  # soon as you belong to more than one group.
-  slurm_account: CHANGE_ME
+  # From my_share_info. Left unset, the plugin guesses from the account of the
+  # most recent job, which is wrong as soon as you belong to more than one group.
+  slurm_account: es_platt
   # Euler documents --mem-per-cpu and not --mem. This is per core, so 4000 with
   # threads: 12 requests 48 GB in total.
   mem_mb_per_cpu: 4000

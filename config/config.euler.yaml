@@ -1,25 +1,20 @@
 # Path overrides for Euler, layered over config/config.yaml with --configfile.
 #
+# $USER is expanded by the workflow, so nothing here is specific to one account.
+#
 # The split follows the 2.7 TB limit on personal scratch. Working entirely there
-# costs about 1.6 TB for the 24 priority libraries but 3.5 TB for all 54, which
-# does not fit. The fastq are most of that bulk, so they stay on project storage
-# and everything derived from them is computed on scratch.
-#
-# resources  project storage, backed up weekly, never purged. Downloaded fastq
-#            and the reference. Written once, then read.
-# results    personal scratch. BAMs, bigwigs and reports, all reproducible.
-#            Copy the keepers to project storage with `make publish`.
-# scratch    personal scratch. Files that cross a job boundary and are deleted
-#            within the run: concatenated fastq and per pool BAMs.
-#
-# Paths are literal because Snakemake does not expand $SCRATCH or $HOME here.
-# Change the user component if someone else runs this.
+# costs about 1.6 TB for the 24 priority libraries and 3.5 TB for all 54, which
+# does not fit, and the fastq are most of that bulk. So the fastq stay on
+# project storage, which is backed up and never purged, and everything derived
+# from them is computed on scratch.
 
 paths:
-  resources: /cluster/project/platt/imallona/sf3b1/resources
-  results: /cluster/scratch/imallona/sf3b1/results
-  logs: /cluster/scratch/imallona/sf3b1/logs
-  scratch: /cluster/scratch/imallona/sf3b1/tmp
+  resources: /cluster/project/platt/$USER/sf3b1/resources
+  results: /cluster/scratch/$USER/sf3b1/results
+  logs: /cluster/scratch/$USER/sf3b1/logs
+  # Crosses a job boundary but is deleted within the run: concatenated fastq
+  # and per pool BAMs.
+  scratch: /cluster/scratch/$USER/sf3b1/tmp
 
 # Where `make publish` copies the outputs worth keeping.
-publish_dir: /cluster/project/platt/imallona/sf3b1/published
+publish_dir: /cluster/project/platt/$USER/sf3b1/published

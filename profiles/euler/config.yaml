@@ -12,7 +12,8 @@ software-deployment-method:
 # storage guidance rules out /cluster/work (Lustre, bad at small files), warns
 # that $SCRATCH is purged after 15 days, and caps $HOME at 500k inodes. Project
 # storage is the only location with neither problem.
-conda-prefix: /cluster/project/platt/imallona/conda-envs
+# conda-prefix is passed on the command line by the Makefile, because a profile
+# does not expand $USER and a username does not belong in a shared file.
 conda-frontend: mamba
 
 # Compute nodes reach the internet only through the ETH proxy, which is rate

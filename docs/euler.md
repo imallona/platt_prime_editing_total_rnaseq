@@ -39,6 +39,7 @@ Euler's own terms, which the wiki uses:
 Work happens on scratch, and only what is worth keeping is copied to project storage afterwards.
 
 ```
+src:       /cluster/project/platt/imallona/src/...           the git clone
 resources: /cluster/project/platt/imallona/sf3b1/resources   fastq and reference
 results:   /cluster/scratch/imallona/sf3b1/results           BAMs, bigwigs, reports
 logs:      /cluster/scratch/imallona/sf3b1/logs
@@ -146,16 +147,23 @@ curl -L -O https://github.com/conda-forge/miniforge/releases/latest/download/Min
 bash Miniforge3-Linux-x86_64.sh -b -p /cluster/project/platt/$USER/miniforge3
 ```
 
-Clone and create the Snakemake environment:
+Clone the repository into the group share, under your own subdirectory:
 
 ```
-cd /cluster/project/platt/$USER
+mkdir -p /cluster/project/platt/$USER/src
+cd /cluster/project/platt/$USER/src
 git clone <this repo> platt_prime_editing_total_rnaseq
 cd platt_prime_editing_total_rnaseq
 source /cluster/project/platt/$USER/miniforge3/bin/activate
 mamba env create -p /cluster/project/platt/$USER/envs/snakemake \
   -f workflow/envs/snakemake-euler.yaml
 ```
+
+The clone goes on the group share rather than in `$HOME` for a practical reason more than a philosophical one. Snakemake writes `.snakemake/` inside the working directory, holding one metadata file per output plus a Slurm log per job, which is thousands of small files and grows with every rerun. `$HOME` allows 500,000 files in total and it is the tightest quota on the cluster, whereas the group share has used 6.1M of 50M. Conda environments are already kept out of `.snakemake/` by `conda-prefix`, so they are not the issue; the metadata is.
+
+The other two reasons: it sits next to the data it produced, so `/cluster/project/platt/$USER/` holds the code, the fastq and the published results as one tree, and colleagues can read and rerun it, which a home directory does not allow.
+
+`$HOME` is backed up nightly against the share's weekly, but that argues for nothing here: the code's real backup is the GitHub remote, and the commit is what makes a run reproducible.
 
 Build the per rule environments once on the login node, because compute nodes reach the internet only through a shared, rate limited proxy:
 
@@ -164,6 +172,34 @@ module load eth_proxy
 conda activate /cluster/project/platt/$USER/envs/snakemake
 make euler-envs
 ```
+
+## Shell setup
+
+Personal shell configuration is not kept in this repository. Three things are worth knowing when writing your own `~/.bashrc` on Euler, because each one is a real failure rather than a preference.
+
+Guard everything behind an interactive check, before anything can print:
+
+```
+case $- in
+    *i*) ;;
+      *) return ;;
+esac
+```
+
+`.bashrc` is sourced by the non-interactive shell that scp, rsync and sftp open, and those protocols need a silent channel. Anything printed above that guard breaks file transfer with an error that never mentions `.bashrc`.
+
+Exclude ETH hosts from the proxy:
+
+```
+export no_proxy="localhost,127.0.0.1,.ethz.ch"
+export NO_PROXY="$no_proxy"
+```
+
+`eth_proxy` routes outbound traffic through a shared, rate limited proxy, and openBIS is an ETH host reachable directly. Without this the whole download would go through the proxy the documentation asks people not to hammer.
+
+Do not run `conda init` and do not load modules. `conda init` activates the base environment in every shell including the ones batch jobs run in, putting conda's python ahead of everything on `PATH`. Modules loaded in `.bashrc` are inherited by jobs in ways that are hard to reconstruct afterwards. Activate on demand instead.
+
+One Euler quirk if you set `LS_COLORS`: `dircolors -b` can return nothing, in which case assigning the variable leaves `ls` colouring only the extensions you listed and not directories. Fall back to an explicit `di=01;34:ln=01;36:ex=01;32` when `dircolors` comes back empty.
 
 ## Running
 
@@ -176,7 +212,7 @@ tmux new -s sf3b1
 module load eth_proxy
 source /cluster/project/platt/$USER/miniforge3/bin/activate
 conda activate /cluster/project/platt/$USER/envs/snakemake
-cd /cluster/project/platt/$USER/platt_prime_editing_total_rnaseq
+cd /cluster/project/platt/$USER/src/platt_prime_editing_total_rnaseq
 make euler-dry           # check the plan
 make euler               # submit
 ```

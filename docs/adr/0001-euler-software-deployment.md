@@ -32,7 +32,9 @@ snakemake --profile profiles/euler --conda-create-envs-only
 
 Building them from the compute jobs instead would have up to 100 jobs fetching packages through the shared proxy at the same time, which the documentation asks users not to do.
 
-Snakemake and the SLURM plugin are pinned to exact versions in `workflow/envs/snakemake-euler.yaml`: Snakemake 9.25.1, plugin 2.7.1, jobstep 0.6.1. The jobstep pin is not redundant; it is what stops the stale bioconda recipe from selecting 0.4.x. Snakemake 9 rather than 8 because the 8 to 9 migration has a single breaking change, in how custom loggers are supplied, which this workflow does not use, and because the plugin's tested line is the 9.x one.
+Snakemake 9.25.1 and plugin 2.7.1 come from conda; jobstep 0.6.1 comes from pip. That split is forced. The bioconda recipe for the plugin declares `jobstep >=0.4.0,<0.5.0` while the plugin's own metadata requires `>=0.6.0,<1`, so asking conda for both is unsatisfiable and letting conda choose installs 0.4.0. Verified locally: 0.4.0 registers only `--slurm-jobstep-pass-command-as-script`, while the plugin also sends `--slurm-jobstep-array-execs`, so an array job would fail on the compute node with an unrecognised argument. Installing jobstep with pip after conda gives 0.6.1 and both options appear.
+
+Snakemake 9 rather than 8 because the 8 to 9 migration has a single breaking change, in how custom loggers are supplied, which this workflow does not use, and because the plugin's tested line is the 9.x one.
 
 Two Euler settings that differ from the plugin's generic example profile:
 

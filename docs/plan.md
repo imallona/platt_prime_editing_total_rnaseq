@@ -8,9 +8,9 @@ HAP1 clones carrying prime edits in SF3B1, harvested at day 6, 18 conditions in 
 
 The 18 conditions are 13 missense variants, 1 nonsense (G241ter), 2 synonymous controls (I641I, P363P) and 2 intergenic controls (chr10, chr6a). `config/conditions.tsv` and `config/samples.tsv` are generated from `config/metadata_total_rnaseq.csv` by `workflow/scripts/build_sample_tables.py`; edit the csv, not the tsv files.
 
-The annotation in that csv, meaning the variant assignments, editing efficiencies and fitness calls, comes from the lab Dropbox folder `Platt lab data/Melanie/PLATT LAB - Melanie (SHARED WITH RANDY)/03 PROJECTS/SF3B1/02 DATA/07 bulkRNAseq and total RNAseq/05 TotalRNAseq`, shared at https://www.dropbox.com/scl/fo/24nk68so9ioeuu7t0efxs/ABcDfStiTjy_mpD0_dFMKxo?rlkey=szthx9rzl3e1jo4xy1a7hw6iv&st=74uf1ul1&dl=0
+The annotation in that csv, meaning the variant assignments, editing efficiencies and fitness calls, comes from the lab Dropbox, under `Platt lab data/Melanie/.../03 PROJECTS/SF3B1/02 DATA/07 bulkRNAseq and total RNAseq/05 TotalRNAseq`. Ask the lab for access rather than looking for a link here: Dropbox share URLs embed an `rlkey` token that grants read access to anyone holding them, so they do not belong in a repository.
 
-That folder is the upstream source; the copy under `config/` is a snapshot, and if the Dropbox annotation changes the snapshot has to be replaced and the tables regenerated. Nothing in the workflow reads Dropbox directly, so a silent upstream edit will not propagate on its own. The share link carries an `rlkey` token, which means anyone holding the URL can read the folder; treat it as a credential.
+That folder is the upstream source and the copy under `config/` is a snapshot. If the annotation changes, the snapshot has to be replaced and the tables regenerated. Nothing in the workflow reads Dropbox, so an upstream edit will not propagate on its own.
 
 Editing efficiency ranges from 3 percent (K666R replicate r2) to 62 percent (G915R r1). This is a bulk measurement of a mixed population, not a clonal genotype, so every effect size is diluted by the unedited fraction and the dilution differs between conditions. Effect sizes are not comparable across conditions until they are scaled by editing efficiency, and a condition edited at 3 percent is close to a negative control whatever its biology.
 

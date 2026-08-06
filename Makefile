@@ -8,7 +8,12 @@ CONDA_BASE ?= $$HOME/miniconda3
 CONDA_ENV ?= snakemake
 ACTIVATE := source $(CONDA_BASE)/bin/activate && conda activate $(CONDA_ENV)
 SMK := snakemake --software-deployment-method conda -s workflow/Snakefile
-EULER_CFG := --configfile config/config.yaml --configfile config/config.euler.yaml
+# Group share and conda prefix, derived from the account running make so no
+# username is stored in the repository. Override on the command line if needed.
+EULER_GROUP ?= platt
+EULER_PREFIX ?= /cluster/project/$(EULER_GROUP)/$(USER)
+EULER_CFG := --configfile config/config.yaml --configfile config/config.euler.yaml \
+             --conda-prefix $(EULER_PREFIX)/conda-envs
 
 # Every target runs the first analysis pass only: the four variants the lab
 # picked plus all controls, 24 of the 54 libraries. FULL=1 runs all 54.
@@ -152,8 +157,8 @@ publish:
 # plugin actually submits to and whether cores, memory and $TMPDIR arrive.
 euler-probe:
 	$(ACTIVATE) && $(SMK) --profile profiles/euler $(EULER_CFG) --jobs 1 \
-	    $(shell python -c "import yaml;print(yaml.safe_load(open('config/config.euler.yaml'))['paths']['results'])")/probe/slurm_probe.txt
-	@cat $$(python -c "import yaml;print(yaml.safe_load(open('config/config.euler.yaml'))['paths']['results'])")/probe/slurm_probe.txt
+	    /cluster/scratch/$(USER)/sf3b1/results/probe/slurm_probe.txt
+	@cat /cluster/scratch/$(USER)/sf3b1/results/probe/slurm_probe.txt
 
 dag:
 	$(ACTIVATE) && $(SMK) -n --quiet rules $(EXTRA)

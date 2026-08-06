@@ -1,19 +1,18 @@
-# Environment for running Snakemake itself on Euler. This is not deployed by a
-# rule; create it once by hand and activate it before submitting.
+# Environment for running Snakemake itself. Not deployed by a rule; create it
+# once by hand and activate it before submitting.
 #
-#   mamba env create -p /cluster/project/<group>/envs/snakemake \
+#   mamba env create -p /cluster/project/<group>/$USER/envs/snakemake \
 #       -f workflow/envs/snakemake-euler.yaml
 #
-# Versions are pinned exactly rather than by range. The SLURM executor plugin is
-# only ever CI tested against one Snakemake series: releases up to 1.1.0 against
-# Snakemake 8, 1.2.0 onward against Snakemake 9. Nothing in either package's
-# metadata expresses that boundary, so a range would resolve to an untested
-# combination without complaint.
-#
-# snakemake-executor-plugin-slurm-jobstep is pinned explicitly because the
-# bioconda recipe for the plugin requests jobstep >=0.4.0,<0.5.0 while the
-# plugin's own pyproject requires >=0.6.0. The ranges do not overlap, so the
-# solver will silently install a jobstep the plugin cannot use.
+# jobstep comes from pip, not conda, and that is not a preference. The bioconda
+# recipe for snakemake-executor-plugin-slurm 2.7.1 declares
+# `jobstep >=0.4.0,<0.5.0` while the plugin's own metadata requires `>=0.6.0,<1`.
+# Asking conda for both is unsatisfiable, and letting conda choose installs
+# 0.4.0, which registers only `--slurm-jobstep-pass-command-as-script`. The
+# plugin also sends `--slurm-jobstep-array-execs`, so an array job would die on
+# the compute node with an unrecognised argument. pip honours the real
+# constraint, and conda has already installed the shared dependencies at
+# versions both accept, so pip resolves to a straight swap of that one package.
 name: snakemake-euler
 channels:
   - conda-forge
@@ -22,7 +21,8 @@ dependencies:
   - python=3.12
   - snakemake=9.25.1
   - snakemake-executor-plugin-slurm=2.7.1
-  - snakemake-executor-plugin-slurm-jobstep=0.6.1
-  - mamba
-  - pandas=2.2
-  - pyyaml=6.0
+  - pandas
+  - pyyaml
+  - pip
+  - pip:
+      - snakemake-executor-plugin-slurm-jobstep==0.6.1

@@ -6,10 +6,11 @@ import yaml
 
 configfile: "config/config.yaml"
 
-RESOURCES = config["paths"]["resources"]
-RESULTS = config["paths"]["results"]
-LOGS = config["paths"]["logs"]
-SCRATCH = config["paths"]["scratch"]
+# Paths expand $USER and friends, so the Euler config carries no username.
+RESOURCES = op.expandvars(config["paths"]["resources"])
+RESULTS = op.expandvars(config["paths"]["results"])
+LOGS = op.expandvars(config["paths"]["logs"])
+SCRATCH = op.expandvars(config["paths"]["scratch"])
 
 with open(op.join("config", "references", config["reference_id"] + ".yaml")) as handle:
     REFERENCE = yaml.safe_load(handle)

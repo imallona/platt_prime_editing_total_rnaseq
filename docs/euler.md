@@ -104,19 +104,17 @@ Euler documents `--mem-per-cpu` and not `--mem`, and Slurm treats them as mutual
 
 The jobstep pin is load bearing. The bioconda recipe for the plugin requests jobstep `>=0.4.0,<0.5.0` while the plugin's own code requires `>=0.6.0`. The ranges do not overlap, and conda resolves the broken pair without complaint.
 
-### Default partition, unresolved
+### Default partition
 
-`sinfo -o %P` reports **`ultramem.bulk*`**, so that is the cluster default. This matters because the plugin falls back to the starred partition when no `slurm_partition` resource is set, and `ultramem` nodes are scarce and bought by specific shareholders while `.bulk` is the lowest priority queue.
+`sinfo -o %P` reports `ultramem.bulk*` as the starred default, which looked like a problem: the plugin falls back to the starred partition when no `slurm_partition` is set, and `.bulk` is the lowest priority queue on nodes bought by specific shareholders.
 
-Euler's own documentation says not to choose a partition, because Slurm inspects a job's requirements and routes it. Those two statements conflict, and which wins has not been tested here.
+Measured on 2026-08-06, it is not one. Every job of that day, downloads and alignment alike, ran on `normal.4h`, and `ReqMem` matched the profile exactly (4000M default, 2000M for `download_dataset`). Slurm routes by requirements as Euler's documentation says, so `slurm_partition` is deliberately left unset.
 
-Before submitting a real run, submit one trivial job through the profile and check where it landed:
+Worth re-checking after a Slurm upgrade, since it rests on the scheduler's routing rather than on anything the profile states:
 
 ```
-squeue -u $USER -o "%.18i %.30j %.20P %.8T"
+sacct -X --starttime=today --format=JobID,Partition,ReqMem,ReqCPUS,State
 ```
-
-If it shows `ultramem.bulk`, the profile needs an explicit `slurm_partition` in `default-resources`, or `--slurm-no-account` style handling, rather than being left unset.
 
 ## Node local scratch
 

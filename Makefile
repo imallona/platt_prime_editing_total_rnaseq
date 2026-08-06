@@ -19,11 +19,18 @@ JOBS ?= $(EULER_CORES)
 # local-cores only in profiles/euler/config.yaml was ignored when --cores was
 # also given, and a run started 34 downloads at once.
 LOCAL_DL ?= 4
-# Passed as a resource budget as well as --local-cores, because --local-cores
-# alone did not bound local rule concurrency: a run started dozens of openBIS
-# downloads at once. download_dataset declares openbis_slots=1, so this is the
-# number that runs together.
-DL_RES := --resources openbis_slots=$(LOCAL_DL)
+
+# Concurrent openBIS downloads. These are Slurm jobs now, not login node
+# processes, so the old reason for keeping this small is gone: the constraint is
+# the openBIS datastore and the link to it, not one shared machine. 12 is a
+# starting point rather than a measured limit. Raise it and watch whether the
+# transfers actually go faster; if openBIS starts refusing connections, lower it.
+#
+# It is a resource rather than a core count because --local-cores was accepted
+# and ignored, and a run started dozens of downloads at once. download_dataset
+# declares openbis_slots=1, so this is how many run together.
+DL_SLOTS ?= 12
+DL_RES := --resources openbis_slots=$(DL_SLOTS)
 
 # Per rule overrides, for example:
 #   make euler SET_RESOURCES="star_pass2:mem_mb_per_cpu=8000 bigwig:runtime=300"
@@ -97,6 +104,7 @@ help:
 	@echo "  EULER_CORES=N caps total cores on the cluster (default 200, share is 208)"
 	@echo "  JOBS=N caps concurrently queued jobs (default 100)"
 	@echo "  SET_RESOURCES=\"rule:key=value ...\" overrides resources per rule"
+	@echo "  DL_SLOTS=N concurrent openBIS downloads (default 12, they are cluster jobs)"
 	@echo "  override with CORES=N JOBS=N"
 
 samples:
@@ -176,16 +184,16 @@ prototype:
 
 euler-download:
 	$(ACTIVATE) && $(SMK) $(EULER_FILES) --conda-prefix $(EULER_PREFIX)/conda-envs \
-	    --cores $(LOCAL_DL) $(DL_RES) $(EXTRA) download_all
+	    --cores $(LOCAL_DL) $(EXTRA) download_all $(DL_RES)
 
 euler-download-prototype:
 	$(ACTIVATE) && $(SMK) $(EULER_FILES) --conda-prefix $(EULER_PREFIX)/conda-envs \
-	    --cores $(LOCAL_DL) $(DL_RES) download_all $(PROTOTYPE_CFG)
+	    --cores $(LOCAL_DL) download_all $(DL_RES) $(PROTOTYPE_CFG)
 
 euler-prototype:
 	$(ACTIVATE) && $(SMK) --profile profiles/euler $(EULER_CFG) \
-	    --jobs $(JOBS) --cores $(EULER_CORES) --local-cores $(LOCAL_DL) $(DL_RES) \
-	    $(RES_FLAG) align_all coverage_all qc_all $(PROTOTYPE_CFG)
+	    --jobs $(JOBS) --cores $(EULER_CORES) --local-cores $(LOCAL_DL) \
+	    align_all coverage_all qc_all $(RES_FLAG) $(DL_RES) $(PROTOTYPE_CFG)
 
 all:
 	$(ACTIVATE) && $(SMK) --cores $(CORES) $(EXTRA)
@@ -195,13 +203,13 @@ dry:
 
 euler:
 	$(ACTIVATE) && $(SMK) --profile profiles/euler $(EULER_CFG) \
-	    --jobs $(JOBS) --cores $(EULER_CORES) --local-cores $(LOCAL_DL) $(DL_RES) \
-	    $(RES_FLAG) $(EXTRA)
+	    --jobs $(JOBS) --cores $(EULER_CORES) --local-cores $(LOCAL_DL) \
+	    $(EXTRA) $(RES_FLAG) $(DL_RES)
 
 euler-dry:
 	$(ACTIVATE) && $(SMK) --profile profiles/euler $(EULER_CFG) \
-	    --jobs $(JOBS) --cores $(EULER_CORES) --local-cores $(LOCAL_DL) $(DL_RES) \
-	    $(RES_FLAG) $(EXTRA) -n
+	    --jobs $(JOBS) --cores $(EULER_CORES) --local-cores $(LOCAL_DL) \
+	    $(EXTRA) $(RES_FLAG) $(DL_RES) -n
 
 # Compute nodes reach the internet only through a shared, rate limited proxy, so
 # the environments are built once here rather than by the jobs themselves.

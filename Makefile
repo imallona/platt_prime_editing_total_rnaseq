@@ -13,6 +13,13 @@ CORES ?= 8
 EULER_CORES ?= 64
 JOBS ?= $(EULER_CORES)
 
+# Concurrency for local rules, which are the openBIS and GENCODE downloads. They
+# run on the login node, each one a Python process holding pybis and pandas.
+# This is passed on the command line rather than left to the profile: setting
+# local-cores only in profiles/euler/config.yaml was ignored when --cores was
+# also given, and a run started 34 downloads at once.
+LOCAL_DL ?= 4
+
 # Per rule overrides, for example:
 #   make euler SET_RESOURCES="star_pass2:mem_mb_per_cpu=8000 bigwig:runtime=300"
 # Use this rather than --default-resources: that flag replaces the profile's
@@ -160,7 +167,7 @@ prototype:
 # login node is shared with everyone else's editing and compiling. Six is polite
 # and still saturates a normal link; the transfer is bandwidth bound well before
 # it is concurrency bound, so raising this mostly buys memory pressure.
-LOCAL_DL ?= 6
+
 
 euler-download:
 	$(ACTIVATE) && $(SMK) $(EULER_FILES) --conda-prefix $(EULER_PREFIX)/conda-envs \
@@ -172,8 +179,8 @@ euler-download-prototype:
 
 euler-prototype:
 	$(ACTIVATE) && $(SMK) --profile profiles/euler $(EULER_CFG) \
-	    --jobs $(JOBS) --cores $(EULER_CORES) $(RES_FLAG) \
-	    align_all coverage_all qc_all $(PROTOTYPE_CFG)
+	    --jobs $(JOBS) --cores $(EULER_CORES) --local-cores $(LOCAL_DL) \
+	    $(RES_FLAG) align_all coverage_all qc_all $(PROTOTYPE_CFG)
 
 all:
 	$(ACTIVATE) && $(SMK) --cores $(CORES) $(EXTRA)
@@ -183,11 +190,13 @@ dry:
 
 euler:
 	$(ACTIVATE) && $(SMK) --profile profiles/euler $(EULER_CFG) \
-	    --jobs $(JOBS) --cores $(EULER_CORES) $(RES_FLAG) $(EXTRA)
+	    --jobs $(JOBS) --cores $(EULER_CORES) --local-cores $(LOCAL_DL) \
+	    $(RES_FLAG) $(EXTRA)
 
 euler-dry:
 	$(ACTIVATE) && $(SMK) --profile profiles/euler $(EULER_CFG) \
-	    --jobs $(JOBS) --cores $(EULER_CORES) $(RES_FLAG) $(EXTRA) -n
+	    --jobs $(JOBS) --cores $(EULER_CORES) --local-cores $(LOCAL_DL) \
+	    $(RES_FLAG) $(EXTRA) -n
 
 # Compute nodes reach the internet only through a shared, rate limited proxy, so
 # the environments are built once here rather than by the jobs themselves.

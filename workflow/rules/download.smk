@@ -112,8 +112,15 @@ rule pool_fastq:
 
 
 rule download_all:
+    """Everything the download step produces.
+
+    The target is the per dataset manifest, not the concatenated fastq. Those
+    are temp() and only exist while an alignment needs them, so asking for them
+    here would make Snakemake build and then immediately delete them.
+    """
     input:
-        expand_sample_pools(op.join(RESOURCES, "fastq", "{sample}",
-                                    "{pool}_R1.fastq.gz")),
-        expand_sample_pools(op.join(RESOURCES, "fastq", "{sample}",
-                                    "{pool}_R2.fastq.gz")),
+        lambda w: [
+            op.join(RESOURCES, "openbis", permid, "manifest.tsv")
+            for permid in read_dataset_table()
+            .query("sample_id in @SAMPLES")["dataset_permid"]
+        ],

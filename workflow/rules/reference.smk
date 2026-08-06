@@ -1,5 +1,11 @@
 """Genome, annotation, STAR index and the derived interval files.
 
+The two download rules are the only things in the workflow that leave the ETH
+network. They set the proxy themselves rather than trusting that `eth_proxy` was
+loaded in the shell that ran make, because a submitted job inherits that shell's
+environment through --export=ALL and would otherwise fail on a compute node with
+no route out.
+
 The GENCODE release named in config/references/<reference_id>.yaml pins what
 counts as annotated, so changing it invalidates every downstream call.
 """
@@ -11,6 +17,8 @@ rule download_genome:
         fasta=GENOME_FASTA,
     params:
         url=REFERENCE["genome_fasta_url"],
+        proxy=config["proxy"]["url"],
+        no_proxy=config["proxy"]["no_proxy"],
     threads: 1
     conda:
         "../envs/utils.yaml"
@@ -19,6 +27,9 @@ rule download_genome:
     shell:
         """
         exec > {log} 2>&1
+        export http_proxy="${{http_proxy:-{params.proxy}}}"
+        export https_proxy="${{https_proxy:-$http_proxy}}"
+        export no_proxy="${{no_proxy:-{params.no_proxy}}}"
         curl --fail --location --silent --show-error {params.url} \
             | gzip --decompress > {output.fasta}
         """
@@ -29,6 +40,8 @@ rule download_annotation:
         gtf=ANNOTATION_GTF,
     params:
         url=REFERENCE["annotation_gtf_url"],
+        proxy=config["proxy"]["url"],
+        no_proxy=config["proxy"]["no_proxy"],
     threads: 1
     conda:
         "../envs/utils.yaml"
@@ -37,6 +50,9 @@ rule download_annotation:
     shell:
         """
         exec > {log} 2>&1
+        export http_proxy="${{http_proxy:-{params.proxy}}}"
+        export https_proxy="${{https_proxy:-$http_proxy}}"
+        export no_proxy="${{no_proxy:-{params.no_proxy}}}"
         curl --fail --location --silent --show-error {params.url} \
             | gzip --decompress > {output.gtf}
         """

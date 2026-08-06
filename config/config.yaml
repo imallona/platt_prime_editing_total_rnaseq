@@ -28,6 +28,18 @@ only_conditions: []
 
 reference_id: human_GRCh38_gencode
 
+# Only the reference downloads leave the ETH network. Compute nodes reach the
+# outside through this proxy, normally set by `module load eth_proxy`, but a
+# submitted job cannot rely on the module having been loaded in whichever shell
+# ran make. The rules that need it set it themselves, preferring an inherited
+# value. Empty disables it, which is what a laptop wants.
+#
+# no_proxy keeps ETH hosts direct. openBIS is one, and routing a 600 GB download
+# through a shared, rate limited proxy would be antisocial as well as slow.
+proxy:
+  url: http://proxy.service.consul:3128
+  no_proxy: localhost,127.0.0.1,.ethz.ch
+
 openbis:
   url: https://openbis-gfb.ethz.ch
   space: BSSE_PLATT

@@ -66,8 +66,11 @@ rule download_dataset:
         # A resource is enforced by the scheduler; --local-cores was not, and a
         # run started dozens at once.
         openbis_slots=1,
-        mem_mb_per_cpu=4000,
-        runtime=180,
+        # A dataset is about 1.6 GB, so this is minutes of transfer, not hours.
+        # Asking for 3 hours and 4 GB made these ineligible for backfill and
+        # they sat behind a full partition; short, small jobs slot into gaps.
+        mem_mb_per_cpu=2000,
+        runtime=30,
     conda:
         "../envs/openbis.yaml"
     log:

@@ -173,8 +173,9 @@ PROTOTYPE_CFG := --config only_conditions='$(PROTOTYPE_CONDITIONS)'
 prototype:
 	$(ACTIVATE) && $(SMK) --cores $(CORES) align_all coverage_all qc_all $(PROTOTYPE_CFG)
 
-# Downloads are local rules: they run on the login node and submit nothing, so
-# no slurm profile is involved. Only the Euler paths and the conda prefix.
+# Downloads are submitted to Slurm like everything else, so these carry the
+# profile. Without it Snakemake has no executor and runs every job locally,
+# which is what put dozens of openBIS transfers on the login node.
 # LOCAL_DL is how many datasets are fetched at once, on the login node. Each one
 # is a Python process holding pybis and pandas, around 250 MB resident, and the
 # login node is shared with everyone else's editing and compiling. Six is polite
@@ -183,12 +184,14 @@ prototype:
 
 
 euler-download:
-	$(ACTIVATE) && $(SMK) $(EULER_FILES) --conda-prefix $(EULER_PREFIX)/conda-envs \
-	    --cores $(LOCAL_DL) $(EXTRA) download_all $(DL_RES)
+	$(ACTIVATE) && $(SMK) --profile profiles/euler $(EULER_CFG) \
+	    --jobs $(JOBS) --cores $(EULER_CORES) --local-cores $(LOCAL_DL) \
+	    $(EXTRA) download_all $(DL_RES)
 
 euler-download-prototype:
-	$(ACTIVATE) && $(SMK) $(EULER_FILES) --conda-prefix $(EULER_PREFIX)/conda-envs \
-	    --cores $(LOCAL_DL) download_all $(DL_RES) $(PROTOTYPE_CFG)
+	$(ACTIVATE) && $(SMK) --profile profiles/euler $(EULER_CFG) \
+	    --jobs $(JOBS) --cores $(EULER_CORES) --local-cores $(LOCAL_DL) \
+	    download_all $(DL_RES) $(PROTOTYPE_CFG)
 
 euler-prototype:
 	$(ACTIVATE) && $(SMK) --profile profiles/euler $(EULER_CFG) \

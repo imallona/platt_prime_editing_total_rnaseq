@@ -4,18 +4,26 @@
 #   mamba env create -p /cluster/project/<group>/$USER/envs/snakemake \
 #       -f workflow/envs/snakemake-euler.yaml
 #
-# jobstep comes from pip, not conda, and that is not a preference. The bioconda
-# recipe for snakemake-executor-plugin-slurm 2.7.1 declares
-# `jobstep >=0.4.0,<0.5.0` while the plugin's own metadata requires `>=0.6.0,<1`.
-# Asking conda for both is unsatisfiable, and letting conda choose installs
-# 0.4.0, which registers only `--slurm-jobstep-pass-command-as-script`. The
-# plugin also sends `--slurm-jobstep-array-execs`, so an array job would die on
-# the compute node with an unrecognised argument. pip honours the real
-# constraint, and conda has already installed the shared dependencies at
-# versions both accept, so pip resolves to a straight swap of that one package.
+# jobstep comes from pip, not conda, and is pinned to 0.6.0 exactly. Two
+# separate reasons.
 #
-# throttler is the same story for a different reason: the plugin needs >=1.2.3
-# and conda-forge stops at 1.2.2, so the only source is pip.
+# Why pip: the bioconda recipe for snakemake-executor-plugin-slurm 2.7.1
+# declares `jobstep >=0.4.0,<0.5.0` while the plugin's own metadata requires
+# `>=0.6.0,<1`. Asking conda for both is unsatisfiable, and letting conda choose
+# installs 0.4.0, which lacks `--slurm-jobstep-array-execs` and so breaks array
+# jobs on the compute node.
+#
+# Why 0.6.0 and not 0.6.1: 0.6.1 added a filter that deletes every SLURM_*
+# variable except a keep list of ten before launching the inner `srun`. That
+# list omits SLURM_MEM_PER_CPU, so the step falls back to the site's
+# DefMemPerCPU, asks for memory the job does not hold, and Slurm answers
+# "step creation temporarily disabled, retrying (Requested nodes are busy)"
+# until the wall clock kills the job. Upstream issue 53 on the jobstep
+# repository is open and unfixed. 0.6.0 does not filter, and the plugin's own
+# requirement of >=0.6.0 is still met.
+#
+# throttler is pip for a different reason: the plugin needs >=1.2.3 and
+# conda-forge stops at 1.2.2.
 name: snakemake-euler
 channels:
   - conda-forge
@@ -28,5 +36,5 @@ dependencies:
   - pyyaml
   - pip
   - pip:
-      - snakemake-executor-plugin-slurm-jobstep==0.6.1
+      - snakemake-executor-plugin-slurm-jobstep==0.6.0
       - throttler>=1.2.3

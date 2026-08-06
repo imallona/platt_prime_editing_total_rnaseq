@@ -24,49 +24,39 @@ There is no `/cluster/work/platt`. The group share is `/cluster/project/platt`.
 
 ### Naming
 
-Euler's own terms, which the wiki uses:
-
 | Path | Euler calls it | Technology | Notes |
 |---|---|---|---|
-| `/cluster/scratch/imallona` | personal scratch, `$SCRATCH` | Lustre | fast for large sequential files, poor at many small ones |
+| `/cluster/scratch/$USER` | personal scratch, `$SCRATCH` | Lustre | fast for large sequential files, poor at many small ones |
 | `/cluster/project/platt` | project storage | NetApp | group share, backed up, copes with small files |
 | `$TMPDIR` | local scratch | node disk | inside one job only |
 
-"Server" is not an Euler term; it usually means a lab NAS. Here the backed up tier is project storage.
+Scratch is the Lustre filesystem, project storage is not. Lustre suits this workflow: the reads and writes are large and sequential, which is what it is built for.
 
 ### What goes where
 
-Work happens on scratch, and only what is worth keeping is copied to project storage afterwards.
+Everything the pipeline touches lives on scratch. Only `make publish` writes to project storage, and only the small outputs.
 
 ```
-src:       /cluster/project/platt/imallona/src/...           the git clone
-resources: /cluster/project/platt/imallona/sf3b1/resources   fastq and reference
-results:   /cluster/scratch/imallona/sf3b1/results           BAMs, bigwigs, reports
-logs:      /cluster/scratch/imallona/sf3b1/logs
-scratch:   /cluster/scratch/imallona/sf3b1/tmp               deleted within the run
-publish:   /cluster/project/platt/imallona/sf3b1/published   after `make publish`
+resources: /cluster/scratch/$USER/sf3b1/resources    fastq and reference
+results:   /cluster/scratch/$USER/sf3b1/results      BAMs, bigwigs, reports
+logs:      /cluster/scratch/$USER/sf3b1/logs
+scratch:   /cluster/scratch/$USER/sf3b1/tmp          deleted within the run
+publish:   /cluster/project/platt/$USER/sf3b1/published
 ```
 
-The fastq sit on project storage rather than scratch for one reason: personal scratch is 2.7 TB, and working entirely there costs about 1.6 TB for the 24 priority libraries but 3.5 TB for all 54. The fastq are most of that bulk. Keeping them on project storage puts scratch at about 1.0 TB and 2.2 TB, both of which fit, and it also archives them the moment they land instead of relying on a later copy.
-
-Reading them from project storage during alignment costs nothing worth measuring, because the reads are large and sequential and NetApp handles that fine.
+The fastq are not archived here. openBIS holds them permanently, so the copy on scratch is a cache and the 15 day purge means downloading again rather than losing anything. That also keeps 604 GB off the group share, which sits around 80 percent full.
 
 ### Space needed
 
-Measured fastq sizes from openBIS, not estimates: 604 GB for the 24 priority libraries, about 1370 GB for all 54.
+Measured from openBIS, not estimated. The peak column assumes the concatenated fastq exist at the same time as the originals, which they do while the alignments run.
 
-| | 24 libraries | all 54 |
-|---|---|---|
-| project: fastq as delivered | 604 | 1370 |
-| project: reference and two STAR indices | 70 | 70 |
-| scratch: concatenated fastq, transient | 604 | 1370 |
-| scratch: per pool BAMs, transient | 248 | 562 |
-| scratch: merged BAMs | 248 | 562 |
-| scratch: bigwigs | 72 | 164 |
-| **project total** | **674 GB** | **1440 GB** |
-| **scratch peak** | **~1.0 TB** | **~2.2 TB** |
+| | fastq | +concat | BAM | reference | bigwig | peak |
+|---|---|---|---|---|---|---|
+| prototype, K700E and chr10, 6 libraries | 162 | 162 | 67 | 70 | 19 | **481 GB** |
+| priority subset, 24 libraries | 604 | 604 | 248 | 70 | 72 | **1598 GB** |
+| all 54 | 1370 | 1370 | 562 | 70 | 164 | **3537 GB** |
 
-Scratch has 2.7 TB, so both fit, the full set with less room. Project storage has 6 to 11 TB free.
+Personal scratch is 2.7 TB, so the prototype and the priority subset fit and **all 54 does not**. Running the full set needs either the fastq on project storage instead, or the libraries processed in two batches with `make publish` and a clean up between them.
 
 ### Temporary files, and why they are not in $TMPDIR
 

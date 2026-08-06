@@ -1,5 +1,4 @@
-# Installed with pip, because conda cannot supply these at the versions
-# snakemake-executor-plugin-slurm 2.7.1 declares. See
-# workflow/envs/snakemake-euler.yaml for the reasoning.
-snakemake-executor-plugin-slurm-jobstep==0.6.1
+# Installed with pip. See workflow/envs/snakemake-euler.yaml for why
+# each one cannot come from conda.
+snakemake-executor-plugin-slurm-jobstep==0.6.0
 throttler==1.2.3

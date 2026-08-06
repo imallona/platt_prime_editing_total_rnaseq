@@ -1,0 +1,47 @@
+# Fallback profile: submit with plain sbatch, no srun anywhere.
+#
+# The default profile (profiles/euler) uses the SLURM executor plugin, which
+# runs `srun` inside each allocation to launch the payload. On Euler that step
+# creation can fail with "Requested nodes are busy" and the job then burns its
+# wall clock retrying. This profile avoids the question entirely: the generic
+# cluster executor writes a job script and calls sbatch, and the payload runs in
+# the batch step with no nested step at all.
+#
+# Use it with `make euler-generic` or `make euler-generic-prototype`.
+#
+# The cost of this route is that resources are formatted by hand below rather
+# than mapped by the plugin, so a new resource needs adding here too.
+
+executor: cluster-generic
+software-deployment-method:
+  - conda
+conda-frontend: mamba
+
+# Resources are read off the job by Snakemake and pasted into the sbatch call.
+# threads becomes --cpus-per-task, mem_mb_per_cpu becomes --mem-per-cpu, and
+# runtime is minutes, which is what Euler expects.
+cluster-generic-submit-cmd: >-
+  sbatch
+  --account=es_platt
+  --cpus-per-task={threads}
+  --mem-per-cpu={resources.mem_mb_per_cpu}
+  --time={resources.runtime}
+  --job-name=smk-{rule}
+  --output=logs/slurm/{rule}/%j.out
+  --parsable
+cluster-generic-status-cmd: workflow/scripts/slurm_status.sh
+cluster-generic-cancel-cmd: scancel
+cluster-generic-cancel-nargs: 1000
+
+default-resources:
+  mem_mb_per_cpu: 4000
+  runtime: 60
+
+jobs: 100
+max-jobs-per-second: 2
+local-cores: 4
+latency-wait: 60
+retries: 2
+keep-going: true
+printshellcmds: true
+rerun-incomplete: true

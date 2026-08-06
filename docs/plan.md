@@ -10,7 +10,7 @@ The 18 conditions are 13 missense variants, 1 nonsense (G241ter), 2 synonymous c
 
 The annotation in that csv, meaning the variant assignments, editing efficiencies and fitness calls, comes from the lab Dropbox folder `Platt lab data/Melanie/PLATT LAB - Melanie (SHARED WITH RANDY)/03 PROJECTS/SF3B1/02 DATA/07 bulkRNAseq and total RNAseq/05 TotalRNAseq`, shared at https://www.dropbox.com/scl/fo/24nk68so9ioeuu7t0efxs/ABcDfStiTjy_mpD0_dFMKxo?rlkey=szthx9rzl3e1jo4xy1a7hw6iv&st=74uf1ul1&dl=0
 
-That folder is the upstream source; the copy under `config/` is a snapshot, and if the Dropbox annotation changes the snapshot has to be replaced and the tables regenerated. Nothing in the workflow reads Dropbox directly, so a silent upstream edit will not propagate on its own. The share link carries an `rlkey` token, which means anyone holding the URL can read the folder; treat it as a credential rather than a plain reference.
+That folder is the upstream source; the copy under `config/` is a snapshot, and if the Dropbox annotation changes the snapshot has to be replaced and the tables regenerated. Nothing in the workflow reads Dropbox directly, so a silent upstream edit will not propagate on its own. The share link carries an `rlkey` token, which means anyone holding the URL can read the folder; treat it as a credential.
 
 Editing efficiency ranges from 3 percent (K666R replicate r2) to 62 percent (G915R r1). This is a bulk measurement of a mixed population, not a clonal genotype, so every effect size is diluted by the unedited fraction and the dilution differs between conditions. Effect sizes are not comparable across conditions until they are scaled by editing efficiency, and a condition edited at 3 percent is close to a negative control whatever its biology.
 
@@ -24,15 +24,15 @@ All 54 libraries were sequenced in POOL-1507 across four AVITI24 runs at PE125. 
 
 Read length changes junction detection sensitivity, because a longer read gives a longer overhang across a splice junction and is more likely to be placed. The eight topped up libraries are spread over eight different conditions and all three replicate groups, so the effect is not confounded with any single contrast, but it is an uneven covariate and it points in the direction of finding more junctions in the topped up libraries. Two consequences: pool membership is a covariate in the differential test, and the QC report breaks junction counts down by pool so the size of the effect is visible rather than assumed.
 
-Within the priority subset the imbalance is: K700E, L747W, chr10 and I641I each have one topped up replicate of three; T358A, A1076V, chr6a and P363P have none. Four of the eight topped up libraries are in the priority subset. The positive control has a topped up replicate and so do two of the four controls, which is partial balance rather than clean balance.
+Within the priority subset the imbalance is: K700E, L747W, chr10 and I641I each have one topped up replicate of three; T358A, A1076V, chr6a and P363P have none. Four of the eight topped up libraries are in the priority subset. The positive control has a topped up replicate, and so do two of the four controls, which spreads the effect across both arms without balancing it.
 
 ### Merging fastq, or aligning per pool
 
-Currently the two pools are concatenated and aligned once. That decision is not settled and is a to-do below.
+Each pool is aligned on its own and the BAMs are merged into one per library.
 
 The two pools are the same library, the same cDNA, sequenced twice to reach depth. They are technical, not biological, so they must end as one count per library whatever happens; the only question is whether they merge before or after alignment. Aligning them as separate samples and testing them separately is not an option, because that would treat one library as two replicates and inflate every effect.
 
-Aligning per pool and merging the BAMs afterwards, with a read group per pool, is probably better than merging the fastq. It gives per-pool alignment statistics for free, which turns the read length effect from an assumption into a measurement, and downstream still sees one BAM per library. The cost is four extra alignments in the priority subset and eight in the full set, against 48 and 108. STAR handles mixed read lengths within one run correctly either way, so this is about what can be measured, not about correctness.
+Per pool alignment followed by a BAM merge, with a read group per pool, is what the workflow now does. It gives per-pool alignment statistics for free, which turns the read length effect from an assumption into a measurement, and downstream still sees one BAM per library. The cost is four extra alignments in the priority subset and eight in the full set, against 48 and 108. STAR handles mixed read lengths within one run correctly either way, so the gain here is in what can be measured afterwards.
 
 Preferentially using the 150 bp reads is the one thing that must not happen. Only eight libraries have them, spread over eight conditions, so any sensitivity advantage given to those reads becomes a condition-level confounder pointing at whichever conditions happen to be topped up, including K700E. The same argument as the pooled two pass.
 
@@ -42,7 +42,7 @@ The read length difference is almost certainly second order to a depth differenc
 
 So: keep everything, align per pool, merge the BAMs. Nothing is discarded, the per-pool alignment statistics come out as a by-product, and the tools that require one BAM per sample get one. Read length then enters the differential model the same way depth does, as a per-library covariate, with its measured size reported rather than assumed.
 
-MG-C8-d6-C2-r3 (`d6_C2_r3`, a synonymous control replicate) yielded 49.8 million PF clusters against a median of 113.6 million. The facility flagged it as an outlier at library prep. It is flagged `low_yield` in `samples.tsv` and kept, not dropped: dropping it leaves one control condition with n=2, and the correct decision needs the alignment statistics, which do not exist yet.
+MG-C8-d6-C2-r3 (`d6_C2_r3`, a synonymous control replicate) yielded 49.8 million PF clusters against a median of 113.6 million. The facility flagged it as an outlier at library prep. It carries a `low_yield` flag in `samples.tsv` and stays in the analysis. Dropping it would leave one control condition with two replicates, and the alignment statistics needed to make that call do not exist yet.
 
 ## Cryptic 3 prime exons
 
@@ -90,6 +90,18 @@ Reference: Wang et al. 2024, Nature Protocols, https://www.nature.com/articles/s
 The reference is GENCODE primary assembly rather than the full analysis set. Scaffolds and alt contigs pull multi-mapping split reads away from the primary locus, and a junction seen only on an alt contig is not interpretable as a cryptic exon.
 
 `--sjdbOverhang` is 149, from the longest read (150) minus 1, and one index serves both read lengths. STAR's manual gives max(ReadLength)-1 as the ideal value for reads of varying length; an overhang longer than a given read needs costs index size, not correctness. A second index at 124 would only shorten the junction flanks for the 125 bp libraries, and the eight topped up libraries mix both lengths inside a single fastq anyway, which STAR handles in one run.
+
+## rRNA content and read distribution
+
+Not implemented yet. These are Ribo-Zero Plus libraries, so residual rRNA is expected and its level varies between libraries. Three reasons it has to be measured rather than assumed.
+
+Depth. rRNA reads consume sequencing depth without contributing anything. A library at 30 percent residual rRNA has 70 percent of its nominal depth available for mRNA, and junction detection sensitivity follows the usable depth, not the cluster count. The QC report currently normalises by junction reads, which absorbs some of this, but the per-library rRNA fraction is what explains why two libraries with the same cluster count behave differently.
+
+The low yield library. `d6_C2_r3` already has 49.8 million clusters against a median of 114. If its rRNA fraction is also high, its usable depth is worse than the count suggests, and that is the number the keep-or-drop decision should rest on.
+
+Intronic signal. Total RNA carries pre-mRNA, so intronic coverage is high by construction. The intronic coverage ratio planned as the intron retention stand-in is only interpretable against the overall intronic fraction, and a library with poor depletion or degraded RNA shifts that baseline. Without it, a difference in intronic signal cannot be told apart from a difference in library quality.
+
+Picard `CollectRnaSeqMetrics` gives all of it in one pass: `PCT_RIBOSOMAL_BASES`, `PCT_CODING`, `PCT_UTR`, `PCT_INTRONIC`, `PCT_INTERGENIC` and the 5 prime to 3 prime bias. It needs a refFlat and a ribosomal interval list, both derivable from the GENCODE annotation, and MultiQC reads its output directly. The interval list has to cover the nuclear rRNA genes, the rRNA pseudogenes and the mitochondrial `MT-RNR1` and `MT-RNR2`, which are often what survives depletion.
 
 ## Coverage tracks
 
@@ -153,13 +165,17 @@ A ticked item means the code is written and its tests pass. Items that need the 
 - [x] openBIS login and download scripts
 - [x] Dataset resolution from sample permIds, asserting the pool count matches the metadata
 - [x] Download rule with a per-dataset manifest and size verification
-- [x] Merge rule concatenating pools and runs, holding mate order identical
-- [ ] Switch to per-pool alignment with a read group each, then `samtools merge` into one BAM per library. Nothing is discarded and the per-pool statistics come out as a by-product. See "Merging fastq, or aligning per pool" above
+- [x] Per-pool fastq rule concatenating only the runs within a pool, holding mate order identical
+- [x] Per-pool alignment with a read group each, then `samtools merge` into one BAM per library
 - [ ] Report the measured read length effect next to the depth effect, and carry both as per-library covariates
 - [x] Read-only openBIS probe (`make openbis-check`) that reports datasets and byte totals without transferring
 - [x] Confirm openbis-gfb.ethz.ch is reachable and its certificate verifies
 - [ ] Run `make openbis-login`, then `make openbis-check`, and read the byte total
-- [ ] Run the resolution against openBIS and commit `config/datasets.tsv`
+- [x] Filter openBIS datasets by the metadata pool columns, so other assays on the same biological samples are not picked up
+- [x] Establish that all datasets sit in one experiment, `/BSSE_PLATT/PLATT/P3718_MELANIE`, so the pool columns are not experiment identifiers
+- [x] Find where the pools live: samples of type POOL, named in each library's `parents`
+- [x] Derive the run to pool mapping from the fastq filenames, checked against Total_PF_clusters
+- [x] Resolve `config/datasets.tsv`: 200 datasets, 24 libraries, all read counts matching
 - [ ] Decide where the fastq lands, from the byte total
 - [ ] Run the download
 
@@ -183,6 +199,9 @@ A ticked item means the code is written and its tests pass. Items that need the 
 - [x] FastQC and MultiQC over the priority subset, for the prototype run
 - [ ] Decide whether `d6_C2_r3` stays, from its alignment statistics rather than its cluster count
 - [ ] Quantify the pool read length effect on junction discovery
+- [ ] Picard CollectRnaSeqMetrics: residual rRNA, coding, UTR, intronic and intergenic fractions, plus 5 prime to 3 prime bias
+- [ ] Build the ribosomal interval list, covering nuclear rRNA, rRNA pseudogenes and MT-RNR1/MT-RNR2
+- [ ] Read the rRNA fraction before deciding on `d6_C2_r3`, since usable depth matters more than cluster count
 - [ ] Genotype confirmation from RNA, all 18 conditions
 - [ ] SF3B1 expression and poison exon inclusion per condition
 

@@ -208,8 +208,8 @@ def candidate_table(per_sample_rows, donors, min_reads, shift_window):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--sj", nargs="+", required=True,
-                        help="SJ.out.tab paths; the sample id is the name of "
-                             "the directory holding each file")
+                        help="SJ.out.tab paths, laid out as "
+                             "<sample>/<pool>/SJ.out.tab")
     parser.add_argument("--gtf", required=True)
     parser.add_argument("--summary", required=True)
     parser.add_argument("--candidates", required=True)
@@ -227,7 +227,7 @@ def main():
     window = (args.shift_min, args.shift_max)
     per_sample_rows, summaries = {}, []
     for path in args.sj:
-        sample = Path(path).parent.name
+        sample = Path(path).resolve().parts[-3]
         rows = read_sj(path)
         per_sample_rows[sample] = rows
         summaries.append(summarise(sample, rows, donors, introns,

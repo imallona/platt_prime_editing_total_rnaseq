@@ -1,22 +1,27 @@
-"""STAR multi-sample two pass alignment.
+"""STAR multi-sample two pass alignment, one run per library per pool.
 
 Pass one keeps only junction tables. They are pooled and filtered once, a second
 index is built containing them, and pass two maps against that. Per-library
 `--twopassMode Basic` would give each library an index containing its own novel
 junctions, which biases a differential design; see docs/plan.md.
+
+Each sequencing pool of a library is aligned on its own, because the two pools
+differ in read length. The BAMs are merged afterwards with a read group per
+pool, so the read length effect stays measurable and no read is discarded.
 """
 
 
 rule star_pass1:
-    """First pass. No alignment is written; only the junction table is kept."""
+    """First pass. Only the junction table is kept."""
     input:
         unpack(star_input_fastq),
         index=STAR_INDEX_PASS1,
     output:
-        sj=op.join(RESULTS, "align", "pass1", "{sample}", "SJ.out.tab"),
-        log_final=op.join(RESULTS, "align", "pass1", "{sample}", "Log.final.out"),
+        sj=op.join(RESULTS, "align", "pass1", "{sample}", "{pool}", "SJ.out.tab"),
+        log_final=op.join(RESULTS, "align", "pass1", "{sample}", "{pool}",
+                          "Log.final.out"),
     params:
-        prefix=op.join(RESULTS, "align", "pass1", "{sample}") + "/",
+        prefix=op.join(RESULTS, "align", "pass1", "{sample}", "{pool}") + "/",
         extra=config["star"]["extra"],
     threads: 12
     resources:
@@ -25,7 +30,7 @@ rule star_pass1:
     conda:
         "../envs/star.yaml"
     log:
-        op.join(LOGS, "align", "pass1_{sample}.log"),
+        op.join(LOGS, "align", "pass1_{sample}_{pool}.log"),
     shell:
         """
         exec > {log} 2>&1
@@ -35,7 +40,7 @@ rule star_pass1:
             --runThreadN {threads} \
             --outFileNamePrefix {params.prefix} \
             --outSAMtype None \
-            --outTmpDir ${{TMPDIR:-/tmp}}/star_pass1_{wildcards.sample}_$$ \
+            --outTmpDir ${{TMPDIR:-/tmp}}/star_p1_{wildcards.sample}_{wildcards.pool}_$$ \
             {params.extra}
         """
 
@@ -43,7 +48,8 @@ rule star_pass1:
 rule filter_pass1_junctions:
     """Pool the first pass junctions and pick the ones worth inserting."""
     input:
-        sj=expand_samples(op.join(RESULTS, "align", "pass1", "{sample}", "SJ.out.tab")),
+        sj=expand_sample_pools(op.join(RESULTS, "align", "pass1", "{sample}",
+                                       "{pool}", "SJ.out.tab")),
     output:
         junctions=op.join(RESULTS, "align", "pooled_junctions.tab"),
         summary=op.join(RESULTS, "align", "pooled_junctions.summary.tsv"),
@@ -67,7 +73,7 @@ rule filter_pass1_junctions:
 
 
 rule star_index_pass2:
-    """Second index: the annotation plus the junctions found across the pool."""
+    """Annotation plus the junctions found across the pool."""
     input:
         fasta=GENOME_FASTA,
         gtf=ANNOTATION_GTF,
@@ -100,18 +106,26 @@ rule star_index_pass2:
 
 
 rule star_pass2:
-    """Second pass, against the pooled junction index. This produces the BAMs."""
+    """Second pass, against the pooled junction index.
+
+    The read group carries the pool, so per-pool statistics survive the merge.
+    """
     input:
         unpack(star_input_fastq),
         index=STAR_INDEX_PASS2,
     output:
-        bam=op.join(RESULTS, "align", "pass2", "{sample}",
+        bam=op.join(RESULTS, "align", "pass2", "{sample}", "{pool}",
                     "Aligned.sortedByCoord.out.bam"),
-        sj=op.join(RESULTS, "align", "pass2", "{sample}", "SJ.out.tab"),
-        log_final=op.join(RESULTS, "align", "pass2", "{sample}", "Log.final.out"),
+        sj=op.join(RESULTS, "align", "pass2", "{sample}", "{pool}", "SJ.out.tab"),
+        log_final=op.join(RESULTS, "align", "pass2", "{sample}", "{pool}",
+                          "Log.final.out"),
     params:
-        prefix=op.join(RESULTS, "align", "pass2", "{sample}") + "/",
+        prefix=op.join(RESULTS, "align", "pass2", "{sample}", "{pool}") + "/",
         extra=config["star"]["extra"],
+        read_group=lambda w: (
+            f"ID:{w.sample}.{w.pool} SM:{w.sample} LB:{w.sample} "
+            f"PU:{w.pool} PL:ILLUMINA"
+        ),
     threads: 12
     resources:
         mem_mb_per_cpu=4000,
@@ -119,7 +133,7 @@ rule star_pass2:
     conda:
         "../envs/star.yaml"
     log:
-        op.join(LOGS, "align", "pass2_{sample}.log"),
+        op.join(LOGS, "align", "pass2_{sample}_{pool}.log"),
     shell:
         """
         exec > {log} 2>&1
@@ -130,19 +144,43 @@ rule star_pass2:
             --outFileNamePrefix {params.prefix} \
             --outSAMtype BAM SortedByCoordinate \
             --outSAMattributes NH HI AS nM NM MD jM jI \
+            --outSAMattrRGline {params.read_group} \
             --quantMode GeneCounts \
-            --outTmpDir ${{TMPDIR:-/tmp}}/star_pass2_{wildcards.sample}_$$ \
+            --outTmpDir ${{TMPDIR:-/tmp}}/star_p2_{wildcards.sample}_{wildcards.pool}_$$ \
             {params.extra}
+        """
+
+
+rule merge_bam:
+    """One BAM per library, from its per-pool BAMs.
+
+    A single-pool library also goes through samtools merge, so every library is
+    produced the same way.
+    """
+    input:
+        bams=sample_pool_bams,
+    output:
+        bam=op.join(RESULTS, "align", "merged", "{sample}.bam"),
+    threads: 4
+    resources:
+        mem_mb_per_cpu=2000,
+        runtime=120,
+    conda:
+        "../envs/samtools.yaml"
+    log:
+        op.join(LOGS, "align", "merge_{sample}.log"),
+    shell:
+        """
+        exec > {log} 2>&1
+        samtools merge -@ {threads} -f -o {output.bam} {input.bams}
         """
 
 
 rule index_bam:
     input:
-        bam=op.join(RESULTS, "align", "pass2", "{sample}",
-                    "Aligned.sortedByCoord.out.bam"),
+        bam=op.join(RESULTS, "align", "merged", "{sample}.bam"),
     output:
-        bai=op.join(RESULTS, "align", "pass2", "{sample}",
-                    "Aligned.sortedByCoord.out.bam.bai"),
+        bai=op.join(RESULTS, "align", "merged", "{sample}.bam.bai"),
     threads: 4
     resources:
         mem_mb_per_cpu=2000,
@@ -157,6 +195,5 @@ rule index_bam:
 
 rule align_all:
     input:
-        expand_samples(op.join(RESULTS, "align", "pass2", "{sample}",
-                               "Aligned.sortedByCoord.out.bam.bai")),
+        expand_samples(op.join(RESULTS, "align", "merged", "{sample}.bam.bai")),
         op.join(RESULTS, "align", "pooled_junctions.summary.tsv"),

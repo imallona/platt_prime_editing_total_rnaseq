@@ -32,17 +32,52 @@ else:
 
 CONDITIONS = sorted(set(SAMPLE_TABLE.loc[SAMPLES, "condition_id"]))
 
+
+def sample_pools(sample):
+    return SAMPLE_TABLE.loc[sample, "pools"].split(",")
+
+
+def pool_id(pool):
+    """POOL-1507 from /BSSE_PLATT/POOL-1507, so it can be a path component."""
+    return pool.rstrip("/").split("/")[-1]
+
+
+POOL_BY_ID = {pool_id(p): p for p in config["pools"]}
+
 # Wildcards are drawn from the tables, so a typo in a target path fails at parse
 # time rather than producing an empty result.
 wildcard_constraints:
     sample="|".join(SAMPLE_TABLE["sample_id"]),
     condition="|".join(CONDITION_TABLE["condition_id"]),
+    pool="|".join(POOL_BY_ID),
     strand="forward|reverse",
     mate="1|2",
 
 
-def sample_pools(sample):
-    return SAMPLE_TABLE.loc[sample, "pools"].split(",")
+# One alignment per library per sequencing pool. The two pools of a topped up
+# library hold different read lengths, so aligning them separately is what makes
+# the read length effect measurable; the BAMs are merged afterwards.
+SAMPLE_POOLS = [
+    (sample, pool_id(pool))
+    for sample in SAMPLES
+    for pool in sample_pools(sample)
+]
+
+
+def expand_sample_pools(pattern, **kwargs):
+    return [
+        expand(pattern, sample=sample, pool=pool, **kwargs)[0]
+        for sample, pool in SAMPLE_POOLS
+    ]
+
+
+def sample_pool_bams(wildcards):
+    return [
+        op.join(RESULTS, "align", "pass2", wildcards.sample, pool,
+                "Aligned.sortedByCoord.out.bam")
+        for sample, pool in SAMPLE_POOLS
+        if sample == wildcards.sample
+    ]
 
 
 def sample_field(sample, column):
@@ -70,17 +105,26 @@ def sample_datasets(sample):
     return table[table["sample_id"] == sample]["dataset_permid"].tolist()
 
 
-def sample_manifests(wildcards):
+def pool_manifests(wildcards):
+    """Manifests of the datasets a library has in one pool."""
+    table = read_dataset_table()
+    rows = table[(table["sample_id"] == wildcards.sample)
+                 & (table["pool"].map(pool_id) == wildcards.pool)]
+    if rows.empty:
+        raise ValueError(
+            f"no openBIS dataset for {wildcards.sample} in pool {wildcards.pool}")
     return [
         op.join(RESOURCES, "openbis", permid, "manifest.tsv")
-        for permid in sample_datasets(wildcards.sample)
+        for permid in rows["dataset_permid"]
     ]
 
 
 def star_input_fastq(wildcards):
     return {
-        "r1": op.join(RESOURCES, "fastq", f"{wildcards.sample}_R1.fastq.gz"),
-        "r2": op.join(RESOURCES, "fastq", f"{wildcards.sample}_R2.fastq.gz"),
+        "r1": op.join(RESOURCES, "fastq", wildcards.sample,
+                      f"{wildcards.pool}_R1.fastq.gz"),
+        "r2": op.join(RESOURCES, "fastq", wildcards.sample,
+                      f"{wildcards.pool}_R2.fastq.gz"),
     }
 
 

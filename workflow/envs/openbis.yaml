@@ -4,6 +4,7 @@ channels:
 dependencies:
   - python=3.11
   - pandas=2.2
+  - pyyaml=6.0
   - pip
   - pip:
       - pybis==1.37.4

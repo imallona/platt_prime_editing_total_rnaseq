@@ -13,10 +13,10 @@ localrules:
 
 rule collect_star_stats:
     input:
-        pass1=expand_samples(op.join(RESULTS, "align", "pass1", "{sample}",
-                                     "Log.final.out")),
-        pass2=expand_samples(op.join(RESULTS, "align", "pass2", "{sample}",
-                                     "Log.final.out")),
+        pass1=expand_sample_pools(op.join(RESULTS, "align", "pass1",
+                                          "{sample}", "{pool}", "Log.final.out")),
+        pass2=expand_sample_pools(op.join(RESULTS, "align", "pass2",
+                                          "{sample}", "{pool}", "Log.final.out")),
     output:
         long=op.join(RESULTS, "qc", "star_metrics.long.tsv"),
         wide=op.join(RESULTS, "qc", "star_metrics.wide.tsv"),
@@ -38,8 +38,8 @@ rule collect_star_stats:
 rule collect_junction_stats:
     """Junction summaries and the alternative acceptor candidates."""
     input:
-        sj=expand_samples(op.join(RESULTS, "align", "pass2", "{sample}",
-                                  "SJ.out.tab")),
+        sj=expand_sample_pools(op.join(RESULTS, "align", "pass2", "{sample}",
+                                       "{pool}", "SJ.out.tab")),
         gtf=ANNOTATION_GTF,
     output:
         summary=op.join(RESULTS, "qc", "junction_summary.tsv"),
@@ -73,10 +73,8 @@ rule infer_strandedness:
     prime end assignment, and it is invisible unless it is measured.
     """
     input:
-        bam=op.join(RESULTS, "align", "pass2", "{sample}",
-                    "Aligned.sortedByCoord.out.bam"),
-        bai=op.join(RESULTS, "align", "pass2", "{sample}",
-                    "Aligned.sortedByCoord.out.bam.bai"),
+        bam=op.join(RESULTS, "align", "merged", "{sample}.bam"),
+        bai=op.join(RESULTS, "align", "merged", "{sample}.bam.bai"),
         bed=op.join(REFERENCE_DIR, "annotation.bed12"),
     output:
         report=op.join(RESULTS, "qc", "strandedness", "{sample}.txt"),
@@ -96,20 +94,19 @@ rule infer_strandedness:
 
 
 rule fastqc:
-    """Read level QC on the merged fastq.
+    """Read level QC, one report per library per pool.
 
-    Run after the merge rather than per dataset, because the merge is what the
-    aligner sees. A topped up library mixes 125 bp and 150 bp reads, and the
-    length distribution here is the direct check that both pools arrived.
+    Per pool rather than per library, so the read length of each pool is visible
+    instead of averaged away.
     """
     input:
-        r1=op.join(RESOURCES, "fastq", "{sample}_R1.fastq.gz"),
-        r2=op.join(RESOURCES, "fastq", "{sample}_R2.fastq.gz"),
+        r1=op.join(RESOURCES, "fastq", "{sample}", "{pool}_R1.fastq.gz"),
+        r2=op.join(RESOURCES, "fastq", "{sample}", "{pool}_R2.fastq.gz"),
     output:
-        r1_zip=op.join(RESULTS, "qc", "fastqc", "{sample}_R1_fastqc.zip"),
-        r2_zip=op.join(RESULTS, "qc", "fastqc", "{sample}_R2_fastqc.zip"),
+        r1_zip=op.join(RESULTS, "qc", "fastqc", "{sample}", "{pool}_R1_fastqc.zip"),
+        r2_zip=op.join(RESULTS, "qc", "fastqc", "{sample}", "{pool}_R2_fastqc.zip"),
     params:
-        directory=op.join(RESULTS, "qc", "fastqc"),
+        directory=op.join(RESULTS, "qc", "fastqc", "{sample}"),
     # fastqc --threads is files handled at once, not threads per file, and there
     # are two files here.
     threads: 2
@@ -119,7 +116,7 @@ rule fastqc:
     conda:
         "../envs/multiqc.yaml"
     log:
-        op.join(LOGS, "qc", "fastqc_{sample}.log"),
+        op.join(LOGS, "qc", "fastqc_{sample}_{pool}.log"),
     shell:
         """
         exec > {log} 2>&1
@@ -138,13 +135,13 @@ rule multiqc:
     does not silently pick up leftovers from an earlier full run.
     """
     input:
-        fastqc=expand_samples(op.join(RESULTS, "qc", "fastqc",
-                                      "{sample}_R{mate}_fastqc.zip"),
-                              mate=["1", "2"]),
-        pass1=expand_samples(op.join(RESULTS, "align", "pass1", "{sample}",
-                                     "Log.final.out")),
-        pass2=expand_samples(op.join(RESULTS, "align", "pass2", "{sample}",
-                                     "Log.final.out")),
+        fastqc=expand_sample_pools(op.join(RESULTS, "qc", "fastqc", "{sample}",
+                                           "{pool}_R{mate}_fastqc.zip"),
+                                   mate=["1", "2"]),
+        pass1=expand_sample_pools(op.join(RESULTS, "align", "pass1",
+                                          "{sample}", "{pool}", "Log.final.out")),
+        pass2=expand_sample_pools(op.join(RESULTS, "align", "pass2",
+                                          "{sample}", "{pool}", "Log.final.out")),
         strandedness=expand_samples(op.join(RESULTS, "qc", "strandedness",
                                             "{sample}.txt")),
     output:

@@ -2,8 +2,8 @@
 
 Everything is parsed into long format rather than a hand picked subset.
 Percentages lose the percent sign; the numeric column is None when a value does
-not parse. Sample id comes from the containing directory, pass from the one
-above it.
+not parse. Paths are results/align/<pass>/<sample>/<pool>/Log.final.out, and the
+three labels are taken from those components.
 """
 
 import argparse
@@ -64,11 +64,12 @@ def main():
 
     rows = []
     for path in args.logs:
-        directory = Path(path).parent
+        parts = Path(path).resolve().parts
         for row in parse_log(path):
             rows.append({
-                "sample_id": directory.name,
-                "pass": directory.parent.name,
+                "sample_id": parts[-3],
+                "pool": parts[-2],
+                "pass": parts[-4],
                 **row,
             })
 
@@ -79,8 +80,9 @@ def main():
     Path(args.long).parent.mkdir(parents=True, exist_ok=True)
     long_table.to_csv(args.long, sep="\t", index=False)
 
-    wide = long_table.pivot_table(index=["sample_id", "pass"], columns="metric",
-                                  values="value", aggfunc="first").reset_index()
+    wide = long_table.pivot_table(index=["sample_id", "pool", "pass"],
+                                  columns="metric", values="value",
+                                  aggfunc="first").reset_index()
     wide.columns.name = None
     wide.to_csv(args.wide, sep="\t", index=False)
 

@@ -13,13 +13,15 @@ SMK := snakemake --software-deployment-method conda -s workflow/Snakefile
 # picked plus all controls, 24 of the 54 libraries. FULL=1 runs all 54.
 ifdef FULL
 EXTRA := --config priority_only=false
+RESOLVE_ALL := --all
 endif
 
 POOL_1507 := /BSSE_PLATT/POOL-1507
 POOL_1532 := /BSSE_PLATT/POOL-1532
 
-.PHONY: help samples openbis-login datasets download reference align coverage qc \
-        report all dry euler euler-dry euler-envs dag test clean
+.PHONY: help samples openbis-env openbis-login openbis-check datasets download \
+        reference align coverage multiqc qc report prototype all dry euler \
+        euler-dry euler-envs dag test clean
 
 help:
 	@echo "targets"
@@ -55,25 +57,33 @@ samples:
 	    --pool-read-length '$(POOL_1532)=150'
 
 # pybis is not in the snakemake env, and the login is interactive so it cannot
-# run as a Snakemake rule. The env is created by name here and reused.
-openbis-env:
+# run as a Snakemake rule. The stamp keeps conda from re-solving on every call;
+# it is remade only when openbis.yaml changes.
+.openbis-env.stamp: workflow/envs/openbis.yaml
 	source $(CONDA_BASE)/bin/activate && \
-	  { conda env list | grep -qE '^openbis\s' || \
-	    conda env create -n openbis -f workflow/envs/openbis.yaml; }
+	  if conda env list | grep -qE '^openbis\s'; then \
+	    conda env update -n openbis -f $<; \
+	  else \
+	    conda env create -n openbis -f $<; \
+	  fi
+	touch $@
+
+openbis-env: .openbis-env.stamp
 
 openbis-login: openbis-env
 	source $(CONDA_BASE)/bin/activate && conda activate openbis && \
 	  python workflow/scripts/openbis_login.py
 
 # Reachability and credential check, before committing to a full download.
+# The script reads config/config.yaml itself.
 openbis-check: openbis-env
 	source $(CONDA_BASE)/bin/activate && conda activate openbis && \
-	  python workflow/scripts/openbis_check.py \
-	    --samples config/samples.tsv \
-	    --url $$(python -c "import yaml;print(yaml.safe_load(open('config/config.yaml'))['openbis']['url'])")
+	  python workflow/scripts/openbis_check.py
 
-datasets:
-	$(ACTIVATE) && $(SMK) --cores 1 $(EXTRA) config/datasets.tsv
+datasets: openbis-env
+	source $(CONDA_BASE)/bin/activate && conda activate openbis && \
+	  python workflow/scripts/openbis_resolve_datasets.py \
+	    --samples config/samples.tsv --output config/datasets.tsv $(RESOLVE_ALL)
 
 download:
 	$(ACTIVATE) && $(SMK) --cores 4 $(EXTRA) download_all

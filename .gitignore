@@ -11,3 +11,5 @@ __pycache__/
 \#*\#
 .pytest_cache/
 .ruff_cache/
+code_eval.md
+.openbis-env.stamp

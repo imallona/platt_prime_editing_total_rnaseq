@@ -26,33 +26,75 @@ MANIFEST_COLUMNS = [
 ]
 
 
+def saved_token(openbis):
+    """Token written by openbis_login.py under ~/.pybis, or None.
+
+    Constructing Openbis() does not load it, so it has to be applied explicitly.
+    """
+    try:
+        return openbis._get_saved_token()
+    except Exception:
+        path = Path.home() / ".pybis" / f"{openbis.hostname}.token"
+        return path.read_text().strip() if path.exists() else None
+
+
+def try_token(openbis, token):
+    """True when the token is accepted. An expired token raises rather than
+    returning False, and both mean the same thing to the caller."""
+    if not token:
+        return False
+    try:
+        openbis.set_token(token)
+        return openbis.is_session_active()
+    except Exception:
+        return False
+
+
 def connect(url, verify_certificates=True):
-    """Return a logged in Openbis session, or exit with instructions."""
+    """Return a logged in Openbis session, or exit with instructions.
+
+    `owns_session` records whether this process created the session. A session
+    reached through a saved or exported token belongs to whoever logged in, and
+    logging it out would invalidate that token for every later run.
+    """
     openbis = Openbis(url, verify_certificates=verify_certificates)
 
-    token = os.environ.get("OPENBIS_TOKEN")
-    if token:
-        openbis.set_token(token)
-        if openbis.is_session_active():
-            return openbis
+    if try_token(openbis, os.environ.get("OPENBIS_TOKEN")):
+        openbis.owns_session = False
+        return openbis
 
-    # Openbis() reuses a token saved by openbis_login.py under ~/.pybis
-    try:
-        if openbis.is_session_active():
-            return openbis
-    except Exception:
-        pass
+    stored = saved_token(openbis)
+    if try_token(openbis, stored):
+        openbis.owns_session = False
+        return openbis
 
     user = os.environ.get("OPENBIS_USER")
     password = os.environ.get("OPENBIS_PASSWORD")
     if user and password:
         openbis.login(user, password, save_token=True)
+        openbis.owns_session = True
         return openbis
+
+    if stored:
+        sys.exit(
+            f"the saved openBIS token for {openbis.hostname} is no longer "
+            f"valid. Tokens expire; run 'make openbis-login' again."
+        )
 
     sys.exit(
         "no openBIS session. Run 'make openbis-login' once, or export "
         "OPENBIS_USER and OPENBIS_PASSWORD."
     )
+
+
+def disconnect(openbis):
+    """Log out only when this process created the session.
+
+    Logging out invalidates the token, so a session reached through the token
+    saved by openbis_login.py must be left open for the next run.
+    """
+    if getattr(openbis, "owns_session", False):
+        openbis.logout()
 
 
 def dataset_files(dataset):
@@ -183,7 +225,7 @@ def main():
         manifest.to_csv(args.manifest, sep="\t", index=False)
         print(f"wrote {len(manifest)} rows to {args.manifest}")
     finally:
-        openbis.logout()
+        disconnect(openbis)
 
 
 if __name__ == "__main__":

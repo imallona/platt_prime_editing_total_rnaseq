@@ -1,31 +1,25 @@
-"""openBIS retrieval: resolve datasets, download, concatenate per library.
+"""openBIS retrieval: resolve datasets, download, concatenate per pool.
 
-Every rule here talks to the network, so all are local rules and run on the
-login node.
+Network rules, so all local and run on the login node.
 """
 
 localrules:
     resolve_datasets,
     download_dataset,
-    merge_fastq,
+    pool_fastq,
 
 
 checkpoint resolve_datasets:
-    """Ask openBIS which datasets belong to each library.
-
-    This is a checkpoint because the number of datasets per library is not known
-    until openBIS answers: eight libraries were topped up in a second pool and
-    have two datasets, the rest have one.
-    """
+    """Ask openBIS which datasets belong to each library."""
     input:
         samples=config["samples"],
     output:
         table=config["datasets"],
     threads: 1
-    log:
-        op.join(LOGS, "download", "resolve_datasets.log"),
     conda:
         "../envs/openbis.yaml"
+    log:
+        op.join(LOGS, "download", "resolve_datasets.log"),
     shell:
         """
         python workflow/scripts/openbis_resolve_datasets.py \
@@ -39,21 +33,20 @@ checkpoint resolve_datasets:
 
 
 rule download_dataset:
-    """Fetch one openBIS dataset and record what arrived.
+    """Fetch one dataset.
 
-    The manifest carries the size and CRC32 openBIS holds for each file, so a
-    truncated transfer is caught here rather than surfacing as a short library
-    after alignment.
+    The manifest carries the sizes openBIS holds, so a truncated transfer is
+    caught here rather than as a short library after alignment.
     """
     output:
         manifest=op.join(RESOURCES, "openbis", "{permid}", "manifest.tsv"),
     params:
         destination=op.join(RESOURCES, "openbis", "{permid}"),
     threads: 1
-    log:
-        op.join(LOGS, "download", "{permid}.log"),
     conda:
         "../envs/openbis.yaml"
+    log:
+        op.join(LOGS, "download", "{permid}.log"),
     retries: 2
     shell:
         """
@@ -68,29 +61,27 @@ rule download_dataset:
         """
 
 
-rule merge_fastq:
-    """Concatenate every fastq a library has into one file per mate.
+rule pool_fastq:
+    """One fastq pair per library per pool.
 
-    Two things get merged here. A library sequenced across the four AVITI runs
-    of one pool has several files in a single dataset, and a topped up library
-    has files in two datasets. Concatenating gzip members is valid gzip, so no
-    recompression is needed.
+    Only the sequencing runs within a pool are concatenated, so read length is
+    uniform in each file. The two pools of a topped up library stay apart and
+    are aligned separately.
 
-    Mate order must match between R1 and R2 or every pair is scrambled, so both
-    outputs are produced by one job from one sorted file list rather than by two
-    independent jobs.
+    Mate order must match between R1 and R2, so both outputs come from one job
+    and one sorted file list.
     """
     input:
-        manifests=sample_manifests,
+        manifests=pool_manifests,
     output:
-        r1=op.join(RESOURCES, "fastq", "{sample}_R1.fastq.gz"),
-        r2=op.join(RESOURCES, "fastq", "{sample}_R2.fastq.gz"),
-        table=op.join(RESOURCES, "fastq", "{sample}.merged_from.tsv"),
+        r1=op.join(RESOURCES, "fastq", "{sample}", "{pool}_R1.fastq.gz"),
+        r2=op.join(RESOURCES, "fastq", "{sample}", "{pool}_R2.fastq.gz"),
+        table=op.join(RESOURCES, "fastq", "{sample}", "{pool}.merged_from.tsv"),
     threads: 1
-    log:
-        op.join(LOGS, "download", "merge_{sample}.log"),
     conda:
         "../envs/openbis.yaml"
+    log:
+        op.join(LOGS, "download", "pool_fastq_{sample}_{pool}.log"),
     shell:
         """
         python workflow/scripts/merge_fastq.py \
@@ -104,5 +95,7 @@ rule merge_fastq:
 
 rule download_all:
     input:
-        expand_samples(op.join(RESOURCES, "fastq", "{sample}_R1.fastq.gz")),
-        expand_samples(op.join(RESOURCES, "fastq", "{sample}_R2.fastq.gz")),
+        expand_sample_pools(op.join(RESOURCES, "fastq", "{sample}",
+                                    "{pool}_R1.fastq.gz")),
+        expand_sample_pools(op.join(RESOURCES, "fastq", "{sample}",
+                                    "{pool}_R2.fastq.gz")),

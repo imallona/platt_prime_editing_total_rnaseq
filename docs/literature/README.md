@@ -15,3 +15,9 @@ That annotation-bias caveat is the reason the rMATS decision in `../plan.md` is 
 ## config/sf3b1_literature_misspliced_genes.csv
 
 The gene list is not here but under `config/`, because the workflow reads it. It carries the same publications as this deck plus others, one row per gene per citation cluster.
+
+## openBIS download, lab documentation
+
+Melanie's instructions for downloading openBIS data with obis are on the D-BSSE wiki at https://wiki-bsse.ethz.ch/spaces/DBSSEPlatt/pages/478363855/MG+-+NGS+How+to+download+OpenBis+data
+
+The page needs an ETH login, so it cannot be fetched from the workflow. `workflow/scripts/openbis_*.py` use pybis directly rather than obis, because obis needs an initialised data directory and a saved csv, neither of which fits a Snakemake rule.

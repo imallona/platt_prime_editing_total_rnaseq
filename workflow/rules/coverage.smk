@@ -13,10 +13,8 @@ which this kit produces; infer_strandedness measures it rather than assuming.
 
 rule bigwig:
     input:
-        bam=op.join(RESULTS, "align", "pass2", "{sample}",
-                    "Aligned.sortedByCoord.out.bam"),
-        bai=op.join(RESULTS, "align", "pass2", "{sample}",
-                    "Aligned.sortedByCoord.out.bam.bai"),
+        bam=op.join(RESULTS, "align", "merged", "{sample}.bam"),
+        bai=op.join(RESULTS, "align", "merged", "{sample}.bam.bai"),
     output:
         bigwig=op.join(RESULTS, "coverage", "{sample}.{strand}.bw"),
     params:

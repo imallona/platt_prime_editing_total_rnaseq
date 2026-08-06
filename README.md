@@ -6,7 +6,7 @@ Splicing analysis of HAP1 clones carrying prime edits in SF3B1. 54 stranded, rRN
 
 ## Status
 
-Download, alignment, coverage tracks and QC are written. The splicing callers are not.
+Download, alignment, coverage tracks and QC are written. The splicing callers are still to do; see the list in `docs/plan.md`.
 
 ## Inputs
 
@@ -47,8 +47,9 @@ Fill in the two `CHANGE_ME` values in `profiles/euler/config.yaml` first: the sh
 
 ## Outputs
 
-- `resources/fastq/` merged fastq, one pair per library
-- `results/align/pass2/` BAMs from multi-sample two-pass STAR
+- `resources/fastq/<sample>/<pool>_R{1,2}.fastq.gz` one pair per library per sequencing pool. Only the runs within a pool are concatenated, so read length stays uniform per file
+- `results/align/pass2/<sample>/<pool>/` per-pool BAMs from multi-sample two-pass STAR
+- `results/align/merged/<sample>.bam` one BAM per library, carrying a read group per pool
 - `results/coverage/` stranded bigwigs, CPM, 1 bp bins
 - `results/hub/` UCSC track hub, composites per condition
 - `results/reports/` `alignment_qc.html` and `multiqc.html`
@@ -57,11 +58,11 @@ Fill in the two `CHANGE_ME` values in `profiles/euler/config.yaml` first: the sh
 
 Editing efficiency ranges from 3 to 62 percent. These are mixed populations, so effect sizes are diluted by the unedited fraction, by a different amount per condition, and are not comparable until scaled by it.
 
-Eight libraries mix 125 bp and 150 bp reads because they were topped up in a second pool. Longer reads find more junctions, so pool membership is a covariate.
+Eight libraries were topped up in a second pool at 150 bp rather than 125 bp. Longer reads find more junctions, so each pool is aligned separately and pool membership enters the model as a covariate. The per-pool alignment statistics show how large the effect actually is.
 
-`d6_C2_r3` yielded 49.8M clusters against a median of 113.6M. It is flagged, not dropped; dropping it leaves a control condition at n=2.
+`d6_C2_r3` yielded 49.8M clusters against a median of 113.6M. It carries a `low_yield` flag and stays in the analysis, because dropping it would leave a control condition with two replicates.
 
-A passing QC report means the libraries aligned comparably and the K700E signature is visible. It says nothing about any particular gene.
+A passing QC report shows that the libraries aligned comparably and that the K700E signature is present. Whether any particular gene is misspliced needs the differential test.
 
 ## Tests
 

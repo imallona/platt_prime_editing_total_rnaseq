@@ -5,8 +5,6 @@ Network rules, so all local and run on the login node.
 
 localrules:
     resolve_datasets,
-    download_dataset,
-    pool_fastq,
 
 
 checkpoint resolve_datasets:
@@ -44,7 +42,13 @@ checkpoint resolve_datasets:
 
 
 rule download_dataset:
-    """Fetch one dataset.
+    """Fetch one dataset, on a compute node.
+
+    Submitted rather than local. openBIS is inside the ETH network and Euler
+    does not block outgoing connections to ETH hosts, the session token under
+    ~/.pybis is on shared home, and the destination is on shared scratch, so a
+    compute node has everything it needs. Running these on the login node put
+    real load on a machine shared with ten other people.
 
     The manifest carries the sizes openBIS holds, so a truncated transfer is
     caught here rather than as a short library after alignment.
@@ -57,6 +61,13 @@ rule download_dataset:
         suffix=config["openbis"]["file_suffix"],
         retries=config["openbis"]["download_retries"],
     threads: 1
+    resources:
+        # Concurrent openBIS transfers, capped by --resources openbis_slots=N.
+        # A resource is enforced by the scheduler; --local-cores was not, and a
+        # run started dozens at once.
+        openbis_slots=1,
+        mem_mb_per_cpu=4000,
+        runtime=180,
     conda:
         "../envs/openbis.yaml"
     log:

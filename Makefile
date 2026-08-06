@@ -19,6 +19,11 @@ JOBS ?= $(EULER_CORES)
 # local-cores only in profiles/euler/config.yaml was ignored when --cores was
 # also given, and a run started 34 downloads at once.
 LOCAL_DL ?= 4
+# Passed as a resource budget as well as --local-cores, because --local-cores
+# alone did not bound local rule concurrency: a run started dozens of openBIS
+# downloads at once. download_dataset declares openbis_slots=1, so this is the
+# number that runs together.
+DL_RES := --resources openbis_slots=$(LOCAL_DL)
 
 # Per rule overrides, for example:
 #   make euler SET_RESOURCES="star_pass2:mem_mb_per_cpu=8000 bigwig:runtime=300"
@@ -171,15 +176,15 @@ prototype:
 
 euler-download:
 	$(ACTIVATE) && $(SMK) $(EULER_FILES) --conda-prefix $(EULER_PREFIX)/conda-envs \
-	    --cores $(LOCAL_DL) $(EXTRA) download_all
+	    --cores $(LOCAL_DL) $(DL_RES) $(EXTRA) download_all
 
 euler-download-prototype:
 	$(ACTIVATE) && $(SMK) $(EULER_FILES) --conda-prefix $(EULER_PREFIX)/conda-envs \
-	    --cores $(LOCAL_DL) download_all $(PROTOTYPE_CFG)
+	    --cores $(LOCAL_DL) $(DL_RES) download_all $(PROTOTYPE_CFG)
 
 euler-prototype:
 	$(ACTIVATE) && $(SMK) --profile profiles/euler $(EULER_CFG) \
-	    --jobs $(JOBS) --cores $(EULER_CORES) --local-cores $(LOCAL_DL) \
+	    --jobs $(JOBS) --cores $(EULER_CORES) --local-cores $(LOCAL_DL) $(DL_RES) \
 	    $(RES_FLAG) align_all coverage_all qc_all $(PROTOTYPE_CFG)
 
 all:
@@ -190,12 +195,12 @@ dry:
 
 euler:
 	$(ACTIVATE) && $(SMK) --profile profiles/euler $(EULER_CFG) \
-	    --jobs $(JOBS) --cores $(EULER_CORES) --local-cores $(LOCAL_DL) \
+	    --jobs $(JOBS) --cores $(EULER_CORES) --local-cores $(LOCAL_DL) $(DL_RES) \
 	    $(RES_FLAG) $(EXTRA)
 
 euler-dry:
 	$(ACTIVATE) && $(SMK) --profile profiles/euler $(EULER_CFG) \
-	    --jobs $(JOBS) --cores $(EULER_CORES) --local-cores $(LOCAL_DL) \
+	    --jobs $(JOBS) --cores $(EULER_CORES) --local-cores $(LOCAL_DL) $(DL_RES) \
 	    $(RES_FLAG) $(EXTRA) -n
 
 # Compute nodes reach the internet only through a shared, rate limited proxy, so

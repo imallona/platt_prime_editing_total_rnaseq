@@ -5,10 +5,6 @@ comparably, does the pool read length difference show up in junction discovery,
 and is the SF3B1 signature visible in the priority variants.
 """
 
-localrules:
-    collect_star_stats,
-    multiqc,
-    qc_report,
 
 
 rule collect_star_stats:

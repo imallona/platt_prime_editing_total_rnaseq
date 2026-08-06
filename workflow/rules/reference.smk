@@ -4,12 +4,6 @@ The GENCODE release named in config/references/<reference_id>.yaml pins what
 counts as annotated, so changing it invalidates every downstream call.
 """
 
-localrules:
-    download_genome,
-    download_annotation,
-    chrom_sizes,
-    literature_gene_intervals,
-    annotation_bed12,
 
 
 rule download_genome:

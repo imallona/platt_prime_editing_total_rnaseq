@@ -197,18 +197,58 @@ Do not run `conda init` and do not load modules. `conda init` activates the base
 
 One Euler quirk if you set `LS_COLORS`: `dircolors -b` can return nothing, in which case assigning the variable leaves `ls` colouring only the extensions you listed and not directories. Fall back to an explicit `di=01;34:ln=01;36:ex=01;32` when `dircolors` comes back empty.
 
-## Downloading
+## Downloads, and where they run
 
-The download rules are local rules: they run on the login node and submit nothing to Slurm. Each one is a Python process holding pybis and pandas, so concurrency costs memory on a node other people are using.
+### What went wrong
+
+`localrules` run on the login node rather than being submitted to Slurm. The first version marked eleven rules local, including some that do real work: `download_genome` pipes a 900 MB download through `gzip --decompress` and writes 3.1 GB, `pool_fastq` concatenates hundreds of gigabytes of fastq, and `download_dataset` opens an openBIS session per dataset.
+
+A run then started dozens of openBIS downloads at once on a login node with 31 GB of RAM shared between ten users, and the shell became unusable.
+
+`--local-cores 4` did not prevent it, neither in the profile nor passed explicitly on the command line. Snakemake accepted the flag and ignored it for these rules. The evidence is in the output directory: 52 dataset directories were created but only 19 had a `manifest.tsv`, which is written last, so dozens had started and few had finished.
+
+One diagnostic detour is worth recording because it wasted time. The Snakemake log line `Execute 37 jobs...` was read as "37 running concurrently". It means "37 selected for this scheduling round". Sampling the process table during a later run showed only 2 downloads at that moment, which was taken as evidence that `--local-cores` worked. It did not; the sample caught a lull. Counting processes repeatedly, or counting finished manifests, is what settles this. A log line is not a measurement.
+
+### The fix, in two parts
+
+**Downloads are submitted to Slurm.** openBIS is inside the ETH network and Euler does not block outgoing connections to ETH hosts, the session token under `~/.pybis` is on shared home, and the destination is on shared scratch, so a compute node has everything a download needs. The login node is left alone and the transfers get real parallelism.
+
+Only `resolve_datasets` stays local: one short query, writing one small table.
+
+**Concurrency is capped with a resource rather than with cores.** `download_dataset` declares:
 
 ```
-tmux new -s dl
-make euler-download-prototype        # six at a time, the default
+resources:
+    openbis_slots=1,
 ```
 
-Six saturates a normal link. The transfer is bandwidth bound long before it is concurrency bound, so a higher `LOCAL_DL` mostly buys memory pressure and a laggy shell for everyone on that login node.
+and the run is given a budget:
 
-Downloads are resumable. `openbis_download.py` compares each file against the size openBIS reports and skips what is already complete, so interrupting and restarting costs nothing.
+```
+--resources openbis_slots=6
+```
+
+Snakemake's scheduler adds up the resource across running jobs and will not start a job that would exceed the budget, so at most six downloads run at any time. This is the same mechanism as `--cores`, applied to a thing that is not cores. It works for submitted and local jobs alike, which is what makes it trustworthy after `--local-cores` proved not to be.
+
+The Makefile passes it as `DL_RES`, from `LOCAL_DL`:
+
+```
+make euler-prototype LOCAL_DL=6
+```
+
+Raise it once the downloads are on compute nodes; the limits then are openBIS and bandwidth rather than one shared machine.
+
+### The openBIS token in a batch job
+
+Jobs never log in. `make openbis-login` is a one-off on the login node that writes `~/.pybis/openbis-gfb.ethz.ch.token`; `/cluster/home` is NFS and visible from every compute node, so a job reads the same file. `connect()` cannot prompt in a batch context and exits with a clear message instead.
+
+Tokens expire, and a long run can outlive one. The failure is loud rather than silent: "the saved openBIS token for openbis-gfb.ethz.ch is no longer valid". Snakemake retries twice, then stops, and the run resumes after a fresh `make openbis-login` because completed datasets are skipped.
+
+### Resuming
+
+Downloads are idempotent. `manifest.tsv` is the rule's only output and is written after the transfer and after checking every expected file is present, so an interrupted dataset simply has no manifest and is redone. On a rerun, `already_complete()` compares each file against the byte size openBIS reports; intact files are skipped, truncated ones are fetched again.
+
+Interrupting costs nothing but the partial dataset.
 
 ## Running
 

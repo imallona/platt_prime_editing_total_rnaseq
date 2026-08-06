@@ -75,7 +75,7 @@ POOL_1532 := /BSSE_PLATT/POOL-1532
 
 help:
 	@echo "targets"
-	@echo "  make samples        build config/samples.tsv and conditions.tsv from the metadata csv"
+	@echo "  make samples        regenerate the sample tables after editing the metadata csv"
 	@echo "  make openbis-login  save an openBIS session token, once, interactively"
 	@echo "  make openbis-check  probe openBIS: session, pools, datasets, file sizes"
 	@echo "  make datasets       resolve openBIS dataset permIds for every library (network)"
@@ -107,6 +107,10 @@ help:
 	@echo "  DL_SLOTS=N concurrent openBIS downloads (default 12, they are cluster jobs)"
 	@echo "  override with CORES=N JOBS=N"
 
+# Maintenance only. config/samples.tsv and config/conditions.tsv are committed
+# and are read while the Snakefile is parsed, so no rule can produce them. Run
+# this after editing the metadata csv and commit the result; `make test` fails
+# if the committed tables no longer match.
 samples:
 	$(ACTIVATE) && python workflow/scripts/build_sample_tables.py \
 	    --metadata config/metadata_total_rnaseq.csv \

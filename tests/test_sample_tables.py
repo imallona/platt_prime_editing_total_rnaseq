@@ -139,7 +139,7 @@ def test_start_column_must_agree_with_gdna_change():
     rows = [{
         "sample_name": "x", "PermId": "p", "short_name": "d6_A1_r1", "day": "6",
         "replicate": "r1", "variant": "K700E", "consequence": "missense",
-        "editing_eff": "10", "fitness_day9": "FALSE", "fitness_day19": "FALSE",
+        "editing_eff": "10", "fitness_day9": "neutral", "fitness_day19": "neutral",
         "Total_PF_clusters": "100", "gDNA_change": "g197402110_A>G",
         "start": "999", "/BSSE_PLATT/POOL-1507": "TRUE",
     }]
@@ -151,9 +151,46 @@ def test_library_in_no_pool_is_an_error():
     rows = [{
         "sample_name": "x", "PermId": "p", "short_name": "d6_A1_r1", "day": "6",
         "replicate": "r1", "variant": "K700E", "consequence": "missense",
-        "editing_eff": "10", "fitness_day9": "FALSE", "fitness_day19": "FALSE",
+        "editing_eff": "10", "fitness_day9": "neutral", "fitness_day19": "neutral",
         "Total_PF_clusters": "100", "gDNA_change": "g197402110_A>G",
         "start": "197402110", "/BSSE_PLATT/POOL-1507": "FALSE",
     }]
     with pytest.raises(ValueError, match="belongs to no pool"):
         bst.build(rows, list(rows[0]), POOL_READ_LENGTHS, 0.6)
+
+
+def test_detrimental_conditions_are_the_expected_six(tables):
+    """Detrimental means a fitness cost, and these six carry one at day 19.
+
+    Inverting this would flip a biological conclusion without any test failing,
+    so the set is named explicitly.
+    """
+    _, conditions = tables
+    detrimental = {c for c, v in conditions.items()
+                   if v["fitness_day19"] == "detrimental"}
+    assert detrimental == {"A1190E", "G241ter", "K700E", "K741E",
+                           "L747W", "T358A"}
+    # no control should carry a fitness cost
+    controls = {c for c, v in conditions.items() if v["group"] == "control"}
+    assert detrimental & controls == set()
+
+
+def test_fitness_reads_the_words():
+    assert bst.parse_fitness("detrimental", "fitness_day9", "x") == "detrimental"
+    assert bst.parse_fitness("neutral", "fitness_day9", "x") == "neutral"
+
+
+@pytest.mark.parametrize("value", ["TRUE", "FALSE", "True", "maybe", ""])
+def test_fitness_rejects_booleans_and_anything_else(value):
+    """A stale csv must fail, not be reinterpreted."""
+    with pytest.raises(ValueError, match="expected detrimental or neutral"):
+        bst.parse_fitness(value, "fitness_day9", "x")
+
+
+def test_no_boolean_fitness_survives_into_the_tables(tables):
+    samples, conditions = tables
+    for row in samples:
+        assert row["fitness_day9"] in ("detrimental", "neutral")
+        assert row["fitness_day19"] in ("detrimental", "neutral")
+    for cond in conditions.values():
+        assert cond["fitness_day19"] in ("detrimental", "neutral")

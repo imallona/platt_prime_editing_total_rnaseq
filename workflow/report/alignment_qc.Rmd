@@ -34,6 +34,8 @@ library(stringr)
 library(forcats)
 library(scales)
 library(patchwork)
+library(pheatmap)
+library(RColorBrewer)
 
 theme_set(theme_bw(base_size = 11) +
           theme(panel.grid.minor = element_blank(),
@@ -57,8 +59,15 @@ read_optional <- function(path, ...) {
 ```
 
 ```{r load}
+# fitness_day9 and fitness_day19 are "detrimental" or "neutral": detrimental
+# means the variant costs the cells fitness by that timepoint.
+fitness_levels <- c("neutral", "detrimental")
+fitness_colours <- c(neutral = "#4477aa", detrimental = "#cc3311")
+
 samples <- read_tsv(params$samples, show_col_types = FALSE) %>%
-  mutate(editing_eff = as.numeric(editing_eff),
+  mutate(fitness_day9 = factor(fitness_day9, levels = fitness_levels),
+         fitness_day19 = factor(fitness_day19, levels = fitness_levels),
+         editing_eff = as.numeric(editing_eff),
          pf_clusters = as.numeric(pf_clusters),
          n_pools = str_count(pools, ",") + 1,
          topped_up = n_pools > 1,
@@ -88,11 +97,12 @@ annotate_samples <- function(x) {
 ```{r sample-table}
 samples %>%
   select(sample_id, condition_id, consequence, group, replicate, priority,
-         editing_eff, pf_clusters, read_length, n_pools, qc_flag) %>%
+         fitness_day9, fitness_day19, editing_eff, pf_clusters, read_length,
+         n_pools, qc_flag) %>%
   arrange(condition_id, replicate)
 ```
 
-Editing efficiency is measured on a mixed population, so it caps every effect size. Effect sizes are not comparable between conditions until divided by it.
+Editing efficiency is measured on a mixed population, so effect sizes are not comparable between conditions until divided by it.
 
 ```{r editing-efficiency, fig.height = 4}
 samples %>%
@@ -102,7 +112,7 @@ samples %>%
   stat_summary(fun = mean, geom = "crossbar", width = 0.5, linewidth = 0.3) +
   scale_colour_manual(values = c(control = "#808080", edited = "#cc0000")) +
   coord_flip() +
-  labs(x = NULL, y = "editing efficiency (percent of alleles)",
+  labs(x = "condition", y = "editing efficiency (percent of alleles)",
        title = "Editing efficiency per condition",
        subtitle = "each point is one replicate; controls carry no intended edit")
 ```
@@ -146,12 +156,12 @@ ggplot(mapping, aes(percent, fct_rev(sample_id), colour = group,
   scale_colour_manual(values = c(control = "#808080", edited = "#cc0000")) +
   scale_shape_manual(values = c(`FALSE` = 16, `TRUE` = 17),
                      name = "topped up") +
-  labs(x = "percent of input reads", y = NULL,
+  labs(x = "reads (percent of input)", y = "library",
        title = "Second pass mapping rates",
        subtitle = "a library out of line with the rest here is a library to distrust downstream")
 ```
 
-A read spanning a junction absent from the index is soft-clipped until it falls below the length filter and lands in "unmapped, too short". An excess there means lost junctions, not a bad library.
+A read spanning a junction absent from the index is soft-clipped until it falls below the length filter and lands in "unmapped, too short". An excess there means lost junctions rather than a bad library.
 
 ```{r mapping-vs-depth, fig.height = 4}
 depth <- star %>%
@@ -164,7 +174,7 @@ p1 <- ggplot(depth, aes(input_reads, uniquely_mapped_reads_percent,
   scale_x_continuous(labels = label_number(scale = 1e-6, suffix = "M")) +
   scale_colour_manual(values = c(control = "#808080", edited = "#cc0000")) +
   scale_shape_manual(values = c(`FALSE` = 16, `TRUE` = 17)) +
-  labs(x = "input reads", y = "uniquely mapped (percent)",
+  labs(x = "input reads (millions)", y = "uniquely mapped (percent)",
        title = "Mapping rate against depth")
 
 p2 <- ggplot(depth, aes(input_reads, average_mapped_length,
@@ -173,7 +183,7 @@ p2 <- ggplot(depth, aes(input_reads, average_mapped_length,
   scale_x_continuous(labels = label_number(scale = 1e-6, suffix = "M")) +
   scale_colour_manual(values = c(control = "#808080", edited = "#cc0000")) +
   scale_shape_manual(values = c(`FALSE` = 16, `TRUE` = 17)) +
-  labs(x = "input reads", y = "average mapped length (bp)",
+  labs(x = "input reads (millions)", y = "average mapped length (bp)",
        title = "Mapped length against depth")
 
 p1 + p2 + plot_layout(guides = "collect")
@@ -205,11 +215,11 @@ ggplot(pass_delta, aes(relative_change, fct_rev(sample_id), colour = group)) +
   facet_wrap(~ metric, scales = "free_x") +
   scale_x_continuous(labels = percent_format()) +
   scale_colour_manual(values = c(control = "#808080", edited = "#cc0000")) +
-  labs(x = "change from first to second pass", y = NULL,
+  labs(x = "change from first to second pass (percent)", y = "library",
        title = "Gain from inserting the pooled junctions")
 ```
 
-The gain should be similar in edited and control libraries. A larger gain in the edited group is the bias the pooled two-pass exists to avoid.
+The gain should be similar in edited and control libraries. A larger gain in the edited group is the bias the pooled two pass exists to avoid.
 
 # Junctions
 
@@ -232,7 +242,8 @@ junctions %>%
   scale_colour_manual(values = c(control = "#808080", edited = "#cc0000")) +
   scale_shape_manual(values = c(`FALSE` = 16, `TRUE` = 17),
                      name = "topped up") +
-  labs(x = "junctions", y = NULL, title = "Junctions detected per library")
+  labs(x = "junctions (thousands)", y = "library",
+       title = "Junctions detected per library")
 ```
 
 ## Read length confound
@@ -246,7 +257,7 @@ p1 <- ggplot(pool_effect, aes(pool, n_novel_expressed, colour = pool)) +
   geom_boxplot(outlier.shape = NA, width = 0.5) +
   geom_jitter(width = 0.15, size = 2, alpha = 0.7) +
   scale_colour_manual(values = c("#808080", "#0066cc"), guide = "none") +
-  labs(x = NULL, y = "novel junctions with 3+ reads",
+  labs(x = "pool membership", y = "novel junctions with 3+ reads (count)",
        title = "Junction discovery by pool")
 
 p2 <- ggplot(pool_effect, aes(unique_reads_on_junctions, n_novel_expressed,
@@ -254,7 +265,8 @@ p2 <- ggplot(pool_effect, aes(unique_reads_on_junctions, n_novel_expressed,
   geom_point(size = 2.5) +
   scale_x_continuous(labels = label_number(scale = 1e-6, suffix = "M")) +
   scale_colour_manual(values = c("#808080", "#0066cc"), name = NULL) +
-  labs(x = "unique reads on junctions", y = "novel junctions with 3+ reads",
+  labs(x = "unique reads on junctions (millions)",
+       y = "novel junctions with 3+ reads (count)",
        title = "Discovery against junction depth")
 
 p1 + p2
@@ -274,11 +286,11 @@ junctions %>%
   facet_wrap(~ class, scales = "free_x") +
   scale_colour_manual(values = c(control = "#808080", edited = "#cc0000")) +
   scale_shape_manual(values = c(`FALSE` = 16, `TRUE` = 17), name = "topped up") +
-  labs(x = "junctions with maximum overhang below 12 bp", y = NULL,
+  labs(x = "junctions with maximum overhang below 12 bp (count)", y = "library",
        title = "Short overhang junctions")
 ```
 
-A junction crossed by fewer than 12 bases is close to undetectable de novo, since a random 12-mer recurs roughly every 16 kb. Cryptic 3 prime splice sites fall in that regime by construction, so this count measures how much signal depends on junctions being supplied to the index rather than discovered.
+A junction crossed by fewer than 12 bases is close to undetectable de novo, since a random 12-mer recurs roughly every 16 kb. Cryptic 3 prime splice sites fall in that regime, so this counts how much signal depends on junctions being supplied to the index rather than discovered.
 
 # The SF3B1 signature
 
@@ -295,7 +307,7 @@ p1 <- ggplot(cryptic, aes(condition_id, n_cryptic_upstream_acceptor,
   stat_summary(fun = mean, geom = "crossbar", width = 0.5, linewidth = 0.3) +
   scale_colour_manual(values = c(control = "#808080", edited = "#cc0000")) +
   coord_flip() +
-  labs(x = NULL, y = "upstream-shifted acceptor junctions",
+  labs(x = "condition", y = "upstream-shifted acceptor junctions (count)",
        title = "Count per library")
 
 p2 <- ggplot(cryptic, aes(condition_id, rate_per_million, colour = group)) +
@@ -303,13 +315,13 @@ p2 <- ggplot(cryptic, aes(condition_id, rate_per_million, colour = group)) +
   stat_summary(fun = mean, geom = "crossbar", width = 0.5, linewidth = 0.3) +
   scale_colour_manual(values = c(control = "#808080", edited = "#cc0000")) +
   coord_flip() +
-  labs(x = NULL, y = "per million junction reads",
+  labs(x = "condition", y = "junctions per million junction reads",
        title = "Normalised for junction depth")
 
 p1 + p2 + plot_layout(guides = "collect")
 ```
 
-K700E is the published hotspot and should separate from the controls. If it does not, either the alignment is not recovering cryptic junctions or the edited fraction is too low to see them, and nothing downstream will work until that is resolved.
+K700E is the published hotspot and should separate from the controls. If it does not, either the alignment is not recovering cryptic junctions or the edited fraction is too low to see them.
 
 ```{r cryptic-vs-efficiency, fig.height = 4.5}
 cryptic %>%
@@ -319,12 +331,190 @@ cryptic %>%
   geom_smooth(aes(group = 1), method = "lm", se = TRUE, colour = "grey40",
               linewidth = 0.4) +
   scale_colour_manual(values = condition_palette, na.value = "#660099") +
-  labs(x = "editing efficiency (percent)", y = "upstream acceptor rate per million",
+  labs(x = "editing efficiency (percent of alleles)",
+       y = "junctions per million junction reads",
        title = "Signature against editing efficiency",
        subtitle = "a real splicing effect should scale with the edited fraction")
 ```
 
-An edit-driven signature should rise with editing efficiency. A flat relationship points at a batch effect.
+An edit-driven signature should rise with editing efficiency.
+
+## Clustered QC metrics
+
+Values are z scored per metric, since mapping percentages and junction counts share no scale, and clustered on correlation so a library's profile shape matters rather than its depth.
+
+```{r qc-heatmap, fig.height = 7.5, fig.width = 10}
+qc_matrix <- star %>%
+  filter(`pass` == "pass2") %>%
+  select(sample_id,
+         `uniquely mapped %` = uniquely_mapped_reads_percent,
+         `multi-mapped %` = percent_of_reads_mapped_to_multiple_loci,
+         `unmapped, too short %` = percent_of_reads_unmapped_too_short,
+         `mapped length` = average_mapped_length,
+         `input reads` = number_of_input_reads,
+         `spliced reads` = number_of_splices_total) %>%
+  left_join(junctions %>%
+              select(sample_id,
+                     `novel junctions` = n_novel_expressed,
+                     `short overhang` = n_novel_short_overhang,
+                     `reads on novel` = fraction_reads_novel,
+                     `alt acceptors` = n_alternative_acceptor,
+                     `upstream acceptors` = n_cryptic_upstream_acceptor),
+            by = "sample_id") %>%
+  as.data.frame()
+
+rownames(qc_matrix) <- qc_matrix$sample_id
+qc_matrix$sample_id <- NULL
+qc_matrix <- qc_matrix[, colSums(is.na(qc_matrix)) == 0, drop = FALSE]
+# constant columns have no z score and would produce NaN
+qc_matrix <- qc_matrix[, apply(qc_matrix, 2, sd) > 0, drop = FALSE]
+
+annotation <- samples %>%
+  filter(sample_id %in% rownames(qc_matrix)) %>%
+  select(sample_id, condition = condition_id, consequence, group,
+         `day 19` = fitness_day19, `topped up` = topped_up) %>%
+  mutate(`topped up` = ifelse(`topped up`, "yes", "no")) %>%
+  as.data.frame()
+rownames(annotation) <- annotation$sample_id
+annotation$sample_id <- NULL
+
+annotation_colours <- list(
+  `day 19` = fitness_colours,
+  group = c(control = "#999999", edited = "#000000"),
+  `topped up` = c(no = "#eeeeee", yes = "#7f3b08"),
+  consequence = setNames(
+    brewer.pal(max(3, n_distinct(annotation$consequence)), "Set2")[
+      seq_len(n_distinct(annotation$consequence))],
+    sort(unique(annotation$consequence)))
+)
+
+pheatmap(t(scale(qc_matrix)),
+         annotation_col = annotation,
+         annotation_colors = annotation_colours,
+         clustering_distance_cols = "correlation",
+         clustering_distance_rows = "correlation",
+         color = colorRampPalette(rev(brewer.pal(11, "RdBu")))(51),
+         breaks = seq(-3, 3, length.out = 52),
+         border_color = NA, fontsize_row = 9, fontsize_col = 8,
+         main = "Alignment and junction metrics, z scored per metric")
+```
+
+A library clustering away from its own condition is the thing to look for. If the split follows `topped up` rather than `condition`, read length dominates the biology and has to enter the model.
+
+## Against fitness
+
+Six conditions are detrimental by day 19: A1190E, G241ter, K700E, K741E, L747W and T358A. No control is, which is the direction to expect. If missplicing is what costs the cells fitness, the detrimental conditions should carry more of it.
+
+```{r fitness-signature, fig.height = 4.5}
+fit <- cryptic %>% filter(!is.na(fitness_day19))
+
+p1 <- ggplot(fit, aes(fitness_day19, rate_per_million, colour = fitness_day19)) +
+  geom_boxplot(outlier.shape = NA, width = 0.5) +
+  geom_jitter(width = 0.15, size = 2, alpha = 0.75) +
+  scale_colour_manual(values = fitness_colours, guide = "none") +
+  labs(x = "fitness at day 19", y = "junctions per million junction reads",
+       title = "Signature by fitness at day 19")
+
+p2 <- ggplot(fit, aes(fitness_day9, rate_per_million, colour = fitness_day9)) +
+  geom_boxplot(outlier.shape = NA, width = 0.5) +
+  geom_jitter(width = 0.15, size = 2, alpha = 0.75) +
+  scale_colour_manual(values = fitness_colours, guide = "none") +
+  labs(x = "fitness at day 9", y = NULL, title = "By fitness at day 9")
+
+# same y scale in both panels, so only the left one carries the label
+p1 + p2 + plot_layout(axes = "collect_y")
+```
+
+The libraries were harvested at day 6, before either fitness readout. So this asks whether a splicing defect visible early predicts a fitness cost measured later, not whether the two were measured together.
+
+```{r fitness-by-condition, fig.height = 5}
+cryptic %>%
+  ggplot(aes(rate_per_million, fct_reorder(condition_id, rate_per_million),
+             colour = fitness_day19, shape = group)) +
+  geom_point(size = 2.6, alpha = 0.85) +
+  scale_colour_manual(values = fitness_colours, name = "day 19") +
+  scale_shape_manual(values = c(control = 1, edited = 16)) +
+  labs(x = "junctions per million junction reads", y = "condition",
+       title = "Every condition, coloured by fitness",
+       subtitle = "open circles are controls, which are all neutral by construction")
+```
+
+# Editing efficiency
+
+Editing efficiency is measured on a mixed population and ranges from 3 to 62 percent here. A raw effect size is not comparable across conditions until it is divided by the edited fraction.
+
+```{r efficiency-spread, fig.height = 5}
+eff <- samples %>% filter(group == "edited")
+
+p1 <- ggplot(eff, aes(fct_reorder(condition_id, editing_eff), editing_eff,
+                      colour = fitness_day19)) +
+  geom_point(size = 2.5, alpha = 0.85) +
+  stat_summary(fun = mean, geom = "crossbar", width = 0.5, linewidth = 0.3,
+               colour = "grey40") +
+  scale_colour_manual(values = fitness_colours, name = "day 19") +
+  coord_flip() +
+  labs(x = "condition", y = "editing efficiency (percent of alleles)",
+       title = "Per condition")
+
+p2 <- ggplot(eff, aes(fitness_day19, editing_eff, colour = fitness_day19)) +
+  geom_boxplot(outlier.shape = NA, width = 0.5) +
+  geom_jitter(width = 0.15, size = 2, alpha = 0.75) +
+  scale_colour_manual(values = fitness_colours, guide = "none") +
+  labs(x = "fitness at day 19", y = NULL, title = "By fitness")
+
+p1 + p2 + plot_layout(widths = c(2, 1), guides = "collect")
+```
+
+A detrimental variant can be selected against between editing and harvest, so lower efficiency in that group is itself a fitness readout. It also leaves a smaller edited fraction to carry the splicing signal, pushing the measured phenotype down. Both effects work in the same direction.
+
+## Dose response
+
+If the edit causes the splicing phenotype, it should scale with the fraction of alleles carrying it. A flat relationship points at a batch effect instead.
+
+```{r efficiency-dose, fig.height = 4.5}
+dose <- cryptic %>% filter(group == "edited")
+
+ggplot(dose, aes(editing_eff, rate_per_million)) +
+  geom_smooth(method = "lm", se = TRUE, colour = "grey40", linewidth = 0.4) +
+  geom_point(aes(colour = condition_id, shape = fitness_day19), size = 3) +
+  scale_colour_manual(values = condition_palette, na.value = "#660099",
+                      name = "condition") +
+  scale_shape_manual(values = c(neutral = 1, detrimental = 16), name = "day 19") +
+  labs(x = "editing efficiency (percent of alleles)",
+       y = "junctions per million junction reads",
+       title = "Signature against edited fraction",
+       subtitle = "controls excluded; they carry no intended edit")
+```
+
+```{r efficiency-correlation}
+if (nrow(dose) > 2) {
+  ct <- cor.test(dose$editing_eff, dose$rate_per_million, method = "spearman")
+  tibble(comparison = "editing efficiency vs upstream acceptor rate",
+         rho = round(unname(ct$estimate), 3),
+         p_value = signif(ct$p.value, 3),
+         n_libraries = nrow(dose))
+}
+```
+
+Spearman rather than Pearson: a few conditions at three replicates each does not support a linear fit on raw values. Read the sign and magnitude rather than the p value, which is underpowered here and assumes an independence the replicates do not have.
+
+```{r efficiency-scaled, fig.height = 4.5}
+dose %>%
+  mutate(scaled = rate_per_million / (editing_eff / 100)) %>%
+  ggplot(aes(fct_reorder(condition_id, scaled), scaled,
+             colour = fitness_day19)) +
+  geom_point(size = 2.5, alpha = 0.85) +
+  stat_summary(fun = mean, geom = "crossbar", width = 0.5, linewidth = 0.3,
+               colour = "grey40") +
+  scale_colour_manual(values = fitness_colours, name = "day 19") +
+  coord_flip() +
+  labs(x = "condition",
+       y = "junctions per million junction reads, per unit edited fraction",
+       title = "Scaled by editing efficiency",
+       subtitle = "what each condition would show if every allele were edited")
+```
+
+Dividing a 3 percent measurement by 0.03 multiplies its noise by 33 along with its signal. Low efficiency conditions therefore look both larger and more variable here, and K666R at 3 percent is unmeasured rather than large.
 
 ## Shift distribution
 
@@ -335,7 +525,7 @@ ggplot(candidates, aes(-acceptor_shift)) +
   geom_histogram(binwidth = 1, fill = "#0066cc", colour = NA) +
   annotate("rect", xmin = 10, xmax = 30, ymin = -Inf, ymax = Inf,
            alpha = 0.12, fill = "#cc0000") +
-  labs(x = "acceptor shifted upstream (nt)", y = "distinct junctions",
+  labs(x = "acceptor shifted upstream (nt)", y = "distinct junctions (count)",
        title = "How far upstream the alternative acceptors sit",
        subtitle = "shaded band is the 10 to 30 nt window reported for mutant SF3B1")
 ```
@@ -402,7 +592,7 @@ strandedness %>%
   ggplot(aes(fraction, fct_rev(sample_id), colour = assignment)) +
   geom_point(size = 2) +
   scale_x_continuous(limits = c(0, 1), labels = percent_format()) +
-  labs(x = "fraction of sampled reads", y = NULL,
+  labs(x = "reads (fraction of 400000 sampled)", y = "library",
        title = "Measured strandedness",
        subtitle = paste("config declares", params$declared_strandedness,
                         "; a dUTP kit should read as reverse"))
@@ -411,6 +601,8 @@ strandedness %>%
 A library disagreeing with the rest is mislabelled or prepared differently, and its coverage tracks are inverted.
 
 # Literature genes
+
+
 
 ```{r literature}
 literature_meta <- read_optional(params$literature_table)
@@ -444,7 +636,7 @@ gene_signal %>%
   scale_y_log10(labels = label_number()) +
   scale_colour_manual(values = c(control = "#808080", edited = "#cc0000")) +
   coord_flip() +
-  labs(x = NULL, y = "summed CPM coverage over the locus (log scale, +1)",
+  labs(x = "gene", y = "summed coverage over the locus (CPM + 1, log10 scale)",
        title = "Coverage of the literature misspliced genes",
        subtitle = "a gene with no coverage cannot be evaluated for missplicing")
 ```
@@ -456,7 +648,7 @@ literature_meta %>%
   arrange(desc(renamed), symbol)
 ```
 
-The positive control set. A gene with no coverage cannot be assessed, which is different from having no effect.
+The positive control set. A gene with no coverage cannot be assessed, which is not the same as having no effect.
 
 # Session
 

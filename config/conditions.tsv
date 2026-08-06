@@ -1,19 +1,19 @@
-condition_id	consequence	group	priority	chrom	pos	strand	coding_ref	coding_alt	genome_ref	genome_alt	protein_change	n_replicates
-A1076V	missense	edited	TRUE	chr2	197398024	-	C	T	G	A	A1076V	3
-A1190E	missense	edited	FALSE	chr2	197393159	-	C	A	G	T	A1190E	3
-A708V	missense	edited	FALSE	chr2	197402085	-	C	T	G	A	A708V	3
-G241ter	nonsense	edited	FALSE	chr2	197409953	-	G	T	C	A	G241ter	3
-G915R	missense	edited	FALSE	chr2	197400410	-	G	C	C	G	G915R	3
-I641I	synonymous	control	TRUE	chr2	197402710	-	T	C	A	G	I641I	3
-K666R	missense	edited	FALSE	chr2	197402636	-	A	G	T	C	K666R	3
-K700E	missense	edited	TRUE	chr2	197402110	-	A	G	T	C	K700E	3
-K741E	missense	edited	FALSE	chr2	197401987	-	A	G	T	C	K741E	3
-L544P	missense	edited	FALSE	chr2	197403673	-	T	C	A	G	L544P	3
-L747W	missense	edited	TRUE	chr2	197401872	-	T	G	A	C	L747W	3
-N626D	missense	edited	FALSE	chr2	197402757	-	A	G	T	C	N626D	3
-P363P	synonymous	control	TRUE	chr2	197408043	-	A	G	T	C	P363P	3
-R739G	missense	edited	FALSE	chr2	197401993	-	A	G	T	C	R739G	3
-T358A	missense	edited	TRUE	chr2	197408414	-	A	G	T	C	T358A	3
-W658C	missense	edited	FALSE	chr2	197402659	-	G	T	C	A	W658C	3
-chr10	intergenic	control	TRUE	chr10	118418112	.						3
-chr6a	intergenic	control	TRUE	chr6	130585787	.						3
+condition_id	consequence	group	priority	chrom	pos	strand	coding_ref	coding_alt	genome_ref	genome_alt	protein_change	fitness_day9	fitness_day19	n_replicates
+A1076V	missense	edited	TRUE	chr2	197398024	-	C	T	G	A	A1076V	neutral	neutral	3
+A1190E	missense	edited	FALSE	chr2	197393159	-	C	A	G	T	A1190E	detrimental	detrimental	3
+A708V	missense	edited	FALSE	chr2	197402085	-	C	T	G	A	A708V	neutral	neutral	3
+G241ter	nonsense	edited	FALSE	chr2	197409953	-	G	T	C	A	G241ter	detrimental	detrimental	3
+G915R	missense	edited	FALSE	chr2	197400410	-	G	C	C	G	G915R	neutral	neutral	3
+I641I	synonymous	control	TRUE	chr2	197402710	-	T	C	A	G	I641I	neutral	neutral	3
+K666R	missense	edited	FALSE	chr2	197402636	-	A	G	T	C	K666R	neutral	neutral	3
+K700E	missense	edited	TRUE	chr2	197402110	-	A	G	T	C	K700E	detrimental	detrimental	3
+K741E	missense	edited	FALSE	chr2	197401987	-	A	G	T	C	K741E	neutral	detrimental	3
+L544P	missense	edited	FALSE	chr2	197403673	-	T	C	A	G	L544P	neutral	neutral	3
+L747W	missense	edited	TRUE	chr2	197401872	-	T	G	A	C	L747W	neutral	detrimental	3
+N626D	missense	edited	FALSE	chr2	197402757	-	A	G	T	C	N626D	neutral	neutral	3
+P363P	synonymous	control	TRUE	chr2	197408043	-	A	G	T	C	P363P	neutral	neutral	3
+R739G	missense	edited	FALSE	chr2	197401993	-	A	G	T	C	R739G	neutral	neutral	3
+T358A	missense	edited	TRUE	chr2	197408414	-	A	G	T	C	T358A	neutral	detrimental	3
+W658C	missense	edited	FALSE	chr2	197402659	-	G	T	C	A	W658C	neutral	neutral	3
+chr10	intergenic	control	TRUE	chr10	118418112	.						neutral	neutral	3
+chr6a	intergenic	control	TRUE	chr6	130585787	.						neutral	neutral	3

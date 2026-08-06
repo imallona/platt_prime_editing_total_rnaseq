@@ -33,6 +33,22 @@ PRIORITY_VARIANTS = {"K700E", "T358A", "L747W", "A1076V"}
 
 COMPLEMENT = str.maketrans("ACGT", "TGCA")
 
+# The metadata csv says detrimental or neutral in the fitness columns. It used
+# to say TRUE or FALSE, which read as "fit" to anyone who had not been told that
+# TRUE meant a fitness cost. Booleans are rejected rather than translated, so a
+# stale copy of the csv fails loudly instead of being silently reinterpreted.
+FITNESS_VALUES = ("detrimental", "neutral")
+
+
+def parse_fitness(value, column, sample):
+    text = str(value).strip().lower()
+    if text not in FITNESS_VALUES:
+        raise ValueError(
+            f"{sample}: {column} is {value!r}; expected detrimental or neutral. "
+            f"TRUE and FALSE are no longer accepted: TRUE meant detrimental."
+        )
+    return text
+
 GDNA_PATTERN = re.compile(r"^g(?P<pos>\d+)(?:_(?P<ref>[ACGT])>(?P<alt>[ACGT]))?$")
 
 SAMPLE_COLUMNS = [
@@ -67,6 +83,8 @@ CONDITION_COLUMNS = [
     "genome_ref",
     "genome_alt",
     "protein_change",
+    "fitness_day9",
+    "fitness_day19",
     "n_replicates",
 ]
 
@@ -148,8 +166,10 @@ def build(rows, fieldnames, pool_read_lengths, low_yield_fraction):
             # one, since junction overhang sensitivity is set by the shorter read.
             "read_length": min(pool_read_lengths[p] for p in member_pools),
             "editing_eff": row["editing_eff"],
-            "fitness_day9": row["fitness_day9"],
-            "fitness_day19": row["fitness_day19"],
+            "fitness_day9": parse_fitness(row["fitness_day9"], "fitness_day9",
+                                          row["sample_name"]),
+            "fitness_day19": parse_fitness(row["fitness_day19"], "fitness_day19",
+                                           row["sample_name"]),
             "pf_clusters": pf,
             "qc_flag": "low_yield" if pf < yield_floor else "",
         })
@@ -183,6 +203,10 @@ def build(rows, fieldnames, pool_read_lengths, low_yield_fraction):
             "genome_ref": to_genomic(coding_ref, strand),
             "genome_alt": to_genomic(coding_alt, strand),
             "protein_change": variant if consequence != "intergenic" else "",
+            "fitness_day9": parse_fitness(row["fitness_day9"], "fitness_day9",
+                                          variant),
+            "fitness_day19": parse_fitness(row["fitness_day19"], "fitness_day19",
+                                           variant),
             "n_replicates": 1,
         }
 

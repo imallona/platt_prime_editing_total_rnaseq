@@ -16,7 +16,8 @@ One row per sequencing library, 54 rows.
 - `priority` `TRUE` for K700E, T358A, L747W, A1076V and all controls, which is what `priority_only` selects
 - `pools` comma separated openBIS experiment identifiers. Two entries means the library was topped up and its fastq must be concatenated
 - `read_length` the shorter read of its pools, since that sets junction overhang sensitivity
-- `editing_eff`, `fitness_day9`, `fitness_day19`, `pf_clusters` as measured
+- `editing_eff`, `pf_clusters` as measured
+- `fitness_day9`, `fitness_day19` TRUE means the variant is **detrimental** at that timepoint, so a fitness cost rather than a fitness advantage. Six conditions are detrimental by day 19: A1190E, G241ter, K700E, K741E, L747W and T358A. No control is, which is the expected direction.
 - `qc_flag` `low_yield` below 0.6 of the median cluster count. Flagged, not dropped
 
 ## conditions.tsv

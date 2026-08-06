@@ -155,12 +155,12 @@ prototype:
 
 # Downloads are local rules: they run on the login node and submit nothing, so
 # no slurm profile is involved. Only the Euler paths and the conda prefix.
-# LOCAL_DL is how many datasets are fetched at once. openBIS is inside the ETH
-# network, so this does not go through the shared proxy and the usual warning
-# about hammering it does not apply. The work is network and disk rather than
-# CPU, which is why a login node can take 20 of them. Lower it if openBIS starts
-# refusing connections.
-LOCAL_DL ?= 20
+# LOCAL_DL is how many datasets are fetched at once, on the login node. Each one
+# is a Python process holding pybis and pandas, around 250 MB resident, and the
+# login node is shared with everyone else's editing and compiling. Six is polite
+# and still saturates a normal link; the transfer is bandwidth bound well before
+# it is concurrency bound, so raising this mostly buys memory pressure.
+LOCAL_DL ?= 6
 
 euler-download:
 	$(ACTIVATE) && $(SMK) $(EULER_FILES) --conda-prefix $(EULER_PREFIX)/conda-envs \

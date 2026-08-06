@@ -197,6 +197,19 @@ Do not run `conda init` and do not load modules. `conda init` activates the base
 
 One Euler quirk if you set `LS_COLORS`: `dircolors -b` can return nothing, in which case assigning the variable leaves `ls` colouring only the extensions you listed and not directories. Fall back to an explicit `di=01;34:ln=01;36:ex=01;32` when `dircolors` comes back empty.
 
+## Downloading
+
+The download rules are local rules: they run on the login node and submit nothing to Slurm. Each one is a Python process holding pybis and pandas, so concurrency costs memory on a node other people are using.
+
+```
+tmux new -s dl
+make euler-download-prototype        # six at a time, the default
+```
+
+Six saturates a normal link. The transfer is bandwidth bound long before it is concurrency bound, so a higher `LOCAL_DL` mostly buys memory pressure and a laggy shell for everyone on that login node.
+
+Downloads are resumable. `openbis_download.py` compares each file against the size openBIS reports and skips what is already complete, so interrupting and restarting costs nothing.
+
 ## Running
 
 Snakemake runs on the login node and submits jobs, so it has to stay alive for the whole run. That means tmux. Note the login node, because reattaching needs that exact host and not the round robin alias.

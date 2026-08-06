@@ -5,12 +5,13 @@ SHELL := /bin/bash
 # Local execution: total cores on this machine.
 CORES ?= 8
 
-# Cluster execution. JOBS caps how many jobs are queued at once; EULER_CORES
-# caps the cores they add up to, which is the one that matters because a single
-# STAR job asks for 12. The es_platt share is 208 cores; 64 keeps this analysis
-# to under a third of it so the group's other work is not crowded out.
-JOBS ?= 100
+# Cluster execution. Both are caps and the lower one binds. Since every rule
+# uses at least one core, EULER_CORES always binds first and is the knob to
+# turn: at 64, a 12 thread STAR job runs 5 at a time, a single core rule 64.
+# JOBS is only a backstop against flooding the scheduler with tiny jobs.
+# The es_platt share is 208 cores; 64 keeps this to under a third of it.
 EULER_CORES ?= 64
+JOBS ?= $(EULER_CORES)
 
 # Per rule overrides, for example:
 #   make euler SET_RESOURCES="star_pass2:mem_mb_per_cpu=8000 bigwig:runtime=300"
@@ -34,8 +35,8 @@ SMK := snakemake --software-deployment-method conda -s workflow/Snakefile
 # username is stored in the repository. Override on the command line if needed.
 EULER_GROUP ?= platt
 EULER_PREFIX ?= /cluster/project/$(EULER_GROUP)/$(USER)
-EULER_CFG := --configfile config/config.yaml --configfile config/config.euler.yaml \
-             --conda-prefix $(EULER_PREFIX)/conda-envs
+EULER_FILES := --configfile config/config.yaml --configfile config/config.euler.yaml
+EULER_CFG := $(EULER_FILES) --conda-prefix $(EULER_PREFIX)/conda-envs
 
 # Every target runs the first analysis pass only: the four variants the lab
 # picked plus all controls, 24 of the 54 libraries. FULL=1 runs all 54.
@@ -49,6 +50,7 @@ POOL_1532 := /BSSE_PLATT/POOL-1532
 
 .PHONY: help samples openbis-env openbis-login openbis-check datasets download \
         reference align coverage multiqc qc report prototype euler-prototype \
+        euler-download euler-download-prototype \
         publish all dry euler \
         euler-dry euler-envs euler-probe dag test clean
 
@@ -66,6 +68,8 @@ help:
 	@echo "  make qc             alignment and junction QC report"
 	@echo "  make prototype      one variant against one control, 6 libraries, locally"
 	@echo "  make euler-prototype  the same 6 libraries on the cluster"
+	@echo "  make euler-download-prototype  fetch just the prototype fastq, login node"
+	@echo "  make euler-download   fetch every fastq for the current subset"
 	@echo "  make publish        copy results from scratch to project storage (Euler)"
 	@echo "  make all            everything above"
 	@echo "  make dry            dry run of all"
@@ -142,14 +146,34 @@ qc report:
 # whether the K700E cryptic acceptor signal appears at all, at about a quarter
 # of the compute of the priority subset. FULL is deliberately not honoured.
 PROTOTYPE_CONDITIONS ?= K700E,chr10
+# --config consumes every token after it, so it always goes last on a command
+# line, after the targets.
 PROTOTYPE_CFG := --config only_conditions='$(PROTOTYPE_CONDITIONS)'
 
 prototype:
-	$(ACTIVATE) && $(SMK) --cores $(CORES) $(PROTOTYPE_CFG) align_all coverage_all qc_all
+	$(ACTIVATE) && $(SMK) --cores $(CORES) align_all coverage_all qc_all $(PROTOTYPE_CFG)
+
+# Downloads are local rules: they run on the login node and submit nothing, so
+# no slurm profile is involved. Only the Euler paths and the conda prefix.
+# LOCAL_DL is how many datasets are fetched at once. openBIS is inside the ETH
+# network, so this does not go through the shared proxy and the usual warning
+# about hammering it does not apply. The work is network and disk rather than
+# CPU, which is why a login node can take 20 of them. Lower it if openBIS starts
+# refusing connections.
+LOCAL_DL ?= 20
+
+euler-download:
+	$(ACTIVATE) && $(SMK) $(EULER_FILES) --conda-prefix $(EULER_PREFIX)/conda-envs \
+	    --cores $(LOCAL_DL) $(EXTRA) download_all
+
+euler-download-prototype:
+	$(ACTIVATE) && $(SMK) $(EULER_FILES) --conda-prefix $(EULER_PREFIX)/conda-envs \
+	    --cores $(LOCAL_DL) download_all $(PROTOTYPE_CFG)
 
 euler-prototype:
-	$(ACTIVATE) && $(SMK) --profile profiles/euler $(EULER_CFG) $(PROTOTYPE_CFG) \
-	    --jobs $(JOBS) --cores $(EULER_CORES) $(RES_FLAG) align_all coverage_all qc_all
+	$(ACTIVATE) && $(SMK) --profile profiles/euler $(EULER_CFG) \
+	    --jobs $(JOBS) --cores $(EULER_CORES) $(RES_FLAG) \
+	    align_all coverage_all qc_all $(PROTOTYPE_CFG)
 
 all:
 	$(ACTIVATE) && $(SMK) --cores $(CORES) $(EXTRA)

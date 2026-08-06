@@ -67,7 +67,10 @@ set-resources:
 # which is what Euler asks for when it says not to flood the scheduler.
 slurm-array-jobs: "star_pass1, fastqc, bigwig, infer_strandedness"
 
-jobs: 100
+# jobs and cores are both caps and the lower binds. The Makefile passes --cores,
+# which always binds first because every rule uses at least one core, so this is
+# only a backstop. Raising it alone changes nothing.
+jobs: 64
 # Euler asks that Slurm not be flooded with submissions. The default is 10 per
 # second, which is more than this workflow needs.
 max-jobs-per-second: 2

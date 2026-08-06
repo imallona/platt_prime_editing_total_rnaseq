@@ -10,9 +10,16 @@ localrules:
 
 
 checkpoint resolve_datasets:
-    """Ask openBIS which datasets belong to each library."""
+    """Ask openBIS which datasets belong to each library.
+
+    config/datasets.tsv is committed, so this normally does not run at all. The
+    input is ancient() because a fresh clone gives every file the same checkout
+    timestamp, and without it Snakemake may decide the table is out of date and
+    re-query openBIS, which needs a session that a compute run has no reason to
+    hold. Delete the table to force a real refresh.
+    """
     input:
-        samples=config["samples"],
+        samples=ancient(config["samples"]),
     output:
         table=config["datasets"],
     params:

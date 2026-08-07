@@ -185,27 +185,25 @@ rule ucsc_track_hub:
 
 
 rule literature_loci_report:
-    """Per gene coverage and junction views over the literature target set.
+    """Per gene coverage over the literature target set, against the gene model.
 
     Its own report and its own environment: Gviz needs a newer r-base than the
-    QC report pins, and this reads the bigwigs and SJ.out.tab directly rather
-    than any summarised table.
+    QC report pins, and this reads the bigwigs directly rather than any
+    summarised table.
     """
     input:
         literature_table=op.join(REFERENCE_DIR, "literature_genes.tsv"),
+        gtf=op.join(REFERENCE_DIR, "literature_genes.gtf"),
         bigwigs=expand_samples(
             op.join(RESULTS, "coverage", "{sample}.{strand}.bw"),
             strand=["forward", "reverse"],
         ),
-        sj=expand_sample_pools(op.join(RESULTS, "align", "pass2", "{sample}",
-                                       "{pool}", "SJ.out.tab")),
         samples=config["samples"],
         rmd="workflow/report/literature_loci.Rmd",
     output:
         html=op.join(RESULTS, "reports", "literature_loci.html"),
     params:
         bigwig_dir=lambda w, input: op.dirname(input.bigwigs[0]),
-        pass2_dir=op.join(RESULTS, "align", "pass2"),
         max_literature_figures=config["coverage"]["max_literature_figures"],
     threads: 1
     resources:
@@ -224,8 +222,8 @@ rule literature_loci_report:
             knit_root_dir = getwd(),
             params = list(
                 literature_table = '{input.literature_table}',
+                gtf = '{input.gtf}',
                 bigwig_dir = '{params.bigwig_dir}',
-                pass2_dir = '{params.pass2_dir}',
                 samples = '{input.samples}',
                 max_literature_figures = {params.max_literature_figures}))"
         """

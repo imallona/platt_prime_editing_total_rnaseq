@@ -9,7 +9,10 @@ dependencies:
   - r-base=4.5
   - r-rmarkdown=2.29
   - r-knitr=1.50
-  - r-dplyr=1.1
+  # Gviz 1.54 calls dplyr::filter_out(), which arrived in dplyr 1.2. Pinned to
+  # 1.1 the package does not even load: "object 'filter_out' is not exported by
+  # namespace:dplyr".
+  - r-dplyr=1.2
   - r-readr=2.1
   - bioconductor-rtracklayer=1.70
   - bioconductor-gviz=1.54

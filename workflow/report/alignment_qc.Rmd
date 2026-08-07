@@ -1,6 +1,7 @@
 ---
 title: "Alignment and junction QC"
 subtitle: "SF3B1 prime editing, HAP1 day 6, stranded total RNA-seq"
+author: "Izaskun Mallona"
 output:
   html_document:
     toc: true

@@ -57,27 +57,32 @@ SHARED_POOL = shared_pool() if SAMPLES else None
 
 
 def rmats_contrasts():
-    """One contrast per edited condition against each class of control.
+    """One condition against one condition, never a pool of them.
 
     Intergenic controls carry an unedited SF3B1, so they control for the editing
     procedure. Synonymous controls additionally control for an edit inside the
-    gene that leaves the protein alone. A hit against one and not the other
-    separates editing SF3B1 from the amino acid change, so the two are kept
-    apart rather than pooled.
+    gene that leaves the protein alone.
+
+    The two synonymous conditions are not merged into one control group. A
+    synonymous edit changes no amino acid but does change the RNA, and exonic
+    splicing enhancers are read off the RNA, so an edit inside SF3B1 can alter
+    SF3B1's own splicing and stop being a control. Pooling I641I with P363P
+    would average that away. Kept apart, the comparison between them says
+    whether either of them does it.
     """
-    edited = [c for c in CONDITIONS if CONDITION_TABLE.loc[c, "group"] == "edited"]
-    contrasts = {}
-    for consequence in RMATS["control_consequences"]:
-        controls = [
-            c
-            for c in CONDITIONS
-            if CONDITION_TABLE.loc[c, "group"] == "control"
-            and CONDITION_TABLE.loc[c, "consequence"] == consequence
-        ]
-        if not controls:
-            continue
-        for condition in edited:
-            contrasts[f"{condition}_vs_{consequence}"] = (condition, controls)
+    def of_group(group):
+        return [c for c in CONDITIONS
+                if CONDITION_TABLE.loc[c, "group"] == group]
+
+    controls = [c for c in of_group("control")
+                if CONDITION_TABLE.loc[c, "consequence"]
+                in RMATS["control_consequences"]]
+    contrasts = {f"{edited}_vs_{control}": (edited, control)
+                 for edited in of_group("edited") for control in controls}
+    # Controls against each other, so a control with an effect of its own is
+    # visible rather than sitting in the baseline of every other comparison.
+    contrasts.update({f"{a}_vs_{b}": (a, b)
+                      for i, a in enumerate(controls) for b in controls[i + 1:]})
     return contrasts
 
 
@@ -98,8 +103,8 @@ def condition_samples(conditions):
 
 def contrast_groups(contrast):
     """The test libraries and the control libraries, in that order."""
-    condition, controls = RMATS_CONTRASTS[contrast]
-    return condition_samples([condition]), condition_samples(controls)
+    condition, control = RMATS_CONTRASTS[contrast]
+    return condition_samples([condition]), condition_samples([control])
 
 
 def rmats_input_bams(wildcards):
@@ -230,15 +235,15 @@ rule collect_rmats:
 
 
 rule rmats_manifest:
-    """Which libraries went into which arm, so the report describes what ran
-    rather than re-deriving the arms from the sample table."""
+    """Which libraries went into which side of each contrast, so the report
+    describes what ran rather than re-deriving it from the sample table."""
     output:
         table=op.join(RMATS_DIR, "contrasts.tsv"),
     run:
         rows = [
-            {"contrast": contrast, "arm": arm, "sample_id": sample}
+            {"contrast": contrast, "role": role, "sample_id": sample}
             for contrast in sorted(RMATS_CONTRASTS)
-            for arm, members in zip(
+            for role, members in zip(
                 ("test", "control"), contrast_groups(contrast)
             )
             for sample in members

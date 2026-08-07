@@ -132,6 +132,37 @@ rule rrna_intervals:
         """
 
 
+rule literature_genes_gtf:
+    """The annotation restricted to the literature gene loci.
+
+    Gviz needs exon level records to draw a gene model. Handing it the whole
+    GENCODE file would mean parsing 1.5 GB inside the report, so the loci are
+    cut out once here.
+    """
+    input:
+        gtf=ANNOTATION_GTF,
+        bed=op.join(REFERENCE_DIR, "literature_genes.bed"),
+    output:
+        gtf=op.join(REFERENCE_DIR, "literature_genes.gtf"),
+    threads: 1
+    resources:
+        runtime=30,
+    conda:
+        "../envs/utils.yaml"
+    log:
+        op.join(LOGS, "reference", "literature_genes_gtf.log"),
+    shell:
+        """
+        exec > {log} 2>&1
+        awk -F'\t' 'NR == FNR {{ lo[$1, ++n[$1]] = $2; hi[$1, n[$1]] = $3; next }}
+             /^#/ {{ next }}
+             {{ for (i = 1; i <= n[$1]; i++)
+                    if ($4 <= hi[$1, i] && $5 >= lo[$1, i]) {{ print; break }} }}' \
+            {input.bed} {input.gtf} > {output.gtf}
+        wc -l < {output.gtf}
+        """
+
+
 rule star_index_pass1:
     """First pass index, built from the annotation alone.
 

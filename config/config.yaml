@@ -129,8 +129,10 @@ splicing:
     # a single value. 125 is the length every library has; the eight topped up
     # ones also carry 150 bp reads, admitted by --variable-read-length.
     read_length: 125
-    # Each edited condition is tested against each of these control classes
-    # separately, because the two control types answer different questions.
+    # Control classes to draw control conditions from. Every edited condition is
+    # tested against every control condition individually, and the controls
+    # against each other, so a control that turns out to have an effect of its
+    # own is visible instead of hidden in a pooled baseline.
     control_consequences:
       - synonymous
       - intergenic

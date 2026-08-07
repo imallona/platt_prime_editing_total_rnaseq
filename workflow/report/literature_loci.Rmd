@@ -1,0 +1,182 @@
+---
+title: "Literature gene loci"
+subtitle: "SF3B1 prime editing, HAP1 day 6, coverage and junctions"
+output:
+  html_document:
+    toc: true
+    toc_float: true
+    toc_depth: 2
+    code_folding: hide
+params:
+  literature_table: "resources/reference/human_GRCh38_gencode/literature_genes.tsv"
+  bigwig_dir: "results/coverage"
+  pass2_dir: "results/align/pass2"
+  samples: "config/samples.tsv"
+  max_literature_figures: 9
+---
+
+```{r setup, include = FALSE}
+knitr::opts_chunk$set(echo = TRUE, warning = FALSE, message = FALSE,
+                      fig.width = 10, fig.height = 8, dpi = 110)
+
+library(dplyr)
+library(readr)
+```
+
+```{r load}
+samples <- read_tsv(params$samples, show_col_types = FALSE) %>%
+  mutate(qc_flag = ifelse(is.na(qc_flag), "", qc_flag))
+
+condition_levels <- samples %>%
+  distinct(condition_id, group, consequence) %>%
+  arrange(group != "control", consequence, condition_id) %>%
+  pull(condition_id)
+
+samples <- samples %>%
+  mutate(condition_id = factor(condition_id, levels = condition_levels))
+```
+
+One figure per gene the literature reports as misspliced in SF3B1 mutants, drawn
+only for the genes whose entry names a variant present in this run. Coverage is
+one row per condition, the mean of its replicates, on the strand the gene is
+transcribed from, with a shared y scale inside each figure so the rows can be
+compared. Colour follows the predicted consequence, as in the track hub.
+
+Below the coverage, the junctions each condition supports, from the second pass
+`SJ.out.tab`. Gviz has no arc primitive outside BAM sashimi, so a junction is a
+box spanning the intron it removes, labelled with the summed unique reads and
+filled red when the annotation does not contain it. A novel junction present in
+the edited rows and absent from the controls is the event this whole analysis is
+looking for.
+
+```{r literature-loci, fig.width = 10, fig.height = 8, results = "asis"}
+consequence_colours <- c(missense = "#cc3311", nonsense = "#991155",
+                         synonymous = "#0066cc", intergenic = "#808080")
+
+locus_ok <- requireNamespace("rtracklayer", quietly = TRUE) &&
+            requireNamespace("Gviz", quietly = TRUE) &&
+            file.exists(params$literature_table)
+
+if (locus_ok) {
+  locus_ok <- tryCatch({
+    genes <- read_tsv(params$literature_table, show_col_types = FALSE)
+    conditions_here <- levels(droplevels(samples$condition_id))
+    named <- vapply(genes$mutants, function(m) {
+      any(vapply(conditions_here, function(c) grepl(c, m, fixed = TRUE),
+                 logical(1)))
+    }, logical(1))
+    genes <- genes[!is.na(named) & named, ]
+    genes <- head(genes[order(genes$gencode_symbol), ], params$max_literature_figures)
+    nrow(genes) > 0
+  }, error = function(e) {
+    message("literature table unreadable: ", conditionMessage(e)); FALSE
+  })
+}
+
+if (!locus_ok) {
+  cat("Locus views skipped: they need rtracklayer, Gviz, the resolved",
+      "literature table, and at least one gene naming a variant in this run.\n")
+} else {
+  # STAR codes the strand as 0 undefined, 1 plus, 2 minus, and reports the
+  # intron rather than the flanking exons.
+  sj_columns <- c("chrom", "start", "end", "strand_code", "motif", "annotated",
+                  "unique_reads", "multi_reads", "overhang")
+  loci <- GenomicRanges::GRanges(
+    genes$chrom, IRanges::IRanges(genes$start, genes$end))
+
+  junctions <- lapply(list.files(params$pass2_dir, pattern = "^SJ.out.tab$",
+                                 recursive = TRUE, full.names = TRUE),
+    function(path) {
+      table <- read_tsv(path, col_names = sj_columns, show_col_types = FALSE,
+                        progress = FALSE)
+      keep <- GenomicRanges::GRanges(
+        table$chrom, IRanges::IRanges(table$start, table$end))
+      table <- table[IRanges::overlapsAny(keep, loci), ]
+      # results/align/pass2/<sample>/<pool>/SJ.out.tab
+      table$sample_id <- basename(dirname(dirname(path)))
+      table
+    })
+  junctions <- bind_rows(junctions) %>%
+    left_join(select(samples, sample_id, condition_id), by = "sample_id") %>%
+    filter(!is.na(condition_id)) %>%
+    group_by(condition_id, chrom, start, end, annotated) %>%
+    summarise(reads = sum(unique_reads), .groups = "drop")
+
+  # summary() on a BigWigFile bins the locus server side, so a 400 MB track
+  # costs one region read rather than a load.
+  grid_points <- 400L
+
+  for (i in seq_len(nrow(genes))) {
+    gene <- genes[i, ]
+    flank <- max(round(0.1 * (gene$end - gene$start)), 200L)
+    from <- max(gene$start - flank, 1L)
+    to <- gene$end + flank
+    strand_file <- if (gene$strand == "-") "reverse" else "forward"
+    locus <- GenomicRanges::GRanges(gene$chrom, IRanges::IRanges(from, to))
+
+    profiles <- list()
+    for (condition in conditions_here) {
+      members <- samples$sample_id[samples$condition_id == condition]
+      paths <- file.path(params$bigwig_dir,
+                         paste0(members, ".", strand_file, ".bw"))
+      paths <- paths[file.exists(paths)]
+      if (length(paths) == 0) next
+      values <- vapply(paths, function(path) {
+        bins <- rtracklayer::summary(rtracklayer::BigWigFile(path), locus,
+                                     size = grid_points, type = "mean",
+                                     defaultValue = 0)[[1]]
+        abs(as.numeric(bins$score))
+      }, numeric(grid_points))
+      profiles[[condition]] <- rowMeans(as.matrix(values))
+    }
+    if (length(profiles) == 0) next
+
+    edges <- round(seq(from, to, length.out = grid_points + 1))
+    grid <- GenomicRanges::GRanges(
+      gene$chrom, IRanges::IRanges(edges[-length(edges)], edges[-1] - 1))
+    ceiling_rpm <- max(unlist(profiles), na.rm = TRUE)
+
+    coverage_tracks <- lapply(names(profiles), function(condition) {
+      consequence <- as.character(
+        samples$consequence[samples$condition_id == condition][1])
+      colour <- consequence_colours[consequence]
+      if (is.na(colour)) colour <- "#660099"
+      Gviz::DataTrack(range = grid, data = profiles[[condition]],
+                      name = condition, type = "histogram",
+                      col.histogram = colour, fill.histogram = colour,
+                      ylim = c(0, ceiling_rpm))
+    })
+
+    junction_tracks <- lapply(names(profiles), function(condition) {
+      here <- junctions %>%
+        filter(condition_id == condition, chrom == gene$chrom,
+               start >= from, end <= to)
+      if (nrow(here) == 0) return(NULL)
+      Gviz::AnnotationTrack(
+        GenomicRanges::GRanges(here$chrom,
+                               IRanges::IRanges(here$start, here$end)),
+        id = as.character(here$reads),
+        name = paste(condition, "SJ"),
+        fill = ifelse(here$annotated == 0, "#cc3311", "grey60"),
+        col = NA, stacking = "squish",
+        featureAnnotation = "id", cex.feature = 0.6)
+    })
+    junction_tracks <- Filter(Negate(is.null), junction_tracks)
+
+    cat(sprintf("\n\n## %s\n\n", gene$gencode_symbol))
+    Gviz::plotTracks(
+      c(list(Gviz::GenomeAxisTrack()), coverage_tracks, junction_tracks,
+        list(Gviz::AnnotationTrack(
+          GenomicRanges::GRanges(gene$chrom,
+                                 IRanges::IRanges(gene$start, gene$end),
+                                 strand = gene$strand),
+          name = gene$gencode_symbol, fill = "grey40", col = NA))),
+      from = from, to = to, chromosome = gene$chrom,
+      background.title = "white", col.title = "black", col.axis = "black",
+      cex.title = 0.8, title.width = 1.6,
+      main = sprintf("%s  %s:%d-%d  %s strand, RPM", gene$gencode_symbol,
+                     gene$chrom, from, to, gene$strand),
+      cex.main = 0.9)
+  }
+}
+```

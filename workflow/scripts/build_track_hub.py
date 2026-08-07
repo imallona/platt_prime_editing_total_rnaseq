@@ -78,7 +78,7 @@ def write_genomes(path, assembly):
     path.write_text(f"genome {assembly}\ntrackDb {assembly}/trackDb.txt\n")
 
 
-def composite_stanza(condition, rows, bigwig_prefix):
+def composite_stanza(condition, rows, bigwig_prefix, bin_size=1):
     """Return the trackDb text for one condition."""
     group = rows.iloc[0]["group"]
     consequence = rows.iloc[0]["consequence"]
@@ -99,6 +99,8 @@ def composite_stanza(condition, rows, bigwig_prefix):
         f"color {color}",
         "",
     ]
+
+    resolution = f", {bin_size} bp bins" if bin_size > 1 else ""
 
     for _, sample in rows.iterrows():
         sample_id = sample["sample_id"]
@@ -125,8 +127,8 @@ def composite_stanza(condition, rows, bigwig_prefix):
                 "        shortLabel " + clip(f"{label} {abbreviation}",
                                               SHORT_LABEL_MAX),
                 "        longLabel " + clip(
-                    f"{label} {strand} strand, {NORMALIZATION}",
-                    LONG_LABEL_MAX),
+                    f"{label} {strand} strand, {NORMALIZATION}"
+                    f"{resolution}", LONG_LABEL_MAX),
                 "        type bigWig",
                 f"        color {sign_color}",
                 # Reverse strand transcripts are drawn below the baseline so
@@ -146,6 +148,8 @@ def main():
     parser.add_argument("--assembly", required=True)
     parser.add_argument("--hub-name", default="sf3b1_prime_editing")
     parser.add_argument("--email", required=True)
+    parser.add_argument("--bin-size", type=int, default=1,
+                        help="bases per bigwig value, named in the track labels")
     parser.add_argument("--bigwig-prefix", default="../coverage",
                         help="path from trackDb.txt to the bigwigs, as UCSC "
                              "will resolve it once the hub is served")
@@ -181,7 +185,7 @@ def main():
         composite_stanza(condition,
                          samples[samples["condition_id"] == condition]
                          .sort_values("replicate"),
-                         args.bigwig_prefix)
+                         args.bigwig_prefix, args.bin_size)
         for condition in order
     ]
     (hub_dir / args.assembly / "trackDb.txt").write_text("\n".join(stanzas))

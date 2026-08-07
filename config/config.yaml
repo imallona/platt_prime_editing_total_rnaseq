@@ -66,6 +66,16 @@ pools:
 # alignment statistics.
 low_yield_fraction: 0.6
 
+# Fraction of reads Picard CollectRnaSeqMetrics sees. It is single threaded with
+# no parallel option, and a full pass over a 30 GB BAM takes about 55 minutes.
+#
+# Every number it produces is a proportion, so sampling costs almost nothing:
+# at 0.1 a 95 M read library still gives 9.5 M reads, and the standard error on
+# a 5 percent rRNA fraction is then 0.007 percentage points. samtools does the
+# sampling by read name hash, so mates stay together and the seed is fixed,
+# which keeps the result reproducible. Set 1 to read every record.
+rnaseq_metrics_subsample: 0.1
+
 star:
   # Longest read minus one, over all libraries. One index serves both read
   # lengths: STAR's manual gives max(ReadLength)-1 as the ideal value for reads
@@ -123,11 +133,37 @@ coverage:
   # between libraries. PCT_RIBOSOMAL_BASES in the QC report says how far apart
   # the libraries are on exactly that axis.
   normalize_using: RPM
+  # Bases per bigwig value. These tracks are for looking at a locus, not for
+  # measuring: the cryptic acceptor readout comes from SJ.out.tab junctions and
+  # from rMATS over the BAMs, neither of which reads a bigwig. So the resolution
+  # only has to be good enough to see an edge.
+  #
+  # Measured on chr1 of one library, against the per base files: 5 bp bins are
+  # 0.75x, 10 bp 0.50x, 20 bp 0.30x, 50 bp 0.14x. It is not a tenth at 10 bp,
+  # because the per base bedGraph already merges equal runs and averages 6.7
+  # bases each, so a bin narrower than that splits runs rather than joining
+  # them. Below about 7 bases, binning makes the file larger.
+  #
+  # The cost is at exon boundaries. Coverage falls from exon to intron within a
+  # single base (measured on GAPDH: 113.7 to 0.9 RPM across 6534861), and a bin
+  # straddling that edge averages the two, reporting roughly 12 rather than 0.9.
+  # So the first binned position inside an intron reads high, at the same offset
+  # a cryptic 3 prime site occupies. Set 1 to get the exact edge back.
+  bin_size: 10
   # STAR labels its two signal files str1 and str2, and the manual does not say
   # which genomic strand each holds because it follows the library protocol.
   # Read 1 is antisense in this dUTP kit, which puts forward transcription in
   # str2. Confirm on a single strand gene before trusting the tracks; flipping
   # this pair is the whole fix if it is the wrong way round.
+  # How many genes get a figure in results/reports/literature_loci.html.
+  #
+  # That report draws one figure per gene, taken from the 65 in
+  # config/sf3b1_literature_misspliced_genes.csv. It does not draw all of them:
+  # a gene is included only when its Mutant column names a variant present in
+  # the run, which for the first pass means the K700E set, nine genes. Anything
+  # past this count is dropped in alphabetical order of gene symbol, so if a
+  # gene you expected is missing, raise this before looking for a bug.
+  max_literature_figures: 9
   star_signal_strand:
     forward: str2
     reverse: str1

@@ -11,3 +11,5 @@ dependencies:
   - picard=3.5.0
   - ucsc-gtftogenepred=482
   - openjdk=21
+  # Decompresses the BAM on several threads and feeds Picard, which has none.
+  - samtools=1.21

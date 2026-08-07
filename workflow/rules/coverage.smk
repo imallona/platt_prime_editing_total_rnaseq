@@ -7,8 +7,8 @@ cannot separate them.
 
 STAR writes the signal, because bedGraph is per base by construction and needs
 no second pass to compute a scale factor. It emits bedGraph or wiggle and never
-bigwig, so bedGraphToBigWig converts. Resolution is one base, which matters
-because cryptic 3 prime splice sites sit 10 to 30 nt from the canonical acceptor.
+bigwig, so bedGraphToBigWig converts, and coverage.bin_size averages the per base
+values on the way through.
 
 These tracks are for looking at, not for measuring. RPM divides by the uniquely
 mapped reads of each library, so a library carrying more residual rRNA has its
@@ -75,6 +75,8 @@ rule bigwig:
         sizes=op.join(REFERENCE_DIR, "chrom.sizes"),
     output:
         bigwig=op.join(RESULTS, "coverage", "{sample}.{strand}.bw"),
+    params:
+        bin_size=config["coverage"]["bin_size"],
     threads: 4
     resources:
         mem_mb_per_cpu=4000,
@@ -91,7 +93,15 @@ rule bigwig:
         trap 'rm -f "$sorted"' EXIT
         LC_ALL=C sort -k1,1 -k2,2n -S 4G --parallel={threads} \
             -T "${{TMPDIR:-$HOME/tmp}}" {input.bedgraph} > "$sorted"
-        bedGraphToBigWig "$sorted" {input.sizes} {output.bigwig}
+        if [ {params.bin_size} -gt 1 ]; then
+            binned=$(mktemp "${{TMPDIR:-$HOME/tmp}}/binned_XXXXXX")
+            trap 'rm -f "$sorted" "$binned"' EXIT
+            awk -v width={params.bin_size} -f workflow/scripts/bin_bedgraph.awk \
+                {input.sizes} "$sorted" > "$binned"
+        else
+            binned=$sorted
+        fi
+        bedGraphToBigWig "$binned" {input.sizes} {output.bigwig}
         """
 
 
@@ -152,6 +162,7 @@ rule ucsc_track_hub:
     params:
         directory=lambda w, output: op.dirname(output.hub),
         assembly=REFERENCE["assembly"],
+        bin_size=config["coverage"]["bin_size"],
         bigwig_dir=lambda w, input: op.dirname(input.bigwigs[0]),
         email=config["contact_email"],
     threads: 1
@@ -168,7 +179,55 @@ rule ucsc_track_hub:
             --hub-dir {params.directory} \
             --assembly {params.assembly} \
             --hub-name sf3b1_prime_editing \
+            --bin-size {params.bin_size} \
             --email {params.email}
+        """
+
+
+rule literature_loci_report:
+    """Per gene coverage and junction views over the literature target set.
+
+    Its own report and its own environment: Gviz needs a newer r-base than the
+    QC report pins, and this reads the bigwigs and SJ.out.tab directly rather
+    than any summarised table.
+    """
+    input:
+        literature_table=op.join(REFERENCE_DIR, "literature_genes.tsv"),
+        bigwigs=expand_samples(
+            op.join(RESULTS, "coverage", "{sample}.{strand}.bw"),
+            strand=["forward", "reverse"],
+        ),
+        sj=expand_sample_pools(op.join(RESULTS, "align", "pass2", "{sample}",
+                                       "{pool}", "SJ.out.tab")),
+        samples=config["samples"],
+        rmd="workflow/report/literature_loci.Rmd",
+    output:
+        html=op.join(RESULTS, "reports", "literature_loci.html"),
+    params:
+        bigwig_dir=lambda w, input: op.dirname(input.bigwigs[0]),
+        pass2_dir=op.join(RESULTS, "align", "pass2"),
+        max_literature_figures=config["coverage"]["max_literature_figures"],
+    threads: 1
+    resources:
+        mem_mb_per_cpu=8000,
+        runtime=60,
+    conda:
+        "../envs/tracks-report.yaml"
+    log:
+        op.join(LOGS, "coverage", "literature_loci_report.log"),
+    shell:
+        """
+        exec > {log} 2>&1
+        Rscript -e "rmarkdown::render(
+            input = normalizePath('{input.rmd}'),
+            output_file = normalizePath('{output.html}', mustWork = FALSE),
+            knit_root_dir = getwd(),
+            params = list(
+                literature_table = '{input.literature_table}',
+                bigwig_dir = '{params.bigwig_dir}',
+                pass2_dir = '{params.pass2_dir}',
+                samples = '{input.samples}',
+                max_literature_figures = {params.max_literature_figures}))"
         """
 
 
@@ -178,3 +237,4 @@ rule coverage_all:
                        strand=["forward", "reverse"]),
         op.join(RESULTS, "coverage", "literature_genes.signal.tsv"),
         op.join(RESULTS, "hub", "hub.txt"),
+        op.join(RESULTS, "reports", "literature_loci.html"),

@@ -132,6 +132,10 @@ rule rnaseq_metrics:
     sets how much of the nominal depth is usable. Total RNA also carries
     pre-mRNA, so PCT_INTRONIC is the baseline any intron retention signal has to
     be read against.
+
+    Picard is single threaded, so samtools does the decompression and the
+    subsampling and hands it uncompressed records on stdin. See
+    rnaseq_metrics_subsample in config.yaml for why sampling is free here.
     """
     input:
         bam=op.join(RESULTS, "align", "merged", "{sample}.bam"),
@@ -150,7 +154,13 @@ rule rnaseq_metrics:
         }[config["strandedness"]],
         # Heap, left below the request so the JVM overhead has somewhere to go.
         heap="8g",
-    threads: 2
+        subsample=config["rnaseq_metrics_subsample"],
+    # Picard uses one thread whatever it is given, so these are samtools'.
+    # Subsampling moves the cost there: samtools still decompresses every record
+    # to sample a tenth of them, while Picard only sees the tenth. Four keeps
+    # all 24 libraries of the first pass inside a cores_used budget of 128, so
+    # they run in one wave rather than two.
+    threads: 4
     resources:
         mem_mb_per_cpu=6000,
         runtime=120,
@@ -161,8 +171,13 @@ rule rnaseq_metrics:
     shell:
         """
         exec > {log} 2>&1
-        picard -Xmx{params.heap} CollectRnaSeqMetrics \
-            --INPUT {input.bam} \
+        sampling=""
+        if [ "{params.subsample}" != "1" ]; then
+            sampling="-s {params.subsample}"
+        fi
+        samtools view -@ {threads} -u $sampling {input.bam} \
+          | picard -Xmx{params.heap} CollectRnaSeqMetrics \
+            --INPUT /dev/stdin \
             --OUTPUT {output.metrics} \
             --REF_FLAT {input.refflat} \
             --RIBOSOMAL_INTERVALS {input.intervals} \

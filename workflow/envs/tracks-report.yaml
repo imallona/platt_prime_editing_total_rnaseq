@@ -1,0 +1,16 @@
+# Locus views over the literature genes. Kept apart from qc-report because Gviz
+# and rtracklayer at the current Bioconductor release need r-base 4.5, and
+# pinning that environment up would drag every other package in it along.
+name: tracks-report
+channels:
+  - conda-forge
+  - bioconda
+dependencies:
+  - r-base=4.5
+  - r-rmarkdown=2.29
+  - r-knitr=1.50
+  - r-dplyr=1.1
+  - r-readr=2.1
+  - bioconductor-rtracklayer=1.70
+  - bioconductor-gviz=1.54
+  - pandoc=3.2

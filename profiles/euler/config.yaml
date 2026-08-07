@@ -50,22 +50,9 @@ set-resources:
     mem_mb_per_cpu: 16000
     runtime: 180
 
-# Array jobs, for the four rules whose downstream step already waits for all of
-# them. Arrays impose a synchronization overhead, meaning nothing downstream
-# starts until the whole array finishes, so they are free only where that
-# barrier exists anyway and would add latency elsewhere.
-#
-#   star_pass1          the junction filter pools every library
-#   fastqc              multiqc reads them all
-#   bigwig              the track hub and the signal matrix read them all
-#   infer_strandedness  the QC report reads them all
-#
-# Excluded on purpose: star_pass2, merge_bam and index_bam each feed only their
-# own sample, so batching them would make every library wait for the slowest.
-#
-# This collapses about 128 of roughly 180 submitted jobs into four sbatch calls,
-# which is what Euler asks for when it says not to flood the scheduler.
-slurm-array-jobs: "star_pass1, fastqc, bigwig, infer_strandedness"
+# Array jobs are off: they are broken in snakemake-executor-plugin-slurm 2.7.1,
+# which is the current release. See docs/adr/0001-euler-software-deployment.md.
+# max-jobs-per-second below paces submission instead.
 
 # Euler asks that Slurm not be flooded with submissions. The default is 10 per
 # second, which is more than this workflow needs.

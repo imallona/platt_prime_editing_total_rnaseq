@@ -32,7 +32,9 @@ snakemake --profile profiles/euler --conda-create-envs-only
 
 Building them from the compute jobs instead would have up to 100 jobs fetching packages through the shared proxy at the same time, which the documentation asks users not to do.
 
-Snakemake 9.25.1 and plugin 2.7.1 come from conda; jobstep 0.6.1 comes from pip. That split is forced. The bioconda recipe for the plugin declares `jobstep >=0.4.0,<0.5.0` while the plugin's own metadata requires `>=0.6.0,<1`, so asking conda for both is unsatisfiable and letting conda choose installs 0.4.0. Verified locally: 0.4.0 registers only `--slurm-jobstep-pass-command-as-script`, while the plugin also sends `--slurm-jobstep-array-execs`, so an array job would fail on the compute node with an unrecognised argument. Installing jobstep with pip after conda gives 0.6.1 and both options appear.
+Snakemake 9.25.1 and plugin 2.7.1 come from conda; jobstep 0.6.0 comes from pip. That split is forced. The bioconda recipe for the plugin declares `jobstep >=0.4.0,<0.5.0` while the plugin's own metadata requires `>=0.6.0,<1`, so asking conda for both is unsatisfiable and letting conda choose installs 0.4.0. Installing jobstep with pip after conda satisfies the plugin.
+
+Array job submission is off. In 2.7.1 with jobstep 0.6.0 every array task is launched with the first task's command; the jobstep executor swaps in the command for that task's own index, but the outer wrapper still checks the first job's output files, so every task except the first fails with a MissingOutputException naming another sample. Seen in `star_pass1` and `fastqc` on 2026-08-06. 2.7.1 is the current release.
 
 Snakemake 9 rather than 8 because the 8 to 9 migration has a single breaking change, in how custom loggers are supplied, which this workflow does not use, and because the plugin's tested line is the 9.x one.
 

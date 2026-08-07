@@ -12,7 +12,11 @@ pool, so the read length effect stays measurable and no read is discarded.
 
 
 rule star_pass1:
-    """First pass. Only the junction table is kept."""
+    """First pass. Only the junction table and the mapping stats are kept.
+
+    STAR writes every file under one prefix, so the prefix is on scratch and the
+    two kept files are moved to results.
+    """
     input:
         unpack(star_input_fastq),
         index=STAR_INDEX_PASS1,
@@ -21,11 +25,14 @@ rule star_pass1:
         log_final=op.join(RESULTS, "align", "pass1", "{sample}", "{pool}",
                           "Log.final.out"),
     params:
-        prefix=op.join(RESULTS, "align", "pass1", "{sample}", "{pool}") + "/",
+        prefix=op.join(SCRATCH, "align", "pass1", "{sample}", "{pool}") + "/",
+        results_dir=op.join(RESULTS, "align", "pass1", "{sample}", "{pool}"),
         extra=config["star"]["extra"],
     threads: 12
     resources:
-        mem_mb_per_cpu=4000,
+        # 96 GB in total. No BAM is sorted here, so the peak is the index at
+        # about 29 GB plus the aligner buffers.
+        mem_mb_per_cpu=8000,
         runtime=240,
     conda:
         "../envs/star.yaml"
@@ -43,6 +50,8 @@ rule star_pass1:
             --outSAMtype None \
             --outTmpDir ${{TMPDIR:-$HOME/tmp}}/star_p1_{wildcards.sample}_{wildcards.pool}_$$ \
             {params.extra}
+        mkdir -p {params.results_dir}
+        mv {params.prefix}SJ.out.tab {params.prefix}Log.final.out {params.results_dir}/
         """
 
 
@@ -111,6 +120,9 @@ rule star_pass2:
     """Second pass, against the pooled junction index.
 
     The read group carries the pool, so per-pool statistics survive the merge.
+
+    STAR writes every file under one prefix, so the prefix is on scratch, where
+    the BAM belongs, and the small files are moved to results.
     """
     input:
         unpack(star_input_fastq),
@@ -123,16 +135,24 @@ rule star_pass2:
         sj=op.join(RESULTS, "align", "pass2", "{sample}", "{pool}", "SJ.out.tab"),
         log_final=op.join(RESULTS, "align", "pass2", "{sample}", "{pool}",
                           "Log.final.out"),
+        counts=op.join(RESULTS, "align", "pass2", "{sample}", "{pool}",
+                       "ReadsPerGene.out.tab"),
     params:
-        prefix=op.join(RESULTS, "align", "pass2", "{sample}", "{pool}") + "/",
+        prefix=op.join(SCRATCH, "align", "pass2", "{sample}", "{pool}") + "/",
+        results_dir=op.join(RESULTS, "align", "pass2", "{sample}", "{pool}"),
         extra=config["star"]["extra"],
+        # Bytes, 100 GB. STAR's default of 0 derives the buffer from the index
+        # size; an explicit value keeps the sort off node local scratch.
+        sort_ram=100000000000,
         read_group=lambda w: (
             f"ID:{w.sample}.{w.pool} SM:{w.sample} LB:{w.sample} "
             f"PU:{w.pool} PL:ILLUMINA"
         ),
     threads: 12
     resources:
-        mem_mb_per_cpu=4000,
+        # 252 GB in total: the index is about 29 GB resident and sort_ram adds
+        # 100 GB. Threads stay at 12 so --cores 64 still runs five in parallel.
+        mem_mb_per_cpu=21000,
         runtime=360,
     conda:
         "../envs/star.yaml"
@@ -151,8 +171,12 @@ rule star_pass2:
             --outSAMattributes NH HI AS nM NM MD jM jI \
             --outSAMattrRGline {params.read_group} \
             --quantMode GeneCounts \
+            --limitBAMsortRAM {params.sort_ram} \
             --outTmpDir ${{TMPDIR:-$HOME/tmp}}/star_p2_{wildcards.sample}_{wildcards.pool}_$$ \
             {params.extra}
+        mkdir -p {params.results_dir}
+        mv {params.prefix}SJ.out.tab {params.prefix}Log.final.out \
+            {params.prefix}ReadsPerGene.out.tab {params.results_dir}/
         """
 
 

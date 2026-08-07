@@ -105,13 +105,17 @@ def main():
         for row in rows:
             handle.write("\t".join(str(f) for f in row) + "\n")
 
+    # Three columns on every row. The per file counts used to carry an extra
+    # field under a two column header, which made the table ragged and unreadable
+    # by anything that expects a rectangle.
     with open(args.summary, "w") as handle:
-        handle.write("metric\tvalue\n")
-        handle.write(f"n_libraries\t{len(args.sj)}\n")
+        handle.write("metric\tscope\tvalue\n")
+        handle.write(f"n_libraries\tall\t{len(args.sj)}\n")
         for name, value in counts.items():
-            handle.write(f"{name}\t{value}\n")
+            handle.write(f"{name}\tall\t{value}\n")
         for path, kept in sorted(per_file.items()):
-            handle.write(f"junctions_passing_motif_filter\t{path}\t{kept}\n")
+            handle.write(
+                f"junctions_passing_motif_filter\t{path}\t{kept}\n")
 
     print(f"{counts['pooled']} pooled junctions, {counts['written']} written")
     print(f"dropped: {counts['annotated']} annotated, "

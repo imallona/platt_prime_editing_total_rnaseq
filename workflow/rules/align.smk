@@ -65,6 +65,7 @@ rule filter_pass1_junctions:
         summary=op.join(RESULTS, "align", "pooled_junctions.summary.tsv"),
     params:
         min_reads=config["star"]["pass1_min_unique_reads"],
+        min_samples=config["star"]["pass1_min_samples"],
     threads: 1
     conda:
         "../envs/utils.yaml"
@@ -78,7 +79,7 @@ rule filter_pass1_junctions:
             --output {output.junctions} \
             --summary {output.summary} \
             --min-unique-reads {params.min_reads} \
-            --min-samples 2
+            --min-samples {params.min_samples}
         """
 
 

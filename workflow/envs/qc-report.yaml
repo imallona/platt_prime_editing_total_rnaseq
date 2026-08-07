@@ -4,8 +4,11 @@ channels:
   - bioconda
 dependencies:
   - r-base=4.4
-  - r-rmarkdown=2.28
-  - r-knitr=1.48
+  # knitr 1.48 calls xfun::attr(), which xfun removed, and the pin left xfun
+  # free to float forward: rendering died with "object 'attr' is not exported
+  # by 'namespace:xfun'". 1.50 uses the replacement.
+  - r-rmarkdown=2.29
+  - r-knitr=1.50
   - r-ggplot2=3.5
   - r-dplyr=1.1
   - r-tidyr=1.3

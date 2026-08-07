@@ -239,8 +239,9 @@ read_rnaseq_metrics <- function(path) {
   out
 }
 
-fraction_columns <- c("PCT_RIBOSOMAL_BASES", "PCT_CODING", "PCT_UTR",
-                      "PCT_INTRONIC", "PCT_INTERGENIC")
+# PCT_RIBOSOMAL_BASES is deliberately absent: see the text above.
+fraction_columns <- c("PCT_CODING_BASES", "PCT_UTR_BASES",
+                      "PCT_INTRONIC_BASES", "PCT_INTERGENIC_BASES")
 
 rnaseq <- list.files(params$rnaseq_metrics_dir, pattern = "\\.RNA_Metrics$",
                      full.names = TRUE) %>%
@@ -251,12 +252,13 @@ if (nrow(rnaseq) > 0) {
   rnaseq <- rnaseq %>%
     mutate(across(any_of(c(fraction_columns, "MEDIAN_5PRIME_TO_3PRIME_BIAS")),
                   ~ suppressWarnings(as.numeric(.x)))) %>%
-    annotate_samples() %>%
-    mutate(usable_clusters = pf_clusters * (1 - PCT_RIBOSOMAL_BASES))
+    annotate_samples()
 }
 ```
 
-These are Ribo-Zero Plus libraries, so residual rRNA is expected and varies between them. It matters because rRNA reads consume depth without contributing: a library at 30 percent residual rRNA has 70 percent of its cluster count available for mRNA, and junction detection follows the usable depth.
+Where the aligned bases land. The intronic fraction is the one to read: total RNA carries pre-mRNA, so it is high by construction, and it is the baseline any intron retention signal has to sit against. Intergenic is the check on that reading, since genomic DNA contamination would raise it.
+
+`PCT_RIBOSOMAL_BASES` is reported but does not measure residual rRNA, and is left out of the panels below. The 18S and 28S arrays are largely absent from the GENCODE primary assembly, reads matching rRNA repeats exceed `--outFilterMultimapNmax 20` and are dropped, and Ribo-Zero Plus also depletes the mitochondrial rRNA. So almost no rRNA reaches the BAM, and what it measures is rRNA among the reads STAR kept, which came out at 0.0004 percent. The depth actually lost sits in STAR's unmapped fraction, in the Mapping section above.
 
 ```{r picard-composition, fig.height = 6}
 if (nrow(rnaseq) == 0) {
@@ -266,7 +268,7 @@ if (nrow(rnaseq) == 0) {
     select(sample_id, group, all_of(fraction_columns)) %>%
     pivot_longer(all_of(fraction_columns), names_to = "region",
                  values_to = "fraction") %>%
-    mutate(region = fct_relevel(sub("^PCT_", "", region), "RIBOSOMAL_BASES")) %>%
+    mutate(region = sub("^PCT_|_BASES$", "", region)) %>%
     ggplot(aes(fraction, fct_rev(sample_id), fill = region)) +
     geom_col() +
     scale_x_continuous(labels = percent_format()) +
@@ -278,25 +280,28 @@ if (nrow(rnaseq) == 0) {
 
 ```{r picard-depth, fig.height = 4.5}
 if (nrow(rnaseq) > 0) {
-  p1 <- ggplot(rnaseq, aes(PCT_RIBOSOMAL_BASES, fct_rev(sample_id),
+  p1 <- ggplot(rnaseq, aes(PCT_INTRONIC_BASES, fct_rev(sample_id),
                            colour = group)) +
     geom_point(size = 2.2) +
     scale_x_continuous(labels = percent_format()) +
     scale_colour_manual(values = c(control = "#808080", edited = "#cc0000")) +
-    labs(x = "residual rRNA (fraction of aligned bases)", y = "library")
+    labs(x = "intronic (fraction of aligned bases)", y = "library")
 
-  p2 <- ggplot(rnaseq, aes(pf_clusters / 1e6, usable_clusters / 1e6,
+  # Intergenic is what separates pre-mRNA from genomic DNA carried through the
+  # prep: both raise the intronic fraction, only contamination raises this one.
+  p2 <- ggplot(rnaseq, aes(PCT_INTERGENIC_BASES, PCT_INTRONIC_BASES,
                            colour = group)) +
-    geom_abline(slope = 1, intercept = 0, linetype = "dashed",
-                colour = "grey60") +
     geom_point(size = 2.2) +
+    scale_x_continuous(labels = percent_format()) +
+    scale_y_continuous(labels = percent_format()) +
     scale_colour_manual(values = c(control = "#808080", edited = "#cc0000")) +
-    labs(x = "PF clusters (millions)",
-         y = "clusters outside rRNA (millions)")
+    labs(x = "intergenic", y = "intronic")
 
   p1 + p2 + plot_layout(guides = "collect")
 }
 ```
+
+A tight intronic spread is what makes the intron retention readout interpretable; a library sitting apart from the rest cannot be compared with them. High intronic with low intergenic is pre-mRNA, which is what total RNA is meant to capture.
 
 Distance below the diagonal on the right is depth lost to rRNA. That is the number the keep-or-drop decision for a low yield library should rest on, rather than the cluster count.
 
@@ -341,9 +346,17 @@ junctions %>%
 ## Read length confound
 
 ```{r pool-effect, fig.height = 4}
+# junction_summary carries one row per sample and pool, so the read length is
+# the pool's own rather than whether the library happened to be topped up.
+# It is taken from STAR's measured input length, halved because these are pairs.
+pool_read_length <- star %>%
+  filter(`pass` == "pass2") %>%
+  group_by(pool) %>%
+  summarise(bp = round(median(average_input_read_length) / 2), .groups = "drop")
+
 pool_effect <- junctions %>%
-  mutate(pool = ifelse(topped_up, "two pools, 125 and 150 bp",
-                       "one pool, 125 bp"))
+  left_join(pool_read_length, by = "pool") %>%
+  mutate(pool = paste0(pool, ", ", bp, " bp"))
 
 p1 <- ggplot(pool_effect, aes(pool, n_novel_expressed, colour = pool)) +
   geom_boxplot(outlier.shape = NA, width = 0.5) +

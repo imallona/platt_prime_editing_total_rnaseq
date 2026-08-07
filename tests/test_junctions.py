@@ -110,7 +110,7 @@ def test_summary_counts_only_the_upstream_window(gtf, tmp_path):
         {"chrom": "chr1", "start": 5121, "end": 5999, "strand": "-", "motif": 1,
          "annotated": 0, "unique": 1, "multi": 0, "overhang": 15},
     ]
-    summary = js.summarise("s1", rows, donors, introns, min_reads=3,
+    summary = js.summarise("s1", "POOL-1", rows, donors, introns, min_reads=3,
                            shift_window=(5, 50))
     assert summary["n_alternative_acceptor"] == 2
     assert summary["n_cryptic_upstream_acceptor"] == 1
@@ -126,7 +126,7 @@ def test_short_overhang_is_counted(gtf):
         {"chrom": "chr1", "start": 1101, "end": 1959, "strand": "+", "motif": 1,
          "annotated": 0, "unique": 10, "multi": 0, "overhang": 30},
     ]
-    summary = js.summarise("s1", rows, donors, introns, 3, (5, 50))
+    summary = js.summarise("s1", "POOL-1", rows, donors, introns, 3, (5, 50))
     assert summary["n_short_overhang"] == 1
     assert summary["n_novel_short_overhang"] == 1
 
@@ -166,3 +166,31 @@ def test_pooled_filter_drops_chrm_and_noncanonical(tmp_path):
 
 def test_strand_symbols():
     assert fj.STRAND_SYMBOL == {"0": ".", "1": "+", "2": "-"}
+
+
+def test_pools_of_one_library_are_summed_before_the_read_threshold():
+    """Keyed by sample alone, the second pool replaced the first and vanished."""
+    def junction(unique):
+        return {"chrom": "chr1", "start": 100, "end": 200, "strand": "+",
+                "motif": 1, "annotated": 0, "unique": unique, "multi": 0,
+                "overhang": 10}
+
+    merged = js.merge_pools([[junction(2)], [junction(2)]])
+    assert len(merged) == 1
+    assert merged[0]["unique"] == 4
+
+
+def test_merge_pools_keeps_distinct_junctions_apart():
+    a = {"chrom": "chr1", "start": 100, "end": 200, "strand": "+", "motif": 1,
+         "annotated": 0, "unique": 3, "multi": 0, "overhang": 10}
+    b = dict(a, start=300, end=400)
+    merged = js.merge_pools([[a], [b]])
+    assert len(merged) == 2
+    assert sorted(r["start"] for r in merged) == [100, 300]
+
+
+def test_summary_names_the_pool():
+    """Without it two rows of a topped up library are indistinguishable."""
+    summary = js.summarise("s1", "POOL-1532", [], {}, set(), 3, (5, 50))
+    assert summary["sample_id"] == "s1"
+    assert summary["pool"] == "POOL-1532"

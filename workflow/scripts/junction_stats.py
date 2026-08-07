@@ -121,7 +121,30 @@ def acceptor_shift(junction, donors):
     return shift, nearest, ""
 
 
-def summarise(sample, rows, donors, introns, min_reads, shift_window):
+def merge_pools(rows_by_pool):
+    """Sum a library's pools into one set of junctions.
+
+    A topped up library is the same cDNA sequenced twice, so its two pools are
+    one measurement. Summing before the read threshold matters: a junction with
+    two reads in each pool is real and would be dropped from both if each pool
+    were filtered on its own.
+    """
+    merged = {}
+    for rows in rows_by_pool:
+        for junction in rows:
+            key = (junction["chrom"], junction["start"], junction["end"],
+                   junction["strand"])
+            seen = merged.get(key)
+            if seen is None:
+                merged[key] = dict(junction)
+            else:
+                seen["unique"] += junction["unique"]
+                seen["multi"] += junction["multi"]
+                seen["overhang"] = max(seen["overhang"], junction["overhang"])
+    return list(merged.values())
+
+
+def summarise(sample, pool, rows, donors, introns, min_reads, shift_window):
     novel = [r for r in rows if not r["annotated"]]
     expressed_novel = [r for r in novel if r["unique"] >= min_reads]
     low, high = shift_window
@@ -140,6 +163,7 @@ def summarise(sample, rows, donors, introns, min_reads, shift_window):
     total_reads = sum(r["unique"] for r in rows)
     return {
         "sample_id": sample,
+        "pool": pool,
         "n_junctions": len(rows),
         "n_annotated": sum(1 for r in rows if r["annotated"]),
         "n_novel": len(novel),
@@ -161,8 +185,19 @@ def summarise(sample, rows, donors, introns, min_reads, shift_window):
     }
 
 
+CANDIDATE_COLUMNS = [
+    "chrom", "intron_start", "intron_end", "strand", "acceptor_shift",
+    "canonical_acceptor", "motif", "n_libraries", "total_unique_reads",
+    "libraries",
+]
+
+
 def candidate_table(per_sample_rows, donors, min_reads, shift_window):
-    """Collect the upstream-shifted acceptor junctions across all libraries."""
+    """Collect the upstream-shifted acceptor junctions across all libraries.
+
+    An empty result still carries the header, so a reader downstream gets an
+    empty table rather than an unparseable file.
+    """
     low, high = shift_window
     collected = defaultdict(lambda: {"samples": {}, "shift": None,
                                      "canonical_acceptor": None, "motif": None})
@@ -198,7 +233,7 @@ def candidate_table(per_sample_rows, donors, min_reads, shift_window):
             "total_unique_reads": sum(entry["samples"].values()),
             "libraries": ";".join(f"{s}:{c}" for s, c in sorted(entry["samples"].items())),
         })
-    frame = pd.DataFrame(rows)
+    frame = pd.DataFrame(rows, columns=CANDIDATE_COLUMNS)
     if not frame.empty:
         frame = frame.sort_values(["n_libraries", "total_unique_reads"],
                                   ascending=False)
@@ -225,22 +260,33 @@ def main():
     print(f"{len(introns)} annotated introns, {len(donors)} distinct donors")
 
     window = (args.shift_min, args.shift_max)
-    per_sample_rows, summaries = {}, []
+    # Keyed by sample and pool. Keyed by sample alone, a topped up library's
+    # second pool would replace its first and vanish from the candidates.
+    rows_by_pool, summaries = {}, []
     for path in args.sj:
-        sample = Path(path).resolve().parts[-3]
+        parts = Path(path).resolve().parts
+        sample, pool = parts[-3], parts[-2]
         rows = read_sj(path)
-        per_sample_rows[sample] = rows
-        summaries.append(summarise(sample, rows, donors, introns,
+        rows_by_pool[(sample, pool)] = rows
+        summaries.append(summarise(sample, pool, rows, donors, introns,
                                    args.min_reads, window))
 
-    summary = pd.DataFrame(summaries).sort_values("sample_id")
+    per_library_rows = defaultdict(list)
+    for (sample, _), rows in rows_by_pool.items():
+        per_library_rows[sample].append(rows)
+    per_library_rows = {sample: merge_pools(pools)
+                        for sample, pools in per_library_rows.items()}
+
+    summary = pd.DataFrame(summaries).sort_values(["sample_id", "pool"])
     Path(args.summary).parent.mkdir(parents=True, exist_ok=True)
     summary.to_csv(args.summary, sep="\t", index=False)
 
-    candidates = candidate_table(per_sample_rows, donors, args.min_reads, window)
+    candidates = candidate_table(per_library_rows, donors, args.min_reads,
+                                 window)
     candidates.to_csv(args.candidates, sep="\t", index=False)
 
-    print(f"{len(summary)} libraries summarised")
+    print(f"{len(summary)} sample-pools summarised, "
+          f"{len(per_library_rows)} libraries")
     print(f"{len(candidates)} distinct upstream-shifted acceptor junctions "
           f"in the {args.shift_min} to {args.shift_max} nt window")
 

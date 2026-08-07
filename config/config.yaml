@@ -89,6 +89,16 @@ star:
   # is what keeps the two pass step from biasing the edited against control
   # comparison.
   pass1_min_unique_reads: 3
+  # Libraries a junction must appear in to be inserted into the second pass
+  # index. 1, not 2, because a cryptic 3 prime acceptor is exactly the junction
+  # that shows up in one library and nowhere else: requiring two kept it out of
+  # the index, and without it in the index STAR needs an 8 nt overhang to call
+  # it rather than 1, so it stayed undetectable. Measured on the first prototype,
+  # relaxing this adds about 7000 junctions to 143000, under 5 percent.
+  #
+  # This does not reintroduce the per-library two pass bias, because there is
+  # still one pooled index and both arms are mapped against the same one.
+  pass1_min_samples: 1
   pass1_drop_noncanonical: true
   pass1_drop_chrM: true
   extra: >-

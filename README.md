@@ -57,7 +57,7 @@ make euler-prototype PROTOTYPE_CONDITIONS=K700E,chr10   # the default
 
 Knobs worth knowing:
 
-- `EULER_CORES=N` total cores on the cluster, default 64. This is the one that binds.
+- `EULER_CORES=N` budget for the `cores_used` resource, default 128. This is the one that binds; `--cores` does not, because snakemake stops enforcing it once jobs go to Slurm.
 - `DL_SLOTS=N` concurrent openBIS downloads, default 12.
 - `SET_RESOURCES="star_pass2:mem_mb_per_cpu=8000"` per rule overrides. Do not use `--default-resources`, which replaces the profile's whole block and silently drops the account.
 

@@ -33,7 +33,7 @@ rule star_pass1:
         # 96 GB in total. No BAM is sorted here, so the peak is the index at
         # about 29 GB plus the aligner buffers.
         mem_mb_per_cpu=8000,
-        runtime=240,
+        runtime=120,
     conda:
         "../envs/star.yaml"
     log:
@@ -153,8 +153,12 @@ rule star_pass2:
         # 120 GB in total, against a peak of about 29 GB of index plus sort_ram.
         # The ceiling is the node, not the job: most of Euler has 249200 MB, so
         # a request past that only fits the few 380 GB nodes and queues for them.
+        # How many run at once is set by the cores_used budget, not by threads.
         mem_mb_per_cpu=10000,
-        runtime=360,
+        # Minutes. Measured at 17 to 22 on 95 to 116 M cluster libraries, and
+        # the deepest library is 1.4x that. Kept under 240 because Euler routes
+        # by requested time and normal.4h has more nodes than normal.24h.
+        runtime=120,
     conda:
         "../envs/star.yaml"
     log:

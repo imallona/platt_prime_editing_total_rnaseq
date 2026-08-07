@@ -93,9 +93,10 @@ star:
     --alignMatesGapMax 1000000
 
 splicing:
-  # LeafCutter is the primary caller and always runs. rMATS-turbo is the
-  # comparison against the published SF3B1 studies, which all used it, and is
-  # opt-in so its event proportions are never mistaken for the discovery result.
+  # rMATS-turbo is the comparison against the published SF3B1 studies, which all
+  # used it, and is opt-in so its event proportions are never mistaken for the
+  # discovery result. LeafCutter, the intended primary caller, is not written
+  # yet; docs/plan.md holds the design.
   # rMATS tests annotated events, so it cannot see a cryptic acceptor absent
   # from every transcript model; novel_splice_sites relaxes that at the cost of
   # diverging from the published numbers.
@@ -115,11 +116,21 @@ splicing:
       - intergenic
 
 coverage:
-  # One base resolution: cryptic 3 prime splice sites sit 10 to 30 nt from the
-  # canonical acceptor, and a coarser bin hides them.
-  bin_size: 1
-  normalize_using: CPM
-  min_mapping_quality: 255
+  # RPM or None, the only two STAR offers. RPM divides by uniquely mapped reads,
+  # so it is a total count normalisation and carries the usual composition
+  # effect: a library with more residual rRNA has its mRNA signal scaled down.
+  # Good enough to read tracks in a browser, not a basis for comparing heights
+  # between libraries. PCT_RIBOSOMAL_BASES in the QC report says how far apart
+  # the libraries are on exactly that axis.
+  normalize_using: RPM
+  # STAR labels its two signal files str1 and str2, and the manual does not say
+  # which genomic strand each holds because it follows the library protocol.
+  # Read 1 is antisense in this dUTP kit, which puts forward transcription in
+  # str2. Confirm on a single strand gene before trusting the tracks; flipping
+  # this pair is the whole fix if it is the wrong way round.
+  star_signal_strand:
+    forward: str2
+    reverse: str1
 
 # The library is dUTP based, so read 2 is sense. The workflow does not trust
 # this: infer_strandedness measures it from the data and the QC report compares

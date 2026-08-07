@@ -5,44 +5,93 @@ the antisense strand is antisense transcription or mispriming, while the same
 signal on the sense strand is a retained or cryptic exon; an unstranded track
 cannot separate them.
 
-Bin size is one base, because cryptic 3 prime splice sites sit 10 to 30 nt from
-the canonical acceptor. deeptools assumes a dUTP library for --filterRNAstrand,
-which this kit produces; infer_strandedness measures it rather than assuming.
+STAR writes the signal, because bedGraph is per base by construction and needs
+no second pass to compute a scale factor. It emits bedGraph or wiggle and never
+bigwig, so bedGraphToBigWig converts. Resolution is one base, which matters
+because cryptic 3 prime splice sites sit 10 to 30 nt from the canonical acceptor.
+
+These tracks are for looking at, not for measuring. RPM divides by the uniquely
+mapped reads of each library, so a library carrying more residual rRNA has its
+mRNA signal scaled down relative to a cleaner one, and track heights are not
+comparable between libraries on that basis. Ratios within a library, such as the
+intronic coverage ratio, are unaffected.
 """
 
+# Which STAR signal file holds which genomic strand. See config.yaml: the manual
+# does not state it, and it follows the library protocol.
+STAR_SIGNAL_STRAND = config["coverage"]["star_signal_strand"]
 
-rule bigwig:
+
+rule star_signal:
+    """Per base coverage of the merged BAM, both strands in one pass.
+
+    Only the Unique files are converted. They hold what the old MAPQ 255 filter
+    selected, since STAR gives a unique alignment MAPQ 255.
+    """
     input:
         bam=op.join(RESULTS, "align", "merged", "{sample}.bam"),
         bai=op.join(RESULTS, "align", "merged", "{sample}.bam.bai"),
     output:
-        bigwig=op.join(RESULTS, "coverage", "{sample}.{strand}.bw"),
+        bedgraphs=temp(expand(
+            op.join(SCRATCH, "coverage", "{{sample}}",
+                    "Signal.{multi}.{star_strand}.out.bg"),
+            multi=["Unique", "UniqueMultiple"], star_strand=["str1", "str2"])),
     params:
-        bin_size=config["coverage"]["bin_size"],
+        prefix=op.join(SCRATCH, "coverage", "{sample}") + "/",
         normalize=config["coverage"]["normalize_using"],
-        min_mapq=config["coverage"]["min_mapping_quality"],
-    threads: 8
+    # inputAlignmentsFromBAM is single threaded and takes no other options; the
+    # manual says it works with --outWigType and --bamRemoveDuplicates only.
+    threads: 1
+    resources:
+        mem_mb_per_cpu=16000,
+        runtime=120,
+    conda:
+        "../envs/star.yaml"
+    log:
+        op.join(LOGS, "coverage", "signal_{sample}.log"),
+    shell:
+        """
+        exec > {log} 2>&1
+        mkdir -p {params.prefix}
+        STAR --runMode inputAlignmentsFromBAM \
+            --inputBAMfile {input.bam} \
+            --outWigType bedGraph \
+            --outWigStrand Stranded \
+            --outWigNorm {params.normalize} \
+            --outFileNamePrefix {params.prefix}
+        """
+
+
+rule bigwig:
+    """bedGraph to bigwig.
+
+    STAR emits records in BAM header order, which is chr1, chr2, chr10 and so on,
+    while bedGraphToBigWig wants them sorted as text. Hence the sort.
+    """
+    input:
+        bedgraph=lambda w: op.join(
+            SCRATCH, "coverage", w.sample,
+            f"Signal.Unique.{STAR_SIGNAL_STRAND[w.strand]}.out.bg"),
+        sizes=op.join(REFERENCE_DIR, "chrom.sizes"),
+    output:
+        bigwig=op.join(RESULTS, "coverage", "{sample}.{strand}.bw"),
+    threads: 4
     resources:
         mem_mb_per_cpu=4000,
-        runtime=180,
+        runtime=60,
     conda:
-        "../envs/deeptools.yaml"
+        "../envs/ucsc.yaml"
     log:
         op.join(LOGS, "coverage", "{sample}.{strand}.log"),
     shell:
         """
         exec > {log} 2>&1
-        bamCoverage \
-            --bam {input.bam} \
-            --outFileName {output.bigwig} \
-            --outFileFormat bigwig \
-            --binSize {params.bin_size} \
-            --normalizeUsing {params.normalize} \
-            --exactScaling \
-            --minMappingQuality {params.min_mapq} \
-            --filterRNAstrand {wildcards.strand} \
-            --samFlagExclude 1024 \
-            --numberOfProcessors {threads}
+        mkdir -p "${{TMPDIR:-$HOME/tmp}}"
+        sorted=$(mktemp "${{TMPDIR:-$HOME/tmp}}/bedgraph_XXXXXX")
+        trap 'rm -f "$sorted"' EXIT
+        LC_ALL=C sort -k1,1 -k2,2n -S 4G --parallel={threads} \
+            -T "${{TMPDIR:-$HOME/tmp}}" {input.bedgraph} > "$sorted"
+        bedGraphToBigWig "$sorted" {input.sizes} {output.bigwig}
         """
 
 

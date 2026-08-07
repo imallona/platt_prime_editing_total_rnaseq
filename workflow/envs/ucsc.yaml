@@ -1,0 +1,8 @@
+# Kept apart from star.yaml on purpose: software-env is a rerun trigger, so
+# adding a tool to the alignment environment would re-run every alignment.
+name: ucsc
+channels:
+  - conda-forge
+  - bioconda
+dependencies:
+  - ucsc-bedgraphtobigwig=482

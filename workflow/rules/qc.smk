@@ -1,8 +1,9 @@
 """Alignment and junction QC, and the reports that read it.
 
-Answers three questions before any differential test: did the libraries align
-comparably, does the pool read length difference show up in junction discovery,
-and is the SF3B1 signature visible in the priority variants.
+Answers four questions before any differential test: did the libraries align
+comparably, how much of each one is residual rRNA rather than usable depth, does
+the pool read length difference show up in junction discovery, and is the SF3B1
+signature visible in the priority variants.
 """
 
 
@@ -171,7 +172,7 @@ rule rnaseq_metrics:
 
 
 rule multiqc:
-    """One page over FastQC, both STAR passes and RSeQC.
+    """One page over FastQC, both STAR passes, RSeQC and Picard.
 
     MultiQC is given the file list explicitly rather than a directory to walk,
     so a run restricted to the priority libraries reports on those libraries and

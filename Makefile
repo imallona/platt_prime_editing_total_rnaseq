@@ -5,33 +5,37 @@ SHELL := /bin/bash
 # Local execution: total cores on this machine.
 CORES ?= 8
 
-# Cluster execution. Both are caps and the lower one binds. Since every rule
-# uses at least one core, EULER_CORES always binds first and is the knob to
-# turn: at 128, a 12 thread STAR job runs 10 at a time, a single core rule 128.
-# JOBS is only a backstop against flooding the scheduler with tiny jobs.
+# Cluster execution. --cores does not cap anything once jobs go to Slurm:
+# snakemake raises the core limit to maxsize as soon as --jobs is set, and then
+# counts each job as one unit whatever its thread count. So the cap is carried
+# by a cores_used resource instead, declared as `threads` in the Euler profile
+# and budgeted here. At 128 a 12 thread STAR job runs 10 at a time, a single
+# core rule 128.
+#
 # The es_platt share is 208 cores, so this takes about 60% of it. Drop it back
 # if others in the group are queueing behind this workflow.
 EULER_CORES ?= 128
-JOBS ?= $(EULER_CORES)
 
-# Concurrency for local rules, which are the openBIS and GENCODE downloads. They
-# run on the login node, each one a Python process holding pybis and pandas.
-# This is passed on the command line rather than left to the profile: setting
-# local-cores only in profiles/euler/config.yaml was ignored when --cores was
-# also given, and a run started 34 downloads at once.
+# Concurrently queued jobs. Only a backstop against flooding the scheduler with
+# tiny jobs now that cores_used does the real capping, so it is not tied to
+# EULER_CORES.
+JOBS ?= 64
+
+# Cores for the rules that stay on the login node, which are resolve_datasets
+# and rmats_manifest. Passed on the command line, because the profile's
+# local-cores is ignored when --cores is also given.
 LOCAL_DL ?= 4
 
-# Concurrent openBIS downloads. These are Slurm jobs now, not login node
-# processes, so the old reason for keeping this small is gone: the constraint is
-# the openBIS datastore and the link to it, not one shared machine. 12 is a
-# starting point rather than a measured limit. Raise it and watch whether the
-# transfers actually go faster; if openBIS starts refusing connections, lower it.
-#
-# It is a resource rather than a core count because --local-cores was accepted
-# and ignored, and a run started dozens of downloads at once. download_dataset
+# Concurrent openBIS downloads. These are Slurm jobs, so the constraint is the
+# openBIS datastore and the link to it rather than one shared machine. 12 is a
+# starting point, not a measured limit: raise it and watch whether the transfers
+# go faster, lower it if openBIS starts refusing connections. download_dataset
 # declares openbis_slots=1, so this is how many run together.
 DL_SLOTS ?= 12
-DL_RES := --resources openbis_slots=$(DL_SLOTS)
+
+# One --resources flag for the whole run. A second one replaces the first rather
+# than adding to it, so both budgets live here.
+CLUSTER_RES := --resources openbis_slots=$(DL_SLOTS) cores_used=$(EULER_CORES)
 
 # Per rule overrides, for example:
 #   make euler SET_RESOURCES="star_pass2:mem_mb_per_cpu=8000 bigwig:runtime=300"
@@ -106,8 +110,8 @@ help:
 	@echo "  make clean          remove results and logs, keep resources"
 	@echo ""
 	@echo "  FULL=1 runs all 54 libraries instead of the 24 library first pass"
-	@echo "  EULER_CORES=N caps total cores on the cluster (default 128, share is 208)"
-	@echo "  JOBS=N caps concurrently queued jobs (defaults to EULER_CORES)"
+	@echo "  EULER_CORES=N budget for the cores_used resource (default 128, share is 208)"
+	@echo "  JOBS=N caps concurrently queued jobs (default 64)"
 	@echo "  SET_RESOURCES=\"rule:key=value ...\" overrides resources per rule"
 	@echo "  DL_SLOTS=N concurrent openBIS downloads (default 12, they are cluster jobs)"
 	@echo "  DRY=1 makes any euler-download target a dry run"
@@ -199,12 +203,12 @@ prototype:
 euler-download:
 	$(ACTIVATE) && $(SMK) --profile profiles/euler $(EULER_CFG) \
 	    --jobs $(JOBS) --cores $(EULER_CORES) --local-cores $(LOCAL_DL) \
-	    $(EXTRA) $(RES_FLAG) $(DRY_FLAG) download_all $(DL_RES)
+	    $(EXTRA) $(RES_FLAG) $(DRY_FLAG) download_all $(CLUSTER_RES)
 
 euler-download-prototype:
 	$(ACTIVATE) && $(SMK) --profile profiles/euler $(EULER_CFG) \
 	    --jobs $(JOBS) --cores $(EULER_CORES) --local-cores $(LOCAL_DL) \
-	    $(RES_FLAG) $(DRY_FLAG) download_all $(DL_RES) $(PROTOTYPE_CFG)
+	    $(RES_FLAG) $(DRY_FLAG) download_all $(CLUSTER_RES) $(PROTOTYPE_CFG)
 
 # A plain rerun of the targets above stops at the manifests and never looks at
 # the files. --forcerun makes every job run already_complete(), which compares
@@ -213,12 +217,12 @@ euler-download-verify:
 	$(ACTIVATE) && $(SMK) --profile profiles/euler $(EULER_CFG) \
 	    --jobs $(JOBS) --cores $(EULER_CORES) --local-cores $(LOCAL_DL) \
 	    --forcerun download_dataset \
-	    $(RES_FLAG) $(DRY_FLAG) download_all $(DL_RES) $(VERIFY_SCOPE)
+	    $(RES_FLAG) $(DRY_FLAG) download_all $(CLUSTER_RES) $(VERIFY_SCOPE)
 
 euler-prototype:
 	$(ACTIVATE) && $(SMK) --profile profiles/euler $(EULER_CFG) \
 	    --jobs $(JOBS) --cores $(EULER_CORES) --local-cores $(LOCAL_DL) \
-	    align_all coverage_all qc_all $(RES_FLAG) $(DL_RES) $(PROTOTYPE_CFG)
+	    align_all coverage_all qc_all $(RES_FLAG) $(CLUSTER_RES) $(PROTOTYPE_CFG)
 
 all:
 	$(ACTIVATE) && $(SMK) --cores $(CORES) $(EXTRA)
@@ -229,12 +233,12 @@ dry:
 euler:
 	$(ACTIVATE) && $(SMK) --profile profiles/euler $(EULER_CFG) \
 	    --jobs $(JOBS) --cores $(EULER_CORES) --local-cores $(LOCAL_DL) \
-	    $(EXTRA) $(RES_FLAG) $(DL_RES)
+	    $(EXTRA) $(RES_FLAG) $(CLUSTER_RES)
 
 euler-dry:
 	$(ACTIVATE) && $(SMK) --profile profiles/euler $(EULER_CFG) \
 	    --jobs $(JOBS) --cores $(EULER_CORES) --local-cores $(LOCAL_DL) \
-	    $(EXTRA) $(RES_FLAG) $(DL_RES) -n
+	    $(EXTRA) $(RES_FLAG) $(CLUSTER_RES) -n
 
 # Compute nodes reach the internet only through a shared, rate limited proxy, so
 # the environments are built once here rather than by the jobs themselves.

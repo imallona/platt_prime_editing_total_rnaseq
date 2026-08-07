@@ -1,6 +1,7 @@
 """openBIS retrieval: resolve datasets, download, concatenate per pool.
 
-Network rules, so all local and run on the login node.
+Only resolve_datasets is local. The downloads are submitted, because openBIS is
+inside the ETH network and a compute node reaches it.
 """
 
 localrules:
@@ -47,8 +48,7 @@ rule download_dataset:
     Submitted rather than local. openBIS is inside the ETH network and Euler
     does not block outgoing connections to ETH hosts, the session token under
     ~/.pybis is on shared home, and the destination is on shared scratch, so a
-    compute node has everything it needs. Running these on the login node put
-    real load on a machine shared with ten other people.
+    compute node has everything it needs.
 
     The manifest carries the sizes openBIS holds, so a truncated transfer is
     caught here rather than as a short library after alignment.
@@ -67,11 +67,11 @@ rule download_dataset:
         # run started dozens at once.
         openbis_slots=1,
         mem_mb_per_cpu=2000,
-        # Datasets are not the same size: most are about 1.6 GB but the POOL-1532
-        # top up ones reach 5.5 GB, and a flat 30 minutes killed three of those.
-        # Growing the limit with the attempt lets Snakemake retry a timeout with
-        # more room rather than failing, and keeps the first attempt short
-        # enough to backfill into gaps on a full partition.
+        # Datasets are not the same size: most are about 1.6 GB, the POOL-1532
+        # top up ones reach 5.5 GB and need more than half an hour. Growing the
+        # limit with the attempt lets a timeout retry with more room, and keeps
+        # the first attempt short enough to backfill into gaps on a full
+        # partition. Three attempts reach 135 minutes, still inside normal.4h.
         runtime=lambda wildcards, attempt: 45 * attempt,
     conda:
         "../envs/openbis.yaml"

@@ -30,6 +30,12 @@ default-resources:
   mem_mb_per_cpu: 4000
   # Minutes. Euler's default is 60 and its ceiling is 21600.
   runtime: 60
+  # Stands in for --cores, which the scheduler ignores once jobs are submitted
+  # to a cluster: with --jobs set it raises the core limit to maxsize, and every
+  # job counts as one node whatever its thread count. Gating on a resource that
+  # equals the rule's threads is what actually bounds cores in flight. The
+  # Makefile passes the budget as --resources cores_used=N.
+  cores_used: threads
 
 # Node-local scratch is requested with --tmp, in MB per node. The SLURM executor
 # plugin has no resource that maps to it, so it goes through slurm_extra. Rules

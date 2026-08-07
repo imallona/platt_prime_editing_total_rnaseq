@@ -23,7 +23,9 @@ def samples():
         ("K700E", "edited", "missense", "TRUE"),
         ("A1076V", "edited", "missense", "TRUE"),
         ("chr10", "control", "intergenic", "TRUE"),
-        ("G915R", "edited", "missense", "FALSE"),
+        ("I641I", "control", "synonymous", "TRUE"),
+        ("G241ter", "edited", "nonsense", "FALSE"),
+        ("G915R", "edited", "unknown", "FALSE"),
     ):
         for replicate in ("r1", "r2", "r3"):
             rows.append({
@@ -33,7 +35,9 @@ def samples():
                 "consequence": consequence,
                 "priority": priority,
                 "replicate": replicate,
+                "clone": "A6",
                 "editing_eff": "35.5",
+                "pf_clusters": "114864903",
                 "qc_flag": "",
             })
     return pd.DataFrame(rows)
@@ -49,18 +53,37 @@ def test_priority_conditions_are_visible(samples):
     assert "visibility hide" in stanza(samples, "G915R")
 
 
-def test_literature_hotspot_gets_its_own_colour(samples):
-    assert "color 204,0,0" in stanza(samples, "K700E")
+def test_colour_follows_the_consequence(samples):
+    for condition, consequence in (("K700E", "missense"),
+                                   ("G241ter", "nonsense"),
+                                   ("I641I", "synonymous"),
+                                   ("chr10", "intergenic")):
+        assert f"color {bth.CONSEQUENCE_COLORS[consequence]}" in stanza(
+            samples, condition)
 
 
-def test_controls_are_grey(samples):
-    assert f"color {bth.CONTROL_COLOR}" in stanza(samples, "chr10")
+def test_two_consequences_never_share_a_colour():
+    assert len(set(bth.CONSEQUENCE_COLORS.values())) == len(bth.CONSEQUENCE_COLORS)
 
 
-def test_non_priority_edited_condition_is_distinguishable(samples):
-    text = stanza(samples, "G915R")
-    assert f"color {bth.OTHER_COLOR}" in text
-    assert bth.CONTROL_COLOR not in text.replace(bth.OTHER_COLOR, "")
+def test_unknown_consequence_falls_back(samples):
+    assert f"color {bth.OTHER_COLOR}" in stanza(samples, "G915R")
+
+
+def test_labels_stay_inside_the_ucsc_limits(samples):
+    for condition in samples["condition_id"].unique():
+        for line in stanza(samples, condition).splitlines():
+            stripped = line.strip()
+            if stripped.startswith("shortLabel "):
+                assert len(stripped[len("shortLabel "):]) <= bth.SHORT_LABEL_MAX
+            elif stripped.startswith("longLabel "):
+                assert len(stripped[len("longLabel "):]) <= bth.LONG_LABEL_MAX
+
+
+def test_labels_name_the_variant_and_replicate(samples):
+    text = stanza(samples, "K700E")
+    assert "shortLabel K700E r1" in text
+    assert "d6_K700E_r1," not in text
 
 
 def test_every_replicate_has_both_strands(samples):
@@ -111,7 +134,8 @@ def test_hub_and_genomes_files(tmp_path):
     assert "trackDb GRCh38/trackDb.txt" in genomes
 
 
-def test_condition_colour_falls_back_by_group():
-    assert bth.condition_color("K700E", "edited") == "204,0,0"
-    assert bth.condition_color("I641I", "control") == bth.CONTROL_COLOR
-    assert bth.condition_color("N626D", "edited") == bth.OTHER_COLOR
+def test_colour_falls_back_by_group_for_an_unlisted_consequence():
+    assert bth.condition_color("missense", "edited") == \
+        bth.CONSEQUENCE_COLORS["missense"]
+    assert bth.condition_color("splice_region", "control") == bth.CONTROL_COLOR
+    assert bth.condition_color("splice_region", "edited") == bth.OTHER_COLOR

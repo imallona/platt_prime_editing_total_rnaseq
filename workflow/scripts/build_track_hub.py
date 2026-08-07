@@ -6,6 +6,9 @@ antisense intronic signal never land in the same pixel.
 
 bigDataUrl paths are relative. UCSC fetches a hub over http, so the directory
 has to be served and UCSC given the URL of hub.txt.
+
+Labels carry the variant, replicate, clone and editing efficiency rather than the
+internal library id, which reads as nothing in a browser.
 """
 
 import argparse
@@ -13,21 +16,50 @@ from pathlib import Path
 
 import pandas as pd
 
-# Controls are grey, the literature hotspot is red, the other priority variants
-# are distinguishable from it and from each other.
-CONDITION_COLORS = {
-    "K700E": "204,0,0",
-    "T358A": "0,102,204",
-    "L747W": "0,153,51",
-    "A1076V": "204,102,0",
+# Colour carries the predicted consequence, so a track's class is readable
+# without looking up the variant. Chosen to stay apart for the common forms of
+# colour blindness.
+CONSEQUENCE_COLORS = {
+    "missense": "204,51,17",
+    "nonsense": "153,17,85",
+    "synonymous": "0,102,204",
+    "intergenic": "128,128,128",
 }
 CONTROL_COLOR = "128,128,128"
 OTHER_COLOR = "102,0,153"
 
+# UCSC truncates past these without saying so, so labels are clipped here.
+SHORT_LABEL_MAX = 17
+LONG_LABEL_MAX = 80
 
-def condition_color(condition, group):
-    if condition in CONDITION_COLORS:
-        return CONDITION_COLORS[condition]
+# The denominator is every mapped read, residual rRNA included, so a library with
+# poorer depletion sits lower for that reason alone.
+NORMALIZATION = "RPM over all mapped reads, rRNA included"
+
+
+def clip(text, limit):
+    return text if len(text) <= limit else text[:limit]
+
+
+def library_label(sample):
+    """Variant and replicate, which is what a reader recognises."""
+    return f"{sample['condition_id']} {sample['replicate']}"
+
+
+def library_description(sample):
+    million = float(sample["pf_clusters"]) / 1e6
+    if sample["group"] == "control":
+        detail = f"{sample['consequence']} control"
+    else:
+        detail = f"{sample['consequence']}, {float(sample['editing_eff']):.0f}% edited"
+    flag = f" [{sample['qc_flag']}]" if sample["qc_flag"] else ""
+    return (f"{library_label(sample)}, {detail}, clone {sample['clone']}, "
+            f"{million:.0f}M reads{flag}")
+
+
+def condition_color(consequence, group):
+    if consequence in CONSEQUENCE_COLORS:
+        return CONSEQUENCE_COLORS[consequence]
     return CONTROL_COLOR if group == "control" else OTHER_COLOR
 
 
@@ -50,15 +82,16 @@ def composite_stanza(condition, rows, bigwig_prefix):
     """Return the trackDb text for one condition."""
     group = rows.iloc[0]["group"]
     consequence = rows.iloc[0]["consequence"]
-    color = condition_color(condition, group)
+    color = condition_color(consequence, group)
     priority = rows.iloc[0]["priority"] == "TRUE"
 
     lines = [
         f"track {condition}",
         "compositeTrack on",
-        f"shortLabel {condition}",
-        f"longLabel {condition} ({consequence}, {group}), "
-        f"{len(rows)} replicates, CPM normalised",
+        f"shortLabel {clip(condition, SHORT_LABEL_MAX)}",
+        "longLabel " + clip(f"{condition} ({consequence}, {group}), "
+                            f"{len(rows)} replicates, {NORMALIZATION}",
+                            LONG_LABEL_MAX),
         "type bigWig",
         "autoScale group",
         "maxHeightPixels 100:40:8",
@@ -69,14 +102,13 @@ def composite_stanza(condition, rows, bigwig_prefix):
 
     for _, sample in rows.iterrows():
         sample_id = sample["sample_id"]
-        flag = f" [{sample['qc_flag']}]" if sample["qc_flag"] else ""
+        label = library_label(sample)
         lines += [
             f"    track {sample_id}_overlay",
             f"    parent {condition}",
             "    container multiWig",
-            f"    shortLabel {sample_id}",
-            f"    longLabel {sample_id}, {condition} {sample['replicate']}, "
-            f"editing efficiency {float(sample['editing_eff']):.0f} percent{flag}",
+            f"    shortLabel {clip(label, SHORT_LABEL_MAX)}",
+            "    longLabel " + clip(library_description(sample), LONG_LABEL_MAX),
             "    type bigWig",
             "    aggregate transparentOverlay",
             "    showSubtrackColorOnUi on",
@@ -85,12 +117,16 @@ def composite_stanza(condition, rows, bigwig_prefix):
             "",
         ]
         for strand, sign_color in (("forward", color), ("reverse", "0,0,0")):
+            abbreviation = "fwd" if strand == "forward" else "rev"
             lines += [
                 f"        track {sample_id}_{strand}",
                 f"        parent {sample_id}_overlay",
                 f"        bigDataUrl {bigwig_prefix}/{sample_id}.{strand}.bw",
-                f"        shortLabel {sample_id} {strand[:3]}",
-                f"        longLabel {sample_id} {strand} strand coverage",
+                "        shortLabel " + clip(f"{label} {abbreviation}",
+                                              SHORT_LABEL_MAX),
+                "        longLabel " + clip(
+                    f"{label} {strand} strand, {NORMALIZATION}",
+                    LONG_LABEL_MAX),
                 "        type bigWig",
                 f"        color {sign_color}",
                 # Reverse strand transcripts are drawn below the baseline so

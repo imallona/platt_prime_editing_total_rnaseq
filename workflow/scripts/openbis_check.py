@@ -3,12 +3,20 @@
 Checks the session, that the sample permIds exist, that the dataset count
 matches the pools the metadata claims, and how many bytes a download would move.
 Transfers nothing.
+
+The pool of a dataset comes from config/datasets.tsv, not from its experiment.
+openbis_resolve_datasets.py explains why: nothing on a dataset names the pool,
+and every dataset of the project shares one experiment. Reading the pool off the
+experiment identifier made all 24 libraries report zero matching datasets while
+the data was there and the session was live.
 """
 
 import argparse
 import re
 import sys
 from collections import defaultdict
+
+from pathlib import Path
 
 import pandas as pd
 import yaml
@@ -92,6 +100,8 @@ def human_bytes(n):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--samples", default="config/samples.tsv")
+    parser.add_argument("--datasets", default="config/datasets.tsv",
+                        help="resolved dataset permId to pool mapping")
     parser.add_argument("--config", default="config/config.yaml")
     parser.add_argument("--url", default=None,
                         help="overrides openbis.url from --config")
@@ -109,6 +119,15 @@ def main():
     suffix = args.suffix or config_value(
         args.config, "openbis", "file_suffix", default=".fastq.gz")
 
+    pool_of = {}
+    if Path(args.datasets).exists():
+        resolved = pd.read_table(args.datasets, dtype=str)
+        pool_of = dict(zip(resolved["dataset_permid"], resolved["pool"],
+                           strict=True))
+        print(f"{len(pool_of)} datasets carry a pool in {args.datasets}")
+    else:
+        print(f"{args.datasets} is missing; run `make datasets` first")
+
     samples = pd.read_table(args.samples, dtype=str)
     if args.priority_only:
         samples = samples[samples["priority"] == "TRUE"]
@@ -120,7 +139,7 @@ def main():
     problems = []
     per_pool = defaultdict(lambda: {"datasets": 0, "files": 0, "bytes": 0})
     read_classes = defaultdict(int)
-    other_experiments = defaultdict(int)
+    unresolved_pools = defaultdict(int)
     example_names = []
     total_bytes = total_files = 0
 
@@ -145,8 +164,7 @@ def main():
             matched = 0
             print(f"  {sample_id}")
             for dataset in datasets:
-                experiment = getattr(dataset, "experiment", None)
-                pool = experiment.identifier if experiment else "unknown"
+                pool = pool_of.get(str(dataset.permId), "unresolved")
                 tail = pool_tail(pool)
                 selected = dataset_files(dataset, suffix)
                 size = sum(s for _, s in selected)
@@ -156,7 +174,7 @@ def main():
                       f"{kind:12} {len(selected):3} files "
                       f"{human_bytes(size):>10}  {dataset.permId}")
                 if not keep:
-                    other_experiments[pool] += 1
+                    unresolved_pools[pool] += 1
                     continue
                 matched += 1
                 for path, _ in selected:
@@ -187,9 +205,9 @@ def main():
               f"{counts['files']:4} files  {human_bytes(counts['bytes']):>10}")
     print(f"\ntotal: {total_files} files, {human_bytes(total_bytes)}")
 
-    if other_experiments:
-        print("\nexperiments skipped, not listed in the metadata pool columns:")
-        for pool, count in sorted(other_experiments.items()):
+    if unresolved_pools:
+        print("\ndatasets skipped, not resolved to a pool this library declares:")
+        for pool, count in sorted(unresolved_pools.items()):
             print(f"  {pool:40} {count:4} dataset(s)")
         print("  these are other assays on the same biological samples; the "
               "pool columns are what selects the total RNA-seq data.")

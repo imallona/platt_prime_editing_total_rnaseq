@@ -121,7 +121,11 @@ splicing:
   # from every transcript model; novel_splice_sites relaxes that at the cost of
   # diverging from the published numbers.
   rmats:
-    enabled: false
+    # On by default. It was opt-in while the rules were unwritten; now that they
+    # are, leaving it off only means the splicing tables are missing from a run.
+    # The annotation bias is handled where it belongs, in the report, which says
+    # on every panel that rMATS tests annotated events.
+    enabled: true
     novel_splice_sites: true
     fdr: 0.05
     min_delta_psi: 0.1

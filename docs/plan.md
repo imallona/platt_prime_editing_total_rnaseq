@@ -55,6 +55,16 @@ So the detection has to be two-sided, and the two sides answer different questio
 
 LeafCutter does no intron retention. If the phenotype turns out to be a retained last intron rather than a shifted acceptor, both tools are blind to it, so the QC report includes a plain intronic coverage ratio per gene as a cheap third view.
 
+### The signature is a usage ratio, not a novel junction
+
+Measured on the K700E against chr10 prototype, 2026-08-07. DYNLL1 carries two junctions sharing the donor at chr12:120496217, their acceptors 14 nt apart. The one 14 nt upstream is used in 29.7 percent of reads in K700E against 4.5 percent in the control, deltaPSI 25.1 points, with no overlap between the groups and thousands of reads behind each measurement. At 35 percent editing efficiency that implies near complete switching in the edited cells.
+
+That junction is in GENCODE. `junction_stats.py` skipped annotated junctions, so the strongest SF3B1 event in the data was invisible to the cryptic acceptor scan, which meanwhile reported 155 candidates that were all singletons at 3 to 7 reads. The scan was looking for the wrong object: what SF3B1 changes is the ratio between two acceptors competing for one donor, and the shifted acceptor is often already annotated.
+
+`competing_acceptors.tsv` measures that ratio directly, annotated or not, and DYNLL1 is its test case. It runs on the SJ.out.tab files with no realignment.
+
+The singleton population is real but separate, and it is where the detection floor bites: a cryptic acceptor 10 to 30 nt from the canonical one leaves a short overhang, `--alignSJoverhangMin 8` demands 8 nt for a novel junction against 1 for an annotated one, and the aligner prefers the canonical. `pass1_min_samples` is now 1 so a junction seen in one library still enters the second pass index, but the real fix is candidate enumeration with decoys, which is not written.
+
 ## Tool choices
 
 **LeafCutter, the Python rewrite.** The original R LeafCutter has had no release since 2017, is not on CRAN or Bioconductor, and its `rstan` dependency no longer builds; the maintainers have an open issue asking whether installation is still possible. The same group's Python rewrite is on bioconda, uses Pyro rather than Stan, and its FDR values correlate at R=0.968 with the old version. Speed is not the deciding axis: current benchmarks put MAJIQ and LeafCutter within about 1.5x of each other, and both are far below alignment time.
@@ -67,7 +77,7 @@ LeafCutter does no intron retention. If the phenotype turns out to be a retained
 
 ## rMATS-turbo
 
-Decided on 2026-08-06: rMATS-turbo runs alongside LeafCutter, opt-in through `config.yaml`, off by default. `workflow/rules/splicing.smk` implements it; LeafCutter is still to come.
+Decided on 2026-08-06: rMATS-turbo runs alongside LeafCutter. It was opt-in and off by default while the rules were unwritten; since 2026-08-07 it runs by default, and `RMATS=0` turns it off. The reason for opt-in was that its event proportions should not be mistaken for the discovery result, and that is enforced in the report rather than by leaving the tables unbuilt. `workflow/rules/splicing.smk` implements it; LeafCutter is still to come.
 
 Each edited condition is tested against the synonymous and the intergenic controls separately rather than against a pooled control group, for the reason the Statistics section gives: the two control types answer different questions and a hit against one but not the other is informative.
 
@@ -104,6 +114,8 @@ Depth. rRNA reads consume sequencing depth without contributing anything. A libr
 The low yield library. `d6_C2_r3` already has 49.8 million clusters against a median of 114. If its rRNA fraction is also high, its usable depth is worse than the count suggests, and that is the number the keep-or-drop decision should rest on.
 
 Intronic signal. Total RNA carries pre-mRNA, so intronic coverage is high by construction. The intronic coverage ratio planned as the intron retention stand-in is only interpretable against the overall intronic fraction, and a library with poor depletion or degraded RNA shifts that baseline. Without it, a difference in intronic signal cannot be told apart from a difference in library quality.
+
+Measured on 2026-08-07: `PCT_RIBOSOMAL_BASES` comes out at 0.0004 percent, which does not mean the libraries are clean. The 18S and 28S arrays are largely absent from the GENCODE primary assembly, reads matching rRNA repeats exceed `--outFilterMultimapNmax 20` and are dropped, and Ribo-Zero Plus also depletes the mitochondrial rRNA, so almost no rRNA reaches the BAM. What the metric reports is rRNA among the reads STAR kept. Depth lost to rRNA sits in the unmapped fraction, 7 to 14 percent depending on the library, and measuring it properly needs a count against an rRNA reference before alignment. The compartment fractions from the same file are sound: 31 to 34 percent intronic with 4 to 5 percent intergenic, which is a clean total RNA profile.
 
 Picard `CollectRnaSeqMetrics` gives all of it in one pass: `PCT_RIBOSOMAL_BASES`, `PCT_CODING`, `PCT_UTR`, `PCT_INTRONIC`, `PCT_INTERGENIC` and the 5 prime to 3 prime bias. It needs a refFlat and a ribosomal interval list, both derivable from the GENCODE annotation, and MultiQC reads its output directly. The interval list has to cover the nuclear rRNA genes, the rRNA pseudogenes and the mitochondrial `MT-RNR1` and `MT-RNR2`, which are often what survives depletion.
 
@@ -171,7 +183,7 @@ A ticked item means the code is written and its tests pass. Items that need the 
 - [x] Download rule with a per-dataset manifest and size verification
 - [x] Per-pool fastq rule concatenating only the runs within a pool, holding mate order identical
 - [x] Per-pool alignment with a read group each, then `samtools merge` into one BAM per library
-- [ ] Report the measured read length effect next to the depth effect, and carry both as per-library covariates
+- [x] Report the measured read length effect next to the depth effect, and carry both as per-library covariates
 - [x] Read-only openBIS probe (`make openbis-check`) that reports datasets and byte totals without transferring
 - [x] Confirm openbis-gfb.ethz.ch is reachable and its certificate verifies
 - [ ] Run `make openbis-login`, then `make openbis-check`, and read the byte total
@@ -202,7 +214,7 @@ A ticked item means the code is written and its tests pass. Items that need the 
 - [x] Coverage of the literature gene set
 - [x] FastQC and MultiQC over the priority subset, for the prototype run
 - [ ] Decide whether `d6_C2_r3` stays, from its alignment statistics rather than its cluster count
-- [ ] Quantify the pool read length effect on junction discovery
+- [x] Quantify the pool read length effect on junction discovery: 8 to 10 percent more splices per read at 150 bp, measured within the two libraries sequenced both ways, alongside twice the mismatch rate and 3 points less unique mapping
 - [x] Picard CollectRnaSeqMetrics: residual rRNA, coding, UTR, intronic and intergenic fractions, plus 5 prime to 3 prime bias
 - [x] Build the ribosomal interval list, covering nuclear rRNA, rRNA pseudogenes and MT-RNR1/MT-RNR2
 - [ ] Read the rRNA fraction before deciding on `d6_C2_r3`, since usable depth matters more than cluster count
@@ -211,10 +223,11 @@ A ticked item means the code is written and its tests pass. Items that need the 
 
 ### Splicing
 
-- [x] Decide on rMATS-turbo: yes, alongside LeafCutter, opt-in through `splicing.rmats.enabled`, off by default
+- [x] Decide on rMATS-turbo: yes, alongside LeafCutter, on by default through `splicing.rmats.enabled`
 - [x] Implement the rMATS-turbo rules (Wang et al. 2024, Nature Protocols, https://www.nature.com/articles/s41596-023-00944-2), reporting the five event classes per variant
 - [x] Run every rMATS contrast on the merged BAMs and on the uniform 125 bp subset, as the read length check
 - [ ] State the rMATS annotation bias wherever its numbers appear in the report
+- [x] Competing acceptor usage, the readout that sees an annotated cryptic site
 - [ ] Candidate cryptic junction enumeration, with decoys
 - [ ] LeafCutter clustering and differential test, `--min_samples_per_intron 2`
 - [ ] LeafCutter2 NMD annotation

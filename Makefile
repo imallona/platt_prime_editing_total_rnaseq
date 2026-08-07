@@ -73,14 +73,14 @@ EULER_CFG := $(EULER_FILES) --conda-prefix $(EULER_PREFIX)/conda-envs
 #
 # Every target runs the first analysis pass only: the four variants the lab
 # picked plus all controls, 24 of the 54 libraries. FULL=1 runs all 54.
-# RMATS=1 turns on the differential splicing module, which is off by default.
+# RMATS=0 turns off the differential splicing module, which is on by default.
 CONFIG_ARGS :=
 ifdef FULL
 CONFIG_ARGS += priority_only=false
 RESOLVE_ALL := --all
 endif
-ifdef RMATS
-CONFIG_ARGS += 'splicing={"rmats":{"enabled":true}}'
+ifeq ($(RMATS),0)
+CONFIG_ARGS += 'splicing={"rmats":{"enabled":false}}'
 endif
 EXTRA := $(if $(CONFIG_ARGS),--config $(CONFIG_ARGS),)
 
@@ -122,7 +122,7 @@ help:
 	@echo "  make clean          remove results and logs, keep resources"
 	@echo ""
 	@echo "  FULL=1 runs all 54 libraries instead of the 24 library first pass"
-	@echo "  RMATS=1 turns on rMATS differential splicing, off by default"
+	@echo "  RMATS=0 turns off rMATS differential splicing, on by default"
 	@echo "  EULER_CORES=N budget for the cores_used resource (default 128, share is 208)"
 	@echo "  JOBS=N caps concurrently queued jobs (default 64)"
 	@echo "  SET_RESOURCES=\"rule:key=value ...\" overrides resources per rule"
@@ -134,7 +134,7 @@ help:
 	@echo "  make openbis-login             once, interactive, saves a session token"
 	@echo "  make datasets                  resolve openBIS permIds (network, login node)"
 	@echo "  make euler-download            fetch the fastq; the long pole, start it first"
-	@echo "  make euler RMATS=1             align, coverage, QC, rMATS, reports"
+	@echo "  make euler                     align, coverage, QC, rMATS, reports"
 	@echo ""
 	@echo "  euler-download is optional: make euler fetches whatever is missing."
 	@echo "  Running it first only lets the download finish while you do other work."

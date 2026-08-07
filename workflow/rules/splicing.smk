@@ -1,6 +1,6 @@
 """rMATS-turbo differential splicing, the five classical event classes.
 
-Off unless `splicing.rmats.enabled`. rMATS tests annotated events, so it answers
+On unless `splicing.rmats.enabled` is turned off. rMATS tests annotated events, so it answers
 the comparability question against the published SF3B1 work, all of which used
 it. A cryptic acceptor that no transcript model contains is invisible to it;
 junction_stats.py carries that annotation-free readout.

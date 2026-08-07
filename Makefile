@@ -65,12 +65,24 @@ EULER_PREFIX ?= /cluster/project/$(EULER_GROUP)/$(USER)
 EULER_FILES := --configfile config/config.yaml --configfile config/config.euler.yaml
 EULER_CFG := $(EULER_FILES) --conda-prefix $(EULER_PREFIX)/conda-envs
 
+# Config overrides. They share one --config, because a second one replaces the
+# first rather than adding to it, and --config consumes every token after it so
+# it always goes last on a command line. Snakemake merges a nested value into
+# the config file recursively, so naming splicing.rmats.enabled leaves the other
+# rmats keys alone.
+#
 # Every target runs the first analysis pass only: the four variants the lab
 # picked plus all controls, 24 of the 54 libraries. FULL=1 runs all 54.
+# RMATS=1 turns on the differential splicing module, which is off by default.
+CONFIG_ARGS :=
 ifdef FULL
-EXTRA := --config priority_only=false
+CONFIG_ARGS += priority_only=false
 RESOLVE_ALL := --all
 endif
+ifdef RMATS
+CONFIG_ARGS += 'splicing={"rmats":{"enabled":true}}'
+endif
+EXTRA := $(if $(CONFIG_ARGS),--config $(CONFIG_ARGS),)
 
 POOL_1507 := /BSSE_PLATT/POOL-1507
 POOL_1532 := /BSSE_PLATT/POOL-1532
@@ -110,12 +122,25 @@ help:
 	@echo "  make clean          remove results and logs, keep resources"
 	@echo ""
 	@echo "  FULL=1 runs all 54 libraries instead of the 24 library first pass"
+	@echo "  RMATS=1 turns on rMATS differential splicing, off by default"
 	@echo "  EULER_CORES=N budget for the cores_used resource (default 128, share is 208)"
 	@echo "  JOBS=N caps concurrently queued jobs (default 64)"
 	@echo "  SET_RESOURCES=\"rule:key=value ...\" overrides resources per rule"
 	@echo "  DL_SLOTS=N concurrent openBIS downloads (default 12, they are cluster jobs)"
 	@echo "  DRY=1 makes any euler-download target a dry run"
 	@echo "  override with CORES=N JOBS=N"
+	@echo ""
+	@echo "whole thing on Euler, in this order"
+	@echo "  make openbis-login             once, interactive, saves a session token"
+	@echo "  make datasets                  resolve openBIS permIds (network, login node)"
+	@echo "  make euler-download            fetch the fastq; the long pole, start it first"
+	@echo "  make euler RMATS=1             align, coverage, QC, rMATS, reports"
+	@echo ""
+	@echo "  euler-download is optional: make euler fetches whatever is missing."
+	@echo "  Running it first only lets the download finish while you do other work."
+	@echo "  Both default to the 24 library first pass; add FULL=1 for all 54."
+	@echo "  One at a time. Snakemake locks the working directory, so a second"
+	@echo "  invocation refuses to start while the first is running."
 
 # Maintenance only. config/samples.tsv and config/conditions.tsv are committed
 # and are read while the Snakefile is parsed, so no rule can produce them. Run
@@ -242,9 +267,19 @@ euler-dry:
 
 # Compute nodes reach the internet only through a shared, rate limited proxy, so
 # the environments are built once here rather than by the jobs themselves.
+# Optional. Any run builds its environments on the login node before submitting
+# anything, because snakemake creates them while postprocessing the DAG in the
+# driver process. This target only front-loads that, so a broken environment
+# file surfaces before a queue full of jobs depends on it.
+#
+# The Euler profile is deliberately left out: --conda-create-envs-only skips
+# execute_workflow, so execution_settings stays None, and with a remote executor
+# the DAG postprocess dereferences it and dies. Environment creation needs no
+# executor.
 euler-envs:
 	$(ACTIVATE) && module load eth_proxy && \
-	    $(SMK) --profile profiles/euler $(EULER_CFG) --conda-create-envs-only $(EXTRA)
+	    $(SMK) $(EULER_CFG) --conda-frontend mamba --cores 1 \
+	    --conda-create-envs-only $(EXTRA)
 
 # Copy the outputs worth keeping from personal scratch, which is purged after 15
 # days, to project storage, which is backed up. The fastq are already on project

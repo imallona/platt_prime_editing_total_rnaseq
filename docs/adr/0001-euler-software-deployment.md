@@ -30,7 +30,7 @@ module load eth_proxy
 snakemake --profile profiles/euler --conda-create-envs-only
 ```
 
-Building them from the compute jobs instead would have up to 100 jobs fetching packages through the shared proxy at the same time, which the documentation asks users not to do.
+This is a convenience rather than a requirement. Snakemake creates the environments while postprocessing the DAG, which happens in the driver on the login node, so a plain run builds them there too and no compute job ever fetches packages. Running it first only means a broken environment file surfaces before the queue fills.
 
 Snakemake 9.25.1 and plugin 2.7.1 come from conda; jobstep 0.6.0 comes from pip. That split is forced. The bioconda recipe for the plugin declares `jobstep >=0.4.0,<0.5.0` while the plugin's own metadata requires `>=0.6.0,<1`, so asking conda for both is unsatisfiable and letting conda choose installs 0.4.0. Installing jobstep with pip after conda satisfies the plugin.
 

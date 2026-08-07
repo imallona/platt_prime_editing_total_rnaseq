@@ -141,18 +141,19 @@ rule star_pass2:
         prefix=op.join(SCRATCH, "align", "pass2", "{sample}", "{pool}") + "/",
         results_dir=op.join(RESULTS, "align", "pass2", "{sample}", "{pool}"),
         extra=config["star"]["extra"],
-        # Bytes, 100 GB. STAR's default of 0 derives the buffer from the index
-        # size; an explicit value keeps the sort off node local scratch.
-        sort_ram=100000000000,
+        # Bytes, 60 GB. STAR's default of 0 derives the buffer from the index
+        # size; an explicit value keeps most of the sort off node local scratch.
+        sort_ram=60000000000,
         read_group=lambda w: (
             f"ID:{w.sample}.{w.pool} SM:{w.sample} LB:{w.sample} "
             f"PU:{w.pool} PL:ILLUMINA"
         ),
     threads: 12
     resources:
-        # 252 GB in total: the index is about 29 GB resident and sort_ram adds
-        # 100 GB. Threads stay at 12 so --cores 64 still runs five in parallel.
-        mem_mb_per_cpu=21000,
+        # 120 GB in total, against a peak of about 29 GB of index plus sort_ram.
+        # The ceiling is the node, not the job: most of Euler has 249200 MB, so
+        # a request past that only fits the few 380 GB nodes and queues for them.
+        mem_mb_per_cpu=10000,
         runtime=360,
     conda:
         "../envs/star.yaml"

@@ -185,6 +185,74 @@ def summarise(sample, pool, rows, donors, introns, min_reads, shift_window):
     }
 
 
+COMPETING_COLUMNS = [
+    "chrom", "donor", "strand", "acceptor_major", "acceptor_minor",
+    "offset_nt", "minor_annotated", "sample_id", "reads_major", "reads_minor",
+    "psi_minor",
+]
+
+
+def splice_sites(junction):
+    """Donor and acceptor of an intron, in transcription direction."""
+    if junction["strand"] == "-":
+        return junction["end"], junction["start"]
+    return junction["start"], junction["end"]
+
+
+def competing_acceptors(rows_by_library, min_reads, shift_window):
+    """Usage of two acceptors that share a donor, annotated or not.
+
+    The cryptic 3 prime site the SF3B1 literature describes is a shift of usage
+    between competing acceptors, and the shifted one is often already in the
+    annotation. Counting unannotated junctions misses it entirely: in DYNLL1 the
+    acceptor 14 nt upstream of the canonical one carries thousands of reads and
+    is annotated. What separates mutant from control is the ratio, so that is
+    what this measures.
+    """
+    low, high = shift_window
+    by_donor = defaultdict(lambda: defaultdict(dict))
+    annotated = {}
+    for library, rows in rows_by_library.items():
+        for junction in rows:
+            donor, acceptor = splice_sites(junction)
+            key = (junction["chrom"], donor, junction["strand"])
+            by_donor[key][acceptor][library] = junction["unique"]
+            annotated[(key, acceptor)] = junction["annotated"]
+
+    rows = []
+    for key, acceptors in by_donor.items():
+        if len(acceptors) < 2:
+            continue
+        totals = {a: sum(c.values()) for a, c in acceptors.items()}
+        major = max(totals, key=totals.get)
+        chrom, donor, strand = key
+        for minor, counts in acceptors.items():
+            if minor == major:
+                continue
+            offset = minor - major if strand != "-" else major - minor
+            if not (-high <= offset <= -low):
+                continue
+            for library in rows_by_library:
+                reads_major = acceptors[major].get(library, 0)
+                reads_minor = counts.get(library, 0)
+                if reads_major + reads_minor < min_reads:
+                    continue
+                rows.append({
+                    "chrom": chrom, "donor": donor, "strand": strand,
+                    "acceptor_major": major, "acceptor_minor": minor,
+                    "offset_nt": offset,
+                    "minor_annotated": annotated[(key, minor)],
+                    "sample_id": library,
+                    "reads_major": reads_major, "reads_minor": reads_minor,
+                    "psi_minor": reads_minor / (reads_major + reads_minor),
+                })
+    frame = pd.DataFrame(rows, columns=COMPETING_COLUMNS)
+    if not frame.empty:
+        frame = frame.sort_values(["chrom", "donor", "acceptor_minor",
+                                   "sample_id"])
+    return frame
+
+
 CANDIDATE_COLUMNS = [
     "chrom", "intron_start", "intron_end", "strand", "acceptor_shift",
     "canonical_acceptor", "motif", "n_libraries", "total_unique_reads",
@@ -248,6 +316,9 @@ def main():
     parser.add_argument("--gtf", required=True)
     parser.add_argument("--summary", required=True)
     parser.add_argument("--candidates", required=True)
+    parser.add_argument("--competing", required=True,
+                        help="usage of acceptors sharing a donor, the readout "
+                             "that sees an annotated cryptic site")
     parser.add_argument("--min-reads", type=int, default=3)
     parser.add_argument("--shift-min", type=int, default=5)
     parser.add_argument("--shift-max", type=int, default=50,
@@ -285,10 +356,16 @@ def main():
                                  window)
     candidates.to_csv(args.candidates, sep="\t", index=False)
 
+    competing = competing_acceptors(per_library_rows, args.min_reads, window)
+    competing.to_csv(args.competing, sep="\t", index=False)
+
     print(f"{len(summary)} sample-pools summarised, "
           f"{len(per_library_rows)} libraries")
     print(f"{len(candidates)} distinct upstream-shifted acceptor junctions "
           f"in the {args.shift_min} to {args.shift_max} nt window")
+    pairs = competing.drop_duplicates(["chrom", "donor", "acceptor_minor"])
+    print(f"{len(pairs)} competing acceptor pairs, "
+          f"{int((~pairs['minor_annotated'].astype(bool)).sum())} of them novel")
 
 
 if __name__ == "__main__":

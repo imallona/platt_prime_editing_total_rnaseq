@@ -41,6 +41,7 @@ rule collect_junction_stats:
     output:
         summary=op.join(RESULTS, "qc", "junction_summary.tsv"),
         candidates=op.join(RESULTS, "qc", "cryptic_acceptor_candidates.tsv"),
+        competing=op.join(RESULTS, "qc", "competing_acceptors.tsv"),
     threads: 1
     resources:
         mem_mb_per_cpu=8000,
@@ -57,6 +58,7 @@ rule collect_junction_stats:
             --gtf {input.gtf} \
             --summary {output.summary} \
             --candidates {output.candidates} \
+            --competing {output.competing} \
             --min-reads 3 \
             --shift-min 5 \
             --shift-max 50

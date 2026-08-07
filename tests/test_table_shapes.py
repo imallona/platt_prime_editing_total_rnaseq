@@ -51,6 +51,7 @@ def run_junction_stats(tmp_path, layout):
         [sys.executable, str(SCRIPTS / "junction_stats.py"),
          "--sj", *paths, "--gtf", str(gtf),
          "--summary", str(summary), "--candidates", str(candidates),
+         "--competing", str(tmp_path / "competing.tsv"),
          "--min-reads", "3", "--shift-min", "5", "--shift-max", "50"],
         check=True, capture_output=True, text=True,
     )
@@ -119,3 +120,48 @@ def test_min_samples_controls_singleton_junctions(tmp_path, min_samples, expecte
     )
     kept = [line for line in output.read_text().splitlines() if line]
     assert len(kept) == expected
+
+
+# One donor, two acceptors 14 nt apart, as in DYNLL1. The upstream one is
+# annotated, which is what made the novel-junction scan blind to it.
+SJ_MAJOR = "chr1\t1201\t1999\t1\t1\t1\t100\t0\t30\n"
+SJ_MINOR = "chr1\t1201\t1985\t1\t1\t1\t40\t0\t20\n"
+
+
+def run_competing(tmp_path, layout):
+    paths, gtf = write_run(tmp_path, layout)
+    competing = tmp_path / "competing.tsv"
+    subprocess.run(
+        [sys.executable, str(SCRIPTS / "junction_stats.py"),
+         "--sj", *paths, "--gtf", str(gtf),
+         "--summary", str(tmp_path / "s.tsv"),
+         "--candidates", str(tmp_path / "c.tsv"),
+         "--competing", str(competing),
+         "--min-reads", "3", "--shift-min", "5", "--shift-max", "50"],
+        check=True, capture_output=True, text=True,
+    )
+    return pd.read_table(competing)
+
+
+def test_an_annotated_competing_acceptor_is_reported(tmp_path):
+    """The DYNLL1 case: the shifted acceptor is annotated, so the novel-junction
+    scan never saw it, but the usage ratio is the whole signal."""
+    competing = run_competing(tmp_path, {
+        ("mut", "POOL-1507"): SJ_MAJOR + SJ_MINOR,
+        ("ctl", "POOL-1507"): SJ_MAJOR,
+    })
+    assert len(competing) == 2
+    row = competing[competing["sample_id"] == "mut"].iloc[0]
+    assert row["offset_nt"] == -14
+    assert bool(row["minor_annotated"])
+    assert row["psi_minor"] == pytest.approx(40 / 140)
+    assert competing[competing["sample_id"] == "ctl"]["psi_minor"].iloc[0] == 0
+
+
+def test_competing_offset_is_signed_by_transcription_direction(tmp_path):
+    """On the minus strand the upstream acceptor has the larger coordinate."""
+    major = "chr1\t1201\t1999\t2\t1\t1\t100\t0\t30\n"
+    minor = "chr1\t1215\t1999\t2\t1\t0\t40\t0\t20\n"
+    competing = run_competing(tmp_path, {("mut", "POOL-1507"): major + minor})
+    assert competing["offset_nt"].iloc[0] == -14
+    assert not bool(competing["minor_annotated"].iloc[0])

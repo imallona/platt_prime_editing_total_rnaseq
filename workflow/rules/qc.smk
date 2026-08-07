@@ -124,6 +124,52 @@ rule fastqc:
         """
 
 
+rule rnaseq_metrics:
+    """Picard CollectRnaSeqMetrics: residual rRNA and where the bases land.
+
+    These are Ribo-Zero Plus libraries, so residual rRNA varies between them and
+    sets how much of the nominal depth is usable. Total RNA also carries
+    pre-mRNA, so PCT_INTRONIC is the baseline any intron retention signal has to
+    be read against.
+    """
+    input:
+        bam=op.join(RESULTS, "align", "merged", "{sample}.bam"),
+        bai=op.join(RESULTS, "align", "merged", "{sample}.bam.bai"),
+        refflat=op.join(REFERENCE_DIR, "annotation.refFlat"),
+        intervals=op.join(REFERENCE_DIR, "rrna.interval_list"),
+    output:
+        metrics=op.join(RESULTS, "qc", "rnaseq_metrics", "{sample}.RNA_Metrics"),
+    params:
+        # dUTP libraries put read 2 on the transcription strand. config
+        # strandedness is measured by infer_strandedness, not assumed.
+        strand={
+            "reverse": "SECOND_READ_TRANSCRIPTION_STRAND",
+            "forward": "FIRST_READ_TRANSCRIPTION_STRAND",
+            "unstranded": "NONE",
+        }[config["strandedness"]],
+        # Heap, left below the request so the JVM overhead has somewhere to go.
+        heap="8g",
+    threads: 2
+    resources:
+        mem_mb_per_cpu=6000,
+        runtime=120,
+    conda:
+        "../envs/picard.yaml"
+    log:
+        op.join(LOGS, "qc", "rnaseq_metrics_{sample}.log"),
+    shell:
+        """
+        exec > {log} 2>&1
+        picard -Xmx{params.heap} CollectRnaSeqMetrics \
+            --INPUT {input.bam} \
+            --OUTPUT {output.metrics} \
+            --REF_FLAT {input.refflat} \
+            --RIBOSOMAL_INTERVALS {input.intervals} \
+            --STRAND_SPECIFICITY {params.strand} \
+            --TMP_DIR "${{TMPDIR:-$HOME/tmp}}"
+        """
+
+
 rule multiqc:
     """One page over FastQC, both STAR passes and RSeQC.
 
@@ -141,6 +187,8 @@ rule multiqc:
                                           "{sample}", "{pool}", "Log.final.out")),
         strandedness=expand_samples(op.join(RESULTS, "qc", "strandedness",
                                             "{sample}.txt")),
+        rnaseq_metrics=expand_samples(op.join(RESULTS, "qc", "rnaseq_metrics",
+                                              "{sample}.RNA_Metrics")),
     output:
         html=op.join(RESULTS, "reports", "multiqc.html"),
         data=directory(op.join(RESULTS, "reports", "multiqc_data")),
@@ -160,7 +208,7 @@ rule multiqc:
         exec > {log} 2>&1
         mkdir -p $(dirname {params.file_list})
         printf '%s\\n' {input.fastqc} {input.pass1} {input.pass2} \
-            {input.strandedness} > {params.file_list}
+            {input.strandedness} {input.rnaseq_metrics} > {params.file_list}
         multiqc --force \
             --file-list {params.file_list} \
             --outdir {params.directory} \
@@ -178,6 +226,8 @@ rule qc_report:
         pooled=op.join(RESULTS, "align", "pooled_junctions.summary.tsv"),
         strandedness=expand_samples(op.join(RESULTS, "qc", "strandedness",
                                             "{sample}.txt")),
+        rnaseq_metrics=expand_samples(op.join(RESULTS, "qc", "rnaseq_metrics",
+                                              "{sample}.RNA_Metrics")),
         literature=op.join(RESULTS, "coverage", "literature_genes.signal.tsv"),
         literature_table=op.join(REFERENCE_DIR, "literature_genes.tsv"),
         samples=config["samples"],
@@ -187,6 +237,7 @@ rule qc_report:
         html=op.join(RESULTS, "reports", "alignment_qc.html"),
     params:
         strandedness_dir=lambda w, input: op.dirname(input.strandedness[0]),
+        rnaseq_metrics_dir=lambda w, input: op.dirname(input.rnaseq_metrics[0]),
         declared_strandedness=config["strandedness"],
     threads: 1
     conda:
@@ -207,6 +258,7 @@ rule qc_report:
                 candidates = '{input.candidates}',
                 pooled = '{input.pooled}',
                 strandedness_dir = '{params.strandedness_dir}',
+                rnaseq_metrics_dir = '{params.rnaseq_metrics_dir}',
                 declared_strandedness = '{params.declared_strandedness}',
                 literature_signal = '{input.literature}',
                 literature_table = '{input.literature_table}',

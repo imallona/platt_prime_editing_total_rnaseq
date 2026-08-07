@@ -7,10 +7,11 @@ CORES ?= 8
 
 # Cluster execution. Both are caps and the lower one binds. Since every rule
 # uses at least one core, EULER_CORES always binds first and is the knob to
-# turn: at 64, a 12 thread STAR job runs 5 at a time, a single core rule 64.
+# turn: at 128, a 12 thread STAR job runs 10 at a time, a single core rule 128.
 # JOBS is only a backstop against flooding the scheduler with tiny jobs.
-# The es_platt share is 208 cores; 64 keeps this to under a third of it.
-EULER_CORES ?= 64
+# The es_platt share is 208 cores, so this takes about 60% of it. Drop it back
+# if others in the group are queueing behind this workflow.
+EULER_CORES ?= 128
 JOBS ?= $(EULER_CORES)
 
 # Concurrency for local rules, which are the openBIS and GENCODE downloads. They
@@ -105,8 +106,8 @@ help:
 	@echo "  make clean          remove results and logs, keep resources"
 	@echo ""
 	@echo "  FULL=1 runs all 54 libraries instead of the 24 library first pass"
-	@echo "  EULER_CORES=N caps total cores on the cluster (default 200, share is 208)"
-	@echo "  JOBS=N caps concurrently queued jobs (default 100)"
+	@echo "  EULER_CORES=N caps total cores on the cluster (default 128, share is 208)"
+	@echo "  JOBS=N caps concurrently queued jobs (defaults to EULER_CORES)"
 	@echo "  SET_RESOURCES=\"rule:key=value ...\" overrides resources per rule"
 	@echo "  DL_SLOTS=N concurrent openBIS downloads (default 12, they are cluster jobs)"
 	@echo "  DRY=1 makes any euler-download target a dry run"

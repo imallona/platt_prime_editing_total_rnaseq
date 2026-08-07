@@ -77,6 +77,61 @@ rule chrom_sizes:
         """
 
 
+rule refflat:
+    """Annotation in refFlat, the only transcript format Picard reads.
+
+    gtfToGenePred writes genePredExt, whose columns are the refFlat ones in a
+    different order with the gene symbol last, so the awk reorders rather than
+    computes. Transcripts on a gene with no exon are dropped instead of failing
+    the conversion.
+    """
+    input:
+        gtf=ANNOTATION_GTF,
+    output:
+        refflat=op.join(REFERENCE_DIR, "annotation.refFlat"),
+    threads: 1
+    resources:
+        mem_mb_per_cpu=8000,
+        runtime=60,
+    conda:
+        "../envs/picard.yaml"
+    log:
+        op.join(LOGS, "reference", "refflat.log"),
+    shell:
+        """
+        exec > {log} 2>&1
+        gtfToGenePred -genePredExt -geneNameAsName2 -ignoreGroupsWithoutExons \
+            {input.gtf} /dev/stdout \
+            | awk 'BEGIN {{ OFS = "\\t" }} \
+                   {{ print $12, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10 }}' \
+            > {output.refflat}
+        """
+
+
+rule rrna_intervals:
+    """Ribosomal gene intervals, for Picard's PCT_RIBOSOMAL_BASES."""
+    input:
+        gtf=ANNOTATION_GTF,
+        sizes=op.join(REFERENCE_DIR, "chrom.sizes"),
+    output:
+        intervals=op.join(REFERENCE_DIR, "rrna.interval_list"),
+    threads: 1
+    resources:
+        runtime=30,
+    conda:
+        "../envs/utils.yaml"
+    log:
+        op.join(LOGS, "reference", "rrna_intervals.log"),
+    shell:
+        """
+        exec > {log} 2>&1
+        python workflow/scripts/build_rrna_intervals.py \
+            --gtf {input.gtf} \
+            --chrom-sizes {input.sizes} \
+            --output {output.intervals}
+        """
+
+
 rule star_index_pass1:
     """First pass index, built from the annotation alone.
 

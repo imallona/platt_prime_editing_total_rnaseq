@@ -1,0 +1,16 @@
+# rMATS-turbo. The bioconda package is named rmats and its metadata still points
+# at the old sourceforge MATS page, but the 4.x recipe builds
+# Xinglab/rmats-turbo/releases/download/v4.3.0/rmats_turbo_v4_3_0.tar.gz.
+#
+# python and numpy are pinned here because the recipe leaves them open. The
+# compiled extension is built against numpy 1.x, so an unpinned solve is free to
+# pick numpy 2 and break it. rmats also pulls STAR in as a dependency; that copy
+# is unrelated to the one the alignment rules use.
+name: rmats
+channels:
+  - conda-forge
+  - bioconda
+dependencies:
+  - rmats=4.3.0
+  - python=3.12
+  - numpy=1.26

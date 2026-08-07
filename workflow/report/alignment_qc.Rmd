@@ -15,6 +15,7 @@ params:
   candidates: "results/qc/cryptic_acceptor_candidates.tsv"
   pooled: "results/align/pooled_junctions.summary.tsv"
   strandedness_dir: "results/qc/strandedness"
+  rnaseq_metrics_dir: "results/qc/rnaseq_metrics"
   declared_strandedness: "reverse"
   literature_signal: "results/coverage/literature_genes.signal.tsv"
   literature_table: "resources/reference/human_GRCh38_gencode/literature_genes.tsv"
@@ -220,6 +221,97 @@ ggplot(pass_delta, aes(relative_change, fct_rev(sample_id), colour = group)) +
 ```
 
 The gain should be similar in edited and control libraries. A larger gain in the edited group is the bias the pooled two pass exists to avoid.
+
+# Read distribution
+
+```{r picard-load}
+# Picard writes a metrics block of one header line and one value line, after a
+# line naming the metrics class, then a coverage histogram this does not read.
+read_rnaseq_metrics <- function(path) {
+  lines <- readLines(path, warn = FALSE)
+  start <- grep("^## METRICS CLASS", lines)
+  if (length(start) == 0) return(NULL)
+  header <- strsplit(lines[start[1] + 1], "\t")[[1]]
+  values <- strsplit(lines[start[1] + 2], "\t")[[1]]
+  length(values) <- length(header)
+  out <- as_tibble(setNames(as.list(values), header))
+  out$sample_id <- sub("\\.RNA_Metrics$", "", basename(path))
+  out
+}
+
+fraction_columns <- c("PCT_RIBOSOMAL_BASES", "PCT_CODING", "PCT_UTR",
+                      "PCT_INTRONIC", "PCT_INTERGENIC")
+
+rnaseq <- list.files(params$rnaseq_metrics_dir, pattern = "\\.RNA_Metrics$",
+                     full.names = TRUE) %>%
+  lapply(read_rnaseq_metrics) %>%
+  bind_rows()
+
+if (nrow(rnaseq) > 0) {
+  rnaseq <- rnaseq %>%
+    mutate(across(any_of(c(fraction_columns, "MEDIAN_5PRIME_TO_3PRIME_BIAS")),
+                  ~ suppressWarnings(as.numeric(.x)))) %>%
+    annotate_samples() %>%
+    mutate(usable_clusters = pf_clusters * (1 - PCT_RIBOSOMAL_BASES))
+}
+```
+
+These are Ribo-Zero Plus libraries, so residual rRNA is expected and varies between them. It matters because rRNA reads consume depth without contributing: a library at 30 percent residual rRNA has 70 percent of its cluster count available for mRNA, and junction detection follows the usable depth.
+
+```{r picard-composition, fig.height = 6}
+if (nrow(rnaseq) == 0) {
+  knitr::asis_output("No Picard metrics found.")
+} else {
+  rnaseq %>%
+    select(sample_id, group, all_of(fraction_columns)) %>%
+    pivot_longer(all_of(fraction_columns), names_to = "region",
+                 values_to = "fraction") %>%
+    mutate(region = fct_relevel(sub("^PCT_", "", region), "RIBOSOMAL_BASES")) %>%
+    ggplot(aes(fraction, fct_rev(sample_id), fill = region)) +
+    geom_col() +
+    scale_x_continuous(labels = percent_format()) +
+    scale_fill_brewer(palette = "Set2") +
+    labs(x = "bases (fraction of aligned)", y = "library",
+         title = "Where the aligned bases land")
+}
+```
+
+```{r picard-depth, fig.height = 4.5}
+if (nrow(rnaseq) > 0) {
+  p1 <- ggplot(rnaseq, aes(PCT_RIBOSOMAL_BASES, fct_rev(sample_id),
+                           colour = group)) +
+    geom_point(size = 2.2) +
+    scale_x_continuous(labels = percent_format()) +
+    scale_colour_manual(values = c(control = "#808080", edited = "#cc0000")) +
+    labs(x = "residual rRNA (fraction of aligned bases)", y = "library")
+
+  p2 <- ggplot(rnaseq, aes(pf_clusters / 1e6, usable_clusters / 1e6,
+                           colour = group)) +
+    geom_abline(slope = 1, intercept = 0, linetype = "dashed",
+                colour = "grey60") +
+    geom_point(size = 2.2) +
+    scale_colour_manual(values = c(control = "#808080", edited = "#cc0000")) +
+    labs(x = "PF clusters (millions)",
+         y = "clusters outside rRNA (millions)")
+
+  p1 + p2 + plot_layout(guides = "collect")
+}
+```
+
+Distance below the diagonal on the right is depth lost to rRNA. That is the number the keep-or-drop decision for a low yield library should rest on, rather than the cluster count.
+
+```{r picard-bias, fig.height = 4}
+if (nrow(rnaseq) > 0 && "MEDIAN_5PRIME_TO_3PRIME_BIAS" %in% names(rnaseq)) {
+  ggplot(rnaseq, aes(MEDIAN_5PRIME_TO_3PRIME_BIAS, fct_rev(sample_id),
+                     colour = group)) +
+    geom_vline(xintercept = 1, linetype = "dashed", colour = "grey40") +
+    geom_point(size = 2.2) +
+    scale_colour_manual(values = c(control = "#808080", edited = "#cc0000")) +
+    labs(x = "median 5 prime to 3 prime bias", y = "library")
+}
+```
+
+Total RNA carries pre-mRNA, so a high intronic fraction is expected here and is not degradation on its own. It is the baseline the intronic coverage ratio has to be read against, and a library whose bias departs from the rest is the one whose intronic signal cannot be compared with the others.
 
 # Junctions
 

@@ -99,12 +99,20 @@ splicing:
   # rMATS tests annotated events, so it cannot see a cryptic acceptor absent
   # from every transcript model; novel_splice_sites relaxes that at the cost of
   # diverging from the published numbers.
-  # The rules behind these keys are not written yet.
   rmats:
     enabled: false
     novel_splice_sites: true
     fdr: 0.05
     min_delta_psi: 0.1
+    # Nominal read length for rMATS' effective length normalisation, which takes
+    # a single value. 125 is the length every library has; the eight topped up
+    # ones also carry 150 bp reads, admitted by --variable-read-length.
+    read_length: 125
+    # Each edited condition is tested against each of these control classes
+    # separately, because the two control types answer different questions.
+    control_consequences:
+      - synonymous
+      - intergenic
 
 coverage:
   # One base resolution: cryptic 3 prime splice sites sit 10 to 30 nt from the

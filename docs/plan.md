@@ -67,7 +67,11 @@ LeafCutter does no intron retention. If the phenotype turns out to be a retained
 
 ## rMATS-turbo
 
-Decided on 2026-08-06: rMATS-turbo runs alongside LeafCutter, opt-in through `config.yaml`, off by default. The rules are not written yet; they land with the rest of the splicing module.
+Decided on 2026-08-06: rMATS-turbo runs alongside LeafCutter, opt-in through `config.yaml`, off by default. `workflow/rules/splicing.smk` implements it; LeafCutter is still to come.
+
+Each edited condition is tested against the synonymous and the intergenic controls separately rather than against a pooled control group, for the reason the Statistics section gives: the two control types answer different questions and a hit against one but not the other is informative.
+
+Read length needs a different treatment here than everywhere else. rMATS is a two group test with no covariate slot, so carrying pool membership as a per-library covariate is not available. `--readLength` is 125, the length every library has, with `--variable-read-length` admitting the 150 bp reads of the eight topped up ones; the effective length normalisation is a ratio of inclusion to skipping, so read length largely cancels from PSI. On top of that, every contrast runs twice, once on the merged BAMs and once on the reads from POOL-1507 alone, which is uniformly 125 bp. `merge_bam` writes a read group per pool, so the uniform subset comes back out with `samtools view -r` and no realignment. Agreement between the two runs is the measurement that the read length imbalance is not driving the result, which is what item 201 asks for. Disagreement is the trigger for trimming and realigning.
 
 The lab's slide deck (`docs/literature/sf3b1_known_mutations_slides.pdf`) shows that the SF3B1 papers it summarises all use rMATS-turbo: Uguen et al. 2026 on K700E, E722K, P780L and N829S at FDR 0.05 and |deltaPSI| 0.1, Beusch et al. 2023, and Kesarwani et al. 2017. Two things argue for including it.
 
@@ -93,7 +97,7 @@ The reference is GENCODE primary assembly rather than the full analysis set. Sca
 
 ## rRNA content and read distribution
 
-Not implemented yet. These are Ribo-Zero Plus libraries, so residual rRNA is expected and its level varies between libraries. Three reasons it has to be measured rather than assumed.
+These are Ribo-Zero Plus libraries, so residual rRNA is expected and its level varies between libraries. Three reasons it has to be measured rather than assumed.
 
 Depth. rRNA reads consume sequencing depth without contributing anything. A library at 30 percent residual rRNA has 70 percent of its nominal depth available for mRNA, and junction detection sensitivity follows the usable depth, not the cluster count. The QC report currently normalises by junction reads, which absorbs some of this, but the per-library rRNA fraction is what explains why two libraries with the same cluster count behave differently.
 
@@ -199,8 +203,8 @@ A ticked item means the code is written and its tests pass. Items that need the 
 - [x] FastQC and MultiQC over the priority subset, for the prototype run
 - [ ] Decide whether `d6_C2_r3` stays, from its alignment statistics rather than its cluster count
 - [ ] Quantify the pool read length effect on junction discovery
-- [ ] Picard CollectRnaSeqMetrics: residual rRNA, coding, UTR, intronic and intergenic fractions, plus 5 prime to 3 prime bias
-- [ ] Build the ribosomal interval list, covering nuclear rRNA, rRNA pseudogenes and MT-RNR1/MT-RNR2
+- [x] Picard CollectRnaSeqMetrics: residual rRNA, coding, UTR, intronic and intergenic fractions, plus 5 prime to 3 prime bias
+- [x] Build the ribosomal interval list, covering nuclear rRNA, rRNA pseudogenes and MT-RNR1/MT-RNR2
 - [ ] Read the rRNA fraction before deciding on `d6_C2_r3`, since usable depth matters more than cluster count
 - [ ] Genotype confirmation from RNA, all 18 conditions
 - [ ] SF3B1 expression and poison exon inclusion per condition
@@ -208,7 +212,8 @@ A ticked item means the code is written and its tests pass. Items that need the 
 ### Splicing
 
 - [x] Decide on rMATS-turbo: yes, alongside LeafCutter, opt-in through `splicing.rmats.enabled`, off by default
-- [ ] Implement the rMATS-turbo rules (Wang et al. 2024, Nature Protocols, https://www.nature.com/articles/s41596-023-00944-2), reporting the five event classes per variant
+- [x] Implement the rMATS-turbo rules (Wang et al. 2024, Nature Protocols, https://www.nature.com/articles/s41596-023-00944-2), reporting the five event classes per variant
+- [x] Run every rMATS contrast on the merged BAMs and on the uniform 125 bp subset, as the read length check
 - [ ] State the rMATS annotation bias wherever its numbers appear in the report
 - [ ] Candidate cryptic junction enumeration, with decoys
 - [ ] LeafCutter clustering and differential test, `--min_samples_per_intron 2`

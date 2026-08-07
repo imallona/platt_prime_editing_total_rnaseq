@@ -1,0 +1,13 @@
+# Picard for CollectRnaSeqMetrics, gtfToGenePred for the refFlat it needs.
+#
+# openjdk is pinned to an LTS release. Unpinned, the solve takes whatever is
+# newest, which was 25 at the time of writing; Picard 3.5 is tested against 17
+# and 21.
+name: picard
+channels:
+  - conda-forge
+  - bioconda
+dependencies:
+  - picard=3.5.0
+  - ucsc-gtftogenepred=482
+  - openjdk=21

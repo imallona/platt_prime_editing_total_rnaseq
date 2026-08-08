@@ -4,3 +4,6 @@ channels:
   - bioconda
 dependencies:
   - samtools=1.21
+  # allele_fraction.py drives samtools mpileup and tabulates its output.
+  - python=3.12
+  - pandas=2.2

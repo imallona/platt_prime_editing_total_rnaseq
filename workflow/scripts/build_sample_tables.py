@@ -25,10 +25,19 @@ INTERGENIC_CHROM = {
     "chr6a": "chr6",
 }
 
-CONTROL_CONSEQUENCES = {"intergenic", "synonymous"}
+# Only the intergenic edits are a baseline. A synonymous edit changes exonic
+# sequence in SF3B1 and can hit a splicing enhancer, and P363P differs from the
+# intergenic edits by about 1600 events, so treating it as null subtracts real
+# biology. Both synonymous conditions are tested like any other edit.
+CONTROL_CONSEQUENCES = {"intergenic"}
+
+# Carried into the first pass whatever their group, since the synonymous
+# conditions are the comparison that says whether editing the locus alone does
+# anything.
+PRIORITY_CONSEQUENCES = {"intergenic", "synonymous"}
 
 # First analysis pass, chosen by the lab: the literature hotspot plus three
-# variants of unknown effect. Controls are always carried along.
+# variants of unknown effect.
 PRIORITY_VARIANTS = {"K700E", "T358A", "L747W", "A1076V"}
 
 COMPLEMENT = str.maketrans("ACGT", "TGCA")
@@ -160,7 +169,7 @@ def build(rows, fieldnames, pool_read_lengths, low_yield_fraction):
             "consequence": consequence,
             "group": "control" if consequence in CONTROL_CONSEQUENCES else "edited",
             "priority": str(variant in PRIORITY_VARIANTS
-                            or consequence in CONTROL_CONSEQUENCES).upper(),
+                            or consequence in PRIORITY_CONSEQUENCES).upper(),
             "pools": ",".join(member_pools),
             # A topped up library holds reads of both lengths; record the shorter
             # one, since junction overhang sensitivity is set by the shorter read.
@@ -194,7 +203,7 @@ def build(rows, fieldnames, pool_read_lengths, low_yield_fraction):
             "consequence": consequence,
             "group": "control" if consequence in CONTROL_CONSEQUENCES else "edited",
             "priority": str(variant in PRIORITY_VARIANTS
-                            or consequence in CONTROL_CONSEQUENCES).upper(),
+                            or consequence in PRIORITY_CONSEQUENCES).upper(),
             "chrom": chrom,
             "pos": pos,
             "strand": strand,

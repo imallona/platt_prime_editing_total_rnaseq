@@ -1,0 +1,335 @@
+---
+title: "Genome tracks"
+subtitle: "SF3B1 prime editing, HAP1 day 6, coverage over the literature targets and the competing acceptor events"
+author: "Izaskun Mallona"
+date: "`r paste(format(Sys.time(), '%Y-%m-%d %H:%M %Z'), '| report commit', params$commit)`"
+output:
+  html_document:
+    toc: true
+    toc_float: true
+    toc_depth: 2
+    code_folding: hide
+params:
+  literature_table: "resources/reference/human_GRCh38_gencode/literature_genes.tsv"
+  gtf: "resources/reference/human_GRCh38_gencode/literature_genes.gtf"
+  bigwig_dir: "results/coverage"
+  bam_dir: "results/align/merged"
+  samples: "config/samples.tsv"
+  max_literature_figures: 9
+  windows: "results/qc/event_windows.tsv"
+  event_gtf: "results/qc/event_loci.gtf"
+  competing: "results/qc/competing_acceptors.tsv"
+  conditions: "config/conditions.tsv"
+  commit: "unknown"
+---
+
+```{r setup, include = FALSE}
+knitr::opts_chunk$set(echo = TRUE, warning = FALSE, message = FALSE,
+                      fig.width = 10, fig.height = 8, dpi = 110)
+
+library(dplyr)
+library(readr)
+library(ggplot2)
+
+theme_set(theme_bw(base_size = 11) +
+          theme(panel.grid.minor = element_blank(),
+                strip.background = element_rect(fill = "grey92", colour = NA)))
+```
+
+```{r load}
+samples <- read_tsv(params$samples, show_col_types = FALSE) %>%
+  mutate(qc_flag = ifelse(is.na(qc_flag), "", qc_flag))
+
+condition_levels <- samples %>%
+  distinct(condition_id, group, consequence) %>%
+  arrange(group != "control", consequence, condition_id) %>%
+  pull(condition_id)
+
+samples <- samples %>%
+  mutate(condition_id = factor(condition_id, levels = condition_levels))
+```
+
+One figure per gene the literature reports as misspliced in SF3B1 mutants, drawn
+only for the genes whose entry names a variant present in this run. Coverage is
+one row per condition, the mean of its replicates, on the strand the gene is
+transcribed from, with a shared y scale inside each figure so the rows can be
+compared. Colour follows the predicted consequence, as in the track hub.
+
+The bottom track is the GENCODE gene model, every transcript of the gene, so the
+coverage reads against the exons rather than against a bare span.
+
+Coverage only. Splicing is quantified elsewhere, in `competing_acceptors.tsv`
+and in the SF3B1 signature section of the alignment QC report.
+
+# Literature genes
+
+```{r literature-loci, fig.width = 10, fig.height = 8, results = "asis"}
+consequence_colours <- c(missense = "#cc3311", nonsense = "#991155",
+                         synonymous = "#0066cc", intergenic = "#808080")
+
+locus_ok <- requireNamespace("rtracklayer", quietly = TRUE) &&
+            requireNamespace("Gviz", quietly = TRUE) &&
+            file.exists(params$literature_table)
+
+if (locus_ok) {
+  locus_ok <- tryCatch({
+    genes <- read_tsv(params$literature_table, show_col_types = FALSE)
+    conditions_here <- levels(droplevels(samples$condition_id))
+    named <- vapply(genes$mutants, function(m) {
+      any(vapply(conditions_here, function(c) grepl(c, m, fixed = TRUE),
+                 logical(1)))
+    }, logical(1))
+    # always_plot genes are drawn whatever their mutants field says, and first,
+    # so the alphabetical fill cannot push them past the figure cap.
+    always <- !is.na(genes$always_plot) & genes$always_plot == "TRUE"
+    genes <- genes[always | (!is.na(named) & named), ]
+    genes <- genes[order(!(genes$always_plot == "TRUE"),
+                         genes$gencode_symbol), ]
+    genes <- head(genes, params$max_literature_figures)
+    nrow(genes) > 0
+  }, error = function(e) {
+    message("literature table unreadable: ", conditionMessage(e)); FALSE
+  })
+}
+
+if (!locus_ok) {
+  cat("Locus views skipped: they need rtracklayer, Gviz, the resolved",
+      "literature table, and at least one gene naming a variant in this run.\n")
+} else {
+  # Exon records for the gene models. The GTF is already cut down to these loci
+  # by the literature_genes_gtf rule, so this is small.
+  annotation <- rtracklayer::import(params$gtf)
+  exons <- annotation[annotation$type == "exon"]
+  GenomicRanges::mcols(exons) <- data.frame(
+    feature = "protein_coding",
+    gene = exons$gene_id,
+    exon = exons$exon_id,
+    transcript = exons$transcript_id,
+    symbol = exons$gene_name)
+
+  # summary() on a BigWigFile bins the locus server side, so a 400 MB track
+  # costs one region read rather than a load.
+  grid_points <- 400L
+
+  for (i in seq_len(nrow(genes))) {
+    gene <- genes[i, ]
+    flank <- max(round(0.1 * (gene$end - gene$start)), 200L)
+    from <- max(gene$start - flank, 1L)
+    to <- gene$end + flank
+    strand_file <- if (gene$strand == "-") "reverse" else "forward"
+    locus <- GenomicRanges::GRanges(gene$chrom, IRanges::IRanges(from, to))
+
+    profiles <- list()
+    for (condition in conditions_here) {
+      members <- samples$sample_id[samples$condition_id == condition]
+      paths <- file.path(params$bigwig_dir,
+                         paste0(members, ".", strand_file, ".bw"))
+      paths <- paths[file.exists(paths)]
+      if (length(paths) == 0) next
+      values <- vapply(paths, function(path) {
+        bins <- rtracklayer::summary(rtracklayer::BigWigFile(path), locus,
+                                     size = grid_points, type = "mean",
+                                     defaultValue = 0)[[1]]
+        abs(as.numeric(bins$score))
+      }, numeric(grid_points))
+      profiles[[condition]] <- rowMeans(as.matrix(values))
+    }
+    if (length(profiles) == 0) next
+
+    edges <- round(seq(from, to, length.out = grid_points + 1))
+    grid <- GenomicRanges::GRanges(
+      gene$chrom, IRanges::IRanges(edges[-length(edges)], edges[-1] - 1))
+    ceiling_rpm <- max(unlist(profiles), na.rm = TRUE)
+
+    coverage_tracks <- lapply(names(profiles), function(condition) {
+      consequence <- as.character(
+        samples$consequence[samples$condition_id == condition][1])
+      colour <- consequence_colours[consequence]
+      if (is.na(colour)) colour <- "#660099"
+      Gviz::DataTrack(range = grid, data = profiles[[condition]],
+                      name = condition, type = "histogram",
+                      col.histogram = colour, fill.histogram = colour,
+                      ylim = c(0, ceiling_rpm))
+    })
+
+    model <- exons[GenomicRanges::seqnames(exons) == gene$chrom &
+                   GenomicRanges::start(exons) <= to &
+                   GenomicRanges::end(exons) >= from]
+    gene_track <- if (length(model) > 0) {
+      Gviz::GeneRegionTrack(model, chromosome = gene$chrom,
+                            name = gene$gencode_symbol,
+                            transcriptAnnotation = "symbol",
+                            fill = "grey40", col = NA, col.line = "grey40")
+    } else {
+      Gviz::GenomeAxisTrack()
+    }
+
+    cat(sprintf("\n\n## %s\n\n", gene$gencode_symbol))
+    Gviz::plotTracks(
+      c(list(Gviz::GenomeAxisTrack()), coverage_tracks, list(gene_track)),
+      from = from, to = to, chromosome = gene$chrom,
+      background.title = "white", col.title = "black", col.axis = "black",
+      cex.title = 0.8, title.width = 1.6,
+      main = sprintf("%s  %s:%d-%d  %s strand, RPM", gene$gencode_symbol,
+                     gene$chrom, from, to, gene$strand),
+      cex.main = 0.9)
+
+  }
+}
+```
+
+# Competing acceptor events
+
+The section above is one figure per gene, binned to 400 points across the whole
+locus. At that scale one bin is around 100 nt for a typical gene, so the 10 to
+30 nt acceptor shift this experiment is looking for falls inside a single bin
+and cannot be seen. These figures are the zoomed counterpart: a few hundred
+bases around one competing acceptor pair, at close to base resolution, where the
+shift is a step in coverage over exactly the bases between the two acceptors.
+
+Events are ranked by the single edited condition that moves furthest from the
+control mean, not by the average over all edited conditions, since averaging a
+genotype specific effect across six conditions buries it. Only pairs measured in
+every library and carrying at least a few hundred reads in total are ranked.
+
+Coverage and junction arcs come from the merged BAMs, not from the bigwigs.
+The bigwigs are binned at `coverage.bin_size`, 10 bases, which is coarser than
+the shift being measured: at the strongest event the two acceptors are 23 nt
+apart, so they fall in adjacent bins and the exon edge is averaged across the
+boundary. `config.yaml` says as much where `bin_size` is set. Reading the BAM
+over a few hundred bases is cheap despite the file being 24 GB, because the
+index makes it a random access read of that window alone, and it is the only way
+to get both the exact edge and the junction counts.
+
+```{r event-load}
+windows <- read_tsv(params$windows, show_col_types = FALSE)
+competing_events <- read_tsv(params$competing, show_col_types = FALSE)
+
+conditions_table <- read_tsv(params$conditions, show_col_types = FALSE)
+group_of <- setNames(conditions_table$group, conditions_table$condition_id)
+
+events_ok <- locus_ok && nrow(windows) > 0
+```
+
+```{r event-tracks, fig.width = 11, fig.height = 8, results = "asis"}
+if (!events_ok) {
+  cat("No competing acceptor event passed the ranking filters, or the track",
+      "libraries are unavailable.\n")
+} else {
+  event_annotation <- rtracklayer::import(params$event_gtf)
+  event_exons <- event_annotation[event_annotation$type == "exon"]
+  if (length(event_exons) > 0) {
+    GenomicRanges::mcols(event_exons) <- data.frame(
+      feature = "protein_coding",
+      gene = event_exons$gene_id,
+      exon = event_exons$exon_id,
+      transcript = event_exons$transcript_id,
+      symbol = event_exons$gene_name)
+  }
+
+  # One track per condition rather than per library: 24 sashimi panels do not
+  # fit on a page, and the contrast is between conditions. Gviz takes a single
+  # BAM per track, so the deepest library of each condition represents it and
+  # the per library numbers are in the panel below.
+  representative <- samples %>%
+    mutate(pf_clusters = as.numeric(pf_clusters)) %>%
+    group_by(condition_id) %>%
+    slice_max(pf_clusters, n = 1, with_ties = FALSE) %>%
+    ungroup()
+
+  for (i in seq_len(nrow(windows))) {
+    event <- windows[i, ]
+    from <- event$window_start
+    to <- event$window_end
+
+    model <- event_exons[GenomicRanges::seqnames(event_exons) == event$chrom &
+                         GenomicRanges::start(event_exons) <= to &
+                         GenomicRanges::end(event_exons) >= from]
+    symbol <- if (length(model) > 0) {
+      paste(unique(model$symbol), collapse = ", ")
+    } else {
+      "no annotated exon in the window"
+    }
+
+    # Coverage and junctions from the BAM. The index turns this into a read of
+    # the window rather than of the file, so the size of the BAM does not matter.
+    alignment_tracks <- list()
+    for (j in seq_len(nrow(representative))) {
+      condition <- as.character(representative$condition_id[j])
+      bam <- file.path(params$bam_dir,
+                       paste0(representative$sample_id[j], ".bam"))
+      if (!file.exists(bam)) next
+      colour <- consequence_colours[[
+        as.character(representative$consequence[j])]]
+      if (is.null(colour) || is.na(colour)) colour <- "#660099"
+      alignment_tracks[[condition]] <- Gviz::AlignmentsTrack(
+        bam, isPaired = TRUE, name = condition,
+        type = c("coverage", "sashimi"),
+        fill.coverage = colour, col.coverage = colour,
+        col.sashimi = colour,
+        # Arcs below this many reads are noise at this depth and crowd the panel.
+        sashimiFilter = NULL, sashimiScore = 5)
+    }
+    if (length(alignment_tracks) == 0) next
+
+    # The two acceptors, so the reader can see which bases the shift adds.
+    acceptors <- Gviz::AnnotationTrack(
+      start = c(event$acceptor_major, event$acceptor_minor),
+      width = 1, chromosome = event$chrom, strand = event$strand,
+      id = c("major", "minor"), name = "acceptors",
+      featureAnnotation = "id", fill = c("#808080", "#cc0000"), col = NA)
+
+    # The window is far narrower than a gene, so the model is drawn clipped
+    # rather than omitted: the gene name below the coverage is what tells the
+    # reader where they are.
+    gene_track <- if (length(model) > 0) {
+      Gviz::GeneRegionTrack(model, chromosome = event$chrom, name = symbol,
+                            transcriptAnnotation = "symbol",
+                            fill = "grey40", col = NA, col.line = "grey40")
+    } else {
+      Gviz::GenomeAxisTrack()
+    }
+
+    cat(sprintf("\n\n## %s, %s\n\n", symbol, event$label))
+    cat(sprintf(
+      "Acceptor %d nt upstream of the canonical one, %s. %s moves it to %.2f against %.2f in the controls, deltaPSI %.2f, over %d reads.\n\n",
+      -event$offset_nt,
+      if (event$minor_annotated) "annotated" else "novel",
+      event$condition_id, event$psi_edited, event$psi_control,
+      event$delta_psi, as.integer(event$total_reads)))
+
+    Gviz::plotTracks(
+      c(list(Gviz::GenomeAxisTrack()), unname(alignment_tracks),
+        list(acceptors, gene_track)),
+      from = from, to = to, chromosome = event$chrom,
+      background.title = "white", col.title = "black", col.axis = "black",
+      cex.title = 0.8, title.width = 1.6,
+      main = sprintf("%s  %s:%d-%d  %s strand", symbol, event$chrom,
+                     from, to, event$strand),
+      cex.main = 0.9)
+  }
+}
+```
+
+One BAM per condition, the deepest library of each. Arc labels are junction read counts in that library, so they are not normalised between panels; the normalised, all-library quantity is the PSI below.
+
+```{r event-psi, fig.width = 10, fig.height = 7, eval = nrow(windows) > 0}
+# The junction level quantity the arcs would have carried, as a number per
+# library rather than a curve.
+event_psi <- competing_events %>%
+  mutate(label = paste(chrom, donor, acceptor_minor, sep = ":")) %>%
+  filter(label %in% windows$label) %>%
+  left_join(samples %>% select(sample_id, condition_id, consequence),
+            by = "sample_id") %>%
+  filter(!is.na(condition_id)) %>%
+  mutate(group = group_of[as.character(condition_id)],
+         label = factor(label, levels = windows$label))
+
+ggplot(event_psi, aes(psi_minor, condition_id, colour = group)) +
+  geom_point(size = 2, alpha = 0.85) +
+  facet_wrap(~ label, ncol = 3, scales = "free_x") +
+  scale_colour_manual(values = c(control = "#808080", edited = "#cc0000")) +
+  labs(x = "reads on the upstream acceptor (fraction)", y = NULL,
+       title = "Upstream acceptor usage per library, for each event above",
+       subtitle = "one point per library; the controls should sit together near zero")
+```

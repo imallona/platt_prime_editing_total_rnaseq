@@ -271,6 +271,7 @@ rule rmats_report:
         rmats_dir=RMATS_DIR,
         fdr=RMATS["fdr"],
         min_delta_psi=RMATS["min_delta_psi"],
+        commit=report_version("workflow/report/splicing_rmats.Rmd"),
     threads: 1
     resources:
         mem_mb_per_cpu=8000,
@@ -294,7 +295,8 @@ rule rmats_report:
                 samples = '{input.samples}',
                 conditions = '{input.conditions}',
                 fdr = {params.fdr},
-                min_delta_psi = {params.min_delta_psi}))"
+                min_delta_psi = {params.min_delta_psi},
+                commit = '{params.commit}'))"
         """
 
 

@@ -97,7 +97,8 @@ def read_gene_list(path):
     return merged
 
 
-def resolve(entries, by_symbol, flank):
+def resolve(entries, by_symbol, flank, always_plot=()):
+    always_plot = set(always_plot)
     resolved, unresolved = [], []
     for symbol in sorted(entries):
         entry = entries[symbol]
@@ -124,6 +125,7 @@ def resolve(entries, by_symbol, flank):
                 "strand": record["strand"],
                 "n_loci": len(records),
                 "renamed": str(lookup != symbol).upper(),
+                "always_plot": str(symbol in always_plot).upper(),
                 "literature": "; ".join(sorted(entry["literature"])),
                 "mutants": "; ".join(sorted(entry["mutants"])),
                 "cancer_types": "; ".join(sorted(entry["cancer_types"])),
@@ -159,6 +161,10 @@ def main():
     parser.add_argument("--flank", type=int, default=2000,
                         help="bases added either side, so a cryptic event just "
                              "outside the annotated bounds is still in view")
+    parser.add_argument("--always-plot", nargs="*", default=[],
+                        help="symbols the locus report draws first whatever the "
+                             "literature entry says; added to the list if they "
+                             "are not in it")
     parser.add_argument("--max-unresolved", type=int, default=5,
                         help="fail above this many unresolved symbols; a few "
                              "are expected from a hand curated list, many mean "
@@ -166,13 +172,19 @@ def main():
     args = parser.parse_args()
 
     entries = read_gene_list(args.gene_list)
+    # SF3B1 is the edited gene rather than a literature target, so it is not in
+    # the csv and has to be added here to get a locus at all.
+    for symbol in args.always_plot:
+        entries.setdefault(symbol, {"symbol": symbol, "literature": set(),
+                                    "mutants": set(), "cancer_types": set()})
     by_symbol = read_gene_records(args.gtf)
-    resolved, unresolved = resolve(entries, by_symbol, args.flank)
+    resolved, unresolved = resolve(entries, by_symbol, args.flank,
+                                   args.always_plot)
 
     write_tsv(args.table, resolved, [
         "symbol", "gencode_symbol", "gene_id", "gene_type", "chrom", "start",
-        "end", "strand", "n_loci", "renamed", "literature", "mutants",
-        "cancer_types",
+        "end", "strand", "n_loci", "renamed", "always_plot", "literature",
+        "mutants", "cancer_types",
     ])
     write_tsv(args.unresolved, unresolved, ["symbol", "looked_up_as", "reason"])
     write_bed(args.bed, resolved)

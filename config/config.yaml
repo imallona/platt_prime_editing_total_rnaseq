@@ -133,12 +133,16 @@ splicing:
     # a single value. 125 is the length every library has; the eight topped up
     # ones also carry 150 bp reads, admitted by --variable-read-length.
     read_length: 125
-    # Control classes to draw control conditions from. Every edited condition is
-    # tested against every control condition individually, and the controls
-    # against each other, so a control that turns out to have an effect of its
-    # own is visible instead of hidden in a pooled baseline.
+    # Control classes to draw control conditions from. Only the intergenic edits
+    # qualify: the synonymous ones edit SF3B1 itself and P363P differs from the
+    # intergenic pair by about 1600 events, so they are tested rather than
+    # assumed null. They remain available as a secondary baseline through the
+    # deltaPSI columns of the contrasts they appear in.
+    #
+    # Every edited condition is tested against every control condition
+    # individually, and the controls against each other, so a control with an
+    # effect of its own is visible instead of hidden in a pooled baseline.
     control_consequences:
-      - synonymous
       - intergenic
 
 coverage:
@@ -180,6 +184,20 @@ coverage:
   # past this count is dropped in alphabetical order of gene symbol, so if a
   # gene you expected is missing, raise this before looking for a bug.
   max_literature_figures: 9
+  # Drawn first, ahead of the alphabetical fill and regardless of whether the
+  # literature entry names a variant in the run. DYNLL1 carries the strongest
+  # competing acceptor shift in this data and sorts too late to be drawn
+  # otherwise; SF3B1 is the edited gene and is not in the literature csv at all.
+  always_plot:
+    - SF3B1
+    - DYNLL1
+  # Zoomed figures in the events section of the genome tracks report. The
+  # windows come from competing_acceptors.tsv, ranked by the single edited
+  # condition that moves furthest from the control mean.
+  max_event_figures: 12
+  # Bases either side of the acceptor pair. A few hundred keeps a 10 to 30 nt
+  # shift tens of pixels wide; widen it and the shift disappears into a bin.
+  event_flank: 250
   star_signal_strand:
     forward: str2
     reverse: str1

@@ -147,3 +147,21 @@ def star_input_fastq(wildcards):
 
 def expand_samples(pattern, **kwargs):
     return expand(pattern, sample=SAMPLES, **kwargs)
+
+
+def report_version(rmd):
+    """Short hash of the last commit touching an Rmd, so a rendered report says
+    which version of its own code produced it.
+
+    "-dirty" means the file had uncommitted changes when the DAG was built.
+    """
+    def run(*args):
+        try:
+            done = subprocess.run(("git", *args), capture_output=True,
+                                  text=True, check=True)
+            return done.stdout.strip()
+        except (subprocess.CalledProcessError, FileNotFoundError, OSError):
+            return ""
+
+    commit = run("log", "-1", "--format=%h", "--", rmd) or "unknown"
+    return f"{commit}-dirty" if run("status", "--porcelain", "--", rmd) else commit

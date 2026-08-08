@@ -40,6 +40,7 @@ rule collect_junction_stats:
         gtf=ANNOTATION_GTF,
     output:
         summary=op.join(RESULTS, "qc", "junction_summary.tsv"),
+        summary_library=op.join(RESULTS, "qc", "junction_summary.library.tsv"),
         candidates=op.join(RESULTS, "qc", "cryptic_acceptor_candidates.tsv"),
         competing=op.join(RESULTS, "qc", "competing_acceptors.tsv"),
     threads: 1
@@ -57,11 +58,88 @@ rule collect_junction_stats:
             --sj {input.sj} \
             --gtf {input.gtf} \
             --summary {output.summary} \
+            --summary-library {output.summary_library} \
             --candidates {output.candidates} \
             --competing {output.competing} \
             --min-reads 3 \
             --shift-min 5 \
             --shift-max 50
+        """
+
+
+rule allele_fraction:
+    """Reference and edited allele counts at every edit site, in every library.
+
+    The editing efficiency in the metadata is a gDNA measurement made by the
+    lab. This is the RNA counterpart, and every library is counted at every
+    site so a sample swap shows up as an alternative allele where there should
+    be none.
+    """
+    input:
+        bams=expand_samples(op.join(RESULTS, "align", "merged", "{sample}.bam")),
+        bais=expand_samples(op.join(RESULTS, "align", "merged",
+                                    "{sample}.bam.bai")),
+        fasta=GENOME_FASTA,
+        conditions=config["conditions"],
+        samples=config["samples"],
+    output:
+        table=op.join(RESULTS, "qc", "allele_fraction.tsv"),
+    threads: 1
+    resources:
+        mem_mb_per_cpu=4000,
+        runtime=120,
+    conda:
+        "../envs/samtools.yaml"
+    log:
+        op.join(LOGS, "qc", "allele_fraction.log"),
+    shell:
+        """
+        exec > {log} 2>&1
+        python workflow/scripts/allele_fraction.py \
+            --bam {input.bams} \
+            --conditions {input.conditions} \
+            --samples {input.samples} \
+            --fasta {input.fasta} \
+            --output {output.table}
+        """
+
+
+rule event_windows:
+    """The competing acceptor pairs worth a track figure, and the GTF around them.
+
+    Whole gene coverage cannot resolve a 10 to 30 nt acceptor shift, so the
+    genome tracks report zooms to these few hundred base windows. Slicing the
+    annotation here keeps a 1.6 GB GTF import out of R.
+    """
+    input:
+        competing=op.join(RESULTS, "qc", "competing_acceptors.tsv"),
+        samples=config["samples"],
+        gtf=ANNOTATION_GTF,
+    output:
+        windows=op.join(RESULTS, "qc", "event_windows.tsv"),
+        gtf=op.join(RESULTS, "qc", "event_loci.gtf"),
+    params:
+        top=config["coverage"]["max_event_figures"],
+        flank=config["coverage"]["event_flank"],
+    threads: 1
+    resources:
+        mem_mb_per_cpu=8000,
+        runtime=60,
+    conda:
+        "../envs/utils.yaml"
+    log:
+        op.join(LOGS, "qc", "event_windows.log"),
+    shell:
+        """
+        exec > {log} 2>&1
+        python workflow/scripts/event_windows.py \
+            --competing {input.competing} \
+            --samples {input.samples} \
+            --gtf {input.gtf} \
+            --windows {output.windows} \
+            --gtf-slice {output.gtf} \
+            --top {params.top} \
+            --flank {params.flank}
         """
 
 
@@ -239,8 +317,11 @@ rule qc_report:
     input:
         star_long=op.join(RESULTS, "qc", "star_metrics.long.tsv"),
         star_wide=op.join(RESULTS, "qc", "star_metrics.wide.tsv"),
-        junctions=op.join(RESULTS, "qc", "junction_summary.tsv"),
+        junctions=op.join(RESULTS, "qc", "junction_summary.library.tsv"),
+        junctions_pool=op.join(RESULTS, "qc", "junction_summary.tsv"),
         candidates=op.join(RESULTS, "qc", "cryptic_acceptor_candidates.tsv"),
+        competing=op.join(RESULTS, "qc", "competing_acceptors.tsv"),
+        alleles=op.join(RESULTS, "qc", "allele_fraction.tsv"),
         pooled=op.join(RESULTS, "align", "pooled_junctions.summary.tsv"),
         strandedness=expand_samples(op.join(RESULTS, "qc", "strandedness",
                                             "{sample}.txt")),
@@ -257,6 +338,7 @@ rule qc_report:
         strandedness_dir=lambda w, input: op.dirname(input.strandedness[0]),
         rnaseq_metrics_dir=lambda w, input: op.dirname(input.rnaseq_metrics[0]),
         declared_strandedness=config["strandedness"],
+        commit=report_version("workflow/report/alignment_qc.Rmd"),
     threads: 1
     conda:
         "../envs/qc-report.yaml"
@@ -273,7 +355,10 @@ rule qc_report:
                 star_long = '{input.star_long}',
                 star_wide = '{input.star_wide}',
                 junctions = '{input.junctions}',
+                junctions_pool = '{input.junctions_pool}',
                 candidates = '{input.candidates}',
+                competing = '{input.competing}',
+                alleles = '{input.alleles}',
                 pooled = '{input.pooled}',
                 strandedness_dir = '{params.strandedness_dir}',
                 rnaseq_metrics_dir = '{params.rnaseq_metrics_dir}',
@@ -281,7 +366,8 @@ rule qc_report:
                 literature_signal = '{input.literature}',
                 literature_table = '{input.literature_table}',
                 samples = '{input.samples}',
-                conditions = '{input.conditions}'
+                conditions = '{input.conditions}',
+                commit = '{params.commit}'
             ))"
         """
 

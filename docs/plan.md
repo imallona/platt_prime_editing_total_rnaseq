@@ -63,6 +63,14 @@ That junction is in GENCODE. `junction_stats.py` skipped annotated junctions, so
 
 `competing_acceptors.tsv` measures that ratio directly, annotated or not, and DYNLL1 is its test case. It runs on the SJ.out.tab files with no realignment.
 
+### Novelty comes from the GTF, not from STAR
+
+`junction_stats.py` used to read column 6 of SJ.out.tab as "annotated". At the second pass that column means "in the index", and the index is the GTF plus the 336,410 junctions pooled from the first pass, about 40,000 of which are not in GENCODE. Every junction the first pass discovered therefore came back labelled annotated, and the whole novel class collapsed: `cryptic_acceptor_candidates.tsv` was empty and `n_cryptic_upstream_acceptor` was zero for all 24 libraries.
+
+Novelty is now decided by membership in the intron set derived from the GTF. On the same data that turns 0 candidates into 7,391, and 0 into 1,600 to 3,700 upstream-shifted acceptors per library. STAR's own flag is kept as `n_in_index`, whose excess over `n_annotated` is what pooling the first pass added.
+
+The pass two index is meant to hold both the GTF junctions and the pooled novel ones, and does; the fault was only in reading the flag it produces.
+
 The singleton population is real but separate, and it is where the detection floor bites: a cryptic acceptor 10 to 30 nt from the canonical one leaves a short overhang, `--alignSJoverhangMin 8` demands 8 nt for a novel junction against 1 for an annotated one, and the aligner prefers the canonical. `pass1_min_samples` is now 1 so a junction seen in one library still enters the second pass index, but the real fix is candidate enumeration with decoys, which is not written.
 
 ## Tool choices
@@ -79,7 +87,11 @@ The singleton population is real but separate, and it is where the detection flo
 
 Decided on 2026-08-06: rMATS-turbo runs alongside LeafCutter. It was opt-in and off by default while the rules were unwritten; since 2026-08-07 it runs by default, and `RMATS=0` turns it off. The reason for opt-in was that its event proportions should not be mistaken for the discovery result, and that is enforced in the report rather than by leaving the tables unbuilt. `workflow/rules/splicing.smk` implements it; LeafCutter is still to come.
 
-Each edited condition is tested against the synonymous and the intergenic controls separately rather than against a pooled control group, for the reason the Statistics section gives: the two control types answer different questions and a hit against one but not the other is informative.
+Each edited condition is tested against each intergenic control separately rather than against a pooled control group, so a control with an effect of its own stays visible instead of sitting in the baseline of every comparison.
+
+Revised on 2026-08-08: the synonymous conditions are no longer controls. `control_consequences` is `[intergenic]` and `build_sample_tables.py` puts I641I and P363P in the edited group, so they are tested like any other edit. The Statistics section below gives the original argument for treating them as a tighter baseline; the first rMATS run refuted it. P363P differs from chr10 by 1727 significant events and from chr6a by 1598, against 2140 to 3128 for the missense variants, so it is not a null and subtracting it removes real biology. The contrast set goes from 22 to 13. Both synonymous conditions keep `priority` TRUE, so the first pass still runs the same 24 libraries and no realignment is needed.
+
+The control-control contrast is the floor to read everything against: chr10 against chr6a gives 1709 significant events, so on this data only K700E clearly clears the noise. Pooling the two intergenic controls into one six library baseline would fold that difference into the null, costing power but making a hit mean more. Not done, and worth revisiting.
 
 Read length needs a different treatment here than everywhere else. rMATS is a two group test with no covariate slot, so carrying pool membership as a per-library covariate is not available. `--readLength` is 125, the length every library has, with `--variable-read-length` admitting the 150 bp reads of the eight topped up ones; the effective length normalisation is a ratio of inclusion to skipping, so read length largely cancels from PSI. On top of that, every contrast runs twice, once on the merged BAMs and once on the reads from POOL-1507 alone, which is uniformly 125 bp. `merge_bam` writes a read group per pool, so the uniform subset comes back out with `samtools view -r` and no realignment. Agreement between the two runs is the measurement that the read length imbalance is not driving the result, which is what item 201 asks for. Disagreement is the trigger for trimming and realigning.
 
@@ -131,11 +143,19 @@ LeafCutter and PAPA are both pairwise. With 18 conditions that is 14 tests again
 
 The grouping the metadata makes available is by predicted consequence: missense, nonsense, synonymous, intergenic. Collapsing to consequence groups gives 39 missense against 12 control libraries, which is far better calibrated than 14 underpowered 3-against-3 tests, and per-condition effects are still readable from the deltaPSI columns. Both are run: the grouped test is the calibrated one, the per-condition tests are exploratory and reported as such.
 
-The two control types are not interchangeable. Intergenic controls carry an unedited SF3B1 and a prime editing event somewhere harmless, so they control for the editing procedure. Synonymous controls carry an edit inside SF3B1 that does not change the protein, so they additionally control for anything the edit does to the transcript locally. A hit present against intergenic but absent against synonymous controls is a property of editing SF3B1 rather than of the amino acid change.
+The two control types are not interchangeable. Intergenic controls carry an unedited SF3B1 and a prime editing event somewhere harmless, so they control for the editing procedure. Synonymous controls carry an edit inside SF3B1 that does not change the protein, so they were expected to additionally control for anything the edit does to the transcript locally, making a hit present against intergenic but absent against synonymous a property of editing SF3B1 rather than of the amino acid change.
+
+That argument assumed the synonymous edits are splicing neutral, and it assumed it rather than testing it. A synonymous substitution still changes exonic sequence and can hit a splicing enhancer or silencer. The first rMATS run measured it and P363P is not neutral, so as of 2026-08-08 the synonymous conditions are tested rather than used as a baseline; see the rMATS section. The comparison against them is still available from the deltaPSI columns whenever the amino-acid-specific reading is wanted.
 
 ## Genotype QC
 
-Every edit is confirmed from the RNA reads themselves rather than trusted from the metadata. The alleles in `gDNA_change` are written on the SF3B1 coding strand, which is the genomic minus strand; `build_sample_tables.py` records both readings and the QC rule checks the recorded reference base against the genome. The derived genomic allele for K700E, chr2:197402110 T>C, matches the ClinVar representation, which is one independent confirmation, but the check runs for all 18 conditions.
+Every edit is confirmed from the RNA reads themselves rather than trusted from the metadata. The alleles in `gDNA_change` are written on the SF3B1 coding strand, which is the genomic minus strand; `build_sample_tables.py` records both readings. The derived genomic allele for K700E, chr2:197402110 T>C, matches the ClinVar representation, which is one independent confirmation.
+
+Implemented on 2026-08-08 as `allele_fraction.py` and the `allele_fraction` rule. It drives `samtools mpileup` at each of the 16 edit positions that carry an intended substitution, over every library at once, and writes reference and alternative counts per library per site. Reads need mapping quality 30, which keeps STAR's uniquely mapped alignments, and base quality 20; BAQ is off and the depth cap removed, since both would make an allele fraction depend on coverage.
+
+Two things fall out of it. The alternative fraction at a library's own site is an RNA-level editing efficiency, to be read against the lab's gDNA number rather than as a reproduction of it: allele specific expression and nonsense mediated decay both separate the two, and that separation is the interesting part. And the same table read off the diagonal is a sample swap and contamination check, free because one mpileup call at one position already returns a column per BAM.
+
+Coordinates are 1-based in the metadata, in `conditions.tsv`, in `samtools mpileup -r` and in the pileup output. The script compares the reference base the pileup reads out of the FASTA against `genome_ref` at every site and aborts on a mismatch, which is what an off-by-one anywhere in that chain looks like. `tests/` has a synthetic reference and BAM that assert both the correct position and the rejection of a one base shift.
 
 Two limits are known in advance. The measured allele fraction in RNA is not the DNA editing efficiency, because a premature stop triggers NMD and depletes its own transcript; G241ter should read lower in RNA than in DNA, and that discrepancy is a result rather than a failure. The intergenic controls are not transcribed and cannot be confirmed from RNA at all; those rows are reported as uncovered, not as failed.
 

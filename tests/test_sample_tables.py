@@ -82,11 +82,20 @@ def test_intergenic_controls_carry_no_allele(tables):
         assert control["strand"] == "."
 
 
-def test_control_grouping(tables):
+def test_only_the_intergenic_edits_are_controls(tables):
+    """The synonymous edits are tested, not assumed null.
+
+    A synonymous substitution still changes exonic sequence in SF3B1 and can
+    act on splicing; P363P differs from the intergenic pair by about 1600
+    events, so it cannot serve as a baseline.
+    """
     samples, conditions = tables
     controls = {c for c, v in conditions.items() if v["group"] == "control"}
-    assert controls == {"chr10", "chr6a", "I641I", "P363P"}
-    assert sum(1 for s in samples if s["group"] == "control") == 12
+    assert controls == {"chr10", "chr6a"}
+    assert {c for c, v in conditions.items()
+            if v["consequence"] == "synonymous"} == {"I641I", "P363P"}
+    assert all(conditions[c]["group"] == "edited" for c in ("I641I", "P363P"))
+    assert sum(1 for s in samples if s["group"] == "control") == 6
 
 
 def test_priority_subset_is_the_four_variants_plus_controls(tables):

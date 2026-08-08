@@ -65,6 +65,23 @@ EULER_PREFIX ?= /cluster/project/$(EULER_GROUP)/$(USER)
 EULER_FILES := --configfile config/config.yaml --configfile config/config.euler.yaml
 EULER_CFG := $(EULER_FILES) --conda-prefix $(EULER_PREFIX)/conda-envs
 
+# Snakemake's default rerun triggers include code and params, so editing one
+# script or adding one rule parameter marks every downstream job out of date.
+# In this workflow that reaches back to STAR: a one line change in a report
+# would requeue 28 alignments and the two indices. mtime alone restores the
+# make-like behaviour, where only a newer input reruns a job.
+#
+# The cost is that a real code change no longer reruns anything by itself, so
+# name the rules that have to rerun:
+#
+#   make euler FORCE="collect_junction_stats qc_report"
+#
+# FORCE reruns the named rules and everything downstream of them, never
+# anything upstream, so it cannot reach the alignments either.
+TRIGGERS ?= --rerun-triggers mtime
+FORCE ?=
+FORCE_FLAG := $(if $(strip $(FORCE)),--forcerun $(FORCE),)
+
 # Config overrides. They share one --config, because a second one replaces the
 # first rather than adding to it, and --config consumes every token after it so
 # it always goes last on a command line. Snakemake merges a nested value into
@@ -128,6 +145,9 @@ help:
 	@echo "  SET_RESOURCES=\"rule:key=value ...\" overrides resources per rule"
 	@echo "  DL_SLOTS=N concurrent openBIS downloads (default 12, they are cluster jobs)"
 	@echo "  DRY=1 makes any euler-download target a dry run"
+	@echo "  FORCE=\"rule ...\" reruns those rules and everything downstream"
+	@echo "  TRIGGERS=... rerun triggers; mtime by default, so editing a script"
+	@echo "               does not requeue the alignments. Use FORCE instead."
 	@echo "  override with CORES=N JOBS=N"
 	@echo ""
 	@echo "whole thing on Euler, in this order"
@@ -258,12 +278,12 @@ dry:
 euler:
 	$(ACTIVATE) && $(SMK) --profile profiles/euler $(EULER_CFG) \
 	    --jobs $(JOBS) --cores $(EULER_CORES) --local-cores $(LOCAL_DL) \
-	    $(EXTRA) $(RES_FLAG) $(CLUSTER_RES)
+	    $(TRIGGERS) $(FORCE_FLAG) $(EXTRA) $(RES_FLAG) $(CLUSTER_RES)
 
 euler-dry:
 	$(ACTIVATE) && $(SMK) --profile profiles/euler $(EULER_CFG) \
 	    --jobs $(JOBS) --cores $(EULER_CORES) --local-cores $(LOCAL_DL) \
-	    $(EXTRA) $(RES_FLAG) $(CLUSTER_RES) -n
+	    $(TRIGGERS) $(FORCE_FLAG) $(EXTRA) $(RES_FLAG) $(CLUSTER_RES) -n
 
 # Compute nodes reach the internet only through a shared, rate limited proxy, so
 # the environments are built once here rather than by the jobs themselves.

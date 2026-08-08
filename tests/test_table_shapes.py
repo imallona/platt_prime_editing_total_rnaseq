@@ -19,10 +19,15 @@ import pytest
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "workflow" / "scripts"
 
-# chr1 with one annotated intron, so an upstream shifted acceptor is findable.
+# chr1 with two transcripts sharing a donor at 1201. T1 accepts at 2000, T2 at
+# 1986, so the acceptor 14 nt upstream is itself annotated. That is the DYNLL1
+# situation and the reason novelty has to be decided against this GTF rather
+# than against the flag STAR writes.
 GTF = """\
 chr1\ttest\texon\t1000\t1200\t.\t+\t.\tgene_id "G1"; transcript_id "T1";
 chr1\ttest\texon\t2000\t2200\t.\t+\t.\tgene_id "G1"; transcript_id "T1";
+chr1\ttest\texon\t1000\t1200\t.\t+\t.\tgene_id "G1"; transcript_id "T2";
+chr1\ttest\texon\t1986\t2200\t.\t+\t.\tgene_id "G1"; transcript_id "T2";
 """
 
 # chrom, intron start, intron end, strand code, motif, annotated, unique, multi, overhang
@@ -50,7 +55,9 @@ def run_junction_stats(tmp_path, layout):
     subprocess.run(
         [sys.executable, str(SCRIPTS / "junction_stats.py"),
          "--sj", *paths, "--gtf", str(gtf),
-         "--summary", str(summary), "--candidates", str(candidates),
+         "--summary", str(summary),
+         "--summary-library", str(tmp_path / "summary_library.tsv"),
+         "--candidates", str(candidates),
          "--competing", str(tmp_path / "competing.tsv"),
          "--min-reads", "3", "--shift-min", "5", "--shift-max", "50"],
         check=True, capture_output=True, text=True,
@@ -135,6 +142,7 @@ def run_competing(tmp_path, layout):
         [sys.executable, str(SCRIPTS / "junction_stats.py"),
          "--sj", *paths, "--gtf", str(gtf),
          "--summary", str(tmp_path / "s.tsv"),
+         "--summary-library", str(tmp_path / "sl.tsv"),
          "--candidates", str(tmp_path / "c.tsv"),
          "--competing", str(competing),
          "--min-reads", "3", "--shift-min", "5", "--shift-max", "50"],

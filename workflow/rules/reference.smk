@@ -236,6 +236,7 @@ rule literature_gene_intervals:
         unresolved=op.join(REFERENCE_DIR, "literature_genes.unresolved.tsv"),
     params:
         flank=2000,
+        always_plot=" ".join(config["coverage"]["always_plot"]),
     threads: 1
     conda:
         "../envs/utils.yaml"
@@ -250,6 +251,7 @@ rule literature_gene_intervals:
             --bed {output.bed} \
             --table {output.table} \
             --unresolved {output.unresolved} \
+            --always-plot {params.always_plot} \
             --flank {params.flank}
         """
 

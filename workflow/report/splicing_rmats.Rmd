@@ -2,6 +2,7 @@
 title: "Differential splicing, rMATS-turbo"
 subtitle: "SF3B1 prime editing, HAP1 day 6, stranded total RNA-seq"
 author: "Izaskun Mallona"
+date: "`r paste(format(Sys.time(), '%Y-%m-%d %H:%M %Z'), '| report commit', params$commit)`"
 output:
   html_document:
     toc: true
@@ -18,6 +19,7 @@ params:
   conditions: "config/conditions.tsv"
   fdr: 0.05
   min_delta_psi: 0.1
+  commit: "unknown"
 ---
 
 ```{r setup, include = FALSE}
@@ -61,6 +63,18 @@ annotation_colours <- list(
   editing = c(none = "#F7F7F7", low = "#C7E9C0", mid = "#74C476",
               high = "#238B45"))
 
+# pheatmap has no legend title. The unit rides on the topmost tick label, the
+# only place pheatmap will draw text beside the colour scale. Ticks outside the
+# data range are clipped, so they are taken from the range itself.
+legend_ticks <- function(values, unit, n = 5) {
+  span <- range(values, na.rm = TRUE)
+  breaks <- pretty(span, n = n)
+  breaks <- breaks[breaks >= span[1] & breaks <= span[2]]
+  labels <- format(breaks, trim = TRUE)
+  labels[length(labels)] <- paste0(labels[length(labels)], "\n\n", unit)
+  setNames(breaks, labels)
+}
+
 # Only the columns every event class shares. The coordinate columns differ
 # between SE, MXE, A3SS/A5SS and RI, so nothing here depends on them.
 mats_columns <- c("ID", "GeneID", "geneSymbol", "PValue", "FDR",
@@ -79,8 +93,13 @@ summary_table <- read_tsv(params$summary, show_col_types = FALSE) %>%
 # IncLevel1 and IncLevel2 hold one comma separated PSI per replicate, so every
 # column is read as text and only the three that are scalar are converted.
 read_mats <- function(path) {
+  # rMATS writes ID twice, once from the event definition and once from the
+  # counts it was joined to. Left to repair itself readr would rename both, so
+  # mats_columns would find no ID at all and every file would be dropped here.
   table <- read_tsv(path, show_col_types = FALSE, progress = FALSE,
+                    name_repair = "minimal",
                     col_types = cols(.default = col_character()))
+  table <- table[, !duplicated(names(table))]
   absent <- setdiff(mats_columns, names(table))
   if (length(absent) > 0) {
     warning(sprintf("%s lacks %s", path, paste(absent, collapse = ", ")))
@@ -97,7 +116,13 @@ read_mats <- function(path) {
 mats_files <- list.files(params$rmats_dir, pattern = "\\.MATS\\.JC\\.txt$",
                          recursive = TRUE, full.names = TRUE)
 
-events <- bind_rows(lapply(mats_files, read_mats)) %>%
+events <- bind_rows(lapply(mats_files, read_mats))
+if (nrow(events) == 0) {
+  stop("no rMATS table could be read under ", params$rmats_dir,
+       "; the columns read_mats needs are the ones to check")
+}
+
+events <- events %>%
   mutate(event = factor(event, levels = event_levels),
          condition = sub("_vs_.*$", "", contrast),
          control = sub("^.*_vs_", "", contrast),
@@ -120,8 +145,8 @@ members <- read_tsv(params$manifest, show_col_types = FALSE) %>%
          control = sub("^.*_vs_", "", contrast))
 
 # Edited against control is the result. Control against control is the check on
-# whether a control has an effect of its own. Plotting them together is 22
-# panels of two different questions.
+# whether a control has an effect of its own. Plotting them together mixes two
+# different questions in one panel grid.
 edited_conditions <- conditions$condition_id[conditions$group == "edited"]
 kind_of <- function(contrast) {
   ifelse(sub("_vs_.*$", "", contrast) %in% edited_conditions,
@@ -166,7 +191,7 @@ Every contrast is one condition against one condition; no controls are pooled. T
 
 The five rMATS classes: **SE** a skipped exon, **A5SS** an alternative 5 prime splice site so the donor moves, **A3SS** an alternative 3 prime splice site so the acceptor moves, **MXE** two mutually exclusive exons, **RI** a retained intron. A3SS is the class the SF3B1 mechanism predicts.
 
-```{r classes, fig.height = 7}
+```{r classes, fig.height = 5.5}
 ggplot(summary_table, aes(event, contrast, fill = n_significant)) +
   geom_tile(colour = "white", linewidth = 0.4) +
   geom_text(aes(label = n_significant), size = 2.6) +
@@ -183,7 +208,7 @@ Kesarwani et al. 2017 found skipped exons to be the commonest altered class, whi
 
 ## Per class, per genotype
 
-```{r per-class-counts, fig.height = 4.5}
+```{r per-class-counts, fig.height = 5}
 summary_table %>%
   filter(kind == "edited vs control") %>%
   mutate(edited = sub("_vs_.*$", "", contrast),
@@ -194,14 +219,16 @@ summary_table %>%
   scale_shape_manual(values = c(merged = 16, uniform = 1),
                      labels = read_set_labels, name = NULL) +
   labs(x = NULL, y = "significant events", colour = "compared against",
-       title = "Events per class, each genotype against all four controls",
-       subtitle = "a real effect is high against every control, filled and open alike") +
+       title = "Events per class, each genotype against both intergenic controls",
+       subtitle = "a real effect is high against both, filled and open alike") +
   theme(axis.text.x = element_text(angle = 45, hjust = 1))
 ```
 
-Read one panel at a time. A genotype with a real effect in a class sits above the others in that panel against **all four** controls, filled and open symbols together. A point that is high against one control only is about that control, not about the genotype.
+Read one panel at a time. A genotype with a real effect in a class sits above the others in that panel against **both** controls, filled and open symbols together. A point that is high against one control only is about that control, not about the genotype.
 
-```{r per-class-effect, fig.height = 4.5}
+I641I and P363P are here as genotypes, not as baselines. A synonymous edit changes exonic sequence in SF3B1 and can act on splicing without changing the protein, so it is tested rather than assumed inert. A missense variant sitting no higher than the two synonymous ones has shown nothing beyond the cost of editing the locus.
+
+```{r per-class-effect, fig.height = 5}
 events %>%
   filter(significant, read_set == "merged", kind == "edited vs control") %>%
   ggplot(aes(condition, IncLevelDifference, fill = event)) +
@@ -372,6 +399,7 @@ for (read_set_name in intersect(names(read_set_labels), unique(events$read_set))
     next
   }
   distances <- as.matrix(dist(wide))
+  distance_ticks <- legend_ticks(distances, "euclidean distance\nover gene PSI")
 
   # Keep sample_id as the key until the very end, then rename rows, columns and
   # annotations together. Renaming first left unmatched labels as NA rownames,
@@ -387,10 +415,10 @@ for (read_set_name in intersect(names(read_set_labels), unique(events$read_set))
   bars <- bars[rownames(distances), setdiff(names(bars), "sample_id"),
                drop = FALSE]
 
-  # d6_A6_r1 says nothing on an axis. Genotype, replicate and read length do.
+  # The library id alone says nothing on an axis, so it carries its edit.
   readable <- samples %>%
-    mutate(label = paste(condition_id, replicate,
-                         ifelse(topped_up, "125+150", "125"))) %>%
+    mutate(label = paste0(sample_id, " (", condition_id, ") ",
+                          ifelse(topped_up, "125+150", "125"))) %>%
     select(sample_id, label)
   labels <- readable$label[match(rownames(distances), readable$sample_id)]
   stopifnot(!any(is.na(labels)))
@@ -403,6 +431,8 @@ for (read_set_name in intersect(names(read_set_labels), unique(events$read_set))
     annotation_col = bars[, setdiff(names(bars), "editing"), drop = FALSE],
     annotation_colors = annotation_colours,
     color = colorRampPalette(c("#cc3311", "#f4a582", "grey95"))(50),
+    legend_breaks = distance_ticks,
+    legend_labels = names(distance_ticks),
     # Equal cell width and height, so the matrix is square whatever the page is.
     cellwidth = 9, cellheight = 9,
     border_color = NA, fontsize_row = 7, fontsize_col = 7,
@@ -422,7 +452,7 @@ Replicates of one genotype belong next to each other. A library sitting apart fr
 
 # Effect sizes
 
-```{r volcano, fig.height = 9}
+```{r volcano, fig.height = 11, fig.width = 13}
 # rMATS reports an FDR of exactly 0 for its most significant events. Taking
 # -log10 of that gives infinity, and clamping at something tiny like 1e-300
 # puts one point at y = 300 and flattens every other point onto the axis. The
@@ -441,7 +471,7 @@ events %>%
              colour = "grey40") +
   geom_vline(xintercept = c(-1, 1) * params$min_delta_psi, linetype = "dashed",
              colour = "grey40") +
-  facet_wrap(~ contrast, ncol = 4) +
+  facet_wrap(~ contrast, ncol = 3) +
   scale_colour_manual(values = c(event_colours, `not significant` = "grey80"),
                       breaks = names(event_colours), name = NULL) +
   guides(colour = guide_legend(override.aes = list(size = 2.5, alpha = 1))) +
@@ -455,7 +485,7 @@ events %>%
 
 # Literature genes
 
-```{r literature, fig.width = 10, fig.height = 7}
+```{r literature, fig.width = 11, fig.height = 18}
 # literature_genes.tsv is the list resolved against this GENCODE release, so
 # gencode_symbol is the spelling rMATS also takes from the annotation.
 literature <- read_tsv(params$literature, show_col_types = FALSE)
@@ -479,7 +509,7 @@ if (nrow(hits) == 0) {
     scale_size_area(max_size = 5, name = "events") +
     labs(x = "compared against", y = NULL,
          title = "Literature target genes with a significant event",
-         subtitle = "one row per gene; a gene moving against all four controls is the strong case") +
+         subtitle = "one row per gene; a gene moving against both controls is the strong case") +
     theme(axis.text.x = element_text(angle = 45, hjust = 1),
           panel.grid.major = element_line(colour = "grey93"))
 }

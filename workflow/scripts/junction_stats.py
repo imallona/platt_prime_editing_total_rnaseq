@@ -1,10 +1,14 @@
 """Junction QC from STAR SJ.out.tab, including the SF3B1 cryptic signature.
 
-Writes a per library summary, a per library count of alternative acceptor
-events, and the candidate junctions themselves. The signature is a novel
+Writes a summary per sample and pool, the same summary per library with the
+pools merged, and the candidate junctions themselves. The signature is a novel
 junction sharing its donor with an annotated intron and placing its acceptor a
 short distance toward that donor. Shift is signed in transcription direction:
 negative shortens the intron, which is the SF3B1 direction.
+
+Novelty is decided against the GTF, not against the annotated flag in
+SJ.out.tab: the second pass index also holds the junctions pooled from the first
+pass, so STAR reports a discovered cryptic junction as annotated.
 """
 
 import argparse
@@ -87,10 +91,30 @@ def read_sj(path):
                 "strand": STRAND_SYMBOL.get(fields[3], "."),
                 "motif": int(fields[4]),
                 "annotated": int(fields[5]),
+                # STAR's own flag, kept under its true meaning. At the second
+                # pass the index is the GTF plus the pooled first pass
+                # junctions, so this is not novelty; flag_annotated overwrites
+                # "annotated" with GTF membership and leaves this alone.
+                "in_index": bool(int(fields[5])),
                 "unique": int(fields[6]),
                 "multi": int(fields[7]),
                 "overhang": int(fields[8]),
             })
+    return rows
+
+
+def flag_annotated(rows, introns):
+    """Decide novelty against the GTF rather than against STAR's own flag.
+
+    The second pass index carries the junctions pooled from the first pass, so
+    STAR marks a newly discovered cryptic junction as annotated and it would
+    never be counted as novel here. STAR's flag is kept as in_index, which is
+    the count of junctions the pooled index supplied.
+    """
+    for junction in rows:
+        junction.setdefault("in_index", bool(junction["annotated"]))
+        junction["annotated"] = (junction["chrom"], junction["start"],
+                                 junction["end"], junction["strand"]) in introns
     return rows
 
 
@@ -166,6 +190,10 @@ def summarise(sample, pool, rows, donors, introns, min_reads, shift_window):
         "pool": pool,
         "n_junctions": len(rows),
         "n_annotated": sum(1 for r in rows if r["annotated"]),
+        # Junctions the pass two index supplied. The excess over n_annotated is
+        # what pooling the first pass added, and the cryptic sites live there.
+        # Absent when a caller builds rows itself rather than reading SJ.out.tab.
+        "n_in_index": sum(1 for r in rows if r.get("in_index")),
         "n_novel": len(novel),
         "n_novel_expressed": len(expressed_novel),
         "n_noncanonical": sum(1 for r in rows if r["motif"] == 0),
@@ -314,7 +342,12 @@ def main():
                         help="SJ.out.tab paths, laid out as "
                              "<sample>/<pool>/SJ.out.tab")
     parser.add_argument("--gtf", required=True)
-    parser.add_argument("--summary", required=True)
+    parser.add_argument("--summary", required=True,
+                        help="one row per sample and pool, which is what the "
+                             "read length comparison needs")
+    parser.add_argument("--summary-library", required=True,
+                        help="one row per library, pools merged first, which is "
+                             "what every other reader needs")
     parser.add_argument("--candidates", required=True)
     parser.add_argument("--competing", required=True,
                         help="usage of acceptors sharing a donor, the readout "
@@ -337,7 +370,7 @@ def main():
     for path in args.sj:
         parts = Path(path).resolve().parts
         sample, pool = parts[-3], parts[-2]
-        rows = read_sj(path)
+        rows = flag_annotated(read_sj(path), introns)
         rows_by_pool[(sample, pool)] = rows
         summaries.append(summarise(sample, pool, rows, donors, introns,
                                    args.min_reads, window))
@@ -351,6 +384,19 @@ def main():
     summary = pd.DataFrame(summaries).sort_values(["sample_id", "pool"])
     Path(args.summary).parent.mkdir(parents=True, exist_ok=True)
     summary.to_csv(args.summary, sep="\t", index=False)
+
+    # Distinct junction counts do not add across pools, since a junction seen in
+    # both would be counted twice, so the per library summary is recomputed on
+    # the merged rows rather than aggregated from the table above.
+    pools_by_sample = defaultdict(list)
+    for sample, pool in rows_by_pool:
+        pools_by_sample[sample].append(pool)
+    library_summary = pd.DataFrame([
+        summarise(sample, ",".join(sorted(pools_by_sample[sample])), rows,
+                  donors, introns, args.min_reads, window)
+        for sample, rows in per_library_rows.items()
+    ]).rename(columns={"pool": "pools"}).sort_values("sample_id")
+    library_summary.to_csv(args.summary_library, sep="\t", index=False)
 
     candidates = candidate_table(per_library_rows, donors, args.min_reads,
                                  window)

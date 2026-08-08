@@ -184,8 +184,8 @@ rule ucsc_track_hub:
         """
 
 
-rule literature_loci_report:
-    """Per gene coverage over the literature target set, against the gene model.
+rule genome_tracks_report:
+    """Coverage over the literature genes, and zoomed views of the acceptor events.
 
     Its own report and its own environment: Gviz needs a newer r-base than the
     QC report pins, and this reads the bigwigs directly rather than any
@@ -199,12 +199,21 @@ rule literature_loci_report:
             strand=["forward", "reverse"],
         ),
         samples=config["samples"],
-        rmd="workflow/report/literature_loci.Rmd",
+        conditions=config["conditions"],
+        windows=op.join(RESULTS, "qc", "event_windows.tsv"),
+        event_gtf=op.join(RESULTS, "qc", "event_loci.gtf"),
+        competing=op.join(RESULTS, "qc", "competing_acceptors.tsv"),
+        bams=expand_samples(op.join(RESULTS, "align", "merged", "{sample}.bam")),
+        bais=expand_samples(op.join(RESULTS, "align", "merged",
+                                    "{sample}.bam.bai")),
+        rmd="workflow/report/genome_tracks.Rmd",
     output:
-        html=op.join(RESULTS, "reports", "literature_loci.html"),
+        html=op.join(RESULTS, "reports", "genome_tracks.html"),
     params:
         bigwig_dir=lambda w, input: op.dirname(input.bigwigs[0]),
+        bam_dir=lambda w, input: op.dirname(input.bams[0]),
         max_literature_figures=config["coverage"]["max_literature_figures"],
+        commit=report_version("workflow/report/genome_tracks.Rmd"),
     threads: 1
     resources:
         mem_mb_per_cpu=8000,
@@ -212,7 +221,7 @@ rule literature_loci_report:
     conda:
         "../envs/tracks-report.yaml"
     log:
-        op.join(LOGS, "coverage", "literature_loci_report.log"),
+        op.join(LOGS, "coverage", "genome_tracks_report.log"),
     shell:
         """
         exec > {log} 2>&1
@@ -224,8 +233,14 @@ rule literature_loci_report:
                 literature_table = '{input.literature_table}',
                 gtf = '{input.gtf}',
                 bigwig_dir = '{params.bigwig_dir}',
+                bam_dir = '{params.bam_dir}',
                 samples = '{input.samples}',
-                max_literature_figures = {params.max_literature_figures}))"
+                conditions = '{input.conditions}',
+                windows = '{input.windows}',
+                event_gtf = '{input.event_gtf}',
+                competing = '{input.competing}',
+                max_literature_figures = {params.max_literature_figures},
+                commit = '{params.commit}'))"
         """
 
 
@@ -235,4 +250,4 @@ rule coverage_all:
                        strand=["forward", "reverse"]),
         op.join(RESULTS, "coverage", "literature_genes.signal.tsv"),
         op.join(RESULTS, "hub", "hub.txt"),
-        op.join(RESULTS, "reports", "literature_loci.html"),
+        op.join(RESULTS, "reports", "genome_tracks.html"),

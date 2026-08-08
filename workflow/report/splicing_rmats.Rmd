@@ -116,6 +116,15 @@ read_mats <- function(path) {
 mats_files <- list.files(params$rmats_dir, pattern = "\\.MATS\\.JC\\.txt$",
                          recursive = TRUE, full.names = TRUE)
 
+# The output directory outlives a change to the control set, so it can still
+# hold contrasts an earlier run produced. contrasts.tsv is written from the
+# current DAG and is the authority on what belongs to this run; globbing alone
+# would pull a retired contrast back into every figure without saying so.
+manifest <- read_tsv(params$manifest, show_col_types = FALSE)
+current_contrasts <- unique(manifest$contrast)
+retired <- setdiff(unique(basename(dirname(mats_files))), current_contrasts)
+mats_files <- mats_files[basename(dirname(mats_files)) %in% current_contrasts]
+
 events <- bind_rows(lapply(mats_files, read_mats))
 if (nrow(events) == 0) {
   stop("no rMATS table could be read under ", params$rmats_dir,
@@ -139,7 +148,7 @@ samples <- read_tsv(params$samples, show_col_types = FALSE) %>%
          pf_clusters = as.numeric(pf_clusters),
          topped_up = str_detect(pools, ","))
 
-members <- read_tsv(params$manifest, show_col_types = FALSE) %>%
+members <- manifest %>%
   left_join(samples, by = "sample_id") %>%
   mutate(condition = sub("_vs_.*$", "", contrast),
          control = sub("^.*_vs_", "", contrast))
@@ -169,6 +178,14 @@ Every contrast is one condition against one condition, three libraries each side
 - **125 nt reads** keeps just POOL-1507, the pool every library has, so read length is identical everywhere and cannot differ between the two conditions being compared. rMATS is a two group test with no covariate slot, which is why read length, depth and editing efficiency are shown against the results here rather than fitted.
 
 Significance throughout is FDR at or below `r params$fdr` with an absolute deltaPSI of at least `r params$min_delta_psi`, the thresholds Uguen et al. 2026 used.
+
+```{r retired-contrasts, echo = FALSE, results = "asis"}
+if (length(retired) > 0) {
+  cat(sprintf(
+    "**%d contrast directories on disk are not part of this run and were ignored:** %s. They are left over from a run with a different control set.\n",
+    length(retired), paste(sort(retired), collapse = ", ")))
+}
+```
 
 # Contrasts
 

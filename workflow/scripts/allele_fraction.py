@@ -3,7 +3,7 @@
 The editing efficiency in the metadata was measured on gDNA by the lab. This
 measures the same thing on the RNA, which is not the same quantity: allele
 specific expression and nonsense mediated decay both move the RNA fraction away
-from the DNA one, and that difference is the point of comparing them.
+from the DNA one.
 
 Every library is counted at every edit site, not only at its own. A library
 should carry the alternative allele at its own site and the reference everywhere
@@ -19,7 +19,6 @@ every count by one base.
 
 import argparse
 import subprocess
-import sys
 from pathlib import Path
 
 import pandas as pd
@@ -128,7 +127,8 @@ def main():
 
     conditions = pd.read_table(args.conditions, dtype=str)
     samples = pd.read_table(args.samples, dtype=str)
-    condition_of = dict(zip(samples["sample_id"], samples["condition_id"]))
+    condition_of = dict(zip(samples["sample_id"], samples["condition_id"],
+                           strict=True))
 
     # The intergenic conditions are cut sites with no intended substitution, so
     # there is no allele to count and no transcript to count it in.
@@ -152,7 +152,7 @@ def main():
                 f"{reference_base}")
             continue
 
-        for sample_id, base_counts in zip(sample_ids, counts):
+        for sample_id, base_counts in zip(sample_ids, counts, strict=True):
             n_ref = base_counts.get(site.genome_ref, 0)
             n_alt = base_counts.get(site.genome_alt, 0)
             depth = sum(base_counts.values())

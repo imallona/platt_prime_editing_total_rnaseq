@@ -79,6 +79,13 @@ if (locus_ok) {
       any(vapply(conditions_here, function(c) grepl(c, m, fixed = TRUE),
                  logical(1)))
     }, logical(1))
+    # A table without always_plot predates the column and no longer holds
+    # SF3B1, so falling through would drop the two genes this section exists
+    # for without saying so.
+    if (!"always_plot" %in% names(genes)) {
+      stop(params$literature_table, " has no always_plot column; ",
+           "rerun literature_gene_intervals")
+    }
     # always_plot genes are drawn whatever their mutants field says, and first,
     # so the alphabetical fill cannot push them past the figure cap.
     always <- !is.na(genes$always_plot) & genes$always_plot == "TRUE"
@@ -196,10 +203,10 @@ Coverage and junction arcs come from the merged BAMs, not from the bigwigs.
 The bigwigs are binned at `coverage.bin_size`, 10 bases, which is coarser than
 the shift being measured: at the strongest event the two acceptors are 23 nt
 apart, so they fall in adjacent bins and the exon edge is averaged across the
-boundary. `config.yaml` says as much where `bin_size` is set. Reading the BAM
-over a few hundred bases is cheap despite the file being 24 GB, because the
-index makes it a random access read of that window alone, and it is the only way
-to get both the exact edge and the junction counts.
+boundary. The same limit is recorded where `bin_size` is set in `config.yaml`.
+Reading the BAM over a few hundred bases is cheap despite the file being 24 GB,
+because the index makes it a random access read of that window alone, and it
+gives both the exact edge and the junction counts.
 
 ```{r event-load}
 windows <- read_tsv(params$windows, show_col_types = FALSE)

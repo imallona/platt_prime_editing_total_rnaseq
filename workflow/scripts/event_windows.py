@@ -40,8 +40,9 @@ def rank_pairs(competing, samples, shift_window, min_reads):
     low, high = shift_window
     frame = competing[(competing["offset_nt"] >= -high)
                       & (competing["offset_nt"] <= -low)].copy()
-    group_of = dict(zip(samples["sample_id"], samples["group"]))
-    condition_of = dict(zip(samples["sample_id"], samples["condition_id"]))
+    group_of = dict(zip(samples["sample_id"], samples["group"], strict=True))
+    condition_of = dict(zip(samples["sample_id"], samples["condition_id"],
+                           strict=True))
     frame["group"] = frame["sample_id"].map(group_of)
     frame["condition_id"] = frame["sample_id"].map(condition_of)
     frame = frame[frame["group"].notna()]

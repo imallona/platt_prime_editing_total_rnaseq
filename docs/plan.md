@@ -91,7 +91,7 @@ Each edited condition is tested against each intergenic control separately rathe
 
 Revised on 2026-08-08: the synonymous conditions are no longer controls. `control_consequences` is `[intergenic]` and `build_sample_tables.py` puts I641I and P363P in the edited group, so they are tested like any other edit. The Statistics section below gives the original argument for treating them as a tighter baseline; the first rMATS run refuted it. P363P differs from chr10 by 1727 significant events and from chr6a by 1598, against 2140 to 3128 for the missense variants, so it is not a null and subtracting it removes real biology. The contrast set goes from 22 to 13. Both synonymous conditions keep `priority` TRUE, so the first pass still runs the same 24 libraries and no realignment is needed.
 
-The control-control contrast is the floor to read everything against: chr10 against chr6a gives 1709 significant events, so on this data only K700E clearly clears the noise. Pooling the two intergenic controls into one six library baseline would fold that difference into the null, costing power but making a hit mean more. Not done, and worth revisiting.
+The control-control contrast is the floor to read everything against: chr10 against chr6a gives 1709 significant events, so on this data only K700E clearly clears the noise. Pooling the two intergenic controls into one six library baseline would fold that difference into the null, costing power but making a hit mean more. Not done.
 
 Read length needs a different treatment here than everywhere else. rMATS is a two group test with no covariate slot, so carrying pool membership as a per-library covariate is not available. `--readLength` is 125, the length every library has, with `--variable-read-length` admitting the 150 bp reads of the eight topped up ones; the effective length normalisation is a ratio of inclusion to skipping, so read length largely cancels from PSI. On top of that, every contrast runs twice, once on the merged BAMs and once on the reads from POOL-1507 alone, which is uniformly 125 bp. `merge_bam` writes a read group per pool, so the uniform subset comes back out with `samtools view -r` and no realignment. Agreement between the two runs is the measurement that the read length imbalance is not driving the result, which is what item 201 asks for. Disagreement is the trigger for trimming and realigning.
 
@@ -183,7 +183,7 @@ A ticked item means the code is written and its tests pass. Items that need the 
 - [x] Place the literature misspliced gene list and resolve it against GENCODE
 - [x] pytest suite over the table derivation, the merge, the parsers and the shift direction
 - [x] README
-- [ ] Commit the repository; it has no commits at all
+- [x] Commit the repository
 
 ### Euler
 
@@ -223,7 +223,7 @@ A ticked item means the code is written and its tests pass. Items that need the 
 - [x] Second index and STAR second pass against the pooled junctions
 - [x] Stranded, CPM normalised bigwigs at one base resolution
 - [x] UCSC track hub, composites per condition with both strands overlaid
-- [ ] Run the alignment on the priority subset
+- [x] Run the alignment on the priority subset
 - [ ] Serve the hub and inspect K700E against controls at SF3B1 and at a known sensitive intron
 
 ### QC
@@ -238,7 +238,9 @@ A ticked item means the code is written and its tests pass. Items that need the 
 - [x] Picard CollectRnaSeqMetrics: residual rRNA, coding, UTR, intronic and intergenic fractions, plus 5 prime to 3 prime bias
 - [x] Build the ribosomal interval list, covering nuclear rRNA, rRNA pseudogenes and MT-RNR1/MT-RNR2
 - [ ] Read the rRNA fraction before deciding on `d6_C2_r3`, since usable depth matters more than cluster count
-- [ ] Genotype confirmation from RNA, all 18 conditions
+- [x] Genotype confirmation from RNA: `allele_fraction.py` counts both alleles at the 16 edit sites carrying an intended substitution, in every library
+- [x] Sample swap check, which is the same table read off its diagonal
+- [ ] Read the RNA allele fractions against the lab's gDNA numbers, once the rule has run
 - [ ] SF3B1 expression and poison exon inclusion per condition
 
 ### Splicing
@@ -248,6 +250,12 @@ A ticked item means the code is written and its tests pass. Items that need the 
 - [x] Run every rMATS contrast on the merged BAMs and on the uniform 125 bp subset, as the read length check
 - [ ] State the rMATS annotation bias wherever its numbers appear in the report
 - [x] Competing acceptor usage, the readout that sees an annotated cryptic site
+- [x] Plot the competing acceptor usage, which was computed but never drawn
+- [x] Decide novelty against the GTF rather than against the annotated flag in `SJ.out.tab`
+- [x] Per library junction summary, with the pools merged before any junction is counted
+- [x] Genome tracks report: literature gene coverage, then the acceptor events zoomed with sashimi from the BAMs
+- [x] Render date and the last commit touching each Rmd in its header
+- [ ] Render the genome tracks event section on the cluster; it has never run on real data
 - [ ] Candidate cryptic junction enumeration, with decoys
 - [ ] LeafCutter clustering and differential test, `--min_samples_per_intron 2`
 - [ ] LeafCutter2 NMD annotation

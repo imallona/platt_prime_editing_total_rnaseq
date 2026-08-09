@@ -122,7 +122,7 @@ def test_qc_flag_reaches_the_track_label(samples):
 
 def test_hub_and_genomes_files(tmp_path):
     bth.write_hub(tmp_path / "hub.txt", "sf3b1", "a@b.org", "short", "long")
-    bth.write_genomes(tmp_path / "genomes.txt", "GRCh38")
+    bth.write_genomes(tmp_path / "genomes.txt", "hg38")
 
     hub = (tmp_path / "hub.txt").read_text()
     assert "hub sf3b1" in hub
@@ -130,8 +130,8 @@ def test_hub_and_genomes_files(tmp_path):
     assert "email a@b.org" in hub
 
     genomes = (tmp_path / "genomes.txt").read_text()
-    assert "genome GRCh38" in genomes
-    assert "trackDb GRCh38/trackDb.txt" in genomes
+    assert "genome hg38" in genomes
+    assert "trackDb hg38/trackDb.txt" in genomes
 
 
 def test_colour_falls_back_by_group_for_an_unlisted_consequence():

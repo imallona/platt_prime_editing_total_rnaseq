@@ -175,7 +175,7 @@ A ticked item means the code is written and its tests pass. Items that need the 
 ### Setup
 
 - [x] Directory skeleton, `.gitignore`, Makefile with a help target
-- [x] Reference definitions for human GRCh38 and mouse GRCm39 GENCODE
+- [x] Reference definition for human GRCh38 GENCODE
 - [x] Move the facility metadata under `config/`
 - [x] Derive `config/samples.tsv` and `config/conditions.tsv` from the metadata csv
 - [x] Work out the allele strand convention and record both readings

@@ -68,7 +68,10 @@ Knobs worth knowing:
 - `results/align/merged/<sample>.bam` one BAM per library, carrying a read group per pool
 - `results/coverage/` stranded bigwigs, CPM, 1 bp bins
 - `results/hub/` UCSC track hub, composites per condition
-- `results/reports/` `alignment_qc.html` and `multiqc.html`
+- `results/igv/<sample>.bam` the merged BAM cut to the literature loci plus `coverage.igv_flank`, indexed. Built by `make igv` locally and by `make euler`, not by `all`
+- `results/reports/` `alignment_qc.html`, `multiqc.html`, `genome_tracks.html` and `splicing_rmats.html`
+
+`genome_tracks.html` draws every competing acceptor event twice, because the introns run from about 100 bases to 7 kb and no single width works: once across the whole intron, where both junctions and the donor they share are visible, and once at the acceptor pair, where a 10 to 30 nt shift is wide enough to read.
 
 ## Caveats
 

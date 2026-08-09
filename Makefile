@@ -82,6 +82,11 @@ TRIGGERS ?= --rerun-triggers mtime
 FORCE ?=
 FORCE_FLAG := $(if $(strip $(FORCE)),--forcerun $(FORCE),)
 
+# Naming a target suppresses the default rule, so `all` stays on the list.
+# igv_all is here rather than in `rule all` because it reads every merged BAM,
+# which is worth doing where they already are.
+EULER_TARGETS ?= all igv_all
+
 # Config overrides. They share one --config, because a second one replaces the
 # first rather than adding to it, and --config consumes every token after it so
 # it always goes last on a command line. Snakemake merges a nested value into
@@ -105,7 +110,7 @@ POOL_1507 := /BSSE_PLATT/POOL-1507
 POOL_1532 := /BSSE_PLATT/POOL-1532
 
 .PHONY: help samples openbis-env openbis-login openbis-check datasets download \
-        reference align coverage multiqc qc report prototype euler-prototype \
+        reference align coverage igv multiqc qc report prototype euler-prototype \
         euler-download euler-download-prototype euler-download-verify \
         publish all dry euler \
         euler-dry euler-envs euler-probe dag test clean
@@ -120,6 +125,7 @@ help:
 	@echo "  make reference      fetch genome and annotation, build the first pass STAR index"
 	@echo "  make align          STAR two pass alignment, pooled junctions between passes"
 	@echo "  make coverage       stranded bigwigs and the UCSC track hub"
+	@echo "  make igv            BAMs sliced to the literature loci, for browsing"
 	@echo "  make multiqc        FastQC and MultiQC over the current library subset"
 	@echo "  make qc             alignment and junction QC report"
 	@echo "  make prototype      one variant against one control, 6 libraries, locally"
@@ -215,6 +221,10 @@ align:
 coverage:
 	$(ACTIVATE) && $(SMK) --cores $(CORES) $(EXTRA) coverage_all
 
+# Not part of `all`: one pass over every merged BAM. `make euler` builds them.
+igv:
+	$(ACTIVATE) && $(SMK) --cores $(CORES) igv_all $(EXTRA)
+
 multiqc:
 	$(ACTIVATE) && $(SMK) --cores $(CORES) $(EXTRA) results/reports/multiqc.html
 
@@ -278,12 +288,12 @@ dry:
 euler:
 	$(ACTIVATE) && $(SMK) --profile profiles/euler $(EULER_CFG) \
 	    --jobs $(JOBS) --cores $(EULER_CORES) --local-cores $(LOCAL_DL) \
-	    $(TRIGGERS) $(FORCE_FLAG) $(EXTRA) $(RES_FLAG) $(CLUSTER_RES)
+	    $(TRIGGERS) $(FORCE_FLAG) $(EULER_TARGETS) $(EXTRA) $(RES_FLAG) $(CLUSTER_RES)
 
 euler-dry:
 	$(ACTIVATE) && $(SMK) --profile profiles/euler $(EULER_CFG) \
 	    --jobs $(JOBS) --cores $(EULER_CORES) --local-cores $(LOCAL_DL) \
-	    $(TRIGGERS) $(FORCE_FLAG) $(EXTRA) $(RES_FLAG) $(CLUSTER_RES) -n
+	    $(TRIGGERS) $(FORCE_FLAG) $(EULER_TARGETS) $(EXTRA) $(RES_FLAG) $(CLUSTER_RES) -n
 
 # Compute nodes reach the internet only through a shared, rate limited proxy, so
 # the environments are built once here rather than by the jobs themselves.

@@ -27,6 +27,17 @@ params:
 knitr::opts_chunk$set(echo = TRUE, warning = FALSE, message = FALSE,
                       fig.width = 10, fig.height = 8, dpi = 110)
 
+# Gviz checks every seqlevel against UCSC style names, and AlignmentsTrack
+# carries the whole BAM header, which for the GENCODE primary assembly holds 169
+# scaffolds named as accessions (GL000008.2). With the check on, the first of
+# those aborts the render even when the window is on a real chromosome.
+#
+# The namespace has to load first: Gviz sets ucscChromosomeNames to TRUE in its
+# .onLoad, so an option set before the first Gviz:: call is undone.
+if (requireNamespace("Gviz", quietly = TRUE)) {
+  options(ucscChromosomeNames = FALSE)
+}
+
 library(dplyr)
 library(readr)
 library(ggplot2)
@@ -47,6 +58,35 @@ condition_levels <- samples %>%
 
 samples <- samples %>%
   mutate(condition_id = factor(condition_id, levels = condition_levels))
+
+# One track per condition rather than per library: 24 alignment panels do not
+# fit on a page. Gviz takes a single BAM per track, so the deepest library
+# stands for its condition and the per library numbers are in the PSI panels.
+representative <- samples %>%
+  mutate(pf_clusters = as.numeric(pf_clusters)) %>%
+  group_by(condition_id) %>%
+  slice_max(pf_clusters, n = 1, with_ties = FALSE) %>%
+  ungroup()
+
+# A condition with no readable BAM is skipped rather than drawn empty.
+condition_alignment_tracks <- function(colours) {
+  tracks <- list()
+  for (j in seq_len(nrow(representative))) {
+    condition <- as.character(representative$condition_id[j])
+    bam <- file.path(params$bam_dir,
+                     paste0(representative$sample_id[j], ".bam"))
+    if (!file.exists(bam)) next
+    colour <- colours[[as.character(representative$consequence[j])]]
+    if (is.null(colour) || is.na(colour)) colour <- "#660099"
+    tracks[[condition]] <- Gviz::AlignmentsTrack(
+      bam, isPaired = TRUE, name = condition,
+      type = c("coverage", "sashimi"),
+      fill.coverage = colour, col.coverage = colour, col.sashimi = colour,
+      # Arcs below this many reads are noise at this depth and crowd the panel.
+      sashimiFilter = NULL, sashimiScore = 5)
+  }
+  tracks
+}
 ```
 
 One figure per gene the literature reports as misspliced in SF3B1 mutants, drawn
@@ -185,6 +225,64 @@ if (!locus_ok) {
 }
 ```
 
+# SF3B1 itself
+
+SF3B1 autoregulates, so its own terminal exon is read directly rather than inferred from the genome wide counts. The window is the terminal exon in transcription order, the intron before it and the exon before that, one panel per condition.
+
+Measured in this run the locus is flat. Every strong junction across SF3B1 is canonical and the last intron is spliced efficiently in all conditions. The competing acceptor prescreen puts 1, 1, 1 and 5 reads on the four candidate cryptic acceptors, against 11051, 26364, 14540 and 11067 on their canonical partners, summed over all 24 libraries. `cryptic_acceptor_candidates.tsv` contains no SF3B1 row.
+
+```{r sf3b1-terminal-exon, fig.width = 11, fig.height = 9, results = "asis"}
+sf3b1_ok <- locus_ok && "SF3B1" %in% exons$symbol
+
+if (!sf3b1_ok) {
+  cat("SF3B1 is not in the resolved literature table, so its terminal exon",
+      "is not drawn. It is normally kept there by coverage.always_plot.\n")
+} else {
+  sf3b1_exons <- exons[exons$symbol == "SF3B1"]
+
+  # The terminal exon and the one before it, taken by strand rather than by
+  # coordinate: SF3B1 is on the minus strand, so its last exon is the leftmost.
+  # reduce() collapses the transcripts first, so a short terminal exon in one
+  # isoform cannot be mistaken for the intron boundary.
+  blocks <- GenomicRanges::reduce(sf3b1_exons, ignore.strand = TRUE)
+  blocks <- blocks[order(GenomicRanges::start(blocks))]
+  span <- if (as.character(GenomicRanges::strand(sf3b1_exons))[1] == "-") {
+    blocks[1:2]
+  } else {
+    blocks[(length(blocks) - 1):length(blocks)]
+  }
+  from <- min(GenomicRanges::start(span)) - 300
+  to <- max(GenomicRanges::end(span)) + 300
+
+  alignment_tracks <- condition_alignment_tracks(consequence_colours)
+  model <- sf3b1_exons[GenomicRanges::start(sf3b1_exons) <= to &
+                       GenomicRanges::end(sf3b1_exons) >= from]
+  gene_track <- Gviz::GeneRegionTrack(
+    model, chromosome = as.character(GenomicRanges::seqnames(span))[1],
+    name = "SF3B1", transcriptAnnotation = "symbol",
+    fill = "grey40", col = NA, col.line = "grey40",
+    collapseTranscripts = "meta", stacking = "squish")
+
+  if (length(alignment_tracks) == 0) {
+    cat("No merged BAM was readable, so the SF3B1 panel is skipped.\n")
+  } else {
+    # Without explicit sizes every track gets an equal share, which leaves the
+    # gene model too little height and Gviz aborts with "too many stacks".
+    Gviz::plotTracks(
+      c(list(Gviz::GenomeAxisTrack()), unname(alignment_tracks),
+        list(gene_track)),
+      from = from, to = to,
+      chromosome = as.character(GenomicRanges::seqnames(span))[1],
+      sizes = c(1, rep(3, length(alignment_tracks)), 2),
+      background.title = "white", col.title = "black", col.axis = "black",
+      cex.title = 0.8, title.width = 1.6,
+      main = sprintf("SF3B1 terminal exon and last intron, %s:%d-%d",
+                     as.character(GenomicRanges::seqnames(span))[1], from, to),
+      cex.main = 0.9)
+  }
+}
+```
+
 # Competing acceptor events
 
 The section above is one figure per gene, binned to 400 points across the whole
@@ -234,24 +332,22 @@ if (!events_ok) {
       symbol = event_exons$gene_name)
   }
 
-  # One track per condition rather than per library: 24 sashimi panels do not
-  # fit on a page, and the contrast is between conditions. Gviz takes a single
-  # BAM per track, so the deepest library of each condition represents it and
-  # the per library numbers are in the panel below.
-  representative <- samples %>%
-    mutate(pf_clusters = as.numeric(pf_clusters)) %>%
-    group_by(condition_id) %>%
-    slice_max(pf_clusters, n = 1, with_ties = FALSE) %>%
-    ungroup()
-
   for (i in seq_len(nrow(windows))) {
     event <- windows[i, ]
     from <- event$window_start
     to <- event$window_end
 
+    # Two panels per event. Arcs need the donor on screen, and the donor is 97
+    # bases to 7 kb away; at 7 kb a 23 nt acceptor shift is a third of a pixel.
+    wide_from <- min(event$donor, event$acceptor_major, event$acceptor_minor)
+    wide_to <- max(event$donor, event$acceptor_major, event$acceptor_minor)
+    wide_flank <- max(round(0.05 * (wide_to - wide_from)), 150L)
+    wide_from <- wide_from - wide_flank
+    wide_to <- wide_to + wide_flank
+
     model <- event_exons[GenomicRanges::seqnames(event_exons) == event$chrom &
-                         GenomicRanges::start(event_exons) <= to &
-                         GenomicRanges::end(event_exons) >= from]
+                         GenomicRanges::start(event_exons) <= wide_to &
+                         GenomicRanges::end(event_exons) >= wide_from]
     symbol <- if (length(model) > 0) {
       paste(unique(model$symbol), collapse = ", ")
     } else {
@@ -260,31 +356,26 @@ if (!events_ok) {
 
     # Coverage and junctions from the BAM. The index turns this into a read of
     # the window rather than of the file, so the size of the BAM does not matter.
-    alignment_tracks <- list()
-    for (j in seq_len(nrow(representative))) {
-      condition <- as.character(representative$condition_id[j])
-      bam <- file.path(params$bam_dir,
-                       paste0(representative$sample_id[j], ".bam"))
-      if (!file.exists(bam)) next
-      colour <- consequence_colours[[
-        as.character(representative$consequence[j])]]
-      if (is.null(colour) || is.na(colour)) colour <- "#660099"
-      alignment_tracks[[condition]] <- Gviz::AlignmentsTrack(
-        bam, isPaired = TRUE, name = condition,
-        type = c("coverage", "sashimi"),
-        fill.coverage = colour, col.coverage = colour,
-        col.sashimi = colour,
-        # Arcs below this many reads are noise at this depth and crowd the panel.
-        sashimiFilter = NULL, sashimiScore = 5)
-    }
+    alignment_tracks <- condition_alignment_tracks(consequence_colours)
     if (length(alignment_tracks) == 0) next
 
-    # The two acceptors, so the reader can see which bases the shift adds.
-    acceptors <- Gviz::AnnotationTrack(
-      start = c(event$acceptor_major, event$acceptor_minor),
-      width = 1, chromosome = event$chrom, strand = event$strand,
-      id = c("major", "minor"), name = "acceptors",
-      featureAnnotation = "id", fill = c("#808080", "#cc0000"), col = NA)
+    # The two acceptors and the donor both junctions leave from. A shared donor
+    # is what separates an acceptor shift from two unrelated transcripts.
+    #
+    # Colours go through feature names, not a fill vector: Gviz applies fill in
+    # the order given while drawing the marks in coordinate order, so a fill
+    # vector recolours the wrong site once one falls outside the window.
+    site_ranges <- GenomicRanges::GRanges(
+      event$chrom,
+      IRanges::IRanges(
+        start = c(event$donor, event$acceptor_major, event$acceptor_minor),
+        width = 1),
+      strand = event$strand,
+      feature = c("donor", "major", "minor"),
+      id = c("donor", "major", "minor"))
+    sites <- Gviz::AnnotationTrack(
+      site_ranges, name = "sites", featureAnnotation = "id", col = NA,
+      donor = "#117733", major = "#808080", minor = "#cc0000")
 
     # The window is far narrower than a gene, so the model is drawn clipped
     # rather than omitted: the gene name below the coverage is what tells the
@@ -299,24 +390,39 @@ if (!events_ok) {
 
     cat(sprintf("\n\n## %s, %s\n\n", symbol, event$label))
     cat(sprintf(
-      "Acceptor %d nt upstream of the canonical one, %s. %s moves it to %.2f against %.2f in the controls, deltaPSI %.2f, over %d reads.\n\n",
+      "Acceptor %d nt upstream of the canonical one, %s. %s moves it to %.2f against %.2f in the controls, deltaPSI %.2f, over %d reads. Both junctions leave the same donor at %d, which is what makes this an acceptor shift rather than two separate transcripts.\n\n",
       -event$offset_nt,
       if (event$minor_annotated) "annotated" else "novel",
       event$condition_id, event$psi_edited, event$psi_control,
-      event$delta_psi, as.integer(event$total_reads)))
+      event$delta_psi, as.integer(event$total_reads), event$donor))
 
+    panel <- c(list(Gviz::GenomeAxisTrack()), unname(alignment_tracks),
+               list(sites, gene_track))
+    # Explicit, for the same reason as the SF3B1 panel above.
+    panel_sizes <- c(1, rep(3, length(alignment_tracks)), 0.8, 2)
     Gviz::plotTracks(
-      c(list(Gviz::GenomeAxisTrack()), unname(alignment_tracks),
-        list(acceptors, gene_track)),
-      from = from, to = to, chromosome = event$chrom,
+      panel, from = wide_from, to = wide_to, chromosome = event$chrom,
+      sizes = panel_sizes,
       background.title = "white", col.title = "black", col.axis = "black",
       cex.title = 0.8, title.width = 1.6,
-      main = sprintf("%s  %s:%d-%d  %s strand", symbol, event$chrom,
-                     from, to, event$strand),
+      main = sprintf("%s  whole intron, %s:%d-%d  %s strand", symbol,
+                     event$chrom, wide_from, wide_to, event$strand),
+      cex.main = 0.9)
+
+    cat("\n\n")
+    Gviz::plotTracks(
+      panel, from = from, to = to, chromosome = event$chrom,
+      sizes = panel_sizes,
+      background.title = "white", col.title = "black", col.axis = "black",
+      cex.title = 0.8, title.width = 1.6,
+      main = sprintf("%s  acceptor pair, %s:%d-%d  %d nt apart", symbol,
+                     event$chrom, from, to, -event$offset_nt),
       cex.main = 0.9)
   }
 }
 ```
+
+Two panels per event. The first spans the whole intron so both junctions and the donor they share are on screen; at that width the acceptor shift is far below one pixel. The second is the same tracks at the acceptor pair, where the shift reads as a step in coverage over exactly the bases between the two sites.
 
 One BAM per condition, the deepest library of each. Arc labels are junction read counts in that library, so they are not normalised between panels; the normalised, all-library quantity is the PSI below.
 

@@ -158,10 +158,10 @@ rule ucsc_track_hub:
     output:
         hub=op.join(RESULTS, "hub", "hub.txt"),
         genomes=op.join(RESULTS, "hub", "genomes.txt"),
-        trackdb=op.join(RESULTS, "hub", REFERENCE["assembly"], "trackDb.txt"),
+        trackdb=op.join(RESULTS, "hub", REFERENCE["ucsc_db"], "trackDb.txt"),
     params:
         directory=lambda w, output: op.dirname(output.hub),
-        assembly=REFERENCE["assembly"],
+        ucsc_db=REFERENCE["ucsc_db"],
         bin_size=config["coverage"]["bin_size"],
         bigwig_dir=lambda w, input: op.dirname(input.bigwigs[0]),
         email=config["contact_email"],
@@ -177,10 +177,71 @@ rule ucsc_track_hub:
             --samples {input.samples} \
             --bigwig-dir {params.bigwig_dir} \
             --hub-dir {params.directory} \
-            --assembly {params.assembly} \
+            --ucsc-db {params.ucsc_db} \
             --hub-name sf3b1_prime_editing \
             --bin-size {params.bin_size} \
             --email {params.email}
+        """
+
+
+rule igv_regions:
+    """The literature gene loci, widened, as one BED.
+
+    literature_genes.bed already carries the 2 kb flank the plots use. The extra
+    width is added here rather than to the shared intervals, which would move
+    every figure with it.
+    """
+    input:
+        bed=op.join(REFERENCE_DIR, "literature_genes.bed"),
+    output:
+        bed=op.join(RESULTS, "igv", "regions.bed"),
+    params:
+        flank=config["coverage"]["igv_flank"],
+    threads: 1
+    conda:
+        "../envs/utils.yaml"
+    log:
+        op.join(LOGS, "coverage", "igv_regions.log"),
+    shell:
+        """
+        exec > {log} 2>&1
+        awk -v flank={params.flank} 'BEGIN {{ OFS = "\\t" }}
+             {{ start = $2 - flank
+                if (start < 0) start = 0
+                print $1, start, $3 + flank, $4, $5, $6 }}' \
+            {input.bed} > {output.bed}
+        wc -l < {output.bed}
+        """
+
+
+rule igv_bam:
+    """One library cut down to the literature loci.
+
+    A merged BAM is tens of GB, so opening one gene in IGV otherwise means
+    copying the whole file off the cluster. -M is the multi-region iterator:
+    without it a read overlapping two regions is written twice.
+    """
+    input:
+        bam=op.join(RESULTS, "align", "merged", "{sample}.bam"),
+        bai=op.join(RESULTS, "align", "merged", "{sample}.bam.bai"),
+        bed=op.join(RESULTS, "igv", "regions.bed"),
+    output:
+        bam=op.join(RESULTS, "igv", "{sample}.bam"),
+        bai=op.join(RESULTS, "igv", "{sample}.bam.bai"),
+    threads: 4
+    resources:
+        mem_mb_per_cpu=2000,
+        runtime=60,
+    conda:
+        "../envs/samtools.yaml"
+    log:
+        op.join(LOGS, "coverage", "igv_{sample}.log"),
+    shell:
+        """
+        exec > {log} 2>&1
+        samtools view -@ {threads} -b -M -L {input.bed} \
+            -o {output.bam} {input.bam}
+        samtools index -@ {threads} {output.bam}
         """
 
 
@@ -251,3 +312,11 @@ rule coverage_all:
         op.join(RESULTS, "coverage", "literature_genes.signal.tsv"),
         op.join(RESULTS, "hub", "hub.txt"),
         op.join(RESULTS, "reports", "genome_tracks.html"),
+
+
+# Not part of coverage_all or of all: the sliced BAMs are a convenience for
+# looking at a locus by hand, they are reproducible, and they cost a pass over
+# every merged BAM.
+rule igv_all:
+    input:
+        expand_samples(op.join(RESULTS, "igv", "{sample}.bam.bai")),

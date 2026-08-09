@@ -22,6 +22,12 @@ WINDOW_COLUMNS = [
     "total_reads",
 ]
 
+# GENCODE names the other 169 contigs after their accession, GL000008.2 and the
+# like. They are dropped: an unplaced scaffold has no gene model to read the
+# shift against, and it would take one of the few figure slots.
+PRIMARY_CHROMS = frozenset(
+    [f"chr{n}" for n in range(1, 23)] + ["chrX", "chrY", "chrM"])
+
 
 def rank_pairs(competing, samples, shift_window, min_reads):
     """Rank acceptor pairs by the single condition that moves furthest from the
@@ -129,6 +135,13 @@ def main():
 
     competing = pd.read_table(args.competing)
     samples = pd.read_table(args.samples, dtype=str)
+
+    on_primary = competing["chrom"].isin(PRIMARY_CHROMS)
+    if not on_primary.all():
+        dropped = competing.loc[~on_primary, "chrom"].nunique()
+        print(f"dropped {(~on_primary).sum()} rows on {dropped} non primary "
+              "contigs before ranking")
+        competing = competing[on_primary]
 
     windows = pd.DataFrame(columns=WINDOW_COLUMNS)
     if not competing.empty:

@@ -198,6 +198,10 @@ coverage:
   # Bases either side of the acceptor pair. A few hundred keeps a 10 to 30 nt
   # shift tens of pixels wide; widen it and the shift disappears into a bin.
   event_flank: 250
+  # Added to the 2 kb literature_gene_intervals already applies, so the slices
+  # under results/igv carry 12 kb either side of a gene. Wide enough to show
+  # read-through and the start of the neighbouring gene.
+  igv_flank: 10000
   star_signal_strand:
     forward: str2
     reverse: str1

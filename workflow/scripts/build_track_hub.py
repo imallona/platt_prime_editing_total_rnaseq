@@ -74,8 +74,13 @@ def write_hub(path, name, email, short_label, long_label):
     )
 
 
-def write_genomes(path, assembly):
-    path.write_text(f"genome {assembly}\ntrackDb {assembly}/trackDb.txt\n")
+def write_genomes(path, ucsc_db):
+    """genomes.txt takes the UCSC database name, hg38, not the assembly GRCh38.
+
+    An assembly name here is not recognised and the hub fails to load before any
+    bigwig is read.
+    """
+    path.write_text(f"genome {ucsc_db}\ntrackDb {ucsc_db}/trackDb.txt\n")
 
 
 def composite_stanza(condition, rows, bigwig_prefix, bin_size=1):
@@ -145,7 +150,8 @@ def main():
     parser.add_argument("--samples", required=True)
     parser.add_argument("--bigwig-dir", required=True)
     parser.add_argument("--hub-dir", required=True)
-    parser.add_argument("--assembly", required=True)
+    parser.add_argument("--ucsc-db", required=True,
+                        help="UCSC database name, for example hg38")
     parser.add_argument("--hub-name", default="sf3b1_prime_editing")
     parser.add_argument("--email", required=True)
     parser.add_argument("--bin-size", type=int, default=1,
@@ -165,7 +171,7 @@ def main():
         raise SystemExit(f"no bigwig found under {args.bigwig_dir}")
 
     hub_dir = Path(args.hub_dir)
-    (hub_dir / args.assembly).mkdir(parents=True, exist_ok=True)
+    (hub_dir / args.ucsc_db).mkdir(parents=True, exist_ok=True)
 
     write_hub(
         hub_dir / "hub.txt",
@@ -174,7 +180,7 @@ def main():
         "SF3B1 prime editing",
         "SF3B1 prime edited HAP1, day 6, stranded total RNA-seq coverage",
     )
-    write_genomes(hub_dir / "genomes.txt", args.assembly)
+    write_genomes(hub_dir / "genomes.txt", args.ucsc_db)
 
     # Controls first, so the browser opens with the baseline at the top.
     order = sorted(
@@ -188,7 +194,7 @@ def main():
                          args.bigwig_prefix, args.bin_size)
         for condition in order
     ]
-    (hub_dir / args.assembly / "trackDb.txt").write_text("\n".join(stanzas))
+    (hub_dir / args.ucsc_db / "trackDb.txt").write_text("\n".join(stanzas))
 
     print(f"hub for {len(samples)} libraries in {len(order)} conditions "
           f"under {hub_dir}")

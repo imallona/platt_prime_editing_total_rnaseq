@@ -39,3 +39,4 @@ rule all:
         rules.coverage_all.input,
         rules.qc_all.input,
         rules.splicing_all.input,
+        rules.igv_all.input,

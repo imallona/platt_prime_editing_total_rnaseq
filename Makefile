@@ -82,10 +82,6 @@ TRIGGERS ?= --rerun-triggers mtime
 FORCE ?=
 FORCE_FLAG := $(if $(strip $(FORCE)),--forcerun $(FORCE),)
 
-# Naming a target suppresses the default rule, so `all` stays on the list.
-# igv_all is here rather than in `rule all` because it reads every merged BAM,
-# which is worth doing where they already are.
-EULER_TARGETS ?= all igv_all
 
 # Config overrides. They share one --config, because a second one replaces the
 # first rather than adding to it, and --config consumes every token after it so
@@ -221,7 +217,6 @@ align:
 coverage:
 	$(ACTIVATE) && $(SMK) --cores $(CORES) $(EXTRA) coverage_all
 
-# Not part of `all`: one pass over every merged BAM. `make euler` builds them.
 igv:
 	$(ACTIVATE) && $(SMK) --cores $(CORES) igv_all $(EXTRA)
 
@@ -288,12 +283,12 @@ dry:
 euler:
 	$(ACTIVATE) && $(SMK) --profile profiles/euler $(EULER_CFG) \
 	    --jobs $(JOBS) --cores $(EULER_CORES) --local-cores $(LOCAL_DL) \
-	    $(TRIGGERS) $(FORCE_FLAG) $(EULER_TARGETS) $(EXTRA) $(RES_FLAG) $(CLUSTER_RES)
+	    $(TRIGGERS) $(FORCE_FLAG) $(EXTRA) $(RES_FLAG) $(CLUSTER_RES)
 
 euler-dry:
 	$(ACTIVATE) && $(SMK) --profile profiles/euler $(EULER_CFG) \
 	    --jobs $(JOBS) --cores $(EULER_CORES) --local-cores $(LOCAL_DL) \
-	    $(TRIGGERS) $(FORCE_FLAG) $(EULER_TARGETS) $(EXTRA) $(RES_FLAG) $(CLUSTER_RES) -n
+	    $(TRIGGERS) $(FORCE_FLAG) $(EXTRA) $(RES_FLAG) $(CLUSTER_RES) -n
 
 # Compute nodes reach the internet only through a shared, rate limited proxy, so
 # the environments are built once here rather than by the jobs themselves.

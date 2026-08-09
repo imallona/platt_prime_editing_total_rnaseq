@@ -314,9 +314,8 @@ rule coverage_all:
         op.join(RESULTS, "reports", "genome_tracks.html"),
 
 
-# Not part of coverage_all or of all: the sliced BAMs are a convenience for
-# looking at a locus by hand, they are reproducible, and they cost a pass over
-# every merged BAM.
+# Named separately from coverage_all so the slices can be asked for on their
+# own, but reached by all.
 rule igv_all:
     input:
         expand_samples(op.join(RESULTS, "igv", "{sample}.bam.bai")),

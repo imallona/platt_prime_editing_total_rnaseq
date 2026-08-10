@@ -300,10 +300,63 @@ rule rmats_report:
         """
 
 
+rule rmats_sharing_report:
+    """How many rMATS events are shared between edits, one UpSet per class.
+
+    Separate from rmats_report because it answers a different question and is
+    cheap to rerun: that one counts events per edit, this one intersects them.
+    """
+    input:
+        manifest=op.join(RMATS_DIR, "contrasts.tsv"),
+        events=expand(
+            op.join(RMATS_DIR, "{read_set}", "{contrast}", "{event}.MATS.JC.txt"),
+            read_set=RMATS_READ_SETS,
+            contrast=sorted(RMATS_CONTRASTS),
+            event=RMATS_EVENTS,
+        ),
+        conditions=config["conditions"],
+        rmd="workflow/report/splicing_sharing.Rmd",
+    output:
+        html=op.join(RESULTS, "reports", "splicing_sharing.html"),
+    params:
+        rmats_dir=RMATS_DIR,
+        read_set=RMATS["sharing_read_set"],
+        fdr=RMATS["fdr"],
+        min_delta_psi=RMATS["min_delta_psi"],
+        commit=report_version("workflow/report/splicing_sharing.Rmd"),
+    threads: 1
+    resources:
+        mem_mb_per_cpu=8000,
+        runtime=30,
+    conda:
+        "../envs/sharing-report.yaml"
+    log:
+        op.join(LOGS, "splicing", "rmats_sharing_report.log"),
+    shell:
+        """
+        exec > {log} 2>&1
+        Rscript -e "rmarkdown::render(
+            input = normalizePath('{input.rmd}'),
+            output_file = normalizePath('{output.html}', mustWork = FALSE),
+            knit_root_dir = getwd(),
+            params = list(
+                manifest = '{input.manifest}',
+                rmats_dir = '{params.rmats_dir}',
+                conditions = '{input.conditions}',
+                read_set = '{params.read_set}',
+                fdr = {params.fdr},
+                min_delta_psi = {params.min_delta_psi},
+                commit = '{params.commit}'))"
+        """
+
+
 def splicing_targets():
     if not as_bool(RMATS["enabled"], "splicing.rmats.enabled"):
         return []
-    return [op.join(RESULTS, "reports", "splicing_rmats.html")]
+    return [
+        op.join(RESULTS, "reports", "splicing_rmats.html"),
+        op.join(RESULTS, "reports", "splicing_sharing.html"),
+    ]
 
 
 rule splicing_all:

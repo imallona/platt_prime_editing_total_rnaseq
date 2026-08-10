@@ -129,6 +129,10 @@ splicing:
     novel_splice_sites: true
     fdr: 0.05
     min_delta_psi: 0.1
+    # Read set the sharing report intersects on. "merged" is the deeper one,
+    # "uniform" is the pool every library has, so it cannot be confounded by
+    # the top up.
+    sharing_read_set: merged
     # Nominal read length for rMATS' effective length normalisation, which takes
     # a single value. 125 is the length every library has; the eight topped up
     # ones also carry 150 bp reads, admitted by --variable-read-length.

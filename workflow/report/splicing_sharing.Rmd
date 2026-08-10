@@ -1,0 +1,296 @@
+---
+title: "Shared splicing events"
+subtitle: "SF3B1 prime editing, HAP1 day 6, how much of each rMATS signature is common to several edits"
+author: "Izaskun Mallona"
+date: "`r paste(format(Sys.time(), '%Y-%m-%d %H:%M %Z'), '| report commit', params$commit)`"
+output:
+  html_document:
+    toc: true
+    toc_float: true
+    toc_depth: 2
+    code_folding: hide
+    df_print: paged
+params:
+  manifest: "results/splicing/rmats/contrasts.tsv"
+  rmats_dir: "results/splicing/rmats"
+  conditions: "config/conditions.tsv"
+  read_set: "merged"
+  fdr: 0.05
+  min_delta_psi: 0.1
+  commit: "unknown"
+---
+
+```{r setup, include = FALSE}
+knitr::opts_chunk$set(echo = TRUE, warning = FALSE, message = FALSE,
+                      fig.width = 10, fig.height = 6, dpi = 110)
+
+library(dplyr)
+library(readr)
+library(ggplot2)
+library(UpSetR)
+
+theme_set(theme_bw(base_size = 11) +
+          theme(panel.grid.minor = element_blank()))
+
+event_levels <- c("SE", "A5SS", "A3SS", "MXE", "RI")
+```
+
+This is a companion to `splicing_rmats.html`, which counts events per edit. Here
+the question is the overlap: is the same event called in several edits, or does
+each edit have its own list.
+
+An event is the same event across contrasts when its coordinates are the same.
+rMATS numbers events per run, so the ID cannot be used: every contrast is its
+own run and the numbering restarts. The key is the chromosome, the strand and
+every coordinate column of the class, which is what the class is defined by.
+
+An event counts for an edit when it clears `r params$fdr` FDR and
+`r params$min_delta_psi` dPSI. Every UpSet holds one diagram per control, so
+within a diagram all six sets are the same kind of thing, six edits against the
+same control. The two controls are never mixed into one diagram and neither is
+`chr10_vs_chr6a`, which is a contrast between controls and belongs with the
+counts below rather than in a set diagram.
+
+Each condition is an independently edited bulk population, not a clonal line:
+editing efficiency runs from 10 to 62 percent, so each library is a mixture of
+edited and unedited cells and every effect size here is a floor. At 20 percent
+editing, a change that is complete in the edited cells shows up as a fifth of
+itself in the pooled RNA.
+
+```{r load}
+manifest <- read_tsv(params$manifest, show_col_types = FALSE)
+conditions <- read_tsv(params$conditions, show_col_types = FALSE)
+edited <- conditions$condition_id[conditions$group == "edited"]
+
+# The coordinate columns differ between the classes, so they are taken by name
+# pattern rather than listed: SE has exonStart_0base and exonEnd, A3SS has
+# longExonStart_0base and shortES, MXE has both exons, and all of them carry the
+# flanking or upstream and downstream pair.
+coordinate_pattern <- "(Start_0base|End|ES|EE)$"
+
+read_event_table <- function(path) {
+  table <- read_tsv(path, show_col_types = FALSE, progress = FALSE,
+                    name_repair = "minimal",
+                    col_types = cols(.default = col_character()))
+  # rMATS writes ID twice, once from the event and once from the counts.
+  table <- table[, !duplicated(names(table))]
+  coordinates <- sort(grep(coordinate_pattern, names(table), value = TRUE))
+  contrast <- basename(dirname(path))
+  tibble(
+    read_set = basename(dirname(dirname(path))),
+    contrast = contrast,
+    condition = sub("_vs_.*$", "", contrast),
+    control = sub("^.*_vs_", "", contrast),
+    event = sub("\\.MATS\\.JC\\.txt$", "", basename(path)),
+    gene = table$geneSymbol,
+    key = do.call(paste, c(list(table$chr, table$strand),
+                           table[coordinates], list(sep = ":"))),
+    fdr = as.numeric(table$FDR),
+    delta_psi = as.numeric(table$IncLevelDifference))
+}
+
+files <- list.files(params$rmats_dir, pattern = "\\.MATS\\.JC\\.txt$",
+                    recursive = TRUE, full.names = TRUE)
+files <- files[basename(dirname(files)) %in% unique(manifest$contrast)]
+
+events <- bind_rows(lapply(files, read_event_table)) %>%
+  mutate(event = factor(event, levels = event_levels),
+         significant = !is.na(fdr) & !is.na(delta_psi) &
+                       fdr <= params$fdr &
+                       abs(delta_psi) >= params$min_delta_psi)
+
+significant_events <- events %>%
+  filter(significant) %>%
+  distinct(read_set, contrast, event, condition, control, key)
+
+controls <- sort(unique(significant_events$control[
+  significant_events$condition %in% edited]))
+
+edit_events <- significant_events %>%
+  filter(read_set == params$read_set, condition %in% edited)
+
+# The control against control contrast is not an edit. It is the size of what
+# two independently edited populations differ by with no SF3B1 change between
+# them, so it is held aside as the background.
+background_events <- significant_events %>%
+  filter(read_set == params$read_set, !condition %in% edited) %>%
+  distinct(event, key) %>%
+  mutate(is_background = TRUE)
+
+both_controls <- edit_events %>%
+  count(event, condition, key, name = "controls_hit") %>%
+  filter(controls_hit == length(controls)) %>%
+  select(event, condition, key)
+
+kept_calls <- both_controls %>%
+  anti_join(background_events, by = c("event", "key"))
+
+# Colours name a control set, so they stay stable across every figure here or
+# the same colour means a different thing two plots apart.
+definition_levels <- c(paste("vs", controls), "both controls",
+                       "both, background removed")
+definition_colours <- setNames(
+  c("#4477aa", "#ccbb44", "#cc3311", "#228833"), definition_levels)
+```
+
+# Counts per contrast
+
+Every contrast, edits and the two controls against each other alike, so the
+control row is there to be compared against the rest rather than folded into
+them.
+
+```{r counts}
+significant_events %>%
+  filter(read_set == params$read_set) %>%
+  count(contrast, event, name = "n") %>%
+  tidyr::pivot_wider(names_from = event, values_from = n, values_fill = 0) %>%
+  arrange(contrast)
+```
+
+# Control choice and background
+
+Left panel, how an edit's list splits by control: the two single control slices
+are calls that did not replicate against the other control. Right panel, the
+share of the both control list that is also significant between the two controls
+themselves, so cannot be put down to the edit.
+
+```{r control-split, fig.width = 11, fig.height = 4.5}
+split_counts <- edit_events %>%
+  anti_join(both_controls, by = c("event", "condition", "key")) %>%
+  mutate(slice = paste("vs", control)) %>%
+  count(event, condition, slice, name = "n") %>%
+  bind_rows(kept_calls %>%
+              count(event, condition, name = "n") %>%
+              mutate(slice = "both, background removed")) %>%
+  bind_rows(both_controls %>%
+              semi_join(background_events, by = c("event", "key")) %>%
+              count(event, condition, name = "n") %>%
+              mutate(slice = "both controls")) %>%
+  mutate(slice = factor(slice, levels = definition_levels))
+
+split_plot <- ggplot(split_counts, aes(condition, n, fill = slice)) +
+  geom_col() +
+  facet_wrap(~ event, nrow = 1, scales = "free_y") +
+  scale_fill_manual(values = definition_colours, name = NULL,
+                    labels = c(head(definition_levels, length(controls)),
+                               "both, background", "both, edit specific")) +
+  labs(x = NULL, y = "events") +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1),
+        legend.position = "bottom")
+
+background_share <- both_controls %>%
+  left_join(background_events, by = c("event", "key")) %>%
+  group_by(event, condition) %>%
+  summarise(share = mean(!is.na(is_background)), .groups = "drop")
+
+share_plot <- ggplot(background_share, aes(condition, share, fill = event)) +
+  geom_col(position = "dodge") +
+  scale_y_continuous(labels = scales::percent) +
+  labs(x = NULL, y = "of the both control list, background", fill = NULL) +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1),
+        legend.position = "bottom")
+
+split_plot
+share_plot
+```
+
+# UpSet per event class and control
+
+Sets are the six edits, membership is significance against the control named in
+the subheading, read set `r params$read_set`. A bar at degree one is an event
+only that edit has, the bars to the right are the shared ones. The two diagrams
+of a class differ only in the control, so reading one against the other is what
+says how much of the sharing survives a change of baseline.
+
+```{r upset, fig.width = 9, fig.height = 5, results = "asis"}
+for (event_class in event_levels) {
+  cat(sprintf("\n\n## %s\n\n", event_class))
+  for (this_control in controls) {
+    rows <- significant_events %>%
+      filter(read_set == params$read_set, event == event_class,
+             control == this_control, condition %in% edited)
+    sets <- split(rows$key, rows$condition)
+    sets <- sets[lengths(sets) > 0]
+    cat(sprintf("\n\n### against %s\n\n", this_control))
+    if (length(sets) < 2) {
+      cat("Fewer than two edits have an event of this class, nothing to intersect.\n\n")
+      next
+    }
+    # Only the 10 largest intersections are drawn, so say what that leaves out
+    # rather than let a truncated figure read as the whole picture.
+    signatures <- vapply(split(rep(names(sets), lengths(sets)), unlist(sets)),
+                         function(x) paste(sort(x), collapse = "&"), character(1))
+    cat(sprintf("%d edits, %d distinct events, %d distinct intersections of which the 10 largest are drawn.\n\n",
+                length(sets), n_distinct(unlist(sets)), n_distinct(signatures)))
+    print(upset(fromList(sets), nsets = length(sets), nintersects = 10,
+                order.by = "freq", mainbar.y.label = "events in intersection",
+                sets.x.label = "events per edit", text.scale = 1.1))
+    cat("\n\n")
+  }
+}
+```
+
+# Sharing spectrum
+
+The UpSets collapsed: how many edits carry an event, against how many events are
+carried by that many edits. A signature common to the mechanism piles up on the
+right, a set of per population effects on the left. One colour per control, and
+a third for the events that hold against both, which is the strictest reading.
+
+```{r spectrum, fig.width = 11, fig.height = 4.5}
+membership <- bind_rows(
+  edit_events %>%
+    mutate(definition = paste("vs", control)) %>%
+    select(event, condition, key, definition),
+  both_controls %>% mutate(definition = "both controls")) %>%
+  mutate(definition = factor(definition, levels = definition_levels))
+
+spectrum <- membership %>%
+  count(definition, event, key, name = "n_edits") %>%
+  count(definition, event, n_edits, name = "n_events")
+
+ggplot(spectrum, aes(factor(n_edits), n_events, fill = definition)) +
+  geom_col(position = position_dodge(preserve = "single")) +
+  facet_wrap(~ event, nrow = 1, scales = "free_y") +
+  scale_fill_manual(values = definition_colours, name = NULL) +
+  labs(x = "edits carrying the event", y = "events") +
+  theme(legend.position = "bottom")
+```
+
+# Direction agreement
+
+An event called in two edits but moving up in one and down in the other is not a
+shared signature. This is the sign of dPSI over the events carried by at least
+two edits, on the both control definition.
+
+```{r direction}
+directions <- events %>%
+  filter(read_set == params$read_set) %>%
+  semi_join(both_controls, by = c("event", "condition", "key")) %>%
+  group_by(event, key) %>%
+  summarise(n_edits = n_distinct(condition),
+            up = sum(delta_psi > 0), down = sum(delta_psi < 0),
+            .groups = "drop") %>%
+  filter(n_edits >= 2) %>%
+  mutate(agreement = ifelse(up == 0 | down == 0, "same direction",
+                            "opposite directions"))
+
+count(directions, event, agreement, name = "n_events") %>%
+  tidyr::pivot_wider(names_from = agreement, values_from = n_events,
+                     values_fill = 0)
+```
+
+# Caveats
+
+Only events rMATS tested are here, and rMATS tests annotated events plus the
+novel junctions it finds in these libraries, so an unannotated acceptor shift
+that no library supports strongly is absent by construction rather than absent
+from the biology.
+
+Sharing is measured on the significance call, not on the effect size. An event
+just under the threshold in one edit and just over it in another reads as not
+shared. The spectrum is therefore a lower bound on the real overlap.
+
+The `merged` read set mixes 125 and 150 nt reads and only some libraries carry
+the 150 nt ones. Rerender with `read_set = "uniform"` to see the same figures on
+the pool every library has.

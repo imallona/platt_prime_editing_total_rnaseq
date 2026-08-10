@@ -380,10 +380,17 @@ if (!events_ok) {
     # The window is far narrower than a gene, so the model is drawn clipped
     # rather than omitted: the gene name below the coverage is what tells the
     # reader where they are.
+    #
+    # Collapsed to one meta transcript per gene, as in the SF3B1 panel. These
+    # loci carry up to 44 transcripts, and one stacked row each does not fit in
+    # the height left below the condition tracks: Gviz aborts the whole render
+    # with "too many stacks". The union of the exons is what the coverage is
+    # being read against anyway.
     gene_track <- if (length(model) > 0) {
       Gviz::GeneRegionTrack(model, chromosome = event$chrom, name = symbol,
                             transcriptAnnotation = "symbol",
-                            fill = "grey40", col = NA, col.line = "grey40")
+                            fill = "grey40", col = NA, col.line = "grey40",
+                            collapseTranscripts = "meta", stacking = "squish")
     } else {
       Gviz::GenomeAxisTrack()
     }
@@ -400,24 +407,31 @@ if (!events_ok) {
                list(sites, gene_track))
     # Explicit, for the same reason as the SF3B1 panel above.
     panel_sizes <- c(1, rep(3, length(alignment_tracks)), 0.8, 2)
-    Gviz::plotTracks(
-      panel, from = wide_from, to = wide_to, chromosome = event$chrom,
-      sizes = panel_sizes,
-      background.title = "white", col.title = "black", col.axis = "black",
-      cex.title = 0.8, title.width = 1.6,
-      main = sprintf("%s  whole intron, %s:%d-%d  %s strand", symbol,
-                     event$chrom, wide_from, wide_to, event$strand),
-      cex.main = 0.9)
+
+    # One unplottable locus reports itself and the remaining events still get
+    # drawn, rather than taking the report and the rule down with it.
+    draw_panel <- function(left, right, title) {
+      tryCatch(
+        Gviz::plotTracks(
+          panel, from = left, to = right, chromosome = event$chrom,
+          sizes = panel_sizes,
+          background.title = "white", col.title = "black", col.axis = "black",
+          cex.title = 0.8, title.width = 1.6,
+          main = title, cex.main = 0.9),
+        error = function(e) {
+          cat(sprintf("\n\nPanel not drawn for %s: %s\n\n",
+                      event$label, conditionMessage(e)))
+        })
+    }
+
+    draw_panel(wide_from, wide_to,
+               sprintf("%s  whole intron, %s:%d-%d  %s strand", symbol,
+                       event$chrom, wide_from, wide_to, event$strand))
 
     cat("\n\n")
-    Gviz::plotTracks(
-      panel, from = from, to = to, chromosome = event$chrom,
-      sizes = panel_sizes,
-      background.title = "white", col.title = "black", col.axis = "black",
-      cex.title = 0.8, title.width = 1.6,
-      main = sprintf("%s  acceptor pair, %s:%d-%d  %d nt apart", symbol,
-                     event$chrom, from, to, -event$offset_nt),
-      cex.main = 0.9)
+    draw_panel(from, to,
+               sprintf("%s  acceptor pair, %s:%d-%d  %d nt apart", symbol,
+                       event$chrom, from, to, -event$offset_nt))
   }
 }
 ```
@@ -425,6 +439,8 @@ if (!events_ok) {
 Two panels per event. The first spans the whole intron so both junctions and the donor they share are on screen; at that width the acceptor shift is far below one pixel. The second is the same tracks at the acceptor pair, where the shift reads as a step in coverage over exactly the bases between the two sites.
 
 One BAM per condition, the deepest library of each. Arc labels are junction read counts in that library, so they are not normalised between panels; the normalised, all-library quantity is the PSI below.
+
+The gene model is the union of the exons of each gene in the window, one row per gene rather than one per transcript: some of these loci carry tens of transcripts, and they do not fit under the condition tracks.
 
 ```{r event-psi, fig.width = 10, fig.height = 7, eval = nrow(windows) > 0}
 # The junction level quantity the arcs would have carried, as a number per

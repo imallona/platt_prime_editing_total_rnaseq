@@ -2,7 +2,10 @@
 # workflow/report/palette.R and by workflow/scripts/build_track_hub.py, which
 # converts hex to the R,G,B triple UCSC takes.
 #
-# Categorical scopes are Paul Tol's colour-blind safe sets. The condition scope
+# The consequence, fitness and pathogenicity scopes are the lab scheme, shared
+# with the rest of the SF3B1 figures so a colour means the same thing in a report
+# and in a manuscript panel. The other categorical scopes are Paul Tol's
+# colour-blind safe sets. The condition scope
 # holds all 18, hue tracking consequence, but more than about eight drawn at
 # once stop being distinguishable; colour by consequence instead when a figure
 # holds the full set.
@@ -11,12 +14,19 @@
 scope	key	hex
 group	edited	#332288
 group	control	#dddddd
-consequence	missense	#cc6677
-consequence	nonsense	#882255
-consequence	synonymous	#44aa99
-consequence	intergenic	#bbbbbb
-fitness	neutral	#dddddd
-fitness	detrimental	#ee6677
+consequence	missense	#f5b452
+consequence	nonsense	#e1475e
+consequence	synonymous	#019e73
+consequence	intergenic	#467db8
+# The lab scheme names these depleted and enriched. A detrimental variant is the
+# depleted one, and it has no colour for neutral, so neutral takes the grey the
+# scheme uses for unknown.
+fitness	neutral	#999999
+fitness	detrimental	#467db8
+pathogenicity	pathogenic	#e1475e
+pathogenicity	ambiguous	#882d77
+pathogenicity	benign	#019e73
+pathogenicity	unknown	#999999
 event	SE	#4477aa
 event	A5SS	#66ccee
 event	A3SS	#cc6677
@@ -52,7 +62,7 @@ condition	P363P	#88ccbb
 condition	chr10	#808080
 condition	chr6a	#b0b0b0
 ramp	events_low	#f5f5f5
-ramp	events_high	#cc6677
+ramp	events_high	#e1475e
 # Viridis stops, low to high. Perceptually uniform and readable in both common
 # forms of colour blindness, which a red to grey ramp is not.
 ramp	viridis_0	#440154
@@ -62,4 +72,8 @@ ramp	viridis_75	#5ec962
 ramp	viridis_100	#fde725
 ramp	editing_low	#f7f7f7
 ramp	editing_high	#238b45
+# Two neutral accents, for a scale whose levels are not one of the named
+# categories: a muted one and the lab blue.
+accent	muted	#999999
+accent	primary	#467db8
 unknown	fallback	#660099

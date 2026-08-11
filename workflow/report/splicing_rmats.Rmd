@@ -40,11 +40,10 @@ library(scales)
 library(pheatmap)
 
 source("workflow/report/palette.R")
+source("workflow/report/theme.R")
 palette_table <- read_palette(params$palette)
 
-theme_set(theme_bw(base_size = 11) +
-          theme(panel.grid.minor = element_blank(),
-                strip.background = element_rect(fill = "grey92", colour = NA)))
+theme_set(markdown_theme)
 
 # Square panels where they fit. ggplot refuses to mix a fixed aspect ratio with
 # free scales, so this is added per plot rather than set as a default.

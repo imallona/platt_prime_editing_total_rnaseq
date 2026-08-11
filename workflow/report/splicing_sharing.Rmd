@@ -31,10 +31,10 @@ library(ggplot2)
 library(UpSetR)
 
 source("workflow/report/palette.R")
+source("workflow/report/theme.R")
 palette_table <- read_palette(params$palette)
 
-theme_set(theme_bw(base_size = 11) +
-          theme(panel.grid.minor = element_blank()))
+theme_set(markdown_theme)
 
 event_levels <- c("SE", "A5SS", "A3SS", "MXE", "RI")
 ```

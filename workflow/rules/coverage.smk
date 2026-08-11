@@ -264,6 +264,7 @@ rule genome_tracks_report:
         samples=config["samples"],
         conditions=config["conditions"],
         palette=config["palette"],
+        theme="workflow/report/theme.R",
         windows=op.join(RESULTS, "qc", "event_windows.tsv"),
         event_gtf=op.join(RESULTS, "qc", "event_loci.gtf"),
         competing=op.join(RESULTS, "qc", "competing_acceptors.tsv"),

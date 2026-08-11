@@ -13,5 +13,7 @@ __pycache__/
 .ruff_cache/
 code_eval.md
 .openbis-env.stamp
+# STAR writes this to the working directory, not under its output prefix.
+Log.out
 slurm/logs/*
 !slurm/logs/.gitkeep

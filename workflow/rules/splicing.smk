@@ -271,6 +271,7 @@ rule rmats_report:
         samples=config["samples"],
         conditions=config["conditions"],
         palette=config["palette"],
+        theme="workflow/report/theme.R",
         rmd="workflow/report/splicing_rmats.Rmd",
     output:
         html=op.join(RESULTS, "reports", "splicing_rmats.html"),
@@ -330,6 +331,7 @@ rule rmats_sharing_report:
         ),
         conditions=config["conditions"],
         palette=config["palette"],
+        theme="workflow/report/theme.R",
         rmd="workflow/report/splicing_sharing.Rmd",
     output:
         html=op.join(RESULTS, "reports", "splicing_sharing.html"),

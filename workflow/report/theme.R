@@ -1,0 +1,73 @@
+# The lab ggplot themes, so a figure here and a figure in a manuscript panel
+# look the same. Sourced by every report alongside palette.R.
+#
+# The reports render to HTML and use markdown_theme, whose sizes are legible on
+# screen. custom_theme and its variants are sized for print, 8 pt on a narrow
+# column, and are kept here for figures exported for a paper.
+
+font <- "Helvetica"
+size_title <- 8
+size_legend <- 8
+size_labels <- 8
+
+size_lines <- 0.2
+size_ticks <- 0.2
+
+custom_theme <- theme_classic() +
+  theme(
+    axis.text.x = element_text(size = size_labels, family = font),
+    axis.text.y = element_text(size = size_labels, family = font),
+    axis.title = element_text(size = size_title, family = font),
+    plot.title = element_text(
+      size = size_title, family = font, hjust = 0.5,
+      margin = margin(b = 2)
+    ),
+    legend.text = element_text(size = size_legend, family = font),
+    legend.title = element_text(size = size_legend, family = font),
+    panel.border = element_blank(),
+    strip.background = element_blank(),
+    strip.text = element_text(size = size_title, family = font, face = "plain"),
+    strip.placement = "outside",
+    legend.position = "none",
+    legend.key.size = unit(0.3, "lines"),
+    legend.margin = margin(t = -5, r = 0, b = 0, l = -5, unit = "pt"),
+    legend.spacing = unit(0.2, "lines")
+  ) + theme(
+    axis.text.x = element_text(color = "black"),
+    axis.text.y = element_text(color = "black"),
+    axis.ticks.x = element_line(color = "black", linewidth = size_ticks),
+    axis.ticks.y = element_line(color = "black", linewidth = size_ticks),
+    axis.line.x = element_line(color = "black", linewidth = size_lines),
+    axis.line.y = element_line(color = "black", linewidth = size_lines)
+  )
+
+custom_theme_bottom <- custom_theme + theme(legend.position = "bottom")
+custom_theme_right <- custom_theme + theme(legend.position = "right")
+
+# Venn and UpSet panels carry their own labels, so the axes would only repeat them.
+custom_theme_venn <- theme_void() +
+  theme(
+    axis.text = element_blank(),
+    axis.title = element_blank(),
+    plot.title = element_text(
+      size = size_title, family = font, hjust = 0.5,
+      margin = margin(b = 2)
+    ),
+    legend.position = "none",
+    plot.margin = margin(0, 5, 0, 5)
+  )
+
+markdown_theme <- theme_classic() +
+  theme(
+    axis.text = element_text(size = 12, family = font),
+    axis.title = element_text(size = 12, family = font),
+    plot.title = element_text(size = 14, family = font, face = "bold",
+                              hjust = 0.5, margin = margin(b = 2)),
+    legend.text = element_text(size = 10, family = font),
+    legend.title = element_text(size = 10, family = font),
+    strip.text = element_text(size = 12, family = font, face = "bold"),
+    strip.placement = "outside",
+    legend.key.size = unit(0.3, "lines"),
+    legend.margin = margin(t = -5, r = 0, b = 0, l = -5, unit = "pt"),
+    legend.spacing = unit(0.2, "lines")
+  )

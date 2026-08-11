@@ -47,11 +47,10 @@ library(pheatmap)
 library(RColorBrewer)
 
 source("workflow/report/palette.R")
+source("workflow/report/theme.R")
 palette_table <- read_palette(params$palette)
 
-theme_set(theme_bw(base_size = 11) +
-          theme(panel.grid.minor = element_blank(),
-                strip.background = element_rect(fill = "grey92", colour = NA)))
+theme_set(markdown_theme)
 
 # The literature hotspot red, the other three missense variants each their own
 # colour, and the two synonymous edits in muted tones since they are the
@@ -220,7 +219,9 @@ ggplot(swap, aes(site_condition, fct_rev(sample_label), fill = percent)) +
   geom_tile(colour = "white", linewidth = 0.4) +
   geom_text(aes(label = ifelse(is.na(percent), "", sprintf("%.0f", percent))),
             size = 2.5) +
-  scale_fill_gradient(low = "grey95", high = "#cc3311", na.value = "grey85",
+  scale_fill_gradient(low = palette_scope(palette_table, "ramp")[["events_low"]],
+                      high = palette_scope(palette_table, "ramp")[["events_high"]],
+                      na.value = "grey85",
                       name = "edited base\n(percent of reads\nat that site)") +
   labs(x = "edit site", y = "library",
        title = "Edited base at every site, in every library",
@@ -519,7 +520,8 @@ pool_effect <- junctions_pool %>%
 p1 <- ggplot(pool_effect, aes(pool, n_novel_expressed, colour = pool)) +
   geom_boxplot(outlier.shape = NA, width = 0.5) +
   geom_jitter(width = 0.15, size = 2, alpha = 0.7) +
-  scale_colour_manual(values = c("#808080", "#0066cc"), guide = "none") +
+  scale_colour_manual(values = unname(palette_scope(palette_table, "accent")),
+                      guide = "none") +
   labs(x = NULL, y = "novel junctions with 3+ reads (count)",
        title = "Raw discovery",
        subtitle = "confounded by depth") +
@@ -528,7 +530,8 @@ p1 <- ggplot(pool_effect, aes(pool, n_novel_expressed, colour = pool)) +
 p2 <- ggplot(pool_effect, aes(pool, novel_per_million, colour = pool)) +
   geom_boxplot(outlier.shape = NA, width = 0.5) +
   geom_jitter(width = 0.15, size = 2, alpha = 0.7) +
-  scale_colour_manual(values = c("#808080", "#0066cc"), guide = "none") +
+  scale_colour_manual(values = unname(palette_scope(palette_table, "accent")),
+                      guide = "none") +
   labs(x = NULL, y = "novel junctions per million junction reads",
        title = "Normalised for depth",
        subtitle = "this is the read length comparison") +
@@ -538,7 +541,8 @@ p3 <- ggplot(pool_effect, aes(unique_reads_on_junctions, n_novel_expressed,
                               colour = pool)) +
   geom_point(size = 2.5) +
   scale_x_continuous(labels = label_number(scale = 1e-6, suffix = "M")) +
-  scale_colour_manual(values = c("#808080", "#0066cc"), name = NULL) +
+  scale_colour_manual(values = unname(palette_scope(palette_table, "accent")),
+                      name = NULL) +
   labs(x = "unique reads on junctions (millions)",
        y = "novel junctions with 3+ reads (count)",
        title = "Discovery against junction depth")
@@ -642,7 +646,8 @@ distinct_pairs <- competing %>%
 
 ggplot(distinct_pairs, aes(-offset_nt, fill = minor_annotated)) +
   geom_histogram(binwidth = 1) +
-  scale_fill_manual(values = c(`FALSE` = "#cc0000", `TRUE` = "#808080"),
+  scale_fill_manual(values = c(`FALSE` = palette_scope(palette_table, "consequence")[["nonsense"]],
+                               `TRUE` = palette_scope(palette_table, "accent")[["muted"]]),
                     labels = c(`FALSE` = "novel", `TRUE` = "annotated"),
                     name = "minor acceptor") +
   labs(x = "minor acceptor upstream of the major one (nt)",
@@ -925,7 +930,9 @@ Dividing a 3 percent measurement by 0.03 multiplies its noise by 33 along with i
 candidates <- read_tsv(params$candidates, show_col_types = FALSE)
 
 ggplot(candidates, aes(-acceptor_shift)) +
-  geom_histogram(binwidth = 1, fill = "#0066cc", colour = NA) +
+  geom_histogram(binwidth = 1,
+                 fill = palette_scope(palette_table, "accent")[["primary"]],
+                 colour = NA) +
   annotate("rect", xmin = 10, xmax = 30, ymin = -Inf, ymax = Inf,
            alpha = 0.12, fill = "#cc0000") +
   labs(x = "acceptor shifted upstream (nt)", y = "distinct junctions (count)",

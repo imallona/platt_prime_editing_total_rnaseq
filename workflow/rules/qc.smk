@@ -342,6 +342,7 @@ rule qc_report:
         samples=config["samples"],
         conditions=config["conditions"],
         palette=config["palette"],
+        theme="workflow/report/theme.R",
         rmd="workflow/report/alignment_qc.Rmd",
     output:
         html=op.join(RESULTS, "reports", "alignment_qc.html"),

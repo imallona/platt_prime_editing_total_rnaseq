@@ -334,12 +334,19 @@ PROBE_OUT := /cluster/scratch/$(USER)/sf3b1/results/probe/slurm_probe.txt
 
 # One trivial job through the Euler profile. The leading '-' lets the diagnosis
 # run even when the job fails, which is the case worth diagnosing.
+#
+# -f forces the rule. Without it an existing report makes snakemake do nothing
+# and the cat below prints an old run as if it were this one, which is the
+# opposite of what a probe is for.
 euler-probe:
-	-$(ACTIVATE) && $(SMK) --profile profiles/euler $(EULER_CFG) --jobs 1 \
+	-$(ACTIVATE) && $(SMK) --profile profiles/euler $(EULER_CFG) --jobs 1 -f \
 	    --slurm-keep-successful-logs -p $(PROBE_OUT)
 	@echo
 	@echo "=================== probe report ==================="
-	@cat $(PROBE_OUT) 2>/dev/null || echo "no report: the job did not produce output"
+	@if [ -f $(PROBE_OUT) ]; then \
+	    echo "written $$(stat -c %y $(PROBE_OUT) 2>/dev/null)"; \
+	    echo; cat $(PROBE_OUT); \
+	  else echo "no report: the job did not produce output"; fi
 	@echo
 	@echo "=================== slurm accounting ==================="
 	@sacct -X --starttime=now-30minutes \

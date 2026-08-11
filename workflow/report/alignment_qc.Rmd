@@ -20,9 +20,11 @@ params:
   alleles: "results/qc/allele_fraction.tsv"
   pooled: "results/align/pooled_junctions.summary.tsv"
   strandedness_dir: "results/qc/strandedness"
+  fastqc_dir: "results/qc/fastqc"
   rnaseq_metrics_dir: "results/qc/rnaseq_metrics"
   declared_strandedness: "reverse"
   literature_signal: "results/coverage/literature_genes.signal.tsv"
+  palette: "config/palette.tsv"
   literature_table: "resources/reference/human_GRCh38_gencode/literature_genes.tsv"
   samples: "config/samples.tsv"
   conditions: "config/conditions.tsv"
@@ -44,6 +46,9 @@ library(patchwork)
 library(pheatmap)
 library(RColorBrewer)
 
+source("workflow/report/palette.R")
+palette_table <- read_palette(params$palette)
+
 theme_set(theme_bw(base_size = 11) +
           theme(panel.grid.minor = element_blank(),
                 strip.background = element_rect(fill = "grey92", colour = NA)))
@@ -52,15 +57,14 @@ theme_set(theme_bw(base_size = 11) +
 # colour, and the two synonymous edits in muted tones since they are the
 # question rather than the answer. The intergenic baselines are grey. Anything
 # else stays purple.
-condition_palette <- c(K700E = "#cc0000", T358A = "#0066cc",
-                       L747W = "#009933", A1076V = "#cc6600",
-                       I641I = "#8899aa", P363P = "#aa8899",
-                       chr10 = "#808080", chr6a = "#b0b0b0")
+condition_palette <- palette_scope(palette_table, "condition")
 
 group_colour <- function(condition, group) {
   ifelse(condition %in% names(condition_palette),
          condition_palette[condition],
-         ifelse(group == "control", "#808080", "#660099"))
+         ifelse(group == "control",
+                palette_scope(palette_table, "group")[["control"]],
+                palette_fallback(palette_table)))
 }
 
 read_optional <- function(path, ...) {
@@ -85,7 +89,7 @@ legend_ticks <- function(values, unit, n = 5) {
 # fitness_day9 and fitness_day19 are "detrimental" or "neutral": detrimental
 # means the variant costs the cells fitness by that timepoint.
 fitness_levels <- c("neutral", "detrimental")
-fitness_colours <- c(neutral = "#4477aa", detrimental = "#cc3311")
+fitness_colours <- palette_scope(palette_table, "fitness")
 
 samples <- read_tsv(params$samples, show_col_types = FALSE) %>%
   mutate(fitness_day9 = factor(fitness_day9, levels = fitness_levels),
@@ -108,6 +112,12 @@ condition_levels <- samples %>%
 
 samples <- samples %>%
   mutate(condition_id = factor(condition_id, levels = condition_levels))
+
+# Several figures draw one row per library and one facet per condition, so their
+# height follows the run: 24 libraries and 8 conditions in the first pass, 54 and
+# 18 in the full set. A fixed height squashes the full set into unreadable rows.
+library_fig_height <- max(5, 2.2 + 0.22 * nrow(samples))
+condition_fig_height <- 2 + 1.6 * ceiling(n_distinct(samples$condition_id) / 3)
 
 annotate_samples <- function(x) {
   left_join(x, samples, by = "sample_id") %>%
@@ -136,7 +146,7 @@ samples %>%
              colour = group)) +
   geom_point(size = 2.5, alpha = 0.8) +
   stat_summary(fun = mean, geom = "crossbar", width = 0.5, linewidth = 0.3) +
-  scale_colour_manual(values = c(control = "#808080", edited = "#cc0000")) +
+  scale_colour_manual(values = palette_scope(palette_table, "group")) +
   coord_flip() +
   labs(x = "condition", y = "editing efficiency (percent of alleles)",
        title = "Editing efficiency per condition",
@@ -166,7 +176,7 @@ p1 <- ggplot(own_site, aes(editing_eff, rna_percent, colour = condition_id)) +
   geom_abline(slope = 1, intercept = 0, linetype = "dashed",
               colour = "grey60") +
   geom_point(size = 3) +
-  scale_colour_manual(values = condition_palette, na.value = "#660099",
+  scale_colour_manual(values = condition_palette, na.value = palette_fallback(palette_table),
                       name = "condition") +
   coord_equal() +
   labs(x = "gDNA, lab measurement (percent of alleles)",
@@ -177,7 +187,7 @@ p1 <- ggplot(own_site, aes(editing_eff, rna_percent, colour = condition_id)) +
 p2 <- ggplot(own_site, aes(depth, rna_percent, colour = condition_id)) +
   geom_point(size = 3) +
   scale_x_log10(labels = label_number()) +
-  scale_colour_manual(values = condition_palette, na.value = "#660099",
+  scale_colour_manual(values = condition_palette, na.value = palette_fallback(palette_table),
                       guide = "none") +
   labs(x = "reads over the edit site (log10)",
        y = "RNA, reads at the edit site (percent)",
@@ -201,7 +211,7 @@ own_site %>%
 
 Every library is also counted at the edit sites of the other conditions. A library should carry the edited base only at its own site.
 
-```{r allele-swap, eval = !is.null(alleles), fig.height = 6.5, fig.width = 10}
+```{r allele-swap, eval = !is.null(alleles), fig.height = library_fig_height, fig.width = 10}
 swap <- alleles %>%
   mutate(percent = 100 * alt_fraction) %>%
   left_join(samples %>% select(sample_id, sample_label), by = "sample_id")
@@ -271,7 +281,7 @@ metric_of <- function(data, name) {
 }
 ```
 
-```{r mapping-rates, fig.height = 7}
+```{r mapping-rates, fig.height = library_fig_height}
 mapping <- star %>%
   filter(`pass` == "pass2") %>%
   select(sample_label, condition_id, group, topped_up, qc_flag,
@@ -293,7 +303,7 @@ ggplot(mapping, aes(percent, fct_rev(sample_label), colour = group,
                     shape = topped_up)) +
   geom_point(size = 2) +
   facet_wrap(~ category, scales = "free_x", nrow = 1) +
-  scale_colour_manual(values = c(control = "#808080", edited = "#cc0000")) +
+  scale_colour_manual(values = palette_scope(palette_table, "group")) +
   scale_shape_manual(values = c(`FALSE` = 16, `TRUE` = 17),
                      name = "topped up") +
   labs(x = "reads (percent of input)", y = "library",
@@ -312,7 +322,7 @@ p1 <- ggplot(depth, aes(input_reads, uniquely_mapped_reads_percent,
                         colour = group, shape = topped_up)) +
   geom_point(size = 2.5) +
   scale_x_continuous(labels = label_number(scale = 1e-6, suffix = "M")) +
-  scale_colour_manual(values = c(control = "#808080", edited = "#cc0000")) +
+  scale_colour_manual(values = palette_scope(palette_table, "group")) +
   scale_shape_manual(values = c(`FALSE` = 16, `TRUE` = 17)) +
   labs(x = "input reads (millions)", y = "uniquely mapped (percent)",
        title = "Mapping rate against depth")
@@ -321,7 +331,7 @@ p2 <- ggplot(depth, aes(input_reads, average_mapped_length,
                         colour = group, shape = topped_up)) +
   geom_point(size = 2.5) +
   scale_x_continuous(labels = label_number(scale = 1e-6, suffix = "M")) +
-  scale_colour_manual(values = c(control = "#808080", edited = "#cc0000")) +
+  scale_colour_manual(values = palette_scope(palette_table, "group")) +
   scale_shape_manual(values = c(`FALSE` = 16, `TRUE` = 17)) +
   labs(x = "input reads (millions)", y = "average mapped length (bp)",
        title = "Mapped length against depth")
@@ -333,7 +343,7 @@ Topped up libraries mix 150 bp with 125 bp reads, so their average mapped length
 
 ## Second pass gain
 
-```{r pass-comparison, fig.height = 5}
+```{r pass-comparison, fig.height = library_fig_height}
 pass_delta <- star %>%
   select(sample_label, condition_id, group, `pass`,
          unique_pct = uniquely_mapped_reads_percent,
@@ -354,7 +364,7 @@ ggplot(pass_delta, aes(relative_change, fct_rev(sample_label), colour = group)) 
   geom_point(size = 2) +
   facet_wrap(~ metric, scales = "free_x") +
   scale_x_continuous(labels = percent_format()) +
-  scale_colour_manual(values = c(control = "#808080", edited = "#cc0000")) +
+  scale_colour_manual(values = palette_scope(palette_table, "group")) +
   labs(x = "change from first to second pass (percent)", y = "library",
        title = "Gain from inserting the pooled junctions")
 ```
@@ -399,7 +409,7 @@ Where the aligned bases land. The intronic fraction is the one to read: total RN
 
 `PCT_RIBOSOMAL_BASES` is reported but does not measure residual rRNA, and is left out of the panels below. The 18S and 28S arrays are largely absent from the GENCODE primary assembly, reads matching rRNA repeats exceed `--outFilterMultimapNmax 20` and are dropped, and Ribo-Zero Plus also depletes the mitochondrial rRNA. So almost no rRNA reaches the BAM, and what it measures is rRNA among the reads STAR kept, which came out at 0.0004 percent. The depth actually lost sits in STAR's unmapped fraction, in the Mapping section above.
 
-```{r picard-composition, fig.height = 6}
+```{r picard-composition, fig.height = library_fig_height}
 if (nrow(rnaseq) == 0) {
   knitr::asis_output("No Picard metrics found.")
 } else {
@@ -417,13 +427,13 @@ if (nrow(rnaseq) == 0) {
 }
 ```
 
-```{r picard-depth, fig.height = 4.5}
+```{r picard-depth, fig.height = library_fig_height}
 if (nrow(rnaseq) > 0) {
   p1 <- ggplot(rnaseq, aes(PCT_INTRONIC_BASES, fct_rev(sample_label),
                            colour = group)) +
     geom_point(size = 2.2) +
     scale_x_continuous(labels = percent_format()) +
-    scale_colour_manual(values = c(control = "#808080", edited = "#cc0000")) +
+    scale_colour_manual(values = palette_scope(palette_table, "group")) +
     labs(x = "intronic (fraction of aligned bases)", y = "library")
 
   # Intergenic is what separates pre-mRNA from genomic DNA carried through the
@@ -433,7 +443,7 @@ if (nrow(rnaseq) > 0) {
     geom_point(size = 2.2) +
     scale_x_continuous(labels = percent_format()) +
     scale_y_continuous(labels = percent_format()) +
-    scale_colour_manual(values = c(control = "#808080", edited = "#cc0000")) +
+    scale_colour_manual(values = palette_scope(palette_table, "group")) +
     labs(x = "intergenic", y = "intronic")
 
   p1 + p2 + plot_layout(guides = "collect")
@@ -444,13 +454,13 @@ A tight intronic spread is what makes the intron retention readout interpretable
 
 Distance below the diagonal on the right is depth lost to rRNA. That is the number the keep-or-drop decision for a low yield library should rest on, rather than the cluster count.
 
-```{r picard-bias, fig.height = 4}
+```{r picard-bias, fig.height = library_fig_height}
 if (nrow(rnaseq) > 0 && "MEDIAN_5PRIME_TO_3PRIME_BIAS" %in% names(rnaseq)) {
   ggplot(rnaseq, aes(MEDIAN_5PRIME_TO_3PRIME_BIAS, fct_rev(sample_label),
                      colour = group)) +
     geom_vline(xintercept = 1, linetype = "dashed", colour = "grey40") +
     geom_point(size = 2.2) +
-    scale_colour_manual(values = c(control = "#808080", edited = "#cc0000")) +
+    scale_colour_manual(values = palette_scope(palette_table, "group")) +
     labs(x = "median 5 prime to 3 prime bias", y = "library")
 }
 ```
@@ -471,7 +481,7 @@ junctions_pool <- read_tsv(params$junctions_pool, show_col_types = FALSE) %>%
   annotate_samples()
 ```
 
-```{r junction-counts, fig.height = 5}
+```{r junction-counts, fig.height = library_fig_height}
 junctions %>%
   select(sample_label, condition_id, group, topped_up,
          annotated = n_annotated, novel = n_novel,
@@ -482,7 +492,7 @@ junctions %>%
   geom_point(size = 2) +
   facet_wrap(~ class, scales = "free_x") +
   scale_x_continuous(labels = label_number(scale = 1e-3, suffix = "k")) +
-  scale_colour_manual(values = c(control = "#808080", edited = "#cc0000")) +
+  scale_colour_manual(values = palette_scope(palette_table, "group")) +
   scale_shape_manual(values = c(`FALSE` = 16, `TRUE` = 17),
                      name = "topped up") +
   labs(x = "junctions (thousands)", y = "library",
@@ -542,7 +552,7 @@ Separation in the middle panel beyond what depth explains means pool membership 
 
 ## Overhang
 
-```{r overhang, fig.height = 4}
+```{r overhang, fig.height = library_fig_height}
 junctions %>%
   select(sample_label, group, topped_up,
          all = n_short_overhang, novel = n_novel_short_overhang) %>%
@@ -550,7 +560,7 @@ junctions %>%
   ggplot(aes(n, fct_rev(sample_label), colour = group, shape = topped_up)) +
   geom_point(size = 2) +
   facet_wrap(~ class, scales = "free_x") +
-  scale_colour_manual(values = c(control = "#808080", edited = "#cc0000")) +
+  scale_colour_manual(values = palette_scope(palette_table, "group")) +
   scale_shape_manual(values = c(`FALSE` = 16, `TRUE` = 17), name = "topped up") +
   labs(x = "junctions with maximum overhang below 12 bp (count)", y = "library",
        title = "Short overhang junctions")
@@ -573,7 +583,7 @@ p1 <- ggplot(cryptic, aes(condition_id, n_cryptic_upstream_acceptor,
                           colour = group)) +
   geom_point(size = 2.5, alpha = 0.85) +
   stat_summary(fun = mean, geom = "crossbar", width = 0.5, linewidth = 0.3) +
-  scale_colour_manual(values = c(control = "#808080", edited = "#cc0000")) +
+  scale_colour_manual(values = palette_scope(palette_table, "group")) +
   coord_flip() +
   labs(x = "condition", y = "upstream-shifted acceptor junctions (count)",
        title = "Count per library")
@@ -581,7 +591,7 @@ p1 <- ggplot(cryptic, aes(condition_id, n_cryptic_upstream_acceptor,
 p2 <- ggplot(cryptic, aes(condition_id, rate_per_million, colour = group)) +
   geom_point(size = 2.5, alpha = 0.85) +
   stat_summary(fun = mean, geom = "crossbar", width = 0.5, linewidth = 0.3) +
-  scale_colour_manual(values = c(control = "#808080", edited = "#cc0000")) +
+  scale_colour_manual(values = palette_scope(palette_table, "group")) +
   coord_flip() +
   labs(x = "condition", y = "junctions per million junction reads",
        title = "Normalised for junction depth")
@@ -598,7 +608,7 @@ cryptic %>%
   geom_point(size = 3) +
   geom_smooth(aes(group = 1), method = "lm", se = TRUE, colour = "grey40",
               linewidth = 0.4) +
-  scale_colour_manual(values = condition_palette, na.value = "#660099") +
+  scale_colour_manual(values = condition_palette, na.value = palette_fallback(palette_table)) +
   labs(x = "editing efficiency (percent of alleles)",
        y = "junctions per million junction reads",
        title = "Signature against editing efficiency",
@@ -652,7 +662,7 @@ usage <- signature_window %>%
 p1 <- ggplot(usage, aes(condition_id, psi, colour = group)) +
   geom_point(size = 2.5, alpha = 0.85) +
   stat_summary(fun = mean, geom = "crossbar", width = 0.5, linewidth = 0.3) +
-  scale_colour_manual(values = c(control = "#808080", edited = "#cc0000")) +
+  scale_colour_manual(values = palette_scope(palette_table, "group")) +
   coord_flip() +
   labs(x = "condition", y = "reads on the upstream acceptor (fraction)",
        title = "Upstream acceptor usage per library")
@@ -663,7 +673,7 @@ p2 <- usage %>%
   geom_point(size = 3) +
   geom_smooth(aes(group = 1), method = "lm", se = TRUE, colour = "grey40",
               linewidth = 0.4) +
-  scale_colour_manual(values = condition_palette, na.value = "#660099") +
+  scale_colour_manual(values = condition_palette, na.value = palette_fallback(palette_table)) +
   labs(x = "editing efficiency (percent of alleles)",
        y = "reads on the upstream acceptor (fraction)",
        title = "Against editing efficiency")
@@ -870,7 +880,7 @@ dose <- cryptic %>% filter(group == "edited")
 ggplot(dose, aes(editing_eff, rate_per_million)) +
   geom_smooth(method = "lm", se = TRUE, colour = "grey40", linewidth = 0.4) +
   geom_point(aes(colour = condition_id, shape = fitness_day19), size = 3) +
-  scale_colour_manual(values = condition_palette, na.value = "#660099",
+  scale_colour_manual(values = condition_palette, na.value = palette_fallback(palette_table),
                       name = "condition") +
   scale_shape_manual(values = c(neutral = 1, detrimental = 16), name = "day 19") +
   labs(x = "editing efficiency (percent of alleles)",
@@ -925,7 +935,7 @@ ggplot(candidates, aes(-acceptor_shift)) +
 
 Pooled over every library this says only that the shift window is populated. Whether it is the SF3B1 phenotype is a question about which genotypes populate it, so the same distribution is split by condition below.
 
-```{r shift-by-condition, fig.height = 7, fig.width = 11}
+```{r shift-by-condition, fig.height = condition_fig_height, fig.width = 11}
 # The candidates table is one row per distinct junction with a libraries column
 # spelled sample:reads;sample:reads, so it expands back to one row per junction
 # and library. Counting distinct junctions per condition rather than per library
@@ -944,7 +954,7 @@ ggplot(per_condition, aes(-acceptor_shift, fill = group)) +
   annotate("rect", xmin = 10, xmax = 30, ymin = -Inf, ymax = Inf,
            alpha = 0.12, fill = "#cc0000") +
   facet_wrap(~ condition_id, ncol = 3, scales = "free_y") +
-  scale_fill_manual(values = c(control = "#808080", edited = "#cc0000"),
+  scale_fill_manual(values = palette_scope(palette_table, "group"),
                     guide = "none") +
   labs(x = "acceptor shifted upstream (nt)", y = "distinct junctions (count)",
        title = "The same distribution, per condition",
@@ -1007,7 +1017,7 @@ strandedness %>%
   mutate(declared = params$declared_strandedness)
 ```
 
-```{r strandedness-plot, fig.height = 4}
+```{r strandedness-plot, fig.height = library_fig_height}
 strandedness %>%
   pivot_longer(c(sense, antisense, failed), names_to = "assignment",
                values_to = "fraction") %>%
@@ -1056,7 +1066,7 @@ gene_signal %>%
              colour = group)) +
   geom_point(size = 1.4, alpha = 0.6) +
   scale_y_log10(labels = label_number()) +
-  scale_colour_manual(values = c(control = "#808080", edited = "#cc0000")) +
+  scale_colour_manual(values = palette_scope(palette_table, "group")) +
   coord_flip() +
   labs(x = "gene", y = "summed coverage over the locus (CPM + 1, log10 scale)",
        title = "Coverage of the literature misspliced genes",
@@ -1071,6 +1081,111 @@ literature_meta %>%
 ```
 
 The positive control set. A gene with no coverage cannot be assessed, which is not the same as having no effect.
+
+# Consistency checks
+
+Each row is a property the rest of the report depends on.
+
+```{r consistency, message = FALSE}
+checks <- list()
+record <- function(name, ok, detail) {
+  checks[[length(checks) + 1]] <<- tibble(check = name,
+                                          status = if (isTRUE(ok)) "pass" else "FAIL",
+                                          detail = detail)
+}
+attempt <- function(name, expression) {
+  tryCatch(expression,
+           error = function(e) record(name, NA, paste("not checked:", conditionMessage(e))))
+}
+
+# FastQC takes its report name from the input filename, so two libraries whose
+# files share a basename collapse into one MultiQC row and the later one wins.
+attempt("FastQC names are unique", {
+  zips <- list.files(params$fastqc_dir, pattern = "_fastqc\\.zip$",
+                     recursive = TRUE)
+  expected <- sum(samples$n_pools) * 2
+  duplicated_names <- basename(zips)[duplicated(basename(zips))]
+  record("FastQC names are unique",
+         length(zips) == expected && length(duplicated_names) == 0,
+         sprintf("%d files, %d expected, %d colliding names%s",
+                 length(zips), expected, length(unique(duplicated_names)),
+                 if (length(duplicated_names)) paste0(": ", paste(unique(duplicated_names), collapse = ", ")) else ""))
+})
+
+# A wrong strandedness call inverts every stranded track and every 3 prime end
+# assignment without failing anything.
+attempt("Strandedness matches the declaration", {
+  disagreeing <- strandedness %>%
+    filter(measured != params$declared_strandedness)
+  record("Strandedness matches the declaration",
+         nrow(disagreeing) == 0,
+         sprintf("%d of %d libraries disagree with %s%s",
+                 nrow(disagreeing), nrow(strandedness),
+                 params$declared_strandedness,
+                 if (nrow(disagreeing)) paste0(": ", paste(disagreeing$sample_id, collapse = ", ")) else ""))
+})
+
+# Off the diagonal a library is being counted at another condition's edit site,
+# where it should carry only the reference base.
+attempt("No library is edited at another condition's site", {
+  if (is.null(alleles)) stop("allele_fraction.tsv absent")
+  off <- alleles %>%
+    filter(!own_site, !is.na(alt_fraction), depth >= 20) %>%
+    group_by(sample_id) %>%
+    summarise(worst = 100 * max(alt_fraction), .groups = "drop")
+  record("No library is edited at another condition's site",
+         nrow(off) == 0 || max(off$worst) < 5,
+         sprintf("highest off-site alternative fraction %.1f percent, in %s",
+                 max(c(off$worst, 0)),
+                 off$sample_id[which.max(off$worst)][1]))
+})
+
+# The RNA fraction is not the gDNA number, but the two should track. G241ter is
+# expected below the line, since a premature stop triggers NMD.
+attempt("RNA and gDNA editing agree", {
+  if (is.null(alleles)) stop("allele_fraction.tsv absent")
+  paired <- own_site %>%
+    filter(!is.na(editing_eff), !is.na(rna_percent), depth >= 20)
+  rho <- suppressWarnings(cor(paired$editing_eff, paired$rna_percent,
+                              method = "spearman"))
+  far <- paired %>% filter(abs(rna_percent - editing_eff) > 20,
+                           consequence != "nonsense")
+  record("RNA and gDNA editing agree",
+         !is.na(rho) && rho > 0.5 && nrow(far) == 0,
+         sprintf("spearman %.2f over %d libraries, %d more than 20 points off%s",
+                 rho, nrow(paired), nrow(far),
+                 if (nrow(far)) paste0(": ", paste(far$sample_id, collapse = ", ")) else ""))
+})
+
+# The facility count and the count that reached STAR are the same molecules. A
+# gap is a truncated download rather than a property of the library.
+attempt("Reads reaching STAR match the facility count", {
+  reached <- star %>%
+    filter(`pass` == first(`pass`)) %>%
+    select(sample_id, number_of_input_reads) %>%
+    left_join(samples %>% select(sample_id, pf_clusters), by = "sample_id") %>%
+    mutate(gap = abs(number_of_input_reads - pf_clusters) / pf_clusters)
+  record("Reads reaching STAR match the facility count",
+         all(reached$gap < 0.01, na.rm = TRUE),
+         sprintf("largest gap %.2f percent, in %s",
+                 100 * max(reached$gap, na.rm = TRUE),
+                 reached$sample_id[which.max(reached$gap)][1]))
+})
+
+# A category with no palette entry is drawn in the fallback colour, which means
+# something was added to the tables and not to config/palette.tsv.
+attempt("Every category has a colour", {
+  missing <- c(
+    setdiff(as.character(samples$condition_id), names(palette_scope(palette_table, "condition"))),
+    setdiff(samples$consequence, names(palette_scope(palette_table, "consequence"))),
+    setdiff(samples$group, names(palette_scope(palette_table, "group"))))
+  record("Every category has a colour", length(missing) == 0,
+         if (length(missing)) paste("no entry for", paste(unique(missing), collapse = ", "))
+         else "condition, consequence and group all covered")
+})
+
+bind_rows(checks)
+```
 
 # Session
 

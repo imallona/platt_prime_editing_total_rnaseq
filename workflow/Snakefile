@@ -13,7 +13,8 @@ RESULTS = op.expandvars(config["paths"]["results"])
 LOGS = op.expandvars(config["paths"]["logs"])
 SCRATCH = op.expandvars(config["paths"]["scratch"])
 
-with open(op.join("config", "references", config["reference_id"] + ".yaml")) as handle:
+with open(op.join(config["reference_dir"],
+                  config["reference_id"] + ".yaml")) as handle:
     REFERENCE = yaml.safe_load(handle)
 
 REFERENCE_DIR = op.join(RESOURCES, "reference", REFERENCE["reference_id"])

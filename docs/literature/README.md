@@ -2,7 +2,7 @@
 
 ## sf3b1_known_mutations_slides.pdf
 
-Lab slide deck summarising published splicing analyses of known SF3B1 mutations. Supplied by the lab on 2026-08-06; the original filename was `total_RNA_seq_litterature.pdf`.
+Lab slide deck summarising published splicing analyses of known SF3B1 mutations. Compiled and supplied by Melanie on 2026-08-06; the original filename was `total_RNA_seq_litterature.pdf`.
 
 The two slides that bear on the pipeline design:
 
@@ -10,7 +10,7 @@ Uguen et al. 2026 ran rMATS-turbo at FDR 0.05 and |deltaPSI| 0.1 on K700E, E722K
 
 Kesarwani et al. 2017 ran rMATS on SF3B1 K700E and reported skipped exons as the commonest altered event, which they call "seemingly contrary to the primary role of SF3B1 in 3'SS selection". They give two explanations: SE is the commonest annotated event class and rMATS is biased toward existing annotations, and skipped exons may be an indirect consequence of altered activity in other splicing regulators (PTB, HNRNP, SR proteins) that are themselves differentially spliced.
 
-That annotation-bias caveat is the reason the rMATS decision in `../plan.md` is still open rather than settled.
+That annotation-bias caveat is why the rMATS numbers are reported as a comparison against the published work rather than as the discovery result; see `../plan.md`.
 
 ## config/sf3b1_literature_misspliced_genes.csv
 

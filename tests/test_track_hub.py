@@ -43,36 +43,41 @@ def samples():
     return pd.DataFrame(rows)
 
 
-def stanza(samples, condition):
+@pytest.fixture
+def palette():
+    return bth.read_palette(
+        Path(__file__).resolve().parents[1] / "config" / "palette.tsv")
+
+
+def stanza(samples, palette, condition):
     rows = samples[samples["condition_id"] == condition].sort_values("replicate")
-    return bth.composite_stanza(condition, rows, "../coverage")
+    return bth.composite_stanza(condition, rows, palette, "../coverage")
 
 
-def test_priority_conditions_are_visible(samples):
-    assert "visibility full" in stanza(samples, "K700E")
-    assert "visibility hide" in stanza(samples, "G915R")
+def test_priority_conditions_are_visible(samples, palette):
+    assert "visibility full" in stanza(samples, palette, "K700E")
+    assert "visibility hide" in stanza(samples, palette, "G915R")
 
 
-def test_colour_follows_the_consequence(samples):
-    for condition, consequence in (("K700E", "missense"),
-                                   ("G241ter", "nonsense"),
-                                   ("I641I", "synonymous"),
-                                   ("chr10", "intergenic")):
-        assert f"color {bth.CONSEQUENCE_COLORS[consequence]}" in stanza(
-            samples, condition)
+def test_colour_follows_the_condition(samples, palette):
+    for condition in ("K700E", "G241ter", "I641I", "chr10"):
+        assert f"color {palette['condition'][condition]}" in stanza(
+            samples, palette, condition)
 
 
-def test_two_consequences_never_share_a_colour():
-    assert len(set(bth.CONSEQUENCE_COLORS.values())) == len(bth.CONSEQUENCE_COLORS)
+def test_two_consequences_never_share_a_colour(palette):
+    values = palette["consequence"].values()
+    assert len(set(values)) == len(palette["consequence"])
 
 
-def test_unknown_consequence_falls_back(samples):
-    assert f"color {bth.OTHER_COLOR}" in stanza(samples, "G915R")
+def test_every_condition_in_the_table_has_its_own_colour(palette):
+    values = palette["condition"].values()
+    assert len(set(values)) == len(palette["condition"])
 
 
-def test_labels_stay_inside_the_ucsc_limits(samples):
+def test_labels_stay_inside_the_ucsc_limits(samples, palette):
     for condition in samples["condition_id"].unique():
-        for line in stanza(samples, condition).splitlines():
+        for line in stanza(samples, palette, condition).splitlines():
             stripped = line.strip()
             if stripped.startswith("shortLabel "):
                 assert len(stripped[len("shortLabel "):]) <= bth.SHORT_LABEL_MAX
@@ -80,31 +85,31 @@ def test_labels_stay_inside_the_ucsc_limits(samples):
                 assert len(stripped[len("longLabel "):]) <= bth.LONG_LABEL_MAX
 
 
-def test_labels_name_the_variant_and_replicate(samples):
-    text = stanza(samples, "K700E")
+def test_labels_name_the_variant_and_replicate(samples, palette):
+    text = stanza(samples, palette, "K700E")
     assert "shortLabel K700E r1" in text
     assert "d6_K700E_r1," not in text
 
 
-def test_every_replicate_has_both_strands(samples):
-    text = stanza(samples, "K700E")
+def test_every_replicate_has_both_strands(samples, palette):
+    text = stanza(samples, palette, "K700E")
     for replicate in ("r1", "r2", "r3"):
         sample_id = f"d6_K700E_{replicate}"
         assert f"bigDataUrl ../coverage/{sample_id}.forward.bw" in text
         assert f"bigDataUrl ../coverage/{sample_id}.reverse.bw" in text
 
 
-def test_reverse_strand_is_drawn_below_the_baseline(samples):
+def test_reverse_strand_is_drawn_below_the_baseline(samples, palette):
     """Sense and antisense signal must not land in the same pixel."""
-    text = stanza(samples, "K700E")
+    text = stanza(samples, palette, "K700E")
     forward = text.index("d6_K700E_r1_forward")
     reverse = text.index("d6_K700E_r1_reverse")
     assert "negateValues off" in text[forward:reverse]
     assert "negateValues on" in text[reverse:]
 
 
-def test_every_child_track_names_a_declared_parent(samples):
-    text = stanza(samples, "K700E")
+def test_every_child_track_names_a_declared_parent(samples, palette):
+    text = stanza(samples, palette, "K700E")
     declared = {line.split()[-1] for line in text.splitlines()
                 if line.strip().startswith("track ")}
     parents = {line.split()[-1] for line in text.splitlines()
@@ -112,11 +117,12 @@ def test_every_child_track_names_a_declared_parent(samples):
     assert parents <= declared | {"K700E"}
 
 
-def test_qc_flag_reaches_the_track_label(samples):
+def test_qc_flag_reaches_the_track_label(samples, palette):
     flagged = samples.copy()
     flagged.loc[flagged["sample_id"] == "d6_chr10_r1", "qc_flag"] = "low_yield"
     text = bth.composite_stanza(
-        "chr10", flagged[flagged["condition_id"] == "chr10"], "../coverage")
+        "chr10", flagged[flagged["condition_id"] == "chr10"], palette,
+        "../coverage")
     assert "[low_yield]" in text
 
 
@@ -134,8 +140,16 @@ def test_hub_and_genomes_files(tmp_path):
     assert "trackDb hg38/trackDb.txt" in genomes
 
 
-def test_colour_falls_back_by_group_for_an_unlisted_consequence():
-    assert bth.condition_color("missense", "edited") == \
-        bth.CONSEQUENCE_COLORS["missense"]
-    assert bth.condition_color("splice_region", "control") == bth.CONTROL_COLOR
-    assert bth.condition_color("splice_region", "edited") == bth.OTHER_COLOR
+def test_colour_falls_back_to_the_consequence_then_to_the_fallback(palette):
+    assert bth.condition_color(palette, "K700E", "missense") == \
+        palette["condition"]["K700E"]
+    assert bth.condition_color(palette, "V123X", "missense") == \
+        palette["consequence"]["missense"]
+    assert bth.condition_color(palette, "V123X", "splice_region") == \
+        palette["unknown"]["fallback"]
+
+
+def test_the_palette_hex_survives_the_comment_lines(palette):
+    # A comment character would truncate every value, since the hex starts with
+    # one too.
+    assert palette["condition"]["K700E"] == "204,0,0"

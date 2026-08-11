@@ -12,21 +12,29 @@ internal library id, which reads as nothing in a browser.
 """
 
 import argparse
+import io
 from pathlib import Path
 
 import pandas as pd
 
-# Colour carries the predicted consequence, so a track's class is readable
-# without looking up the variant. Chosen to stay apart for the common forms of
-# colour blindness.
-CONSEQUENCE_COLORS = {
-    "missense": "204,51,17",
-    "nonsense": "153,17,85",
-    "synonymous": "0,102,204",
-    "intergenic": "128,128,128",
-}
-CONTROL_COLOR = "128,128,128"
-OTHER_COLOR = "102,0,153"
+
+def read_palette(path):
+    """scope, key, hex from config/palette.tsv, as {scope: {key: 'R,G,B'}}.
+
+    UCSC takes a decimal triple, so the hex is converted here.
+
+    Only whole comment lines are skipped; a comment character would also strip
+    the hex values, which start with the same character.
+    """
+    with open(path) as handle:
+        rows = [line for line in handle if not line.startswith("#")]
+    table = pd.read_table(io.StringIO("".join(rows)), dtype=str)
+    palette = {}
+    for _, row in table.iterrows():
+        rgb = tuple(int(row["hex"].lstrip("#")[i:i + 2], 16) for i in (0, 2, 4))
+        palette.setdefault(row["scope"], {})[row["key"]] = ",".join(map(str, rgb))
+    return palette
+
 
 # UCSC truncates past these without saying so, so labels are clipped here.
 SHORT_LABEL_MAX = 17
@@ -57,10 +65,12 @@ def library_description(sample):
             f"{million:.0f}M reads{flag}")
 
 
-def condition_color(consequence, group):
-    if consequence in CONSEQUENCE_COLORS:
-        return CONSEQUENCE_COLORS[consequence]
-    return CONTROL_COLOR if group == "control" else OTHER_COLOR
+def condition_color(palette, condition, consequence):
+    """Colour carries the condition, falling back to its consequence class."""
+    if condition in palette["condition"]:
+        return palette["condition"][condition]
+    return palette["consequence"].get(consequence,
+                                      palette["unknown"]["fallback"])
 
 
 def write_hub(path, name, email, short_label, long_label):
@@ -83,11 +93,11 @@ def write_genomes(path, ucsc_db):
     path.write_text(f"genome {ucsc_db}\ntrackDb {ucsc_db}/trackDb.txt\n")
 
 
-def composite_stanza(condition, rows, bigwig_prefix, bin_size=1):
+def composite_stanza(condition, rows, palette, bigwig_prefix, bin_size=1):
     """Return the trackDb text for one condition."""
     group = rows.iloc[0]["group"]
     consequence = rows.iloc[0]["consequence"]
-    color = condition_color(consequence, group)
+    color = condition_color(palette, condition, consequence)
     priority = rows.iloc[0]["priority"] == "TRUE"
 
     lines = [
@@ -156,12 +166,15 @@ def main():
     parser.add_argument("--email", required=True)
     parser.add_argument("--bin-size", type=int, default=1,
                         help="bases per bigwig value, named in the track labels")
+    parser.add_argument("--palette", required=True,
+                        help="config/palette.tsv, shared with the reports")
     parser.add_argument("--bigwig-prefix", default="../coverage",
                         help="path from trackDb.txt to the bigwigs, as UCSC "
                              "will resolve it once the hub is served")
     args = parser.parse_args()
 
     samples = pd.read_table(args.samples, dtype=str)
+    palette = read_palette(args.palette)
     present = {
         path.name.split(".")[0]
         for path in Path(args.bigwig_dir).glob("*.forward.bw")
@@ -191,7 +204,7 @@ def main():
         composite_stanza(condition,
                          samples[samples["condition_id"] == condition]
                          .sort_values("replicate"),
-                         args.bigwig_prefix, args.bin_size)
+                         palette, args.bigwig_prefix, args.bin_size)
         for condition in order
     ]
     (hub_dir / args.ucsc_db / "trackDb.txt").write_text("\n".join(stanzas))

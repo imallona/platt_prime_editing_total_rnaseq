@@ -14,7 +14,8 @@ params:
   manifest: "results/splicing/rmats/contrasts.tsv"
   rmats_dir: "results/splicing/rmats"
   conditions: "config/conditions.tsv"
-  read_set: "merged"
+  palette: "config/palette.tsv"
+  read_set: "all_reads"
   fdr: 0.05
   min_delta_psi: 0.1
   commit: "unknown"
@@ -28,6 +29,9 @@ library(dplyr)
 library(readr)
 library(ggplot2)
 library(UpSetR)
+
+source("workflow/report/palette.R")
+palette_table <- read_palette(params$palette)
 
 theme_set(theme_bw(base_size = 11) +
           theme(panel.grid.minor = element_blank()))
@@ -45,11 +49,10 @@ own run and the numbering restarts. The key is the chromosome, the strand and
 every coordinate column of the class, which is what the class is defined by.
 
 An event counts for an edit when it clears `r params$fdr` FDR and
-`r params$min_delta_psi` dPSI. Every UpSet holds one diagram per control, so
-within a diagram all six sets are the same kind of thing, six edits against the
-same control. The two controls are never mixed into one diagram and neither is
-`chr10_vs_chr6a`, which is a contrast between controls and belongs with the
-counts below rather than in a set diagram.
+`r params$min_delta_psi` dPSI. Each edit is tested against the intergenic
+controls pooled, so there is one diagram per event class and the sets in it are
+the edits. `chr10_vs_chr6a` is not an edit and stays out of the diagrams; it is
+the background subtracted below.
 
 Each condition is an independently edited bulk population, not a clonal line:
 editing efficiency runs from 10 to 62 percent, so each library is a mixture of
@@ -61,6 +64,12 @@ itself in the pooled RNA.
 manifest <- read_tsv(params$manifest, show_col_types = FALSE)
 conditions <- read_tsv(params$conditions, show_col_types = FALSE)
 edited <- conditions$condition_id[conditions$group == "edited"]
+
+# UpSetR draws one row per set and one bar per intersection. 6 edits in the first
+# pass, 16 in the full set, and the number of distinct intersections grows much
+# faster than that, so both the height and how many bars are drawn follow it.
+upset_fig_height <- max(5, 3 + 0.28 * length(edited))
+upset_intersections <- min(25, max(10, 1.2 * length(edited)))
 
 # The coordinate columns differ between the classes, so they are taken by name
 # pattern rather than listed: SE has exonStart_0base and exonEnd, A3SS has
@@ -103,9 +112,6 @@ significant_events <- events %>%
   filter(significant) %>%
   distinct(read_set, contrast, event, condition, control, key)
 
-controls <- sort(unique(significant_events$control[
-  significant_events$condition %in% edited]))
-
 edit_events <- significant_events %>%
   filter(read_set == params$read_set, condition %in% edited)
 
@@ -117,25 +123,19 @@ background_events <- significant_events %>%
   distinct(event, key) %>%
   mutate(is_background = TRUE)
 
-both_controls <- edit_events %>%
-  count(event, condition, key, name = "controls_hit") %>%
-  filter(controls_hit == length(controls)) %>%
-  select(event, condition, key)
+edit_calls <- edit_events %>%
+  distinct(event, condition, key)
 
-kept_calls <- both_controls %>%
+kept_calls <- edit_calls %>%
   anti_join(background_events, by = c("event", "key"))
 
-# Colours name a control set, so they stay stable across every figure here or
-# the same colour means a different thing two plots apart.
-definition_levels <- c(paste("vs", controls), "both controls",
-                       "both, background removed")
-definition_colours <- setNames(
-  c("#4477aa", "#ccbb44", "#cc3311", "#228833"), definition_levels)
+definition_levels <- c("also background", "edit specific")
+definition_colours <- palette_scope(palette_table, "call")
 ```
 
 # Counts per contrast
 
-Every contrast, edits and the two controls against each other alike, so the
+Every contrast, the edits and the two controls against each other alike, so the
 control row is there to be compared against the rest rather than folded into
 them.
 
@@ -147,46 +147,40 @@ significant_events %>%
   arrange(contrast)
 ```
 
-# Control choice and background
+# Background
 
-Left panel, how an edit's list splits by control: the two single control slices
-are calls that did not replicate against the other control. Right panel, the
-share of the both control list that is also significant between the two controls
-themselves, so cannot be put down to the edit.
+Left panel, how an edit's list splits into calls that are also significant
+between chr10 and chr6a and calls that are not. Right panel, the same as a
+share.
 
 ```{r control-split, fig.width = 11, fig.height = 4.5}
-split_counts <- edit_events %>%
-  anti_join(both_controls, by = c("event", "condition", "key")) %>%
-  mutate(slice = paste("vs", control)) %>%
-  count(event, condition, slice, name = "n") %>%
-  bind_rows(kept_calls %>%
-              count(event, condition, name = "n") %>%
-              mutate(slice = "both, background removed")) %>%
-  bind_rows(both_controls %>%
+split_counts <- kept_calls %>%
+  count(event, condition, name = "n") %>%
+  mutate(slice = "edit specific") %>%
+  bind_rows(edit_calls %>%
               semi_join(background_events, by = c("event", "key")) %>%
               count(event, condition, name = "n") %>%
-              mutate(slice = "both controls")) %>%
+              mutate(slice = "also background")) %>%
   mutate(slice = factor(slice, levels = definition_levels))
 
 split_plot <- ggplot(split_counts, aes(condition, n, fill = slice)) +
   geom_col() +
   facet_wrap(~ event, nrow = 1, scales = "free_y") +
-  scale_fill_manual(values = definition_colours, name = NULL,
-                    labels = c(head(definition_levels, length(controls)),
-                               "both, background", "both, edit specific")) +
+  scale_fill_manual(values = definition_colours, name = NULL) +
   labs(x = NULL, y = "events") +
   theme(axis.text.x = element_text(angle = 45, hjust = 1),
         legend.position = "bottom")
 
-background_share <- both_controls %>%
+background_share <- edit_calls %>%
   left_join(background_events, by = c("event", "key")) %>%
   group_by(event, condition) %>%
   summarise(share = mean(!is.na(is_background)), .groups = "drop")
 
 share_plot <- ggplot(background_share, aes(condition, share, fill = event)) +
   geom_col(position = "dodge") +
+  scale_fill_manual(values = palette_scope(palette_table, "event"), name = NULL) +
   scale_y_continuous(labels = scales::percent) +
-  labs(x = NULL, y = "of the both control list, background", fill = NULL) +
+  labs(x = NULL, y = "of an edit's calls, also background") +
   theme(axis.text.x = element_text(angle = 45, hjust = 1),
         legend.position = "bottom")
 
@@ -194,39 +188,36 @@ split_plot
 share_plot
 ```
 
-# UpSet per event class and control
+# UpSet per event class
 
-Sets are the six edits, membership is significance against the control named in
-the subheading, read set `r params$read_set`. A bar at degree one is an event
-only that edit has, the bars to the right are the shared ones. The two diagrams
-of a class differ only in the control, so reading one against the other is what
-says how much of the sharing survives a change of baseline.
+Sets are the edits, membership is significance against the pooled intergenic
+control, read set `r params$read_set`. A bar at degree one is an event only that
+edit has, the bars to the right are the shared ones.
 
-```{r upset, fig.width = 9, fig.height = 5, results = "asis"}
+```{r upset, fig.width = 9, fig.height = upset_fig_height, results = "asis"}
 for (event_class in event_levels) {
   cat(sprintf("\n\n## %s\n\n", event_class))
-  for (this_control in controls) {
-    rows <- significant_events %>%
-      filter(read_set == params$read_set, event == event_class,
-             control == this_control, condition %in% edited)
-    sets <- split(rows$key, rows$condition)
-    sets <- sets[lengths(sets) > 0]
-    cat(sprintf("\n\n### against %s\n\n", this_control))
-    if (length(sets) < 2) {
-      cat("Fewer than two edits have an event of this class, nothing to intersect.\n\n")
-      next
-    }
-    # Only the 10 largest intersections are drawn, so say what that leaves out
-    # rather than let a truncated figure read as the whole picture.
-    signatures <- vapply(split(rep(names(sets), lengths(sets)), unlist(sets)),
-                         function(x) paste(sort(x), collapse = "&"), character(1))
-    cat(sprintf("%d edits, %d distinct events, %d distinct intersections of which the 10 largest are drawn.\n\n",
-                length(sets), n_distinct(unlist(sets)), n_distinct(signatures)))
-    print(upset(fromList(sets), nsets = length(sets), nintersects = 10,
-                order.by = "freq", mainbar.y.label = "events in intersection",
-                sets.x.label = "events per edit", text.scale = 1.1))
-    cat("\n\n")
+  rows <- significant_events %>%
+    filter(read_set == params$read_set, event == event_class,
+           condition %in% edited)
+  sets <- split(rows$key, rows$condition)
+  sets <- sets[lengths(sets) > 0]
+  if (length(sets) < 2) {
+    cat("Fewer than two edits have an event of this class, nothing to intersect.\n\n")
+    next
   }
+  # Only the largest intersections are drawn, so say what that leaves out rather
+  # than let a truncated figure read as the whole picture.
+  signatures <- vapply(split(rep(names(sets), lengths(sets)), unlist(sets)),
+                       function(x) paste(sort(x), collapse = "&"), character(1))
+  cat(sprintf("%d edits, %d distinct events, %d distinct intersections of which the %d largest are drawn.\n\n",
+              length(sets), n_distinct(unlist(sets)), n_distinct(signatures),
+              upset_intersections))
+  print(upset(fromList(sets), nsets = length(sets),
+              nintersects = upset_intersections,
+              order.by = "freq", mainbar.y.label = "events in intersection",
+              sets.x.label = "events per edit", text.scale = 1.1))
+  cat("\n\n")
 }
 ```
 
@@ -234,15 +225,15 @@ for (event_class in event_levels) {
 
 The UpSets collapsed: how many edits carry an event, against how many events are
 carried by that many edits. A signature common to the mechanism piles up on the
-right, a set of per population effects on the left. One colour per control, and
-a third for the events that hold against both, which is the strictest reading.
+right, a set of per population effects on the left. Drawn twice, once over every
+call and once with the control-against-control events removed.
 
 ```{r spectrum, fig.width = 11, fig.height = 4.5}
 membership <- bind_rows(
-  edit_events %>%
-    mutate(definition = paste("vs", control)) %>%
-    select(event, condition, key, definition),
-  both_controls %>% mutate(definition = "both controls")) %>%
+  edit_calls %>%
+    semi_join(background_events, by = c("event", "key")) %>%
+    mutate(definition = "also background"),
+  kept_calls %>% mutate(definition = "edit specific")) %>%
   mutate(definition = factor(definition, levels = definition_levels))
 
 spectrum <- membership %>%
@@ -261,12 +252,12 @@ ggplot(spectrum, aes(factor(n_edits), n_events, fill = definition)) +
 
 An event called in two edits but moving up in one and down in the other is not a
 shared signature. This is the sign of dPSI over the events carried by at least
-two edits, on the both control definition.
+two edits, with the control-against-control events removed.
 
 ```{r direction}
 directions <- events %>%
   filter(read_set == params$read_set) %>%
-  semi_join(both_controls, by = c("event", "condition", "key")) %>%
+  semi_join(kept_calls, by = c("event", "condition", "key")) %>%
   group_by(event, key) %>%
   summarise(n_edits = n_distinct(condition),
             up = sum(delta_psi > 0), down = sum(delta_psi < 0),
@@ -291,6 +282,6 @@ Sharing is measured on the significance call, not on the effect size. An event
 just under the threshold in one edit and just over it in another reads as not
 shared. The spectrum is therefore a lower bound on the real overlap.
 
-The `merged` read set mixes 125 and 150 nt reads and only some libraries carry
-the 150 nt ones. Rerender with `read_set = "uniform"` to see the same figures on
-the pool every library has.
+The `all_reads` set mixes 125 and 150 nt reads and only some libraries carry
+the 150 nt ones. Rerender with `read_set = "reads_125nt"` to see the same figures on
+the 125 nt reads alone.

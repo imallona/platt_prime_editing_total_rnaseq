@@ -52,11 +52,22 @@ rule download_dataset:
 
     The manifest carries the sizes openBIS holds, so a truncated transfer is
     caught here rather than as a short library after alignment.
+
+    The fastq are temp(): openBIS holds them permanently, so the copy here is a
+    cache and Snakemake deletes it once the second STAR pass has read it. The
+    manifest sits outside that directory and survives, as the record of what was
+    fetched. Asking for the directory again re-runs this rule and re-downloads.
+
+    The cost is that an interrupted transfer is no longer resumed: Snakemake
+    removes a directory output before re-running, so `already_complete()` sees
+    an empty directory rather than the partial files. One dataset is 1.6 to
+    5.5 GB, which bounds what a restart repeats.
     """
     output:
-        manifest=op.join(RESOURCES, "openbis", "{permid}", "manifest.tsv"),
+        payload=temp(directory(op.join(RESOURCES, "openbis", "{permid}"))),
+        manifest=op.join(RESOURCES, "manifests", "{permid}.tsv"),
     params:
-        destination=lambda w, output: op.dirname(output.manifest),
+        destination=lambda w, output: output.payload,
         url=config["openbis"]["url"],
         suffix=config["openbis"]["file_suffix"],
         retries=config["openbis"]["download_retries"],
@@ -91,34 +102,30 @@ rule download_dataset:
         """
 
 
-rule pool_fastq:
-    """One fastq pair per library per pool.
+rule fastq_lists:
+    """The fastq of one library and one pool, ordered, one comma list per mate.
 
-    Only the sequencing runs within a pool are concatenated, so read length is
-    uniform in each file. The two pools of a topped up library stay apart and
-    are aligned separately.
+    STAR reads a comma separated list, so nothing is concatenated and no read is
+    stored twice. Mate order is positional, so both lists come from one sorted
+    set of pair keys and one job.
 
-    Mate order must match between R1 and R2, so both outputs come from one job
-    and one sorted file list.
+    Only the runs within a pool are listed together, which keeps read length
+    uniform per alignment.
     """
     input:
         manifests=pool_manifests,
     output:
-        # Deleted once the alignments have read them. What is archived is the
-        # facility's per dataset delivery under resources/openbis; keeping this
-        # concatenation as well would store every read twice.
-        r1=temp(op.join(SCRATCH, "fastq", "{sample}", "{pool}_R1.fastq.gz")),
-        r2=temp(op.join(SCRATCH, "fastq", "{sample}", "{pool}_R2.fastq.gz")),
-        # Kept: it records which files went into the concatenation.
-        table=op.join(RESULTS, "fastq", "{sample}", "{pool}.merged_from.tsv"),
+        r1=op.join(RESULTS, "fastq", "{sample}", "{pool}.R1.txt"),
+        r2=op.join(RESULTS, "fastq", "{sample}", "{pool}.R2.txt"),
+        table=op.join(RESULTS, "fastq", "{sample}", "{pool}.files.tsv"),
     threads: 1
     conda:
         "../envs/openbis.yaml"
     log:
-        op.join(LOGS, "download", "pool_fastq_{sample}_{pool}.log"),
+        op.join(LOGS, "download", "fastq_lists_{sample}_{pool}.log"),
     shell:
         """
-        python workflow/scripts/merge_fastq.py \
+        python workflow/scripts/fastq_lists.py \
             --manifests {input.manifests} \
             --r1 {output.r1} \
             --r2 {output.r2} \
@@ -128,15 +135,14 @@ rule pool_fastq:
 
 
 rule download_all:
-    """Everything the download step produces.
+    """Every dataset fetched and verified.
 
-    The target is the per dataset manifest, not the concatenated fastq. Those
-    are temp() and only exist while an alignment needs them, so asking for them
-    here would make Snakemake build and then immediately delete them.
+    The target is the manifest rather than the payload directory, which is
+    temp() and would be built and immediately deleted if asked for here.
     """
     input:
         lambda w: [
-            op.join(RESOURCES, "openbis", permid, "manifest.tsv")
+            op.join(RESOURCES, "manifests", permid + ".tsv")
             for permid in read_dataset_table()
             .query("sample_id in @SAMPLES")["dataset_permid"]
         ],

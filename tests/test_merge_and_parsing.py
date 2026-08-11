@@ -14,7 +14,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "workflow" / "scripts"))
 
-import merge_fastq as mf
+import fastq_lists as mf
 import parse_star_logs as psl
 import resolve_gene_list as rgl
 
@@ -87,20 +87,22 @@ def test_two_pool_merge_keeps_mates_in_the_same_order(tmp_path):
     assert len(pairs) == 2
 
     order = sorted(pairs)
-    r1 = tmp_path / "out_R1.fastq.gz"
-    r2 = tmp_path / "out_R2.fastq.gz"
-    mf.concatenate([pairs[k]["1"]["path"] for k in order], r1)
-    mf.concatenate([pairs[k]["2"]["path"] for k in order], r2)
+    r1 = tmp_path / "out_R1.txt"
+    r2 = tmp_path / "out_R2.txt"
+    mf.write_list([pairs[k]["1"]["path"] for k in order], r1)
+    mf.write_list([pairs[k]["2"]["path"] for k in order], r2)
 
-    with gzip.open(r1, "rt") as handle:
-        names1 = [l.strip() for l in handle if l.startswith("@")]
-    with gzip.open(r2, "rt") as handle:
-        names2 = [l.strip() for l in handle if l.startswith("@")]
+    listed1 = r1.read_text().strip().split(",")
+    listed2 = r2.read_text().strip().split(",")
 
-    assert names1 == ["@a/1", "@b/1"]
-    assert names2 == ["@a/2", "@b/2"]
-    # nth record of R1 pairs with nth record of R2.
-    assert [n[:-2] for n in names1] == [n[:-2] for n in names2]
+    def first_read_name(path):
+        with gzip.open(path, "rt") as handle:
+            return handle.readline().strip()
+
+    assert [first_read_name(p) for p in listed1] == ["@a/1", "@b/1"]
+    assert [first_read_name(p) for p in listed2] == ["@a/2", "@b/2"]
+    # STAR pairs the lists positionally, so entry n of one is the mate of n.
+    assert len(listed1) == len(listed2)
 
 
 def test_two_files_claiming_the_same_mate_is_an_error(tmp_path):
@@ -118,15 +120,11 @@ def test_two_files_claiming_the_same_mate_is_an_error(tmp_path):
         mf.collect([first, second])
 
 
-def test_concatenated_gzip_is_readable(tmp_path):
-    first, second = tmp_path / "a.gz", tmp_path / "b.gz"
-    for path, payload in ((first, "one\n"), (second, "two\n")):
-        with gzip.open(path, "wt") as handle:
-            handle.write(payload)
-    merged = tmp_path / "merged.gz"
-    mf.concatenate([first, second], merged)
-    with gzip.open(merged, "rt") as handle:
-        assert handle.read() == "one\ntwo\n"
+def test_the_list_is_one_comma_separated_line(tmp_path):
+    """--readFilesIn takes exactly this, so a newline between entries breaks it."""
+    output = tmp_path / "list.txt"
+    mf.write_list(["/a/one.fastq.gz", "/a/two.fastq.gz"], output)
+    assert output.read_text() == "/a/one.fastq.gz,/a/two.fastq.gz\n"
 
 
 STAR_LOG = """\

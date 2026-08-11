@@ -1,13 +1,13 @@
-"""Concatenate the fastq files of one library into one file per mate.
+"""Order the fastq files of one library and one pool, one comma list per mate.
 
-Paired end order is positional, so both mates must be concatenated in the same
-file order; one sorted list of pair keys drives both outputs. Concatenated gzip
-members are valid gzip, so files are appended as bytes.
+STAR takes a comma separated list in --readFilesIn, so the files never have to
+be concatenated into a second copy of every read. Paired end order is
+positional, so both mates must be listed in the same file order; one sorted list
+of pair keys drives both outputs.
 """
 
 import argparse
 import re
-import shutil
 import sys
 from collections import defaultdict
 from pathlib import Path
@@ -56,22 +56,21 @@ def collect(manifest_paths):
     return pairs, unpaired
 
 
-def concatenate(paths, output):
+def write_list(paths, output):
+    """One line, comma separated, which is what --readFilesIn takes."""
     Path(output).parent.mkdir(parents=True, exist_ok=True)
-    with open(output, "wb") as sink:
-        for path in paths:
-            with open(path, "rb") as source:
-                shutil.copyfileobj(source, sink, length=16 * 1024 * 1024)
+    Path(output).write_text(",".join(paths) + "\n")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--manifests", nargs="+", required=True)
-    parser.add_argument("--r1", required=True)
+    parser.add_argument("--r1", required=True,
+                        help="file to write the comma separated R1 list to")
     parser.add_argument("--r2", required=True)
     parser.add_argument("--table", required=True,
-                        help="tsv recording which files went into the merge, "
-                             "in the order they were concatenated")
+                        help="tsv recording the files and the order STAR gets "
+                             "them in")
     args = parser.parse_args()
 
     pairs, unpaired = collect(args.manifests)
@@ -85,8 +84,8 @@ def main():
         sys.exit(f"pairs missing a mate: {incomplete}")
 
     order = sorted(pairs)
-    concatenate([pairs[k]["1"]["path"] for k in order], args.r1)
-    concatenate([pairs[k]["2"]["path"] for k in order], args.r2)
+    write_list([pairs[k]["1"]["path"] for k in order], args.r1)
+    write_list([pairs[k]["2"]["path"] for k in order], args.r2)
 
     rows = []
     for position, key in enumerate(order, start=1):
@@ -105,7 +104,7 @@ def main():
     pd.DataFrame(rows).to_csv(args.table, sep="\t", index=False)
 
     datasets = sorted({r["dataset_permid"] for r in rows})
-    print(f"merged {len(order)} pairs from {len(datasets)} dataset(s): "
+    print(f"listed {len(order)} pairs from {len(datasets)} dataset(s): "
           f"{', '.join(datasets)}")
 
 

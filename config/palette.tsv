@@ -1,0 +1,65 @@
+# Colours shared by every report and by the UCSC track hub. Read by
+# workflow/report/palette.R and by workflow/scripts/build_track_hub.py, which
+# converts hex to the R,G,B triple UCSC takes.
+#
+# Categorical scopes are Paul Tol's colour-blind safe sets. The condition scope
+# holds all 18, hue tracking consequence, but more than about eight drawn at
+# once stop being distinguishable; colour by consequence instead when a figure
+# holds the full set.
+#
+# Ramp scopes give the endpoints of a continuous scale, not discrete levels.
+scope	key	hex
+group	edited	#332288
+group	control	#dddddd
+consequence	missense	#cc6677
+consequence	nonsense	#882255
+consequence	synonymous	#44aa99
+consequence	intergenic	#bbbbbb
+fitness	neutral	#dddddd
+fitness	detrimental	#ee6677
+event	SE	#4477aa
+event	A5SS	#66ccee
+event	A3SS	#cc6677
+event	MXE	#ccbb44
+event	RI	#228833
+read_set	all_reads	#4477aa
+read_set	reads_125nt	#ccbb44
+read_length	125 nt	#eeeeee
+read_length	125 + 150 nt	#332288
+call	also background	#ee6677
+call	edit specific	#228833
+junction	donor	#117733
+junction	major	#bbbbbb
+junction	minor	#cc6677
+strand	forward	#4477aa
+strand	reverse	#ee6677
+condition	K700E	#cc0000
+condition	T358A	#0066cc
+condition	L747W	#009933
+condition	A1076V	#cc6600
+condition	A1190E	#aa4499
+condition	A708V	#664488
+condition	G915R	#997700
+condition	K666R	#dd7788
+condition	K741E	#5577aa
+condition	L544P	#77aadd
+condition	N626D	#bb5566
+condition	R739G	#44778a
+condition	W658C	#997755
+condition	G241ter	#882255
+condition	I641I	#44aa99
+condition	P363P	#88ccbb
+condition	chr10	#808080
+condition	chr6a	#b0b0b0
+ramp	events_low	#f5f5f5
+ramp	events_high	#cc6677
+# Viridis stops, low to high. Perceptually uniform and readable in both common
+# forms of colour blindness, which a red to grey ramp is not.
+ramp	viridis_0	#440154
+ramp	viridis_25	#3b528b
+ramp	viridis_50	#21918c
+ramp	viridis_75	#5ec962
+ramp	viridis_100	#fde725
+ramp	editing_low	#f7f7f7
+ramp	editing_high	#238b45
+unknown	fallback	#660099

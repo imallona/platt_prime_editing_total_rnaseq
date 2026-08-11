@@ -24,7 +24,9 @@ All 54 libraries were sequenced in POOL-1507 across four AVITI24 runs at PE125. 
 
 Read length changes junction detection sensitivity, because a longer read gives a longer overhang across a splice junction and is more likely to be placed. The eight topped up libraries are spread over eight different conditions and all three replicate groups, so the effect is not confounded with any single contrast, but it is an uneven covariate and it points in the direction of finding more junctions in the topped up libraries. Two consequences: pool membership is a covariate in the differential test, and the QC report breaks junction counts down by pool so the size of the effect is visible rather than assumed.
 
-Within the priority subset the imbalance is: K700E, L747W, chr10 and I641I each have one topped up replicate of three; T358A, A1076V, chr6a and P363P have none. Four of the eight topped up libraries are in the priority subset. The positive control has a topped up replicate, and so do two of the four controls, which spreads the effect across both arms without balancing it.
+Melanie confirmed on 2026-08-11 that the replicate index is a plate: every r1 was done on one plate, every r2 on a second, every r3 on a third. So `replicate` is a batch covariate shared across all 18 conditions, not an arbitrary label. Two consequences. Any count or junction model carries `replicate` as a blocking factor. And rMATS' `--paired-stats`, which matches replicate i of one group with replicate i of the other, becomes applicable rather than meaningless, since the two groups really are paired by plate.
+
+Within the priority subset the imbalance is: K700E, L747W, chr10 and I641I each have one topped up replicate of three; T358A, A1076V, chr6a and P363P have none. Four of the eight topped up libraries are in the priority subset. The positive control has a topped up replicate, and so do two of the four controls, which spreads the effect across the edited and the control conditions without balancing it.
 
 ### Merging fastq, or aligning per pool
 
@@ -87,11 +89,11 @@ The singleton population is real but separate, and it is where the detection flo
 
 Decided on 2026-08-06: rMATS-turbo runs alongside LeafCutter. It was opt-in and off by default while the rules were unwritten; since 2026-08-07 it runs by default, and `RMATS=0` turns it off. The reason for opt-in was that its event proportions should not be mistaken for the discovery result, and that is enforced in the report rather than by leaving the tables unbuilt. `workflow/rules/splicing.smk` implements it; LeafCutter is still to come.
 
-Each edited condition is tested against each intergenic control separately rather than against a pooled control group, so a control with an effect of its own stays visible instead of sitting in the baseline of every comparison.
+Each edited condition is tested against all the intergenic controls at once, 3 libraries against 6. Where the two controls disagree the control group's variance is wide and nothing reaches significance; where they agree power is unaffected.
 
 Revised on 2026-08-08: the synonymous conditions are no longer controls. `control_consequences` is `[intergenic]` and `build_sample_tables.py` puts I641I and P363P in the edited group, so they are tested like any other edit. The Statistics section below gives the original argument for treating them as a tighter baseline; the first rMATS run refuted it. P363P differs from chr10 by 1727 significant events and from chr6a by 1598, against 2140 to 3128 for the missense variants, so it is not a null and subtracting it removes real biology. The contrast set goes from 22 to 13. Both synonymous conditions keep `priority` TRUE, so the first pass still runs the same 24 libraries and no realignment is needed.
 
-The control-control contrast is the floor to read everything against: chr10 against chr6a gives 1709 significant events, so on this data only K700E clearly clears the noise. Pooling the two intergenic controls into one six library baseline would fold that difference into the null, costing power but making a hit mean more. Not done.
+chr10 against chr6a gives 1709 significant events. That contrast is kept as a diagnostic of how far apart the controls are, not as part of the analysis: since 2026-08-11 the pooled control absorbs that difference, so the per-edit counts no longer have to be read against it.
 
 Read length needs a different treatment here than everywhere else. rMATS is a two group test with no covariate slot, so carrying pool membership as a per-library covariate is not available. `--readLength` is 125, the length every library has, with `--variable-read-length` admitting the 150 bp reads of the eight topped up ones; the effective length normalisation is a ratio of inclusion to skipping, so read length largely cancels from PSI. On top of that, every contrast runs twice, once on the merged BAMs and once on the reads from POOL-1507 alone, which is uniformly 125 bp. `merge_bam` writes a read group per pool, so the uniform subset comes back out with `samtools view -r` and no realignment. Agreement between the two runs is the measurement that the read length imbalance is not driving the result, which is what item 201 asks for. Disagreement is the trigger for trimming and realigning.
 
@@ -182,8 +184,13 @@ A ticked item means the code is written and its tests pass. Items that need the 
 - [x] Record the Dropbox provenance of the annotation
 - [x] Place the literature misspliced gene list and resolve it against GENCODE
 - [x] pytest suite over the table derivation, the merge, the parsers and the shift direction
+- [x] Integration test: the alignment path end to end on a synthetic genome carrying a competing acceptor, `make test-integration`
+- [x] GitHub Actions running lint, the unit suite and the integration test on push and on demand
 - [x] README
 - [x] Commit the repository
+- [x] Take the P363P correction from the updated metadata csv: chr2:197408397, coding A>C, genomic T>G
+- [ ] Keep detrimental/neutral in the fitness columns; the updated csv reverted them to TRUE/FALSE
+- [ ] Keep SEPT2 in the literature gene list; the updated copy spells it SETP2
 
 ### Euler
 
@@ -195,6 +202,12 @@ A ticked item means the code is written and its tests pass. Items that need the 
 - [ ] Fill in the shareholder account from `my_share_info` and the group name in the conda prefix
 - [ ] Check whether `sinfo -o %P` reports a starred default partition
 - [ ] Check what variables `module show eth_proxy` sets
+- [x] `slurm/01_run.sh`, one sbatch entry point that downloads and analyses in the same job: 120 hours, 4 cpus, `TMPDIR` unset, `--signal=B:TERM@300` forwarded to snakemake
+- [ ] `sbatch slurm/00_probe.sh` before the first real run: it plans from inside a batch job, submits one child, and reports whether the driver's `TMPDIR` reached it
+- [ ] Ask Euler support whether a driver job holding 4 cpus for up to 120 hours while waiting on the jobs it submitted is acceptable use, and what wall clock `es_platt` can actually request. If not, the driver goes back on a login node under tmux
+- [ ] Check that `--signal=B:TERM@300` is honoured, since the clean shutdown depends on it
+- [ ] Decide what survives a run: the merged BAM with its unmapped reads, or the tables and bigwigs alone
+- [ ] Keep the 24 priority libraries and the other 30 separable when publishing, so the second set can be dropped later
 
 ### Download
 
@@ -214,6 +227,8 @@ A ticked item means the code is written and its tests pass. Items that need the 
 - [x] Resolve `config/datasets.tsv`: 200 datasets, 24 libraries, all read counts matching
 - [ ] Decide where the fastq lands, from the byte total
 - [ ] Run the download
+- [ ] Resolve datasets for all 54 libraries and commit `config/datasets.tsv`
+- [x] Feed STAR the per-run fastq as a comma separated list and drop `pool_fastq`, which duplicated 1370 GB at 54 libraries
 
 ### Alignment and coverage
 
@@ -225,6 +240,22 @@ A ticked item means the code is written and its tests pass. Items that need the 
 - [x] UCSC track hub, composites per condition with both strands overlaid
 - [x] Run the alignment on the priority subset
 - [ ] Serve the hub and inspect K700E against controls at SF3B1 and at a known sensitive intron
+- [x] `--outSAMunmapped Within`, so the merged BAM holds every read its fastq held
+- [ ] Check the merged BAM record count against the fastq read count before any fastq is deleted
+- [ ] Point the uniform read set at the merged BAM for the 46 single-pool libraries, where the two are identical; only the 8 topped up ones need a filtered copy
+- [x] Make the downloaded fastq `temp()`, so Snakemake frees each dataset once the alignments have read it and re-downloads on demand. Costs `download_dataset` its partial-transfer resume
+- [ ] Measure the merged BAM against the fastq byte total, to replace the 13 percent estimate for what the unmapped reads add
+- [ ] Raise `coverage.max_literature_figures` past 9, which was sized for the K700E gene set
+- [ ] Widen `igv_regions` beyond the literature list, to the top scoring event windows
+- [ ] Publish the IGV slices, which are what makes a locus browsable without the merged BAM
+- [ ] Aggregate `ReadsPerGene.out.tab` into one gene by library count matrix; STAR already writes it and nothing reads it
+- [ ] Differential expression on that matrix with edgeR, design `~ replicate + condition`
+- [ ] Take the strand column from the measured strandedness rather than the declaration
+- [ ] Sum the per pool counts into one column per library, and keep the per pool tables as the read length measurement
+- [ ] Check the per gene 125 against 150 count ratio inside the eight libraries sequenced in both pools, against expression level and gene length
+- [ ] Carry the fraction of 150 nt reads as the covariate, not a topped up flag
+- [ ] Keep `N_unmapped`, `N_multimapping`, `N_noFeature` and `N_ambiguous` in their own table
+- [ ] Rename `pooled_junctions`, which shares the word with the sequencing pools
 
 ### QC
 
@@ -242,6 +273,11 @@ A ticked item means the code is written and its tests pass. Items that need the 
 - [x] Sample swap check, which is the same table read off its diagonal
 - [ ] Read the RNA allele fractions against the lab's gDNA numbers, once the rule has run
 - [ ] SF3B1 expression and poison exon inclusion per condition
+- [ ] Recheck `collect_junction_stats` memory, which reads 54 SJ.out.tab instead of 24
+- [x] Name the FastQC reports per library, by streaming the reads into `fastqc stdin:<sample>_<pool>_R<mate>`; every report used to be called `POOL-1507_R1` and MultiQC kept one row
+- [x] Consistency checks section in the QC report: FastQC name collisions, strandedness against the declaration, the allele fraction off its diagonal, RNA against gDNA editing, reads reaching STAR against the facility count, and palette coverage
+- [ ] Check whether the bare `Log.final.out` filenames collide in MultiQC the same way
+- [ ] Give MultiQC a sample metadata table from `samples.tsv`, so condition is a column in the general statistics
 
 ### Splicing
 
@@ -249,6 +285,19 @@ A ticked item means the code is written and its tests pass. Items that need the 
 - [x] Implement the rMATS-turbo rules (Wang et al. 2024, Nature Protocols, https://www.nature.com/articles/s41596-023-00944-2), reporting the five event classes per variant
 - [x] Run every rMATS contrast on the merged BAMs and on the uniform 125 bp subset, as the read length check
 - [ ] State the rMATS annotation bias wherever its numbers appear in the report
+- [ ] Report the intersection of the chr10 and chr6a hit sets as the headline
+- [x] Hotspot map: each edit at its residue along SF3B1, UniProt O75533, 1304 aa, significant events and median |dPSI|, coloured by consequence
+- [x] Sample MDS from the same library distances as the heatmap, coloured by condition and shaped by plate
+- [x] Library distance in PSI points or Spearman rather than euclidean, with quantile colour breaks so the replicate blocks separate
+- [x] Pool the intergenic conditions into one control group, and test each edited condition's 3 libraries against all 6 of them, keeping chr10 against chr6a as a diagnostic
+- [ ] Re-read the P363P demotion against the 1709 event control-control floor
+- [x] Establish what the replicate index means: r1, r2 and r3 are three plates, so it is a batch covariate across every condition
+- [ ] Carry `replicate` as a blocking factor wherever a model has a design matrix
+- [ ] Try rMATS `--paired-stats`, now that the replicate index pairs the two groups by plate, and compare against the unpaired run
+- [ ] Ask the lab for the delivery vector sequence, add it as a contig, and carry per library editor and pegRNA expression as a covariate
+- [ ] Compare the deltaPSI distribution of the control-control events against K700E's, and set the threshold from it
+- [ ] One `--statoff` run over all 54 libraries, so the per library inclusion and skipping counts feed a beta-binomial model carrying pool, allele fraction and condition
+- [ ] Dose response on the RNA allele fraction, which is testable within K666R alone: 3.0 to 15.4 percent in one population
 - [x] Competing acceptor usage, the readout that sees an annotated cryptic site
 - [x] Plot the competing acceptor usage, which was computed but never drawn
 - [x] Decide novelty against the GTF rather than against the annotated flag in `SJ.out.tab`
@@ -261,7 +310,9 @@ A ticked item means the code is written and its tests pass. Items that need the 
 - [ ] LeafCutter2 NMD annotation
 - [ ] PAPA, for alternative last exons and intronic polyadenylation
 - [ ] Intronic coverage ratio, as the intron retention stand-in
-- [ ] Grouped test by consequence, and per condition exploratory tests
+- [ ] Grouped test by consequence, and per condition exploratory tests. Nonsense is one condition, so that group is its own contrast and must not be reported as a group
+- [ ] Read G241ter as loss of function against the missense change of function: a missense whose events overlap it heavily is acting by losing activity rather than by shifting 3' splice site choice
+- [ ] Check the direction of SF3B1 poison exon inclusion in G241ter, where autoregulation should push output up
 - [ ] Check hits against `config/sf3b1_literature_misspliced_genes.csv`
 - [ ] Scale effect sizes by editing efficiency
 - [ ] Report

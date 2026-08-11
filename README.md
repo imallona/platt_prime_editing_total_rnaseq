@@ -1,90 +1,138 @@
 # SF3B1 prime editing, total RNA-seq
 
-Splicing analysis of HAP1 clones carrying prime edits in SF3B1. 54 stranded, rRNA depleted libraries, day 6, 18 conditions in triplicate. The question is whether mutant SF3B1 activates cryptic 3 prime splice sites, and whether those fall in last introns.
+Splicing analysis of HAP1 populations carrying prime edits in SF3B1. 54 stranded, rRNA depleted libraries, day 6, 18 conditions in triplicate.
 
-`docs/plan.md` holds the design and the to-do list. `docs/adr/` holds the decisions that are expensive to reverse.
+Three questions, in order of how well the data can answer them:
+
+- do mutant SF3B1 alleles activate cryptic 3 prime splice sites, 10 to 30 nt upstream of the canonical acceptor
+- do those introns tend to be last introns, which needs a 3 prime end readout rather than a junction one
+- how the event class breakdown compares with the published SF3B1 studies, which all used rMATS-turbo
+
+`docs/plan.md` holds the design and the to-do list. `docs/adr/` holds the decisions that are expensive to reverse. `docs/euler.md` is the cluster runbook.
 
 ## Status
 
-Download, alignment, coverage tracks and QC are written. The splicing callers are still to do; see the list in `docs/plan.md`.
+Run on the 24 library priority subset: download, two-pass alignment, coverage tracks, the UCSC hub, IGV slices, the QC and genome track reports, allele fractions, rMATS and the sharing report. The full 54 has not been run.
+
+Not written: LeafCutter and LeafCutter2, PAPA, the gene count matrix and edgeR, the intronic coverage ratio, and candidate junction enumeration with decoys. Those are the dashed boxes below.
+
+## Analysis
+
+```mermaid
+flowchart TB
+  fastq[openBIS fastq<br/>one per run and lane] --> star[STAR two pass<br/>junctions pooled across all libraries]
+  star --> bam[one BAM per library<br/>read group per sequencing pool]
+  star --> sj[SJ.out.tab]
+  star --> counts[ReadsPerGene.out.tab<br/>unique reads, per pool]
+
+  bam --> tracks[stranded bigwigs<br/>UCSC hub, IGV slices]
+  bam --> rmats[rMATS-turbo<br/>SE A5SS A3SS MXE RI]
+  bam --> allele[allele fraction<br/>at the 16 edit sites]
+  bam --> libqc[Picard, RSeQC<br/>rRNA, compartments, strandedness]
+
+  sj --> junctions[competing acceptors<br/>annotation free]
+  counts --> matrix[gene count matrix<br/>edgeR]
+
+  rmats --> contrast[each edit against<br/>the 6 intergenic libraries]
+  contrast --> shared[shared events<br/>between edits]
+
+  junctions --> q1{cryptic 3' acceptor?}
+  contrast --> q1
+  tracks --> q1
+  rmats --> q2{intron retention?}
+  matrix --> q3{SF3B1 level<br/>and poison exon}
+  allele --> q3
+
+  leaf[LeafCutter and LeafCutter2] --> q1
+  papa[PAPA<br/>alternative last exon] --> q4{last intron?}
+  sj --> leaf
+  bam --> papa
+
+  classDef todo stroke-dasharray: 5 3
+  class leaf,papa,matrix todo
+```
+
+## Rules
+
+```mermaid
+flowchart TB
+  download_dataset --> fastq_lists
+  fastq_lists --> star_pass1
+  fastq_lists --> fastqc
+  star_pass1 --> filter_pass1_junctions --> star_index_pass2 --> star_pass2
+  star_pass2 --> merge_bam --> index_bam
+  star_pass2 --> collect_star_stats
+  star_pass2 --> collect_junction_stats --> event_windows
+
+  merge_bam --> star_signal --> bigwig --> ucsc_track_hub
+  bigwig --> literature_gene_signal
+  merge_bam --> igv_bam
+  merge_bam --> allele_fraction
+  merge_bam --> infer_strandedness
+  merge_bam --> rnaseq_metrics
+  merge_bam --> rmats_125nt_bam
+
+  merge_bam --> rmats_run
+  rmats_125nt_bam --> rmats_run
+  rmats_manifest --> rmats_run
+  rmats_run --> collect_rmats --> rmats_report
+  rmats_run --> rmats_sharing_report
+
+  fastqc --> multiqc
+  collect_star_stats --> multiqc
+  rnaseq_metrics --> multiqc
+  infer_strandedness --> multiqc
+  collect_star_stats --> qc_report
+  collect_junction_stats --> qc_report
+  allele_fraction --> qc_report
+  literature_gene_signal --> qc_report
+  event_windows --> genome_tracks_report
+  bigwig --> genome_tracks_report
+```
+
+Downloads are jobs in this graph, not a separate stage: `align_all` alone plans 200 of them for the priority subset and the scheduler interleaves them with the alignments. The fastq are `temp()`, so each dataset is deleted once the alignments have read it and re-downloaded if a later run needs it. STAR reads the per-run files as a comma separated list, so no read is ever stored twice. `rmats_125nt_bam` runs only for the eight libraries carrying 150 nt reads; for the other 46 the merged BAM is already the 125 nt set.
 
 ## Inputs
 
-`config/metadata_total_rnaseq.csv` is the wet lab and facility annotation, one row per library. It is a snapshot of a lab Dropbox folder recorded in `docs/plan.md`; nothing reads Dropbox directly.
+`config/metadata_total_rnaseq.csv` is the wet lab and facility annotation, one row per library, a snapshot of the lab Dropbox folder named in `docs/plan.md`.
 
-`config/sf3b1_literature_misspliced_genes.csv` lists genes reported as misspliced in SF3B1 mutants. It is the positive control set. Some symbols predate GENCODE renames, so `resolve_gene_list.py` keeps an alias table and writes unresolved ones to their own file.
+`config/samples.tsv` and `config/conditions.tsv` are derived from it by `make samples` and committed, because the Snakefile parses them before any rule can run. `make test` regenerates them into a temporary directory and fails if the committed copies differ.
 
-`config/samples.tsv` and `config/conditions.tsv` are committed and are what the workflow reads. They are derived from the metadata csv, but only by hand: they are parsed while the Snakefile is being read, so they cannot be produced by a rule.
+`config/sf3b1_literature_misspliced_genes.csv` is the positive control gene set. `config/palette.tsv` gives one colour per category, shared by every report and the track hub.
 
-After editing the metadata csv, regenerate and commit them:
-
-```
-make samples
-```
-
-Forgetting that would leave the tables describing an experiment that no longer matches, so `make test` regenerates into a temporary directory and fails if the committed copies differ.
-
-## Running it
-
-Local, on a laptop. `make help` lists everything.
+## Running
 
 ```
-make test             # pytest, including DAG checks for every target
-make dry              # dry run
+make test              # unit suite and DAG checks
+make test-integration  # end to end on a synthetic genome, needs STAR
 ```
 
-On Euler, in order. Setup and reasoning are in `docs/euler.md`.
+On Euler, one job for the whole run:
 
 ```
-make openbis-login             # once, saves a token under ~/.pybis
-make openbis-check             # read only probe: session, datasets, byte totals
-make datasets                  # writes config/datasets.tsv, commit it
-make euler-envs                # build the per rule conda envs, on a login node
-make euler-probe               # one trivial job: partition, cores, memory, $TMPDIR
-
-make euler-download-prototype  # fetch only the prototype fastq
-make euler-prototype           # reference, alignment, coverage, QC for 6 libraries
-make publish                   # copy the outputs worth keeping to project storage
+sbatch slurm/00_probe.sh        # once per cluster: can a batch job submit, where is TMPDIR
+sbatch slurm/01_run.sh          # 24 library priority subset
+sbatch slurm/01_run.sh FULL=1   # all 54
 ```
 
-`make euler` and `make euler-download` do the same for the full library subset rather than the prototype. `make euler-dry` plans without submitting.
+First time through, `docs/euler.md` covers the setup: `make openbis-login`, `make datasets`, `make euler-envs`. `make help` lists every target and knob, `make euler-dry` plans without submitting, `make publish` copies the outputs worth keeping to project storage.
 
-Every target runs the priority subset: K700E, T358A, L747W and A1076V against the four controls, 24 of 54 libraries. `FULL=1` runs all 54. The prototype targets narrow further, to one variant and one control:
-
-```
-make euler-prototype PROTOTYPE_CONDITIONS=K700E,chr10   # the default
-```
-
-Knobs worth knowing:
-
-- `EULER_CORES=N` budget for the `cores_used` resource, default 128. This is the one that binds; `--cores` does not, because snakemake stops enforcing it once jobs go to Slurm.
-- `DL_SLOTS=N` concurrent openBIS downloads, default 12.
-- `SET_RESOURCES="star_pass2:mem_mb_per_cpu=8000"` per rule overrides. Do not use `--default-resources`, which replaces the profile's whole block and silently drops the account.
+The priority subset is K700E, T358A, L747W and A1076V, the two synonymous conditions and the two intergenic controls, 24 of 54 libraries.
 
 ## Outputs
 
-- `resources/fastq/<sample>/<pool>_R{1,2}.fastq.gz` one pair per library per sequencing pool. Only the runs within a pool are concatenated, so read length stays uniform per file
-- `results/align/pass2/<sample>/<pool>/` per-pool BAMs from multi-sample two-pass STAR
-- `results/align/merged/<sample>.bam` one BAM per library, carrying a read group per pool
-- `results/coverage/` stranded bigwigs, CPM, 1 bp bins
-- `results/hub/` UCSC track hub, composites per condition
-- `results/igv/<sample>.bam` the merged BAM cut to the literature loci plus `coverage.igv_flank`, indexed. Part of `all`, or on its own with `make igv`
-- `results/reports/` `alignment_qc.html`, `multiqc.html`, `genome_tracks.html` and `splicing_rmats.html`
-
-`genome_tracks.html` draws every competing acceptor event twice, because the introns run from about 100 bases to 7 kb and no single width works: once across the whole intron, where both junctions and the donor they share are visible, and once at the acceptor pair, where a 10 to 30 nt shift is wide enough to read.
+- `results/align/merged/<sample>.bam` one BAM per library, a read group per pool, unmapped reads included
+- `results/coverage/` stranded bigwigs, RPM, `coverage.bin_size` bp bins, and `results/hub/` the UCSC track hub
+- `results/igv/<sample>.bam` the merged BAM cut to the literature loci, for browsing without moving tens of GB
+- `results/splicing/rmats/` event tables per contrast and read set
+- `results/reports/` `alignment_qc.html`, `multiqc.html`, `genome_tracks.html`, `splicing_rmats.html`, `splicing_sharing.html`
 
 ## Caveats
 
-Editing efficiency ranges from 3 to 62 percent. These are mixed populations, so effect sizes are diluted by the unedited fraction, by a different amount per condition, and are not comparable until scaled by it.
+Editing efficiency runs from 3 to 62 percent. These are mixed populations, so every effect size is diluted by the unedited fraction, by a different amount per condition.
 
-Eight libraries were topped up in a second pool at 150 bp rather than 125 bp. Longer reads find more junctions, so each pool is aligned separately and pool membership enters the model as a covariate. The per-pool alignment statistics show how large the effect actually is.
+Each condition is one edited population, so the variant effect and the population effect cannot be separated. chr10 against chr6a gives 1709 significant rMATS events with no SF3B1 change between them, which is why each edit is tested against both intergenic controls pooled rather than one at a time.
 
-`d6_C2_r3` yielded 49.8M clusters against a median of 113.6M. It carries a `low_yield` flag and stays in the analysis, because dropping it would leave a control condition with two replicates.
+Eight libraries were topped up in a second pool at 150 bp rather than 125 bp. Every rMATS contrast therefore runs twice, on all reads and on the 125 nt subset.
 
-A passing QC report shows that the libraries aligned comparably and that the K700E signature is present. Whether any particular gene is misspliced needs the differential test.
-
-## Tests
-
-```
-make test
-```
+`d6_C2_r3` yielded 49.8M clusters against a median of 113.6M. It carries a `low_yield` flag and stays in, because dropping it would leave a condition with two replicates.

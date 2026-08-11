@@ -1,0 +1,16 @@
+name: ci
+channels:
+  - conda-forge
+  - bioconda
+dependencies:
+  # Pinned to the pair the Euler profile uses; see docs/adr/0001.
+  - snakemake=9.25.1
+  - python=3.12
+  - pandas
+  - pyyaml
+  - pytest
+  - ruff
+  # The integration test drives these directly rather than through a rule
+  # environment.
+  - star=2.7.11b
+  - samtools=1.21

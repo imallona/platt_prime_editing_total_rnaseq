@@ -15,6 +15,9 @@ metadata: config/metadata_total_rnaseq.csv
 samples: config/samples.tsv
 conditions: config/conditions.tsv
 datasets: config/datasets.tsv
+# One colour per category, shared by every report and by the track hub, so a
+# consequence class or an event type keeps its colour across figures.
+palette: config/palette.tsv
 
 # Restrict every rule to the libraries marked priority in samples.tsv: the four
 # variants the lab picked for the first pass, plus all controls. Override on the
@@ -27,6 +30,8 @@ priority_only: true
 only_conditions: []
 
 reference_id: human_GRCh38_gencode
+# Directory holding the per reference yaml, so a test can point at its own.
+reference_dir: config/references
 
 # Only the reference downloads leave the ETH network. Compute nodes reach the
 # outside through this proxy, normally set by `module load eth_proxy`, but a
@@ -84,6 +89,10 @@ star:
   # the junction flanks for the 125 bp reads, and STAR already handles mixed
   # lengths within one fastq, which the eight topped up libraries have.
   sjdb_overhang: 149
+  # Passed to genomeGenerate only. Empty for a real genome; the integration test
+  # sets --genomeSAindexNbases, which STAR derives from genome length and which
+  # its default overshoots badly on a small one.
+  index_extra: ""
   # Junctions surviving this filter over the whole first pass are inserted into
   # the second pass index. Filtering on the pooled set rather than per library
   # is what keeps the two pass step from biasing the edited against control
@@ -97,7 +106,7 @@ star:
   # relaxing this adds about 7000 junctions to 143000, under 5 percent.
   #
   # This does not reintroduce the per-library two pass bias, because there is
-  # still one pooled index and both arms are mapped against the same one.
+  # still one pooled index and the edited and control libraries share it.
   pass1_min_samples: 1
   pass1_drop_noncanonical: true
   pass1_drop_chrM: true
@@ -129,10 +138,16 @@ splicing:
     novel_splice_sites: true
     fdr: 0.05
     min_delta_psi: 0.1
-    # Read set the sharing report intersects on. "merged" is the deeper one,
-    # "uniform" is the pool every library has, so it cannot be confounded by
-    # the top up.
-    sharing_read_set: merged
+    # How library distances are measured in the report. mean_abs_dpsi is the
+    # mean |PSI difference| per gene, so it reads in PSI points; spearman is
+    # 1 minus the rank correlation and ignores a library-wide offset. Euclidean
+    # is not offered: PSI is a proportion and it weights a shift near 0.5 more
+    # than the same shift near 0 or 1.
+    distance_metric: mean_abs_dpsi
+    # Read set the sharing report intersects on. all_reads is the deeper one;
+    # reads_125nt drops the 150 nt reads that only the eight topped up libraries
+    # carry, so it cannot be confounded by the top up.
+    sharing_read_set: all_reads
     # Nominal read length for rMATS' effective length normalisation, which takes
     # a single value. 125 is the length every library has; the eight topped up
     # ones also carry 150 bp reads, admitted by --variable-read-length.
@@ -143,9 +158,10 @@ splicing:
     # assumed null. They remain available as a secondary baseline through the
     # deltaPSI columns of the contrasts they appear in.
     #
-    # Every edited condition is tested against every control condition
-    # individually, and the controls against each other, so a control with an
-    # effect of its own is visible instead of hidden in a pooled baseline.
+    # Every edited condition is tested against all of these conditions at once,
+    # so how far the controls sit from each other lands in the control group's
+    # variance rather than in the baseline of every comparison. The name of the
+    # class becomes the control side of the contrast name.
     control_consequences:
       - intergenic
 
@@ -216,6 +232,11 @@ coverage:
 strandedness: reverse
 
 sf3b1:
+  # UniProt O75533, canonical isoform, 1304 residues. The hotspot map draws the
+  # protein at this length and places each variant at the position parsed from
+  # its name, so a wrong length silently shifts every point.
+  uniprot: O75533
+  protein_length: 1304
   chrom: chr2
   start: 197388515
   end: 197435079

@@ -177,6 +177,7 @@ rule star_index_pass1:
         directory(STAR_INDEX_PASS1),
     params:
         overhang=config["star"]["sjdb_overhang"],
+        extra=config["star"]["index_extra"],
     threads: 16
     resources:
         mem_mb_per_cpu=4000,
@@ -196,6 +197,7 @@ rule star_index_pass1:
             --genomeFastaFiles {input.fasta} \
             --sjdbGTFfile {input.gtf} \
             --sjdbOverhang {params.overhang} \
+            {params.extra} \
             --outTmpDir ${{TMPDIR:-$HOME/tmp}}/star_index_pass1_$$
         """
 

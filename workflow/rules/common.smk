@@ -122,26 +122,43 @@ def sample_datasets(sample):
     return table[table["sample_id"] == sample]["dataset_permid"].tolist()
 
 
+def pool_dataset_permids(sample, pool):
+    table = read_dataset_table()
+    rows = table[(table["sample_id"] == sample)
+                 & (table["pool"].map(pool_id) == pool)]
+    if rows.empty:
+        raise ValueError(f"no openBIS dataset for {sample} in pool {pool}")
+    return rows["dataset_permid"].tolist()
+
+
 def pool_manifests(wildcards):
     """Manifests of the datasets a library has in one pool."""
-    table = read_dataset_table()
-    rows = table[(table["sample_id"] == wildcards.sample)
-                 & (table["pool"].map(pool_id) == wildcards.pool)]
-    if rows.empty:
-        raise ValueError(
-            f"no openBIS dataset for {wildcards.sample} in pool {wildcards.pool}")
     return [
-        op.join(RESOURCES, "openbis", permid, "manifest.tsv")
-        for permid in rows["dataset_permid"]
+        op.join(RESOURCES, "manifests", permid + ".tsv")
+        for permid in pool_dataset_permids(wildcards.sample, wildcards.pool)
+    ]
+
+
+def pool_payloads(wildcards):
+    """The dataset directories holding the fastq themselves.
+
+    Declared so Snakemake re-downloads them when an alignment needs reads it
+    has already deleted; the lists alone would not bring them back.
+    """
+    return [
+        op.join(RESOURCES, "openbis", permid)
+        for permid in pool_dataset_permids(wildcards.sample, wildcards.pool)
     ]
 
 
 def star_input_fastq(wildcards):
+    """The two comma lists STAR reads, and the payloads holding the files."""
     return {
-        "r1": op.join(SCRATCH, "fastq", wildcards.sample,
-                      f"{wildcards.pool}_R1.fastq.gz"),
-        "r2": op.join(SCRATCH, "fastq", wildcards.sample,
-                      f"{wildcards.pool}_R2.fastq.gz"),
+        "r1_list": op.join(RESULTS, "fastq", wildcards.sample,
+                           f"{wildcards.pool}.R1.txt"),
+        "r2_list": op.join(RESULTS, "fastq", wildcards.sample,
+                           f"{wildcards.pool}.R2.txt"),
+        "payloads": pool_payloads(wildcards),
     }
 
 

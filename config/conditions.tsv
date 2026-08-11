@@ -11,7 +11,7 @@ K741E	missense	edited	FALSE	chr2	197401987	-	A	G	T	C	K741E	neutral	detrimental	3
 L544P	missense	edited	FALSE	chr2	197403673	-	T	C	A	G	L544P	neutral	neutral	3
 L747W	missense	edited	TRUE	chr2	197401872	-	T	G	A	C	L747W	neutral	detrimental	3
 N626D	missense	edited	FALSE	chr2	197402757	-	A	G	T	C	N626D	neutral	neutral	3
-P363P	synonymous	edited	TRUE	chr2	197408043	-	A	G	T	C	P363P	neutral	neutral	3
+P363P	synonymous	edited	TRUE	chr2	197408397	-	A	C	T	G	P363P	neutral	neutral	3
 R739G	missense	edited	FALSE	chr2	197401993	-	A	G	T	C	R739G	neutral	neutral	3
 T358A	missense	edited	TRUE	chr2	197408414	-	A	G	T	C	T358A	neutral	detrimental	3
 W658C	missense	edited	FALSE	chr2	197402659	-	G	T	C	A	W658C	neutral	neutral	3

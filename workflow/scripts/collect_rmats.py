@@ -3,8 +3,8 @@
 Paths are results/splicing/rmats/<read_set>/<contrast>/<event>.MATS.JC.txt, and
 the read set, contrast and event class are taken from them.
 
-The merged and uniform read sets are the same comparison run on all reads and on
-the one pool every library shares. Their counts disagreeing is the read length
+The two read sets are the same comparison run on all reads and on
+the 125 nt reads alone. Their counts disagreeing is the read length
 effect showing up, which rMATS cannot carry as a covariate.
 """
 

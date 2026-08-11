@@ -5,15 +5,15 @@ the comparability question against the published SF3B1 work, all of which used
 it. A cryptic acceptor that no transcript model contains is invisible to it;
 junction_stats.py carries that annotation-free readout.
 
-Every contrast runs twice. The merged set uses every read. The uniform set keeps
-only the pool that all libraries share, so read length is constant across it.
-rMATS has no covariate slot, so the read length imbalance is checked by
-comparing the two runs rather than modelled.
+Every contrast runs twice. `all_reads` uses every read a library has. `reads_125nt`
+drops the 150 nt reads, which only the eight topped up libraries carry, so read
+length is 125 everywhere. rMATS has no covariate slot, so the read length
+imbalance is checked by comparing the two runs rather than modelled.
 """
 
 RMATS = config["splicing"]["rmats"]
 RMATS_EVENTS = ["SE", "A5SS", "A3SS", "MXE", "RI"]
-RMATS_READ_SETS = ["merged", "uniform"]
+RMATS_READ_SETS = ["all_reads", "reads_125nt"]
 
 # rMATS names library types the TopHat way.
 RMATS_LIBTYPE = {
@@ -37,38 +37,41 @@ localrules:
     rmats_manifest,
 
 
-def shared_pool():
-    """The one pool every library was sequenced in.
+def pool_125nt():
+    """The 125 nt pool, which every library was sequenced in.
 
-    Restricting to it is what makes read length uniform, and it needs no
-    realignment because merge_bam tagged each pool with its own read group.
+    Restricting to it needs no realignment: merge_bam tagged each pool with its
+    own read group.
     """
-    per_sample = [{pool_id(p) for p in sample_pools(s)} for s in SAMPLES]
-    shared = set.intersection(*per_sample)
+    at_125 = {pool_id(p) for p, v in config["pools"].items()
+              if v["read_length"] == 125}
+    in_every = set.intersection(
+        *({pool_id(p) for p in sample_pools(s)} for s in SAMPLES))
+    shared = at_125 & in_every
     if len(shared) != 1:
         raise ValueError(
-            "the uniform read set needs exactly one pool common to every "
-            f"library, found {sorted(shared)}"
+            "reads_125nt needs exactly one 125 nt pool present in every "
+            f"library; 125 nt pools are {sorted(at_125)} and the pools common "
+            f"to every library are {sorted(in_every)}"
         )
     return shared.pop()
 
 
-SHARED_POOL = shared_pool() if SAMPLES else None
+POOL_125NT = pool_125nt() if SAMPLES else None
 
 
 def rmats_contrasts():
-    """One condition against one condition, never a pool of them.
+    """Each edited condition against every control condition at once.
 
-    Intergenic controls carry an unedited SF3B1, so they control for the editing
-    procedure. Synonymous controls additionally control for an edit inside the
-    gene that leaves the protein alone.
+    Testing against one control at a time leaves the difference between the
+    controls in the baseline. Pooling puts it in the control group's
+    within-group variance: where the controls disagree the variance is wide and
+    nothing reaches significance, where they agree power is unaffected.
 
-    The two synonymous conditions are not merged into one control group. A
-    synonymous edit changes no amino acid but does change the RNA, and exonic
-    splicing enhancers are read off the RNA, so an edit inside SF3B1 can alter
-    SF3B1's own splicing and stop being a control. Pooling I641I with P363P
-    would average that away. Kept apart, the comparison between them says
-    whether either of them does it.
+    The controls are also contrasted against each other, as a diagnostic of how
+    far apart they are rather than as part of the analysis.
+
+    Values are (test conditions, control conditions), both lists.
     """
     def of_group(group):
         return [c for c in CONDITIONS
@@ -77,11 +80,10 @@ def rmats_contrasts():
     controls = [c for c in of_group("control")
                 if CONDITION_TABLE.loc[c, "consequence"]
                 in RMATS["control_consequences"]]
-    contrasts = {f"{edited}_vs_{control}": (edited, control)
-                 for edited in of_group("edited") for control in controls}
-    # Controls against each other, so a control with an effect of its own is
-    # visible rather than sitting in the baseline of every other comparison.
-    contrasts.update({f"{a}_vs_{b}": (a, b)
+    label = "_".join(sorted(RMATS["control_consequences"]))
+    contrasts = {f"{edited}_vs_{label}": ([edited], controls)
+                 for edited in of_group("edited")}
+    contrasts.update({f"{a}_vs_{b}": ([a], [b])
                       for i, a in enumerate(controls) for b in controls[i + 1:]})
     return contrasts
 
@@ -90,9 +92,13 @@ RMATS_CONTRASTS = rmats_contrasts()
 
 
 def read_set_bam(sample, read_set):
-    if read_set == "merged":
+    """A library with no 150 nt reads is its own 125 nt subset, so it is not cut.
+
+    That is 46 of the 54 libraries, and cutting one copies the whole BAM.
+    """
+    if read_set == "all_reads" or len(sample_pools(sample)) == 1:
         return op.join(RESULTS, "align", "merged", f"{sample}.bam")
-    return op.join(SCRATCH, "splicing", "uniform", f"{sample}.bam")
+    return op.join(SCRATCH, "splicing", "reads_125nt", f"{sample}.bam")
 
 
 def condition_samples(conditions):
@@ -103,8 +109,8 @@ def condition_samples(conditions):
 
 def contrast_groups(contrast):
     """The test libraries and the control libraries, in that order."""
-    condition, control = RMATS_CONTRASTS[contrast]
-    return condition_samples([condition]), condition_samples([control])
+    conditions, controls = RMATS_CONTRASTS[contrast]
+    return condition_samples(conditions), condition_samples(controls)
 
 
 def rmats_input_bams(wildcards):
@@ -119,16 +125,16 @@ def rmats_group_paths(wildcards, group):
     return ",".join(read_set_bam(s, wildcards.read_set) for s in samples)
 
 
-rule rmats_uniform_bam:
-    """Only the reads from the pool every library shares."""
+rule rmats_125nt_bam:
+    """The 125 nt reads of a topped up library, dropping its 150 nt ones."""
     input:
         bam=op.join(RESULTS, "align", "merged", "{sample}.bam"),
         bai=op.join(RESULTS, "align", "merged", "{sample}.bam.bai"),
     output:
-        bam=temp(op.join(SCRATCH, "splicing", "uniform", "{sample}.bam")),
-        bai=temp(op.join(SCRATCH, "splicing", "uniform", "{sample}.bam.bai")),
+        bam=temp(op.join(SCRATCH, "splicing", "reads_125nt", "{sample}.bam")),
+        bai=temp(op.join(SCRATCH, "splicing", "reads_125nt", "{sample}.bam.bai")),
     params:
-        read_group=lambda w: f"{w.sample}.{SHARED_POOL}",
+        read_group=lambda w: f"{w.sample}.{POOL_125NT}",
     threads: 4
     resources:
         mem_mb_per_cpu=2000,
@@ -136,7 +142,7 @@ rule rmats_uniform_bam:
     conda:
         "../envs/samtools.yaml"
     log:
-        op.join(LOGS, "splicing", "uniform_bam_{sample}.log"),
+        op.join(LOGS, "splicing", "reads_125nt_bam_{sample}.log"),
     shell:
         """
         exec > {log} 2>&1
@@ -264,6 +270,7 @@ rule rmats_report:
         literature=op.join(REFERENCE_DIR, "literature_genes.tsv"),
         samples=config["samples"],
         conditions=config["conditions"],
+        palette=config["palette"],
         rmd="workflow/report/splicing_rmats.Rmd",
     output:
         html=op.join(RESULTS, "reports", "splicing_rmats.html"),
@@ -271,6 +278,9 @@ rule rmats_report:
         rmats_dir=RMATS_DIR,
         fdr=RMATS["fdr"],
         min_delta_psi=RMATS["min_delta_psi"],
+        distance_metric=RMATS["distance_metric"],
+        protein_length=config["sf3b1"]["protein_length"],
+        uniprot=config["sf3b1"]["uniprot"],
         commit=report_version("workflow/report/splicing_rmats.Rmd"),
     threads: 1
     resources:
@@ -294,8 +304,12 @@ rule rmats_report:
                 literature = '{input.literature}',
                 samples = '{input.samples}',
                 conditions = '{input.conditions}',
+                palette = '{input.palette}',
                 fdr = {params.fdr},
                 min_delta_psi = {params.min_delta_psi},
+                distance_metric = '{params.distance_metric}',
+                protein_length = {params.protein_length},
+                uniprot = '{params.uniprot}',
                 commit = '{params.commit}'))"
         """
 
@@ -315,6 +329,7 @@ rule rmats_sharing_report:
             event=RMATS_EVENTS,
         ),
         conditions=config["conditions"],
+        palette=config["palette"],
         rmd="workflow/report/splicing_sharing.Rmd",
     output:
         html=op.join(RESULTS, "reports", "splicing_sharing.html"),
@@ -343,6 +358,7 @@ rule rmats_sharing_report:
                 manifest = '{input.manifest}',
                 rmats_dir = '{params.rmats_dir}',
                 conditions = '{input.conditions}',
+                palette = '{input.palette}',
                 read_set = '{params.read_set}',
                 fdr = {params.fdr},
                 min_delta_psi = {params.min_delta_psi},

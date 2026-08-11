@@ -9,12 +9,12 @@ CORES ?= 8
 # snakemake raises the core limit to maxsize as soon as --jobs is set, and then
 # counts each job as one unit whatever its thread count. So the cap is carried
 # by a cores_used resource instead, declared as `threads` in the Euler profile
-# and budgeted here. At 128 a 12 thread STAR job runs 10 at a time, a single
-# core rule 128.
+# and budgeted here. At 156 a 12 thread STAR job runs 13 at a time, a single
+# core rule 156.
 #
-# The es_platt share is 208 cores, so this takes about 60% of it. Drop it back
-# if others in the group are queueing behind this workflow.
-EULER_CORES ?= 128
+# The es_platt share is 208 cores, so this takes 75% of it. Drop it back if
+# others in the group are queueing behind this workflow.
+EULER_CORES ?= 156
 
 # Concurrently queued jobs. Only a backstop against flooding the scheduler with
 # tiny jobs now that cores_used does the real capping, so it is not tied to
@@ -108,7 +108,7 @@ POOL_1532 := /BSSE_PLATT/POOL-1532
 .PHONY: help samples openbis-env openbis-login openbis-check datasets download \
         reference align coverage igv multiqc qc report prototype euler-prototype \
         euler-download euler-download-prototype euler-download-verify \
-        publish all dry euler \
+        publish all dry euler test-integration \
         euler-dry euler-envs euler-probe dag test clean
 
 help:
@@ -137,12 +137,13 @@ help:
 	@echo "  make euler-envs     build the conda environments on a login node, before submitting"
 	@echo "  make euler-probe    submit one trivial job and report its partition, cores, memory"
 	@echo "  make dag            job counts for all"
-	@echo "  make test           pytest suite"
+	@echo "  make test           pytest suite, without the integration test"
+	@echo "  make test-integration  end to end run on a synthetic genome, needs STAR"
 	@echo "  make clean          remove results and logs, keep resources"
 	@echo ""
 	@echo "  FULL=1 runs all 54 libraries instead of the 24 library first pass"
 	@echo "  RMATS=0 turns off rMATS differential splicing, on by default"
-	@echo "  EULER_CORES=N budget for the cores_used resource (default 128, share is 208)"
+	@echo "  EULER_CORES=N budget for the cores_used resource (default 156, share is 208)"
 	@echo "  JOBS=N caps concurrently queued jobs (default 64)"
 	@echo "  SET_RESOURCES=\"rule:key=value ...\" overrides resources per rule"
 	@echo "  DL_SLOTS=N concurrent openBIS downloads (default 12, they are cluster jobs)"
@@ -307,8 +308,8 @@ euler-envs:
 	    --conda-create-envs-only $(EXTRA)
 
 # Copy the outputs worth keeping from personal scratch, which is purged after 15
-# days, to project storage, which is backed up. The fastq are already on project
-# storage; the BAMs are left behind because they are reproducible.
+# days, to project storage, which is backed up. The fastq stay in openBIS and are
+# not copied; the merged BAMs carry their unmapped reads and stand in for them.
 publish:
 	$(ACTIVATE) && python -c "import yaml;print(yaml.safe_load(open('config/config.euler.yaml'))['publish_dir'])" \
 	  | { read DEST; \
@@ -319,6 +320,8 @@ publish:
 	      rsync -a --info=progress2 $$RES/reports/ $$DEST/reports/; \
 	      rsync -a --info=progress2 $$RES/qc/ $$DEST/qc/; \
 	      rsync -a $$RES/hub/ $$DEST/hub/; \
+	      rsync -a --info=progress2 $$RES/align/merged/ $$DEST/align/merged/; \
+	      rsync -a --info=progress2 $$RES/igv/ $$DEST/igv/; \
 	      rsync -a $$RES/align/pooled_junctions.summary.tsv $$DEST/; \
 	      rsync -a $$RES/fastq/ $$DEST/merged_from/ 2>/dev/null || true; \
 	      rsync -a $$LOGS/ $$DEST/logs/; \
@@ -355,7 +358,12 @@ dag:
 	$(ACTIVATE) && $(SMK) -n --quiet rules $(EXTRA)
 
 test:
-	$(ACTIVATE) && pytest tests/ -q
+	$(ACTIVATE) && pytest tests/ -q -m "not integration"
+
+# The end to end run on a synthetic genome. Needs STAR and samtools on PATH,
+# which the default env does not carry, so it is not part of `make test`.
+test-integration:
+	$(ACTIVATE) && pytest tests/ -q -m integration
 
 clean:
 	rm -rf results logs .snakemake/log

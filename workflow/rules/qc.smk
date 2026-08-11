@@ -175,17 +175,21 @@ rule fastqc:
 
     Per pool rather than per library, so the read length of each pool is visible
     instead of averaged away.
+
+    The reads are streamed rather than concatenated, and `stdin:NAME` sets the
+    report name. FastQC otherwise names a report after its input file, and every
+    library's file is called `POOL-1507_R1`, so MultiQC keys them all to one row
+    and keeps whichever it parsed last.
     """
     input:
-        r1=op.join(SCRATCH, "fastq", "{sample}", "{pool}_R1.fastq.gz"),
-        r2=op.join(SCRATCH, "fastq", "{sample}", "{pool}_R2.fastq.gz"),
+        unpack(star_input_fastq),
     output:
-        r1_zip=op.join(RESULTS, "qc", "fastqc", "{sample}", "{pool}_R1_fastqc.zip"),
-        r2_zip=op.join(RESULTS, "qc", "fastqc", "{sample}", "{pool}_R2_fastqc.zip"),
+        r1_zip=op.join(RESULTS, "qc", "fastqc", "{sample}",
+                       "{sample}_{pool}_R1_fastqc.zip"),
+        r2_zip=op.join(RESULTS, "qc", "fastqc", "{sample}",
+                       "{sample}_{pool}_R2_fastqc.zip"),
     params:
         directory=op.join(RESULTS, "qc", "fastqc", "{sample}"),
-    # fastqc --threads is files handled at once, not threads per file, and there
-    # are two files here.
     threads: 2
     resources:
         mem_mb_per_cpu=2000,
@@ -197,11 +201,14 @@ rule fastqc:
     shell:
         """
         exec > {log} 2>&1
-        mkdir -p "${{TMPDIR:-$HOME/tmp}}"
-        mkdir -p {params.directory}
-        fastqc --threads {threads} --outdir {params.directory} \
-            --dir ${{TMPDIR:-$HOME/tmp}} \
-            {input.r1} {input.r2}
+        mkdir -p "${{TMPDIR:-$HOME/tmp}}" {params.directory}
+        for mate in 1 2; do
+            list=$([ "$mate" = 1 ] && echo {input.r1_list} || echo {input.r2_list})
+            zcat $(tr ',' ' ' < "$list") \
+              | fastqc --threads 1 --outdir {params.directory} \
+                  --dir ${{TMPDIR:-$HOME/tmp}} \
+                  stdin:{wildcards.sample}_{wildcards.pool}_R$mate
+        done
         """
 
 
@@ -275,7 +282,7 @@ rule multiqc:
     """
     input:
         fastqc=expand_sample_pools(op.join(RESULTS, "qc", "fastqc", "{sample}",
-                                           "{pool}_R{mate}_fastqc.zip"),
+                                           "{sample}_{pool}_R{mate}_fastqc.zip"),
                                    mate=["1", "2"]),
         pass1=expand_sample_pools(op.join(RESULTS, "align", "pass1",
                                           "{sample}", "{pool}", "Log.final.out")),
@@ -323,6 +330,9 @@ rule qc_report:
         competing=op.join(RESULTS, "qc", "competing_acceptors.tsv"),
         alleles=op.join(RESULTS, "qc", "allele_fraction.tsv"),
         pooled=op.join(RESULTS, "align", "pooled_junctions.summary.tsv"),
+        fastqc=expand_sample_pools(op.join(RESULTS, "qc", "fastqc", "{sample}",
+                                           "{sample}_{pool}_R{mate}_fastqc.zip"),
+                                   mate=["1", "2"]),
         strandedness=expand_samples(op.join(RESULTS, "qc", "strandedness",
                                             "{sample}.txt")),
         rnaseq_metrics=expand_samples(op.join(RESULTS, "qc", "rnaseq_metrics",
@@ -331,12 +341,14 @@ rule qc_report:
         literature_table=op.join(REFERENCE_DIR, "literature_genes.tsv"),
         samples=config["samples"],
         conditions=config["conditions"],
+        palette=config["palette"],
         rmd="workflow/report/alignment_qc.Rmd",
     output:
         html=op.join(RESULTS, "reports", "alignment_qc.html"),
     params:
         strandedness_dir=lambda w, input: op.dirname(input.strandedness[0]),
         rnaseq_metrics_dir=lambda w, input: op.dirname(input.rnaseq_metrics[0]),
+        fastqc_dir=lambda w, input: op.dirname(op.dirname(input.fastqc[0])),
         declared_strandedness=config["strandedness"],
         commit=report_version("workflow/report/alignment_qc.Rmd"),
     threads: 1
@@ -362,11 +374,13 @@ rule qc_report:
                 pooled = '{input.pooled}',
                 strandedness_dir = '{params.strandedness_dir}',
                 rnaseq_metrics_dir = '{params.rnaseq_metrics_dir}',
+                fastqc_dir = '{params.fastqc_dir}',
                 declared_strandedness = '{params.declared_strandedness}',
                 literature_signal = '{input.literature}',
                 literature_table = '{input.literature_table}',
                 samples = '{input.samples}',
                 conditions = '{input.conditions}',
+                palette = '{input.palette}',
                 commit = '{params.commit}'
             ))"
         """

@@ -155,6 +155,7 @@ rule ucsc_track_hub:
             strand=["forward", "reverse"],
         ),
         samples=config["samples"],
+        palette=config["palette"],
     output:
         hub=op.join(RESULTS, "hub", "hub.txt"),
         genomes=op.join(RESULTS, "hub", "genomes.txt"),
@@ -180,6 +181,7 @@ rule ucsc_track_hub:
             --ucsc-db {params.ucsc_db} \
             --hub-name sf3b1_prime_editing \
             --bin-size {params.bin_size} \
+            --palette {input.palette} \
             --email {params.email}
         """
 
@@ -261,6 +263,7 @@ rule genome_tracks_report:
         ),
         samples=config["samples"],
         conditions=config["conditions"],
+        palette=config["palette"],
         windows=op.join(RESULTS, "qc", "event_windows.tsv"),
         event_gtf=op.join(RESULTS, "qc", "event_loci.gtf"),
         competing=op.join(RESULTS, "qc", "competing_acceptors.tsv"),
@@ -297,6 +300,7 @@ rule genome_tracks_report:
                 bam_dir = '{params.bam_dir}',
                 samples = '{input.samples}',
                 conditions = '{input.conditions}',
+                palette = '{input.palette}',
                 windows = '{input.windows}',
                 event_gtf = '{input.event_gtf}',
                 competing = '{input.competing}',

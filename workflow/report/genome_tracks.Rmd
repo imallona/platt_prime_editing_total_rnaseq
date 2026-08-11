@@ -20,6 +20,7 @@ params:
   event_gtf: "results/qc/event_loci.gtf"
   competing: "results/qc/competing_acceptors.tsv"
   conditions: "config/conditions.tsv"
+  palette: "config/palette.tsv"
   commit: "unknown"
 ---
 
@@ -41,6 +42,9 @@ if (requireNamespace("Gviz", quietly = TRUE)) {
 library(dplyr)
 library(readr)
 library(ggplot2)
+
+source("workflow/report/palette.R")
+palette_table <- read_palette(params$palette)
 
 theme_set(theme_bw(base_size = 11) +
           theme(panel.grid.minor = element_blank(),
@@ -77,7 +81,7 @@ condition_alignment_tracks <- function(colours) {
                      paste0(representative$sample_id[j], ".bam"))
     if (!file.exists(bam)) next
     colour <- colours[[as.character(representative$consequence[j])]]
-    if (is.null(colour) || is.na(colour)) colour <- "#660099"
+    if (is.null(colour) || is.na(colour)) colour <- palette_fallback(palette_table)
     tracks[[condition]] <- Gviz::AlignmentsTrack(
       bam, isPaired = TRUE, name = condition,
       type = c("coverage", "sashimi"),
@@ -104,8 +108,7 @@ and in the SF3B1 signature section of the alignment QC report.
 # Literature genes
 
 ```{r literature-loci, fig.width = 10, fig.height = 8, results = "asis"}
-consequence_colours <- c(missense = "#cc3311", nonsense = "#991155",
-                         synonymous = "#0066cc", intergenic = "#808080")
+consequence_colours <- palette_scope(palette_table, "consequence")
 
 locus_ok <- requireNamespace("rtracklayer", quietly = TRUE) &&
             requireNamespace("Gviz", quietly = TRUE) &&
@@ -192,7 +195,7 @@ if (!locus_ok) {
       consequence <- as.character(
         samples$consequence[samples$condition_id == condition][1])
       colour <- consequence_colours[consequence]
-      if (is.na(colour)) colour <- "#660099"
+      if (is.na(colour)) colour <- palette_fallback(palette_table)
       Gviz::DataTrack(range = grid, data = profiles[[condition]],
                       name = condition, type = "histogram",
                       col.histogram = colour, fill.histogram = colour,
@@ -375,7 +378,9 @@ if (!events_ok) {
       id = c("donor", "major", "minor"))
     sites <- Gviz::AnnotationTrack(
       site_ranges, name = "sites", featureAnnotation = "id", col = NA,
-      donor = "#117733", major = "#808080", minor = "#cc0000")
+      donor = palette_scope(palette_table, "junction")[["donor"]],
+      major = palette_scope(palette_table, "junction")[["major"]],
+      minor = palette_scope(palette_table, "junction")[["minor"]])
 
     # The window is far narrower than a gene, so the model is drawn clipped
     # rather than omitted: the gene name below the coverage is what tells the
@@ -457,7 +462,7 @@ event_psi <- competing_events %>%
 ggplot(event_psi, aes(psi_minor, condition_id, colour = group)) +
   geom_point(size = 2, alpha = 0.85) +
   facet_wrap(~ label, ncol = 3, scales = "free_x") +
-  scale_colour_manual(values = c(control = "#808080", edited = "#cc0000")) +
+  scale_colour_manual(values = palette_scope(palette_table, "group")) +
   labs(x = "reads on the upstream acceptor (fraction)", y = NULL,
        title = "Upstream acceptor usage per library, for each event above",
        subtitle = "one point per library; the controls should sit together near zero")

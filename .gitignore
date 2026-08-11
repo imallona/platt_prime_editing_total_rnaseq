@@ -1,7 +1,7 @@
 .snakemake/
 resources/
 results/
-logs/
+/logs/
 data/
 *.pyc
 __pycache__/
@@ -13,3 +13,5 @@ __pycache__/
 .ruff_cache/
 code_eval.md
 .openbis-env.stamp
+slurm/logs/*
+!slurm/logs/.gitkeep

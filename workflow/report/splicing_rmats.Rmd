@@ -17,8 +17,12 @@ params:
   literature: "resources/reference/human_GRCh38_gencode/literature_genes.tsv"
   samples: "config/samples.tsv"
   conditions: "config/conditions.tsv"
+  palette: "config/palette.tsv"
   fdr: 0.05
   min_delta_psi: 0.1
+  distance_metric: "mean_abs_dpsi"
+  protein_length: 1304
+  uniprot: "O75533"
   commit: "unknown"
 ---
 
@@ -35,6 +39,9 @@ library(forcats)
 library(scales)
 library(pheatmap)
 
+source("workflow/report/palette.R")
+palette_table <- read_palette(params$palette)
+
 theme_set(theme_bw(base_size = 11) +
           theme(panel.grid.minor = element_blank(),
                 strip.background = element_rect(fill = "grey92", colour = NA)))
@@ -44,13 +51,12 @@ theme_set(theme_bw(base_size = 11) +
 square <- theme(aspect.ratio = 1)
 
 event_levels <- c("SE", "A5SS", "A3SS", "MXE", "RI")
-event_colours <- c(SE = "#4477aa", A5SS = "#66ccee", A3SS = "#cc3311",
-                   MXE = "#ccbb44", RI = "#228833")
-fitness_colours <- c(neutral = "#4477aa", detrimental = "#cc3311")
+event_colours <- palette_scope(palette_table, "event")
+fitness_colours <- palette_scope(palette_table, "fitness")
 
-# Facet labels have to say what they mean. "merged" and "uniform" on their own
+# Facet labels have to say what they mean. The read set names on their own
 # send the reader back to the introduction.
-read_set_labels <- c(merged = "125 + 150 nt reads", uniform = "125 nt reads")
+read_set_labels <- c(all_reads = "125 + 150 nt reads", reads_125nt = "125 nt reads")
 
 # Annotation bars on the distance heatmap. Kept apart from the event palette so
 # a colour never means two things in the same figure.
@@ -122,6 +128,11 @@ mats_files <- list.files(params$rmats_dir, pattern = "\\.MATS\\.JC\\.txt$",
 # would pull a retired contrast back into every figure without saying so.
 manifest <- read_tsv(params$manifest, show_col_types = FALSE)
 current_contrasts <- unique(manifest$contrast)
+
+# One row per contrast, one column per library. 7 contrasts and 24 libraries in
+# the first pass, 17 and 54 in the full set.
+contrast_fig_height <- max(4.5, 2 + 0.35 * length(current_contrasts))
+library_fig_height <- max(6, 2 + 0.16 * n_distinct(manifest$sample_id))
 retired <- setdiff(unique(basename(dirname(mats_files))), current_contrasts)
 mats_files <- mats_files[basename(dirname(mats_files)) %in% current_contrasts]
 
@@ -172,7 +183,7 @@ per_contrast <- summary_table %>%
   mutate(condition = sub("_vs_.*$", "", contrast))
 ```
 
-Every contrast is one condition against one condition, three libraries each side, and every contrast runs on two read sets:
+Every contrast is one edited condition, three libraries, against all the intergenic controls at once, six libraries. Where the two controls disagree the control group's variance is wide and nothing reaches significance there, which subtracts the control-to-control difference per event. `chr10_vs_chr6a` is kept as a diagnostic of how far apart they sit, not as part of the analysis. Every contrast runs on two read sets:
 
 - **125 + 150 nt reads** uses everything, so the eight topped up libraries contribute both their sequencing pools.
 - **125 nt reads** keeps just POOL-1507, the pool every library has, so read length is identical everywhere and cannot differ between the two conditions being compared. rMATS is a two group test with no covariate slot, which is why read length, depth and editing efficiency are shown against the results here rather than fitted.
@@ -202,13 +213,13 @@ members %>%
   arrange(contrast, desc(role))
 ```
 
-Every contrast is one condition against one condition; no controls are pooled. That includes the controls against each other, so a control with an effect of its own shows up here rather than sitting unnoticed in the baseline of every other comparison. `topped_up` counts libraries carrying a second sequencing pool, which is where the 150 bp reads are.
+Each edited condition is tested against the six intergenic control libraries together, so a control with an effect of its own widens the control group's variance at that event instead of shifting the baseline of every comparison. The controls are also run against each other, which is the row measuring how far apart they are. `topped_up` counts libraries carrying a second sequencing pool, which is where the 150 bp reads are.
 
 # Event classes
 
 The five rMATS classes: **SE** a skipped exon, **A5SS** an alternative 5 prime splice site so the donor moves, **A3SS** an alternative 3 prime splice site so the acceptor moves, **MXE** two mutually exclusive exons, **RI** a retained intron. A3SS is the class the SF3B1 mechanism predicts.
 
-```{r classes, fig.height = 5.5}
+```{r classes, fig.height = contrast_fig_height}
 ggplot(summary_table, aes(event, contrast, fill = n_significant)) +
   geom_tile(colour = "white", linewidth = 0.4) +
   geom_text(aes(label = n_significant), size = 2.6) +
@@ -233,7 +244,7 @@ summary_table %>%
   ggplot(aes(edited, n_significant, colour = control, shape = read_set)) +
   geom_point(size = 2.6, position = position_dodge(width = 0.6)) +
   facet_wrap(~ event, nrow = 1, scales = "free_y") +
-  scale_shape_manual(values = c(merged = 16, uniform = 1),
+  scale_shape_manual(values = c(all_reads = 16, reads_125nt = 1),
                      labels = read_set_labels, name = NULL) +
   labs(x = NULL, y = "significant events", colour = "compared against",
        title = "Events per class, each genotype against both intergenic controls",
@@ -247,7 +258,7 @@ I641I and P363P are here as genotypes, not as baselines. A synonymous edit chang
 
 ```{r per-class-effect, fig.height = 5}
 events %>%
-  filter(significant, read_set == "merged", kind == "edited vs control") %>%
+  filter(significant, read_set == "all_reads", kind == "edited vs control") %>%
   ggplot(aes(condition, IncLevelDifference, fill = event)) +
   geom_hline(yintercept = 0, linetype = "dashed", colour = "grey40") +
   geom_boxplot(outlier.size = 0.3, linewidth = 0.3) +
@@ -269,8 +280,8 @@ counts <- summary_table %>%
   select(read_set, contrast, event, n_significant) %>%
   pivot_wider(names_from = read_set, values_from = n_significant)
 
-if (all(c("merged", "uniform") %in% names(counts))) {
-  ggplot(counts, aes(merged, uniform, colour = event)) +
+if (all(c("all_reads", "reads_125nt") %in% names(counts))) {
+  ggplot(counts, aes(all_reads, reads_125nt, colour = event)) +
     geom_abline(slope = 1, intercept = 0, linetype = "dashed",
                 colour = "grey60") +
     geom_point(size = 2.4) +
@@ -285,9 +296,9 @@ if (all(c("merged", "uniform") %in% names(counts))) {
 }
 ```
 
-Points on the diagonal mean the extra 150 bp reads changed nothing the thresholds notice. The uniform set is shallower, since it drops the topup, so a mild shortfall is expected and only a systematic departure is evidence that read length is doing work.
+Points on the diagonal mean the extra 150 bp reads changed nothing the thresholds notice. The 125 nt set is shallower, since it drops the topup, so a mild shortfall is expected and only a systematic departure is evidence that read length is doing work.
 
-```{r genelevel, fig.height = 4.5}
+```{r genelevel, fig.height = contrast_fig_height}
 # rMATS numbers events per run, so an ID from one read set does not name the
 # same event in the other. Genes are the coarser key that does survive.
 events %>%
@@ -321,7 +332,7 @@ test_side <- members %>%
 # count. A contrast whose conditions carry the same number of topped up libraries is
 # balanced whatever that number is; one where they differ is confounded, and
 # the sign says which way. rMATS has no covariate slot, so this is reported
-# next to the result rather than fitted, and the uniform read set is the check.
+# next to the result rather than fitted, and the 125 nt read set is the check.
 read_length_gap <- members %>%
   group_by(contrast, role) %>%
   summarise(with_150bp = sum(topped_up), .groups = "drop") %>%
@@ -330,7 +341,7 @@ read_length_gap <- members %>%
   select(contrast, libraries_150bp_test_minus_control)
 
 covariates <- per_contrast %>%
-  filter(read_set == "merged") %>%
+  filter(read_set == "all_reads") %>%
   mutate(kind = kind_of(contrast)) %>%
   left_join(test_side, by = "contrast") %>%
   left_join(read_length_gap, by = "contrast") %>%
@@ -355,7 +366,7 @@ ggplot(long, aes(value, n_significant, colour = condition)) +
 
 Editing efficiency is the one to read as a dose: a variant edited in half the cells dilutes its own splicing effect, so a low count at low efficiency is expected rather than a negative result. The other two are here to be ruled out.
 
-Read length is the one that can manufacture a result. A 150 bp read crosses a junction with a longer overhang and is placed more often, measured at 8 to 10 percent more splices per read on the two libraries sequenced both ways, so the side carrying more topped up libraries finds more events for that reason alone. Zero means the two conditions are balanced and it cannot. A non-zero value is what the uniform read set in the section above exists to check.
+Read length is the one that can manufacture a result. A 150 bp read crosses a junction with a longer overhang and is placed more often, measured at 8 to 10 percent more splices per read on the two libraries sequenced both ways, so the side carrying more topped up libraries finds more events for that reason alone. Zero means the two conditions are balanced and it cannot. A non-zero value is what the 125 nt read set in the section above exists to check.
 
 ```{r fitness, fig.height = 4}
 ggplot(covariates, aes(fitness_day19, n_significant, colour = fitness_day19)) +
@@ -373,7 +384,7 @@ Fitness is measured at day 19 and the RNA at day 6, so a detrimental variant wit
 
 # Sample distances
 
-```{r sample-distance, fig.width = 9, fig.height = 8}
+```{r sample-distance, fig.width = 9, fig.height = library_fig_height}
 # Each contrast reports PSI per library in the order the BAMs were given, which
 # is the order contrasts.tsv holds, so the two can be zipped back together.
 library_order <- members %>%
@@ -382,7 +393,7 @@ library_order <- members %>%
   ungroup() %>%
   select(contrast, role, position, sample_id)
 
-distance_matrix <- function(read_set_name) {
+psi_matrix <- function(read_set_name) {
   gene_psi <- events %>%
     filter(read_set == read_set_name) %>%
     select(contrast, event, geneSymbol, IncLevel1, IncLevel2) %>%
@@ -408,15 +419,77 @@ distance_matrix <- function(read_set_name) {
   wide[, colSums(is.na(wide)) == 0, drop = FALSE]
 }
 
+# PSI is a proportion, so a euclidean distance over it weights a shift near 0.5
+# more than the same shift near 0 or 1, and its units mean nothing to a reader.
+#
+#   mean_abs_dpsi  the mean |PSI difference| over the complete case genes, so
+#                  the number is in PSI points: 0.05 is five points apart on an
+#                  average gene
+#   spearman       1 minus the rank correlation, which ignores any offset
+#                  affecting a whole library and asks only whether the genes
+#                  rank the same way
+library_distance <- function(wide, method) {
+  if (method == "spearman") {
+    return(as.dist(1 - cor(t(wide), method = "spearman")))
+  }
+  if (method == "mean_abs_dpsi") {
+    return(dist(wide, method = "manhattan") / ncol(wide))
+  }
+  stop("unknown distance_metric: ", method)
+}
+
+distance_label <- c(
+  mean_abs_dpsi = "mean |dPSI| per gene",
+  spearman = "1 - Spearman rho\nover gene PSI")[[params$distance_metric]]
+
+viridis_ramp <- function(n) {
+  stops <- palette_scope(palette_table, "ramp")
+  stops <- stops[grep("^viridis_", names(stops))]
+  stops <- stops[order(as.numeric(sub("viridis_", "", names(stops))))]
+  colorRampPalette(unname(stops))(n)
+}
+
+# Distances pile up in the middle: on this data 41 percent of pairs fall in the
+# lowest fifth of the range, so an evenly spaced ramp spends a fifth of its
+# colours on them and the replicate blocks wash out. One break per quantile
+# gives every colour the same number of cells, which is what makes close and
+# far separable by eye.
+quantile_breaks <- function(distances, n) {
+  off <- distances[upper.tri(distances)]
+  edges <- unique(quantile(off, probs = seq(0, 1, length.out = n + 1),
+                           na.rm = TRUE))
+  # Heavy ties can collapse the edges; fall back to even spacing.
+  if (length(edges) < 3) {
+    edges <- seq(min(off, na.rm = TRUE), max(off, na.rm = TRUE),
+                 length.out = n + 1)
+  }
+  edges
+}
+
+quantile_legend <- function(distances, unit) {
+  off <- distances[upper.tri(distances)]
+  at <- quantile(off, probs = c(0, 0.25, 0.5, 0.75, 1), na.rm = TRUE)
+  labels <- sprintf("%.3g", at)
+  labels[length(labels)] <- paste0(labels[length(labels)], "\n\n", unit)
+  setNames(unname(at), labels)
+}
+
+# Reused by the MDS below, so the two views rest on the same numbers.
+psi_matrices <- list()
+distance_matrices <- list()
+
 for (read_set_name in intersect(names(read_set_labels), unique(events$read_set))) {
-  wide <- distance_matrix(read_set_name)
+  wide <- psi_matrix(read_set_name)
   if (nrow(wide) < 3 || ncol(wide) < 2) {
     cat(sprintf("\n\nToo few libraries or complete case genes for %s.\n\n",
                 read_set_labels[[read_set_name]]))
     next
   }
-  distances <- as.matrix(dist(wide))
-  distance_ticks <- legend_ticks(distances, "euclidean distance\nover gene PSI")
+  psi_matrices[[read_set_name]] <- wide
+  distance_matrices[[read_set_name]] <- library_distance(wide, params$distance_metric)
+  distances <- as.matrix(distance_matrices[[read_set_name]])
+  breaks <- quantile_breaks(distances, 50)
+  distance_ticks <- quantile_legend(distances, distance_label)
 
   # Keep sample_id as the key until the very end, then rename rows, columns and
   # annotations together. Renaming first left unmatched labels as NA rownames,
@@ -447,7 +520,10 @@ for (read_set_name in intersect(names(read_set_labels), unique(events$read_set))
     annotation_row = bars,
     annotation_col = bars[, setdiff(names(bars), "editing"), drop = FALSE],
     annotation_colors = annotation_colours,
-    color = colorRampPalette(c("#cc3311", "#f4a582", "grey95"))(50),
+    # Reversed, so a close pair is bright and a distant one is dark. The eye
+    # finds a bright block faster than a dark one.
+    color = rev(viridis_ramp(length(breaks) - 1)),
+    breaks = breaks,
     legend_breaks = distance_ticks,
     legend_labels = names(distance_ticks),
     # Equal cell width and height, so the matrix is square whatever the page is.
@@ -459,13 +535,109 @@ for (read_set_name in intersect(names(read_set_labels), unique(events$read_set))
 }
 ```
 
-**How the distance is built.** rMATS writes `IncLevel1` and `IncLevel2`, one PSI per replicate, comma separated, in the order it was handed the BAM files. `contrasts.tsv` records that same order, so the two are zipped back together into a PSI per library per event. Event identifiers are renumbered by every rMATS run and cannot be matched across contrasts, so the values are averaged within a gene symbol, which can. Genes are then reduced to the complete cases, those measured in every library, and the distance is the plain euclidean distance between libraries over that gene vector. Rows and columns are ordered by hierarchical clustering of the same matrix.
+**How the distance is built.** rMATS writes `IncLevel1` and `IncLevel2`, one PSI per replicate, comma separated, in the order it was handed the BAM files. `contrasts.tsv` records that same order, so the two are zipped back together into a PSI per library per event. Event identifiers are renumbered by every rMATS run and cannot be matched across contrasts, so the values are averaged within a gene symbol, which can. Genes are then reduced to the complete cases, those measured in every library.
 
-One matrix per read set, drawn separately rather than merged: if the 125 nt matrix clusters by genotype and the 125 + 150 nt one clusters by which libraries were topped up, read length is driving the profile and the uniform set is the one to trust.
+The distance is `r params$distance_metric`. Mean |dPSI| reads directly: 0.05 means the two libraries differ by five PSI points on an average gene. Spearman is the alternative, and ignores an offset that moves a whole library. A plain euclidean distance was used before both and is worse than either, because PSI is a proportion and euclidean weights a shift near 0.5 more heavily than the same shift near 0 or 1. Rows and columns are ordered by hierarchical clustering of the same matrix. The colour breaks are quantiles rather than evenly spaced values, so each shade covers the same number of pairs; the legend ticks are the minimum, quartiles and maximum, and the spacing between them is therefore uneven on purpose. Bright is close, dark is far.
+
+# Sample MDS
+
+The heatmap shows every pairwise distance; this places the libraries in two dimensions from the same numbers, which is where a batch effect is easiest to see. Classical multidimensional scaling, so the axes are the leading eigenvectors of the distance matrix and the percentages are the share of its variation each one carries.
+
+```{r mds, fig.width = 11, fig.height = 5.5}
+mds_points <- function(read_set_name) {
+  distances <- distance_matrices[[read_set_name]]
+  fit <- cmdscale(distances, k = 2, eig = TRUE)
+  # Negative eigenvalues appear when the distance is not euclidean, which
+  # Spearman's is not. Only the positive ones carry variation.
+  positive <- fit$eig[fit$eig > 0]
+  tibble(sample_id = rownames(as.matrix(distances)),
+         dim1 = fit$points[, 1], dim2 = fit$points[, 2],
+         read_set = read_set_name,
+         share1 = 100 * positive[1] / sum(positive),
+         share2 = 100 * positive[2] / sum(positive))
+}
+
+mds <- bind_rows(lapply(names(distance_matrices), mds_points)) %>%
+  left_join(samples, by = "sample_id")
+
+ggplot(mds, aes(dim1, dim2, colour = condition_id, shape = replicate)) +
+  geom_point(size = 3) +
+  facet_wrap(~ read_set, nrow = 1, scales = "free",
+             labeller = labeller(read_set = read_set_labels)) +
+  scale_colour_manual(values = palette_scope(palette_table, "condition"),
+                      na.value = palette_fallback(palette_table),
+                      name = "condition") +
+  labs(x = sprintf("dimension 1 (%.0f%%)", mds$share1[1]),
+       y = sprintf("dimension 2 (%.0f%%)", mds$share2[1]),
+       shape = "plate")
+```
+
+Replicates of one edit belong together. The replicate index is the plate the libraries were prepared on, so it is the shape rather than a nuisance label: if the plot separates by shape rather than by colour, the plate is doing more than the genotype and every downstream model needs `replicate` as a blocking factor.
+
+One matrix per read set, drawn separately rather than merged: if the 125 nt matrix clusters by genotype and the 125 + 150 nt one clusters by which libraries were topped up, read length is driving the profile and the 125 nt set is the one to trust.
 
 Red is close, grey is far, and the cells are square. The bars carry the metadata: whether the library is edited, its consequence class, its day 19 fitness, whether it has 150 nt reads, and its editing efficiency.
 
 Replicates of one genotype belong next to each other. A library sitting apart from its own replicates is one to distrust before reading any contrast it appears in.
+
+# Position along SF3B1
+
+Each edit placed at its residue, against UniProt `r params$uniprot` drawn to its full `r params$protein_length` amino acids. The published hotspot sits in the HEAT repeats around residues 600 to 800, so whether this panel's tall points fall there is the first thing to read off it. The intergenic controls have no residue and are absent.
+
+```{r hotspot, fig.width = 11, fig.height = 6}
+# K700E to 700, G241ter to 241, A1076V to 1076. An intergenic condition such as
+# chr10 does not match and drops out, which is what should happen.
+residue_of <- function(condition) {
+  as.integer(sub("^[A-Za-z](\\d+)[A-Za-z]+$", "\\1",
+                 ifelse(grepl("^[A-Za-z]\\d+[A-Za-z]+$", condition),
+                        condition, NA_character_)))
+}
+
+effect_by_residue <- events %>%
+  filter(read_set == "all_reads", kind == "edited vs control", significant) %>%
+  group_by(condition) %>%
+  summarise(n_significant = n(),
+            median_abs_dpsi = median(abs(IncLevelDifference)), .groups = "drop") %>%
+  right_join(per_contrast %>%
+               filter(read_set == "all_reads") %>%
+               distinct(condition),
+             by = "condition") %>%
+  mutate(n_significant = coalesce(n_significant, 0L),
+         residue = residue_of(condition)) %>%
+  filter(!is.na(residue)) %>%
+  left_join(conditions %>% select(condition_id, consequence),
+            by = c("condition" = "condition_id"))
+
+measure_levels <- c(n_significant = "significant events",
+                    median_abs_dpsi = "median |dPSI| among them")
+
+ggplot(effect_by_residue %>%
+         pivot_longer(c(n_significant, median_abs_dpsi),
+                      names_to = "measure", values_to = "value") %>%
+         mutate(measure = factor(measure_levels[measure],
+                                 levels = unname(measure_levels))),
+       aes(residue, value)) +
+  # The protein drawn to length, so a position is read against the whole
+  # sequence rather than against the range that happens to carry an edit.
+  annotate("segment", x = 1, xend = params$protein_length, y = 0, yend = 0,
+           colour = "grey65", linewidth = 1.5) +
+  geom_segment(aes(xend = residue, yend = 0, colour = consequence),
+               linewidth = 0.5) +
+  geom_point(aes(colour = consequence), size = 3) +
+  geom_text(aes(label = condition), size = 2.6, vjust = -1.1) +
+  facet_wrap(~ measure, ncol = 1, scales = "free_y") +
+  scale_colour_manual(values = palette_scope(palette_table, "consequence"),
+                      name = NULL) +
+  scale_x_continuous(limits = c(1, params$protein_length),
+                     expand = expansion(mult = 0.02)) +
+  scale_y_continuous(expand = expansion(mult = c(0.02, 0.15))) +
+  labs(x = sprintf("residue along SF3B1, UniProt %s, %d aa",
+                   params$uniprot, params$protein_length),
+       y = NULL) +
+  theme(legend.position = "bottom")
+```
+
+The count says how much moved and rewards a deeply edited population; the median effect size says how far the events that moved went. An edit high on one and low on the other is worth looking at before either number is quoted alone. Neither is scaled by editing efficiency, so a condition edited at 3 percent sits low for that reason rather than for its biology.
 
 # Effect sizes
 
@@ -477,7 +649,7 @@ Replicates of one genotype belong next to each other. A library sitting apart fr
 # and no point is drawn as more significant than the data supports.
 fdr_floor <- min(c(events$FDR[events$FDR > 0], 1e-10), na.rm = TRUE)
 events %>%
-  filter(read_set == "merged", kind == "edited vs control",
+  filter(read_set == "all_reads", kind == "edited vs control",
          !is.na(FDR), !is.na(IncLevelDifference)) %>%
   mutate(passes = FDR <= params$fdr &
                   abs(IncLevelDifference) >= params$min_delta_psi) %>%
@@ -508,7 +680,7 @@ events %>%
 literature <- read_tsv(params$literature, show_col_types = FALSE)
 
 hits <- events %>%
-  filter(significant, read_set == "merged", kind == "edited vs control") %>%
+  filter(significant, read_set == "all_reads", kind == "edited vs control") %>%
   semi_join(literature, by = c("geneSymbol" = "gencode_symbol"))
 
 if (nrow(hits) == 0) {

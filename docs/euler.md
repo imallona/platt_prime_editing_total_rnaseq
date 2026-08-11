@@ -46,21 +46,25 @@ publish:   /cluster/project/platt/$USER/sf3b1/published
 
 The fastq are not archived here. openBIS holds them permanently, so the copy on scratch is a cache and the 15 day purge means downloading again rather than losing anything. That also keeps 604 GB off the group share, which sits around 80 percent full.
 
+They are not kept for the whole run either. `download_dataset` declares its payload directory `temp()`, so Snakemake deletes each dataset once both STAR passes have read it, and re-downloads it if a later run asks for those reads again. The manifest lives outside that directory, under `resources/manifests/`, and survives as the record of what was fetched.
+
+The cost is that an interrupted transfer is no longer resumed. Snakemake removes a directory output before re-running the job, so `already_complete()` sees an empty directory rather than the partial files it would otherwise skip. A dataset is 1.6 to 5.5 GB, which bounds what a restart repeats.
+
 ### Space needed
 
-Measured from openBIS, not estimated. The peak column assumes the concatenated fastq exist at the same time as the originals, which they do while the alignments run.
+Measured from openBIS, not estimated. STAR reads the per-run files as a comma separated list, so nothing is concatenated and no read is stored twice. The BAM column carries about 13 percent for the unmapped reads `--outSAMunmapped Within` keeps.
 
-| | fastq | +concat | BAM | reference | bigwig | peak |
-|---|---|---|---|---|---|---|
-| prototype, K700E and chr10, 6 libraries | 162 | 162 | 67 | 70 | 19 | **481 GB** |
-| priority subset, 24 libraries | 604 | 604 | 248 | 70 | 72 | **1598 GB** |
-| all 54 | 1370 | 1370 | 562 | 70 | 164 | **3537 GB** |
+| | fastq | BAM | reference | bigwig | peak |
+|---|---|---|---|---|---|
+| prototype, K700E and chr10, 6 libraries | 162 | 76 | 70 | 19 | **250 GB** |
+| priority subset, 24 libraries | 604 | 280 | 70 | 72 | **750 GB** |
+| all 54 | 1370 | 640 | 70 | 164 | **1450 GB** |
 
-Personal scratch is 2.7 TB, so the prototype and the priority subset fit and **all 54 does not**. Running the full set needs either the fastq on project storage instead, or the libraries processed in two batches with `make publish` and a clean up between them.
+The peak is at the start of the second pass, with every fastq still on disk and the BAMs only beginning to accumulate. From there the fastq shrink faster than the BAMs grow, since Snakemake releases each dataset as its last alignment finishes. Personal scratch is 2.7 TB, so all 54 fits with room to spare.
 
 ### Temporary files, and why they are not in $TMPDIR
 
-`$TMPDIR` is deleted when the job that owns it exits, so it can only hold files produced and consumed inside one job. Two things here cross a job boundary: the concatenated per pool fastq, written by `pool_fastq` and read by both STAR passes, and the per pool BAM, written by `star_pass2` and read by `merge_bam`. Those need a shared filesystem, which is what `paths.scratch` is for. Snakemake marks them `temp()` and deletes them as soon as their last reader finishes.
+`$TMPDIR` is deleted when the job that owns it exits, so it can only hold files produced and consumed inside one job. Two things here cross a job boundary: the downloaded fastq, written by `download_dataset` and read by both STAR passes, and the per pool BAM, written by `star_pass2` and read by `merge_bam`. Those need a shared filesystem. Snakemake marks both `temp()` and deletes them as soon as their last reader finishes.
 
 What does use `$TMPDIR` is each tool's own scratch: STAR's `--outTmpDir` and FastQC's `--dir`. Those never leave the job.
 
@@ -72,7 +76,11 @@ Scratch deletes files older than 15 days, so the outputs worth keeping are copie
 make publish
 ```
 
-That copies coverage, reports, QC tables, the track hub, the pooled junction summary and the logs into `/cluster/project/platt/imallona/sf3b1/published`. The BAMs are deliberately left behind: they are reproducible from the archived fastq and would add 248 GB or 562 GB to a share that is already 80 percent full.
+That copies coverage, reports, QC tables, the track hub, the pooled junction summary, the logs and the merged BAMs into `/cluster/project/platt/imallona/sf3b1/published`.
+
+The BAMs are kept, decided on 2026-08-11. They carry their unmapped reads through `--outSAMunmapped Within`, so a BAM holds every read its fastq held and the fastq stay in openBIS. They are also not reproducible from their own fastq alone: the second pass index is built from junctions pooled across the exact library set, so re-deriving one BAM means rerunning all 54 first passes. That costs about 620 GB against 6 to 11 TB of headroom.
+
+Plain BAM, not CRAM. Reference based compression saves 20 to 40 percent on aligned RNA-seq rather than the half it saves on genomic data, the unmapped reads it now carries do not compress at all, and a CRAM is unreadable without the exact reference fasta. If the share gets tight, dropping the 30 non-priority libraries saves more than reformatting all 54.
 
 ## Modules
 
@@ -199,7 +207,7 @@ One Euler quirk if you set `LS_COLORS`: `dircolors -b` can return nothing, in wh
 
 ### What went wrong
 
-`localrules` run on the login node rather than being submitted to Slurm. The first version marked eleven rules local, including some that do real work: `download_genome` pipes a 900 MB download through `gzip --decompress` and writes 3.1 GB, `pool_fastq` concatenates hundreds of gigabytes of fastq, and `download_dataset` opens an openBIS session per dataset.
+`localrules` run on the login node rather than being submitted to Slurm. The first version marked eleven rules local, including some that do real work: `download_genome` pipes a 900 MB download through `gzip --decompress` and writes 3.1 GB, and `download_dataset` opens an openBIS session per dataset.
 
 A run then started dozens of openBIS downloads at once on a login node with 31 GB of RAM shared between ten users, and the shell became unusable.
 
@@ -256,7 +264,22 @@ Once the manifests exist Snakemake stops there, so rerunning a download target c
 
 ## Running
 
-Snakemake runs on the login node and submits jobs, so it has to stay alive for the whole run. That means tmux. Note the login node, because reattaching needs that exact host and not the round robin alias.
+```
+sbatch slurm/01_run.sh          # the 24 library priority subset
+sbatch slurm/01_run.sh FULL=1   # all 54
+```
+
+One job for the whole run. It unsets `TMPDIR`, loads `eth_proxy`, activates the snakemake environment and calls `make euler`, passing any argument through. It asks for 120 hours against a run that is 12 to 20 hours of work when the queue is empty; the margin is queueing, and the run resumes from where it stopped if the wall clock is reached anyway.
+
+The downloads need no separate step. `download_dataset` is a rule like any other, so `align_all` alone plans 338 jobs for the priority subset, 200 of them downloads, and the scheduler interleaves them with the alignments: one library maps while the next is still transferring. `make euler-download` exists only to run the download subtree on its own, which is useful when you want the transfers finished before doing anything else.
+
+Progress goes to `slurm/logs/sf3b1-<jobid>.out`. `squeue -u $USER` shows the driver and every job it has submitted.
+
+Run `sbatch slurm/00_probe.sh` once before trusting any of this. It plans the DAG from inside a batch job, submits one child through the profile, and prints both the driver's `TMPDIR` and the one the child received. Three things are unverified until it has run: that conda comes up in a batch context, that Euler lets a batch job submit at all, and whether `--export=ALL` carries the driver's `TMPDIR` to the children. `01_run.sh` unsets `TMPDIR` either way, but the probe says whether that guard is load bearing or a no-op.
+
+### On a login node instead
+
+Snakemake can also run in the foreground on a login node, where it has to stay alive for the whole run. That means tmux. Note the login node, because reattaching needs that exact host and not the round robin alias.
 
 ```
 ssh euler

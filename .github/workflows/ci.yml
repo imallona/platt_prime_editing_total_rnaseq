@@ -1,0 +1,60 @@
+name: tests
+
+# On demand, on every push to the default branch, and on pull requests.
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash -el {0}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: mamba-org/setup-micromamba@v2
+        with:
+          environment-file: workflow/envs/ci.yaml
+          environment-name: ci
+          cache-environment: true
+
+      - name: Versions
+        run: snakemake --version && STAR --version && samtools --version | head -1
+
+      - name: Lint
+        run: ruff check --select F,E9,RUF012 workflow/scripts/ tests/
+
+      - name: Non-ASCII
+        run: |
+          if grep -rnP '[^\x00-\x7F]' --include='*.py' --include='*.smk' \
+               --include='*.md' --include='*.yaml' --include='*.tsv' \
+               workflow config docs README.md Makefile; then
+            echo "non-ASCII found, see above"; exit 1
+          fi
+
+      - name: Unit tests
+        run: pytest tests/ -q -m "not integration"
+
+      # Separate step, so a failure here is distinguishable from a unit
+      # failure in the run summary.
+      - name: Integration test
+        run: pytest tests/ -q -m integration
+
+      - name: Sample tables match the metadata csv
+        run: |
+          python workflow/scripts/build_sample_tables.py \
+            --metadata config/metadata_total_rnaseq.csv \
+            --samples /tmp/samples.tsv \
+            --conditions /tmp/conditions.tsv \
+            --pool-read-length '/BSSE_PLATT/POOL-1507=125' \
+            --pool-read-length '/BSSE_PLATT/POOL-1532=150'
+          diff -u config/samples.tsv /tmp/samples.tsv
+          diff -u config/conditions.tsv /tmp/conditions.tsv

@@ -43,7 +43,7 @@ rule star_pass1:
         exec > {log} 2>&1
         mkdir -p "${{TMPDIR:-$HOME/tmp}}"
         STAR --genomeDir {input.index} \
-            --readFilesIn {input.r1} {input.r2} \
+            --readFilesIn "$(cat {input.r1_list})" "$(cat {input.r2_list})" \
             --readFilesCommand zcat \
             --runThreadN {threads} \
             --outFileNamePrefix {params.prefix} \
@@ -93,6 +93,7 @@ rule star_index_pass2:
         directory(STAR_INDEX_PASS2),
     params:
         overhang=config["star"]["sjdb_overhang"],
+        extra=config["star"]["index_extra"],
     threads: 16
     resources:
         mem_mb_per_cpu=4000,
@@ -113,6 +114,7 @@ rule star_index_pass2:
             --sjdbGTFfile {input.gtf} \
             --sjdbFileChrStartEnd {input.junctions} \
             --sjdbOverhang {params.overhang} \
+            {params.extra} \
             --outTmpDir ${{TMPDIR:-$HOME/tmp}}/star_index_pass2_$$
         """
 
@@ -121,6 +123,9 @@ rule star_pass2:
     """Second pass, against the pooled junction index.
 
     The read group carries the pool, so per-pool statistics survive the merge.
+
+    `--outSAMunmapped Within` keeps the unmapped reads, so the BAM holds every
+    read its fastq held and the fastq are not archived.
 
     STAR writes every file under one prefix, so the prefix is on scratch, where
     the BAM belongs, and the small files are moved to results.
@@ -169,12 +174,13 @@ rule star_pass2:
         exec > {log} 2>&1
         mkdir -p "${{TMPDIR:-$HOME/tmp}}"
         STAR --genomeDir {input.index} \
-            --readFilesIn {input.r1} {input.r2} \
+            --readFilesIn "$(cat {input.r1_list})" "$(cat {input.r2_list})" \
             --readFilesCommand zcat \
             --runThreadN {threads} \
             --outFileNamePrefix {params.prefix} \
             --outSAMtype BAM SortedByCoordinate \
             --outSAMattributes NH HI AS nM NM MD jM jI \
+            --outSAMunmapped Within \
             --outSAMattrRGline {params.read_group} \
             --quantMode GeneCounts \
             --limitBAMsortRAM {params.sort_ram} \

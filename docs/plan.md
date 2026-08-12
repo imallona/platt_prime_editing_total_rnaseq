@@ -202,9 +202,9 @@ A ticked item means the code is written and its tests pass. Items that need the 
 - [ ] Fill in the shareholder account from `my_share_info` and the group name in the conda prefix
 - [ ] Check whether `sinfo -o %P` reports a starred default partition
 - [ ] Check what variables `module show eth_proxy` sets
-- [x] `slurm/01_run.sh`, one sbatch entry point that downloads and analyses in the same job: 120 hours, 4 cpus, `TMPDIR` unset, `--signal=B:TERM@300` forwarded to snakemake
+- [x] `slurm/01_prototype.sh`, one sbatch entry point that downloads and analyses in the same job: 96 hours, 4 cpus, `TMPDIR` unset, `--signal=B:TERM@300` forwarded to snakemake
 - [ ] `sbatch slurm/00_probe.sh` before the first real run: it plans from inside a batch job, submits one child, and reports whether the driver's `TMPDIR` reached it
-- [ ] Ask Euler support whether a driver job holding 4 cpus for up to 120 hours while waiting on the jobs it submitted is acceptable use, and what wall clock `es_platt` can actually request. If not, the driver goes back on a login node under tmux
+- [ ] Ask Euler support whether a driver job holding 4 cpus for up to 96 hours while waiting on the jobs it submitted is acceptable use, and what wall clock `es_platt` can actually request. If not, the driver goes back on a login node under tmux
 - [ ] Check that `--signal=B:TERM@300` is honoured, since the clean shutdown depends on it
 - [ ] Decide what survives a run: the merged BAM with its unmapped reads, or the tables and bigwigs alone
 - [ ] Keep the 24 priority libraries and the other 30 separable when publishing, so the second set can be dropped later

@@ -1,23 +1,26 @@
 #!/bin/bash
-# Step 1 of a run on Euler, and the only one needed for a rerun. One batch job
-# holds snakemake, which submits every rule as its own Slurm job and waits.
-# Nothing runs on a login node.
+# The first pass: the 24 priority libraries, aligned, quantified and reported.
+# One batch job holds snakemake, which submits every rule as its own Slurm job
+# and waits. Nothing runs on a login node.
 #
-#   sbatch slurm/01_run.sh              # all 54 libraries
-#   sbatch slurm/01_run.sh FULL=          # the 24 library first pass subset
+#   sbatch slurm/01_prototype.sh
+#   sbatch slurm/01_prototype.sh EULER_CORES=12
 #
-# All 54 is the default here. The priority subset is the first pass the lab
-# asked for and is now the narrower case, so it has to be asked for.
+# Anything given on the command line is passed to make, so RMATS=0 and
+# FORCE="rule ..." work here too.
 #
-# Anything given on the command line is passed to make, so RMATS=0,
-# EULER_CORES=N and FORCE="rule ..." all work.
+# This is not `make euler-prototype`, which is the six library K700E and chr10
+# subset. All 54 libraries get their own script once this one has run clean.
 #
 # The downloads are part of the DAG, so this fetches whatever fastq are missing
 # and then aligns. The fastq are temp(): Snakemake deletes each dataset once the
 # alignments have read it, and re-downloads it if a later run needs it again.
 #
+# EULER_CORES=128 runs ten 12 thread alignments at a time. Measured to work on
+# this share, and it leaves 80 of the 208 cores for the rest of the group.
+#
 #SBATCH --job-name=sf3b1
-#SBATCH --time=120:00:00
+#SBATCH --time=96:00:00
 #SBATCH --cpus-per-task=4
 #SBATCH --mem-per-cpu=2000
 #SBATCH --output=slurm/logs/%x-%j.out
@@ -29,8 +32,7 @@ set -euo pipefail
 
 # Slurm points TMPDIR at this node's local disk. The executor plugin submits
 # every child job with --export=ALL, so an inherited value would send them to a
-# path belonging to another node. Whether Slurm's prolog overrides it anyway is
-# what slurm/00_probe.sh measures; unsetting is correct under either answer.
+# path belonging to another node.
 unset TMPDIR
 
 # openBIS and the GENCODE download go through the ETH proxy.
@@ -44,14 +46,29 @@ conda activate "$SNAKEMAKE_ENV"
 
 cd "${SLURM_SUBMIT_DIR:-$PWD}"
 
-# FULL=1 unless the caller said otherwise, including FULL= for the subset.
 args=("$@")
-if ! printf '%s\n' "$@" | grep -q '^FULL='; then
-    args+=(FULL=1)
+if ! printf '%s\n' "$@" | grep -q '^EULER_CORES='; then
+    args+=(EULER_CORES=128)
 fi
 
 echo "host $(hostname), job ${SLURM_JOB_ID:-none}, $(date -Is)"
 echo "make euler ${args[*]}"
+
+echo
+echo "=================== the plan ==================="
+plan=$(make euler "${args[@]}" EXTRA="-n")
+printf '%s\n' "$plan" | tail -40
+
+downloads=$(printf '%s\n' "$plan" | grep -cE '^download_dataset[[:space:]]' || true)
+echo
+echo "download_dataset jobs planned: $downloads"
+if [ "$downloads" != "0" ]; then
+    echo "openBIS is needed. The token from 'make openbis-login' is read from"
+    echo "~/.pybis on shared home; an expired one fails every download job."
+fi
+
+echo
+echo "=================== the run ==================="
 
 # --signal reaches this shell, not the child, so the trap forwards it.
 terminate() {

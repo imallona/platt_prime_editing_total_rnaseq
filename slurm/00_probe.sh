@@ -1,7 +1,7 @@
 #!/bin/bash
-# Step 0 of a run on Euler: check the cluster behaves the way 01_run.sh assumes.
-# Costs one short job and settles three unknowns. Run it once per cluster, and
-# again after a Slurm or plugin upgrade.
+# Step 0 of a run on Euler: check the cluster behaves the way the driver script
+# assumes. Costs one short job and settles three unknowns. Run it once per
+# cluster, and again after a Slurm or plugin upgrade.
 #
 #   sbatch slurm/00_probe.sh
 #
@@ -13,8 +13,8 @@
 #    real child job; if that is refused, the driver design does not work at all
 #    and everything has to go back on a login node.
 # 3. Does this job's TMPDIR reach the child through the plugin's --export=ALL.
-#    TMPDIR is deliberately NOT unset here, which is the case 01_run.sh guards
-#    against. The child prints its own TMPDIR and the filesystem type: a local
+#    TMPDIR is deliberately NOT unset here, which is the case 01_prototype.sh
+#    guards against. The child prints its own TMPDIR and the filesystem: a local
 #    type means Slurm set it per job and the guard is a no-op, lustre or nfs
 #    means the value below came through and the guard is doing real work.
 #
@@ -55,5 +55,5 @@ make euler-probe
 
 echo
 echo "If the child reports the same TMPDIR as the driver, the unset in"
-echo "slurm/01_run.sh is required. If it reports its own node local path,"
+echo "slurm/01_prototype.sh is required. If it reports its own node local path,"
 echo "the unset is harmless and stays as a guard."

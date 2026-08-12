@@ -42,6 +42,5 @@ max-jobs-per-second: 2
 local-cores: 4
 latency-wait: 60
 retries: 2
-keep-going: true
 printshellcmds: true
 rerun-incomplete: true

@@ -273,7 +273,8 @@ euler-download-verify:
 euler-prototype:
 	$(ACTIVATE) && $(SMK) --profile profiles/euler $(EULER_CFG) \
 	    --jobs $(JOBS) --cores $(EULER_CORES) --local-cores $(LOCAL_DL) \
-	    align_all coverage_all qc_all $(RES_FLAG) $(CLUSTER_RES) $(PROTOTYPE_CFG)
+	    align_all coverage_all qc_all $(RES_FLAG) $(CLUSTER_RES) $(EXTRA) \
+	    $(PROTOTYPE_CFG)
 
 all:
 	$(ACTIVATE) && $(SMK) --cores $(CORES) $(EXTRA)

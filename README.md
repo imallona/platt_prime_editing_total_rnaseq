@@ -111,8 +111,7 @@ On Euler, one job for the whole run:
 
 ```
 sbatch slurm/00_probe.sh        # once per cluster: can a batch job submit, where is TMPDIR
-sbatch slurm/01_run.sh          # 24 library priority subset
-sbatch slurm/01_run.sh FULL=1   # all 54
+sbatch slurm/01_prototype.sh    # 24 library priority subset
 ```
 
 First time through, `docs/euler.md` covers the setup: `make openbis-login`, `make datasets`, `make euler-envs`. `make help` lists every target and knob, `make euler-dry` plans without submitting, `make publish` copies the outputs worth keeping to project storage.

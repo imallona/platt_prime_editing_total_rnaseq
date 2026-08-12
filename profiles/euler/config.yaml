@@ -79,13 +79,17 @@ max-jobs-per-second: 2
 local-cores: 4
 latency-wait: 60
 retries: 2
-keep-going: true
 printshellcmds: true
 rerun-incomplete: true
 
 # Keep the logs of successful jobs. The plugin deletes them by default, which is
 # unhelpful the first time a rule behaves oddly rather than failing.
 slurm-keep-successful-logs: true
+
+# keep-going is deliberately unset. A rule that fails on one library usually
+# fails on all of them, and stopping at the first one costs one library of
+# compute instead of 24. Failures that are per library, not systematic, are
+# covered by retries above.
 
 # Deliberately not set: default-storage-provider, shared-fs-usage and the
 # local-storage-prefix keys from the plugin's example profile. Those exist for

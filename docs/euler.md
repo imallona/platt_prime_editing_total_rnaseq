@@ -133,7 +133,7 @@ The jobstep pin is load bearing. The bioconda recipe for the plugin requests job
 
 Measured on 2026-08-06, it is not one. Every job of that day, downloads and alignment alike, ran on `normal.4h`, and `ReqMem` matched the profile exactly (4000M default, 2000M for `download_dataset`). Slurm routes by requirements as Euler's documentation says, so `slurm_partition` is deliberately left unset.
 
-Confirmed again on 2026-08-11 by `sbatch slurm/00_probe.sh`, job 10414772. The driver ran in a batch job, submitted a child through the plugin, and the child reported `Partition=normal.4h`, `Account=normal/es_platt`, `QOS=es_platt/normal/4`, with the requested two cores and 1000 MB per core. Driver and child each had their own node local `$TMPDIR` on xfs, so the `unset TMPDIR` in `slurm/01_run.sh` is a guard rather than a requirement. Submitting from inside a batch job works; Snakemake warns against it and runs anyway.
+Confirmed again on 2026-08-11 by `sbatch slurm/00_probe.sh`, job 10414772. The driver ran in a batch job, submitted a child through the plugin, and the child reported `Partition=normal.4h`, `Account=normal/es_platt`, `QOS=es_platt/normal/4`, with the requested two cores and 1000 MB per core. Driver and child each had their own node local `$TMPDIR` on xfs, so the `unset TMPDIR` in `slurm/01_prototype.sh` is a guard rather than a requirement. Submitting from inside a batch job works; Snakemake warns against it and runs anyway.
 
 Worth re-checking after a Slurm upgrade, since it rests on the scheduler's routing rather than on anything the profile states:
 
@@ -288,17 +288,21 @@ Once the manifests exist Snakemake stops there, so rerunning a download target c
 ## Running
 
 ```
-sbatch slurm/01_run.sh          # the 24 library priority subset
-sbatch slurm/01_run.sh FULL=1   # all 54
+sbatch slurm/01_prototype.sh                   # the 24 library priority subset
+sbatch slurm/01_prototype.sh EULER_CORES=12    # one alignment at a time
 ```
 
-One job for the whole run. It unsets `TMPDIR`, loads `eth_proxy`, activates the snakemake environment and calls `make euler`, passing any argument through. It asks for 120 hours against a run that is 12 to 20 hours of work when the queue is empty; the margin is queueing, and the run resumes from where it stopped if the wall clock is reached anyway.
+One job for the whole run. It unsets `TMPDIR`, loads `eth_proxy`, activates the snakemake environment and calls `make euler` at `EULER_CORES=128`, passing any argument through. It asks for 96 hours against a run that is 12 to 20 hours of work when the queue is empty; the margin is queueing, and the run resumes from where it stopped if the wall clock is reached anyway.
+
+Before submitting anything it prints the plan and the number of `download_dataset` jobs in it, so a missing openBIS token shows up in the first minute rather than after the first alignment.
+
+All 54 libraries get a `02_full_run.sh` of their own once this one has run clean. Until then `FULL=1` still reaches the Makefile through the argument passthrough, but the scratch quota does not cover it.
 
 The downloads need no separate step. `download_dataset` is a rule like any other, so `align_all` alone plans 338 jobs for the priority subset, 200 of them downloads, and the scheduler interleaves them with the alignments: one library maps while the next is still transferring. `make euler-download` exists only to run the download subtree on its own, which is useful when you want the transfers finished before doing anything else.
 
 Progress goes to `slurm/logs/sf3b1-<jobid>.out`. `squeue -u $USER` shows the driver and every job it has submitted.
 
-Run `sbatch slurm/00_probe.sh` once before trusting any of this. It plans the DAG from inside a batch job, submits one child through the profile, and prints both the driver's `TMPDIR` and the one the child received. Three things are unverified until it has run: that conda comes up in a batch context, that Euler lets a batch job submit at all, and whether `--export=ALL` carries the driver's `TMPDIR` to the children. `01_run.sh` unsets `TMPDIR` either way, but the probe says whether that guard is load bearing or a no-op.
+Run `sbatch slurm/00_probe.sh` once before trusting any of this. It plans the DAG from inside a batch job, submits one child through the profile, and prints both the driver's `TMPDIR` and the one the child received. Three things are unverified until it has run: that conda comes up in a batch context, that Euler lets a batch job submit at all, and whether `--export=ALL` carries the driver's `TMPDIR` to the children. `01_prototype.sh` unsets `TMPDIR` either way, but the probe says whether that guard is load bearing or a no-op.
 
 ### On a login node instead
 

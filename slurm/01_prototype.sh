@@ -6,6 +6,11 @@
 #   sbatch slurm/01_prototype.sh
 #   sbatch slurm/01_prototype.sh EULER_CORES=12
 #
+# Nothing has to be run first. config/datasets.tsv is committed and covers these
+# 24 libraries, and the conda environments are built by the driver before it
+# submits anything. On a cluster this has never run on, `sbatch slurm/00_probe.sh`
+# once and `make euler-envs` on a login node save a queue full of failures.
+#
 # Anything given on the command line is passed to make, so RMATS=0 and
 # FORCE="rule ..." work here too.
 #

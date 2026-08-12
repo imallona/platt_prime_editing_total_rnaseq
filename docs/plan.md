@@ -200,14 +200,17 @@ A ticked item means the code is written and its tests pass. Items that need the 
 - [x] Establish that compute nodes need `module load eth_proxy`, and that the proxy is rate limited
 - [x] ADR recording the deployment decision
 - [ ] Fill in the shareholder account from `my_share_info` and the group name in the conda prefix
-- [ ] Check whether `sinfo -o %P` reports a starred default partition
+- [x] Check whether `sinfo -o %P` reports a starred default partition. It reports `ultramem.bulk*`, and it does not matter: Slurm routes by requirements and every job of two probe runs landed on `normal.4h`
 - [ ] Check what variables `module show eth_proxy` sets
 - [x] `slurm/01_prototype.sh`, one sbatch entry point that downloads and analyses in the same job: 96 hours, 4 cpus, `TMPDIR` unset, `--signal=B:TERM@300` forwarded to snakemake
-- [ ] `sbatch slurm/00_probe.sh` before the first real run: it plans from inside a batch job, submits one child, and reports whether the driver's `TMPDIR` reached it
+- [x] `sbatch slurm/00_probe.sh` before the first real run: it plans from inside a batch job, submits one child, and reports whether the driver's `TMPDIR` reached it. Run 2026-08-11 and again 2026-08-12 after the `--tmp` change; driver and child each get their own node local `$TMPDIR` on xfs, so the `unset TMPDIR` guard is a no-op that stays
 - [ ] Ask Euler support whether a driver job holding 4 cpus for up to 96 hours while waiting on the jobs it submitted is acceptable use, and what wall clock `es_platt` can actually request. If not, the driver goes back on a login node under tmux
 - [ ] Check that `--signal=B:TERM@300` is honoured, since the clean shutdown depends on it
 - [ ] Decide what survives a run: the merged BAM with its unmapped reads, or the tables and bigwigs alone
 - [ ] Keep the 24 priority libraries and the other 30 separable when publishing, so the second set can be dropped later
+- [x] Ask cluster support whether personal scratch can be extended for the full run. It cannot; the quota is fixed for every user. Support checked the transfer side, agreed the dataset suits Lustre, and cleared the full run to go ahead. See "All 54 within 2.7 TB" in docs/euler.md for the sequence that fits
+- [ ] `config/datasets.tsv` covers the 24 priority libraries only. Regenerate with `make datasets FULL=1` and commit before the full run
+- [ ] Publish and delete the 24-library merged BAMs before starting the full run. The pass two index is rebuilt from junctions pooled across all 54, so they are regenerated anyway, and keeping them costs 582 GB of the headroom the run needs
 
 ### Download
 

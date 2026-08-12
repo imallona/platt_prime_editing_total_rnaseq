@@ -2,22 +2,25 @@
 
 Account `es_platt` (208 cores, 1584 GiB RAM, 2 GPUs). Login `ssh euler`.
 
-## Storage, as measured on 2026-08-06
+## Storage, as measured on 2026-08-12
 
 | Path | Quota | Used | Backed up | Purged |
 |---|---|---|---|---|
-| `$HOME` = `/cluster/home/imallona` | 50 GB, 500k files | 14 MB, 19 files | nightly, 90 d | no |
-| `/cluster/project/platt` | 50 TB soft, 55 TB hard, 50M files | **40 TB (`df`), 43.7 TB (`lquota`), 6.1M files** | weekly, 90 d | no |
-| `$SCRATCH` = `/cluster/scratch/imallona` | 2.7 TB, 1.5M files | empty | no | **older than 15 days** |
-| `$TMPDIR` | 800 GB per node | n/a | no | at job end |
+| `$HOME` = `/cluster/home/imallona` | 50 GB, 500k files | 8.3 GB | nightly, 90 d | no |
+| `/cluster/project/platt` | 50 TB soft, 55 TB hard, 50M files | **42.7 TB (`df`), 43.7 TB (`lquota`), 6.4M files** | weekly, 90 d | no |
+| `$SCRATCH` = `/cluster/scratch/imallona` | 2.7 TB, 1.5M files | **1.28 TB, 5918 files** | no | **older than 15 days** |
+| `$TMPDIR` | 822 GB on most nodes | n/a | no | at job end |
 
-The two tools disagree slightly: `df -Th` reports 40 TB used and 11 TB free, `lquota` reports 43.69 TB against the 50 TB soft quota. They count differently, so take the headroom as somewhere between 6 and 11 TB. The share sits at about 80 percent either way, so this analysis should not be careless with it.
+The two tools disagree slightly: `df -Th` reports 11.0 TB free, `lquota` reports 43.72 TB against the 50 TB soft quota and so 6.3 TB free. They count differently, so take the headroom as somewhere between 6 and 11 TB. The share sits at about 80 percent either way, so this analysis should not be careless with it.
+
+Node local scratch is 842000 MB on the bulk of `normal.4h` and `normal.24h`, 874000 on 66 nodes, 1.75 TB on a handful, and up to 6.9 TB on the fat memory machines. Nothing routine is below 822 GB. It is the node's whole disk, shared with every other job on that node, so `df` there reports other people's usage.
 
 Check before starting a run, since the share is shared:
 
 ```
 lquota /cluster/project/platt
 df -Th | grep platt
+sinfo -p normal.4h -o "%12P %6D %10m %10d %T"
 ```
 
 There is no `/cluster/work/platt`. The group share is `/cluster/project/platt`.
@@ -27,10 +30,12 @@ There is no `/cluster/work/platt`. The group share is `/cluster/project/platt`.
 | Path | Euler calls it | Technology | Notes |
 |---|---|---|---|
 | `/cluster/scratch/$USER` | personal scratch, `$SCRATCH` | Lustre | fast for large sequential files, poor at many small ones |
-| `/cluster/project/platt` | project storage | NetApp | group share, backed up, copes with small files |
-| `$TMPDIR` | local scratch | node disk | inside one job only |
+| `/cluster/project/platt` | project storage | NetApp over NFS | group share, backed up, copes with small files |
+| `$TMPDIR` | local scratch | node NVMe, xfs | inside one job only |
 
 Scratch is the Lustre filesystem, project storage is not. Lustre suits this workflow: the reads and writes are large and sequential, which is what it is built for.
+
+`df -TP` on 2026-08-12 confirms all three: `/cluster/scratch` mounts `10.205.64.111@o2ib:10.205.64.112@o2ib:/euscrat` as `lustre`, `/cluster/project/platt` mounts `10.205.1.241:/platt` as `nfs`, `$HOME` is a second `nfs` server, and node local `/scratch` is `/dev/nvme0n1p2`, type `xfs`, mounted from nowhere because it is physically in the node.
 
 ### What goes where
 
@@ -52,21 +57,31 @@ The cost is that an interrupted transfer is no longer resumed. Snakemake removes
 
 ### Space needed
 
-Measured from openBIS, not estimated. STAR reads the per-run files as a comma separated list, so nothing is concatenated and no read is stored twice. The BAM column carries about 13 percent for the unmapped reads `--outSAMunmapped Within` keeps.
+Measured on disk on 2026-08-12, after the 24 priority libraries had been aligned and merged. The 54-library column scales those measurements by PF clusters: 219 bytes of fastq and 211 bytes of BAM per cluster, against 2.758e9 clusters for the priority 24 and 6.257e9 for all 54. The non-priority 30 are the larger half by depth, so the split is 44/56 by volume rather than the 24/54 the library counts suggest.
 
-| | fastq | BAM | reference | bigwig | peak |
-|---|---|---|---|---|---|
-| prototype, K700E and chr10, 6 libraries | 162 | 76 | 70 | 19 | **250 GB** |
-| priority subset, 24 libraries | 604 | 280 | 70 | 72 | **750 GB** |
-| all 54 | 1370 | 640 | 70 | 164 | **1450 GB** |
+STAR reads the per-run files as a comma separated list, so nothing is concatenated and no read is stored twice. The BAM carries the unmapped reads `--outSAMunmapped Within` keeps, which is why it is nearly the size of its own fastq.
 
-The peak is at the start of the second pass, with every fastq still on disk and the BAMs only beginning to accumulate. From there the fastq shrink faster than the BAMs grow, since Snakemake releases each dataset as its last alignment finishes. Personal scratch is 2.7 TB, so all 54 fits with room to spare.
+| | 24 libraries, measured | 54 libraries, projected |
+|---|---|---|
+| fastq, 400 files at 24 libraries | 604 GB | 1370 GB |
+| merged BAM and index | 582 GB | 1320 GB |
+| reference and both STAR indices | 67 GB | 67 GB |
+| coverage, splicing, igv, QC | 26 GB | 60 GB |
+| **both resident** | **1280 GB** | **2820 GB** |
+
+There are two peaks, and they are far apart.
+
+In a run that completes without interruption the peak is about 1.5 TB. Snakemake releases a library's fastq once its last consumer finishes, and its consumers are `star_pass1`, `star_pass2` and `fastqc`. Since `star_pass2` cannot start before the pooled index exists, every fastq is still on disk when the last first pass ends, but no BAM is: pass one writes none. From there fastq drain at roughly the rate BAMs accumulate, 219 bytes released per 211 bytes written, so the total stays near flat at `max(fastq, BAM)`.
+
+In practice both are resident, which is the 2820 GB row. A run that is interrupted, re-triggered, or has any consumer still pending holds the fastq indefinitely while the BAMs are already there. That is the state scratch was in on 2026-08-12: 1.28 TB for 24 libraries, with `star_pass2` and `fastqc` still queued. The same pattern at 54 libraries exceeds the 2.7 TB hard quota, so a temporary increase to 4 TB was requested rather than relying on a run never being interrupted.
+
+Deleting the fastq by hand does not help: they are `temp()`, so removing them behind Snakemake's back makes the next invocation download them again.
 
 ### Temporary files, and why they are not in $TMPDIR
 
 `$TMPDIR` is deleted when the job that owns it exits, so it can only hold files produced and consumed inside one job. Two things here cross a job boundary: the downloaded fastq, written by `download_dataset` and read by both STAR passes, and the per pool BAM, written by `star_pass2` and read by `merge_bam`. Those need a shared filesystem. Snakemake marks both `temp()` and deletes them as soon as their last reader finishes.
 
-What does use `$TMPDIR` is each tool's own scratch: STAR's `--outTmpDir` and FastQC's `--dir`. Those never leave the job.
+What does use `$TMPDIR` is each tool's own scratch: STAR's `--outTmpDir`, FastQC's `--dir`, Picard's `--TMP_DIR`, rMATS' `--tmp`, and the sort temporaries in `coverage.smk`. Those never leave the job.
 
 ### Publishing
 
@@ -78,7 +93,7 @@ make publish
 
 That copies coverage, reports, QC tables, the track hub, the pooled junction summary, the logs and the merged BAMs into `/cluster/project/platt/imallona/sf3b1/published`.
 
-The BAMs are kept, decided on 2026-08-11. They carry their unmapped reads through `--outSAMunmapped Within`, so a BAM holds every read its fastq held and the fastq stay in openBIS. They are also not reproducible from their own fastq alone: the second pass index is built from junctions pooled across the exact library set, so re-deriving one BAM means rerunning all 54 first passes. That costs about 620 GB against 6 to 11 TB of headroom.
+The BAMs are kept, decided on 2026-08-11. They carry their unmapped reads through `--outSAMunmapped Within`, so a BAM holds every read its fastq held and the fastq stay in openBIS. They are also not reproducible from their own fastq alone: the second pass index is built from junctions pooled across the exact library set, so re-deriving one BAM means rerunning all 54 first passes. Measured, that is 582 GB for the priority 24 and about 1.32 TB for all 54, against 6 to 11 TB of headroom.
 
 Plain BAM, not CRAM. Reference based compression saves 20 to 40 percent on aligned RNA-seq rather than the half it saves on genomic data, the unmapped reads it now carries do not compress at all, and a CRAM is unreadable without the exact reference fasta. If the share gets tight, dropping the 30 non-priority libraries saves more than reformatting all 54.
 
@@ -108,7 +123,7 @@ The plugin turns each rule's `threads`, `mem_mb_per_cpu` and `runtime` into `--c
 
 Euler documents `--mem-per-cpu` and not `--mem`, and Slurm treats them as mutually exclusive. The rules set `mem_mb_per_cpu` only. It is per core, so 4000 with `threads: 12` asks for 48 GB.
 
-`--tmp` requests node local scratch in MB per node, and the plugin has no resource that maps to it, so it goes through `slurm_extra` per rule in the profile: 80 GB for the second STAR pass, 60 GB for the first, 50 GB for the index builds, 20 GB for bigwigs. Slurm reserves none by default, so a job writing large temporaries without asking dies partway.
+`--tmp` requests node local scratch in MB per node, and the plugin has no resource that maps to it, so it goes through `slurm_extra` per rule in the profile: 80 GB for the second STAR pass, 60 GB for the first, 50 GB for the index builds, 20 GB for bigwigs and for rMATS, 10 GB for FastQC and Picard, 1 GB for the probe. Slurm reserves none by default, so a job writing large temporaries without asking shares whatever the node has left and dies partway when a co-tenant fills the disk.
 
 The jobstep pin is load bearing. The bioconda recipe for the plugin requests jobstep `>=0.4.0,<0.5.0` while the plugin's own code requires `>=0.6.0`. The ranges do not overlap, and conda resolves the broken pair without complaint.
 
@@ -118,6 +133,8 @@ The jobstep pin is load bearing. The bioconda recipe for the plugin requests job
 
 Measured on 2026-08-06, it is not one. Every job of that day, downloads and alignment alike, ran on `normal.4h`, and `ReqMem` matched the profile exactly (4000M default, 2000M for `download_dataset`). Slurm routes by requirements as Euler's documentation says, so `slurm_partition` is deliberately left unset.
 
+Confirmed again on 2026-08-11 by `sbatch slurm/00_probe.sh`, job 10414772. The driver ran in a batch job, submitted a child through the plugin, and the child reported `Partition=normal.4h`, `Account=normal/es_platt`, `QOS=es_platt/normal/4`, with the requested two cores and 1000 MB per core. Driver and child each had their own node local `$TMPDIR` on xfs, so the `unset TMPDIR` in `slurm/01_run.sh` is a guard rather than a requirement. Submitting from inside a batch job works; Snakemake warns against it and runs anyway.
+
 Worth re-checking after a Slurm upgrade, since it rests on the scheduler's routing rather than on anything the profile states:
 
 ```
@@ -126,11 +143,17 @@ sacct -X --starttime=today --format=JobID,Partition,ReqMem,ReqCPUS,State
 
 ## Node local scratch
 
-`$TMPDIR` is a directory on the compute node's own disk, created by Slurm and deleted when the job ends.
+`$TMPDIR` is a directory on the compute node's own NVMe disk, `/scratch/tmp.<jobid>.<user>`, created by Slurm and removed by the epilogue when the job ends, including when it fails or times out. Nothing needs cleaning up by hand.
 
-The rules use it narrowly: STAR writes its own temporary directory there with `--outTmpDir`, and FastQC uses it with `--dir`. Inputs and outputs are read and written straight to project storage.
+That holds only because no rule writes outside `$TMPDIR`. Files written straight to `/scratch` would outlive the job and accumulate on the node for everyone. The rules that need scratch route into it: STAR through `--outTmpDir` in both passes and both index builds, FastQC through `--dir`, Picard through `--TMP_DIR`, rMATS through `--tmp`, and `sort -T` with the `mktemp` calls in `coverage.smk`. Each of those rules requests the space through `--tmp` in the Euler profile.
+
+Two rules that look like they should and do not. `download_dataset` writes straight into its destination on Lustre, since `openbis_download.py` hands pybis the final path and stages nothing locally. `merge_bam` streams `samtools merge` into its output with no temporary. Neither asks for `--tmp`, because requesting scratch a job never uses only narrows the set of nodes it can be scheduled on.
+
+The disk is shared with every other job on the node. `df` there reports the whole device, so a high figure usually belongs to other people; the probe on 2026-08-11 landed on a node at 93 percent. Slurm reserves against what jobs request rather than what they write, so a co-tenant that under-requests can still fill it.
 
 Copying inputs to `$TMPDIR`, working locally and copying results back is worth doing when a job does small or random I/O. This pipeline reads and writes large files sequentially, so the copy would cost a full extra read and write of every BAM for no gain. Every `/cluster` path is visible from every compute node, so nothing needs staging to be reachable.
+
+Outside a batch job the rules fall back to `$HOME/tmp`, which nothing purges. A login node run that dies partway leaves temporaries there, against a 50 GB and 500k inode budget.
 
 ## Setup, once
 

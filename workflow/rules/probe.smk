@@ -51,6 +51,6 @@ rule slurm_probe:
         if [ -n "${{SLURM_JOB_ID:-}}" ]; then
             scontrol show job "$SLURM_JOB_ID" 2>&1 \
               | tr ' ' '\\n' \
-              | grep -E '^(Partition|Account|QOS|NumCPUs|MinMemory|TRES)' || true
+              | grep -E '^(Partition|Account|QOS|NumCPUs|MinMemory|MinTmpDisk|TRES)' || true
         fi
         """

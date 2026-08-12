@@ -38,9 +38,10 @@ default-resources:
   cores_used: threads
 
 # Node-local scratch is requested with --tmp, in MB per node. The SLURM executor
-# plugin has no resource that maps to it, so it goes through slurm_extra. Rules
-# that write large temporary files need it: without it there is no guaranteed
-# local scratch and STAR dies partway through.
+# plugin has no resource that maps to it, so it goes through slurm_extra. Slurm
+# reserves none by default, so a rule that writes into $TMPDIR without asking
+# shares whatever the node has left. Every rule mentioning TMPDIR needs an entry
+# here; tests/test_euler_profile.py asserts the two sets match.
 set-resources:
   star_index_pass1:
     slurm_extra: "'--tmp=50000'"
@@ -52,6 +53,18 @@ set-resources:
     slurm_extra: "'--tmp=80000'"
   bigwig:
     slurm_extra: "'--tmp=20000'"
+  # FastQC streams the reads, so --dir holds only its per-module spill.
+  fastqc:
+    slurm_extra: "'--tmp=10000'"
+  # Picard spills to --TMP_DIR when the record buffer overflows.
+  rnaseq_metrics:
+    slurm_extra: "'--tmp=10000'"
+  # rMATS keeps per-BAM intermediate counts under --tmp, for up to six BAMs.
+  rmats_run:
+    slurm_extra: "'--tmp=20000'"
+  # The probe writes nothing; it reports the MinTmpDiskNode this request sets.
+  slurm_probe:
+    slurm_extra: "'--tmp=1000'"
   collect_junction_stats:
     mem_mb_per_cpu: 16000
     runtime: 180

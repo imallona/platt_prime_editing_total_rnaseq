@@ -91,9 +91,12 @@ The run has to finish. An interruption after most second passes have completed l
 
 ```
 module load eth_proxy
+source /cluster/project/platt/$USER/miniforge3/bin/activate
 make openbis-login
 make datasets FULL=1
 ```
+
+Sourcing the base is needed because `conda` is not on `PATH` in a login shell, and the Makefile then falls back to `$HOME/miniconda3`, which does not exist on Euler. No environment is activated by hand: the targets switch to `openbis` themselves. `CONDA_BASE=/cluster/project/platt/$USER/miniforge3` on the make line does the same without touching the shell. The batch scripts set it explicitly, so they never hit this.
 
 `FULL=1` passes `--all` to the resolver. Commit the result: the 30 extra libraries add about 767 GB to download, and the manifest is the record of what was fetched.
 

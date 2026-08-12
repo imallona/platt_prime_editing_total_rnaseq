@@ -2,9 +2,13 @@
 # All 54 libraries. One batch job holds snakemake, which submits every rule as
 # its own Slurm job and waits.
 #
-# On a login node first, in this order:
+# On a login node first, in this order. conda is not on PATH there, and the
+# Makefile falls back to $HOME/miniconda3, which does not exist on Euler, so the
+# base has to be sourced. The targets activate the openbis environment
+# themselves; no environment is activated by hand.
 #
 #   module load eth_proxy
+#   source /cluster/project/platt/$USER/miniforge3/bin/activate
 #   make openbis-login                 # interactive, saves a token to ~/.pybis
 #   make datasets FULL=1               # resolves the 30 missing libraries
 #   git add config/datasets.tsv && git commit

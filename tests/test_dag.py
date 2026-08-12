@@ -12,6 +12,7 @@ milliseconds. That is the point.
 import subprocess
 from pathlib import Path
 
+import pandas as pd
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -104,9 +105,24 @@ def test_unknown_condition_is_rejected():
     assert "unknown conditions" in result.stdout + result.stderr
 
 
-def test_full_set_without_resolved_datasets_explains_itself():
-    """datasets.tsv covers the priority libraries only; the error must say so."""
-    result = dry_run("all", *BASE, "--config", "priority_only=false")
+def test_full_set_builds():
+    """All 54 libraries, resolved in config/datasets.tsv on 2026-08-12."""
+    assert_clean(dry_run("all", *BASE, "--config", "priority_only=false"),
+                 "full set")
+
+
+def test_dataset_table_short_of_the_run_explains_itself(tmp_path):
+    """A table missing libraries has to name them and the command that fixes it.
+
+    Truncating to one library stands in for the state before a FULL=1 resolve.
+    """
+    full = pd.read_table(ROOT / "config" / "datasets.tsv", dtype=str)
+    partial = tmp_path / "datasets.tsv"
+    full[full["sample_id"] == full["sample_id"].iloc[0]].to_csv(
+        partial, sep="\t", index=False)
+
+    result = dry_run("all", *BASE, "--config", "priority_only=false",
+                     f"datasets={partial}")
     combined = result.stdout + result.stderr
     assert result.returncode != 0
     assert "make datasets FULL=1" in combined

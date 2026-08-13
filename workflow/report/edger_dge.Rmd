@@ -15,6 +15,7 @@ params:
   assignment: "results/expression/gene_assignment.tsv"
   manifest: "results/expression/contrasts.tsv"
   gtf: "resources/reference/human_GRCh38_gencode/annotation.gtf"
+  literature: "resources/reference/human_GRCh38_gencode/literature_genes.tsv"
   samples: "config/samples.tsv"
   conditions: "config/conditions.tsv"
   palette: "config/palette.tsv"
@@ -26,6 +27,7 @@ params:
   camera: TRUE
   organism: "Homo sapiens"
   collections: "H"
+  literature_sets: TRUE
   min_size: 3
   max_size: 500
   commit: "unknown"
@@ -119,6 +121,10 @@ Four things differ:
 3. Results go to the workflow's output directory, not the working directory.
 4. The library distance and MDS section is not ARMOR's. It mirrors the two
    figures in `splicing_rmats.html`.
+5. `msigdbr` is called with a subcategory where the config gives one, so GO
+   biological process can be requested without also pulling GO MF, GO CC and
+   the human phenotype ontology. Two sets built from the SF3B1 literature list
+   are added to the MSigDB ones.
 
 The filtering, dispersion estimation, quasi-likelihood fit, test loop, MA plots,
 result tables and camera section are the original.
@@ -356,19 +362,20 @@ gene, here it is between whole transcriptional profiles.
 # is what plotMDS uses and is the natural expression analogue of mean |dPSI|:
 # both are an average per gene difference. spearman ignores anything that scales
 # a whole library, at the cost of also ignoring effect size.
+kept_logcpm <- assay(sg, "logcpm")[keep, ]
+
 if (params$distance_metric == "leading_logfc") {
-  mds_fit <- limma::plotMDS(dge, top = params$top_genes, plot = FALSE,
-                            gene.selection = "pairwise")
-  distances <- as.matrix(as.dist(mds_fit$distance.matrix.squared^0.5))
+  distances <- as.matrix(leading_logfc_distance(kept_logcpm, params$top_genes))
   distance_label <- sprintf("leading log2 fold change\nover %d genes",
                             params$top_genes)
 } else if (params$distance_metric == "spearman") {
-  distances <- as.matrix(as.dist(1 - cor(assay(sg, "logcpm")[keep, ],
-                                         method = "spearman")))
+  distances <- as.matrix(as.dist(1 - cor(kept_logcpm, method = "spearman")))
   distance_label <- "1 - Spearman rho\nover logCPM"
 } else {
   stop("unknown distance_metric: ", params$distance_metric)
 }
+
+stopifnot(!any(is.na(distances)), all(diag(distances) == 0))
 
 breaks <- quantile_breaks(distances, 50)
 distance_ticks <- quantile_legend(distances, distance_label)
@@ -613,10 +620,37 @@ and select which ones to include in the analysis.")
 ```
 
 ```{r camera-load-genesets, eval = !is.null(genesets), include = !is.null(genesets)}
-## Retrieve gene sets and combine in a tibble
-m_df <- bind_rows(lapply(genesets,
-                         function(x) msigdbr(species = params$organism, category = x)))
+## Retrieve gene sets and combine in a tibble. An entry is a category, or a
+## category and a subcategory separated by the first colon: C5:GO:BP asks for
+## category C5, subcategory GO:BP.
+m_df <- bind_rows(lapply(genesets, function(x) {
+  parts <- regmatches(x, regexpr(":", x), invert = TRUE)[[1]]
+  if (length(parts) == 1) {
+    msigdbr(species = params$organism, category = parts[1])
+  } else {
+    msigdbr(species = params$organism, category = parts[1],
+            subcategory = parts[2])
+  }
+}))
+
+gene_set_list <- lapply(split(m_df, f = m_df$gs_name), function(w) w$gene_symbol)
+
+## The literature list is the SF3B1 specific set MSigDB has no equivalent of.
+## resolve_gene_list.py already mapped its symbols onto this annotation, so the
+## names match dge$genes$gene_name without further translation.
+if (isTRUE(params$literature_sets)) {
+  literature <- read_tsv(params$literature, show_col_types = FALSE)
+  gene_set_list[["SF3B1_LITERATURE_MISSPLICED"]] <-
+    unique(literature$gencode_symbol)
+  k700e <- unique(literature$gencode_symbol[grepl("K700E",
+                                                  literature$mutants)])
+  if (length(k700e) > 0) {
+    gene_set_list[["SF3B1_LITERATURE_K700E"]] <- k700e
+  }
+}
 ```
+
+`r length(gene_set_list)` gene sets loaded, before the size filter.
 
 ```{r camera-text2, echo = FALSE, results = 'asis', eval = !is.null(genesets)}
 cat("# Perform tests
@@ -633,7 +667,7 @@ maxSize <- params$max_size
 
 ## Get index for genes in each gene set in the DGEList
 indexList <- limma::ids2indices(
-    gene.sets = lapply(split(m_df, f = m_df$gs_name), function(w) w$gene_symbol),
+    gene.sets = gene_set_list,
     identifiers = dge$genes$gene_name,
     remove.empty = TRUE
 )

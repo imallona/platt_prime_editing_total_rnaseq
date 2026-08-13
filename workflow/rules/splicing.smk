@@ -216,12 +216,16 @@ rule rmats_manifest:
     """Which libraries went into which side of each contrast, so the report
     describes what ran rather than re-deriving it from the sample table.
 
-    The rule reads no file: its content comes from RMATS_CONTRASTS, which config
-    decides. Listing the contrasts in params is what makes Snakemake notice a
-    changed contrast definition. Without it the table survives the change, and
-    the reports filter their event files through a manifest naming contrasts
-    that no longer exist, which empties them rather than failing.
+    The content comes from RMATS_CONTRASTS, which config and the two tables
+    decide. Both have to reach Snakemake for a changed contrast definition to
+    trigger a rerun: the tables as inputs, the contrast list as params. Given
+    neither, the table survives the change and the reports filter their event
+    files through a manifest naming contrasts that no longer exist, which
+    empties them rather than failing.
     """
+    input:
+        samples=config["samples"],
+        conditions=config["conditions"],
     output:
         table=op.join(RMATS_DIR, "contrasts.tsv"),
     params:

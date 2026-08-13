@@ -221,6 +221,39 @@ def test_no_param_is_passed_that_the_rmd_ignores(rule, rmd):
     assert passed <= rmd_params(rmd), passed - rmd_params(rmd)
 
 
+# camera collections are "CATEGORY" or "CATEGORY:SUBCATEGORY", split on the
+# first colon. A typo resolves to an empty MSigDB query rather than an error.
+
+MSIGDB_CATEGORIES = {"H", "C1", "C2", "C3", "C4", "C5", "C6", "C7", "C8"}
+
+
+def test_camera_collections_name_real_categories():
+    for entry in CONFIG["expression"]["camera"]["collections"]:
+        category = str(entry).split(":", 1)[0]
+        assert category in MSIGDB_CATEGORIES, entry
+
+
+def test_camera_size_filter_is_a_range():
+    camera = CONFIG["expression"]["camera"]
+    assert 0 < camera["min_size"] < camera["max_size"]
+
+
+def test_literature_sets_need_the_literature_table():
+    """The rule has to supply the file the sets are built from."""
+    if not CONFIG["expression"]["camera"]["literature_sets"]:
+        return
+    body = rule_body("edger_dge")
+    assert "literature_genes.tsv" in body
+    assert "literature = '{input.literature}'" in body
+
+
+def test_literature_list_has_the_columns_the_sets_use():
+    """resolve_gene_list.py writes the table; these two columns build the sets."""
+    script = (ROOT / "workflow" / "scripts" / "resolve_gene_list.py").read_text()
+    for column in ("gencode_symbol", "mutants"):
+        assert f'"{column}"' in script, column
+
+
 @pytest.mark.parametrize("scope", ["readout", "assignment", "consequence",
                                    "event", "condition"])
 def test_palette_scopes_the_reports_use_exist(scope):

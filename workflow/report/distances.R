@@ -72,6 +72,29 @@ distance_labels <- function(samples, ids) {
   labels
 }
 
+# The leading log fold change between each pair of libraries: the root mean
+# square of their largest per gene logCPM differences, over `top` genes chosen
+# separately for each pair. Same definition plotMDS uses with
+# gene.selection = "pairwise", computed here because the MDS object limma
+# returns carries the double centred Gram matrix rather than the distances, and
+# its diagonal is negative.
+#
+# It reads in log2 units, which is what makes it the expression counterpart of
+# mean |dPSI| per gene: both are an average per gene difference.
+leading_logfc_distance <- function(logcpm, top) {
+  n <- ncol(logcpm)
+  distances <- matrix(0, n, n,
+                      dimnames = list(colnames(logcpm), colnames(logcpm)))
+  for (i in seq_len(n - 1)) {
+    for (j in seq(i + 1, n)) {
+      delta <- abs(logcpm[, i] - logcpm[, j])
+      largest <- head(sort(delta, decreasing = TRUE), min(top, length(delta)))
+      distances[i, j] <- distances[j, i] <- sqrt(mean(largest^2))
+    }
+  }
+  as.dist(distances)
+}
+
 # Classical multidimensional scaling of a distance matrix, with the share of
 # variation each axis carries. Negative eigenvalues appear when the distance is
 # not euclidean, as Spearman's is not; only the positive ones carry variation.

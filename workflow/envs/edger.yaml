@@ -18,9 +18,12 @@ dependencies:
   - r-patchwork=1.3
   - r-pheatmap=1.0
   - r-dt=0.33
-  - bioconductor-edger=4.2
-  - bioconductor-limma=3.60
-  - bioconductor-summarizedexperiment=1.34
+  # Bioconductor versions track the R minor, so these are the builds that exist
+  # for r-base 4.4. Pinning the Bioconductor release instead resolves to an r43
+  # or r45 build and the solve fails.
+  - bioconductor-edger=4.4.0
+  - bioconductor-limma=3.62
+  - bioconductor-summarizedexperiment=1.36
   # 7.5.1 is the last release whose signature is msigdbr(species, category),
   # which is what the ARMOR scaffold calls. 10.x renamed category to collection
   # and moved the gene sets into a separate msigdbdf package.

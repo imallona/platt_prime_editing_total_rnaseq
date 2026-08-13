@@ -252,7 +252,8 @@ A ticked item means the code is written and its tests pass. Items that need the 
 - [ ] Widen `igv_regions` beyond the literature list, to the top scoring event windows
 - [ ] Publish the IGV slices, which are what makes a locus browsable without the merged BAM
 - [x] Aggregate `ReadsPerGene.out.tab` into one gene by library count matrix, in `collect_gene_counts`
-- [x] Differential expression on that matrix with edgeR, design `~ 0 + condition_id + replicate`, on ARMOR's `scripts/edgeR_dge.Rmd` scaffold. camera over the MSigDB hallmark collection comes with it
+- [x] Differential expression on that matrix with edgeR, design `~ 0 + condition_id + replicate`, on ARMOR's `scripts/edgeR_dge.Rmd` scaffold
+- [x] camera gene set testing over the MSigDB hallmark collection, GO biological process and Reactome, plus two sets built from `config/sf3b1_literature_misspliced_genes.csv`: every resolved gene, and the subset reported for K700E
 - [x] Take the strand column from the measured strandedness rather than the declaration
 - [x] Sum the per pool counts into one column per library, and keep the per pool tables as the read length measurement
 - [ ] Check the per gene 125 against 150 count ratio inside the eight libraries sequenced in both pools, against expression level and gene length

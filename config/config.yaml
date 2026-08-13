@@ -197,12 +197,28 @@ expression:
   # cannot be confounded by the top up; all_reads is deeper.
   integration_read_set: all_reads
   # camera gene set testing over MSigDB, the second half of the ARMOR scaffold.
-  # H is the hallmark collection; C2 and C5 are much larger and slower.
+  # Entries are an MSigDB category, optionally with a subcategory after a colon.
+  # ARMOR passes the category alone, which for C5 would pull GO BP, MF, CC and
+  # the human phenotype ontology at once.
   camera:
     enabled: true
     organism: "Homo sapiens"
     collections:
+      # Broad programmes: MYC and E2F targets, apoptosis, the interferon
+      # responses. Where a secondary effect of mis-splicing would show.
       - H
+      # GO biological process. Carries the spliceosome and mRNA processing
+      # terms, which is where an SF3B1 variant should land if it lands anywhere.
+      - "C5:GO:BP"
+      # Reactome, for the pathway level view of the same: mRNA splicing, the
+      # major and minor spliceosome, NMD. Better curated for RNA processing
+      # than GO, and its terms are the ones the SF3B1 literature names.
+      - "C2:CP:REACTOME"
+    # Two sets built from config/sf3b1_literature_misspliced_genes.csv: every
+    # resolved gene, and the subset reported for K700E. Whether the genes the
+    # literature calls mis-spliced also move in expression is the question the
+    # MSigDB collections cannot ask.
+    literature_sets: true
     min_size: 3
     max_size: 500
 

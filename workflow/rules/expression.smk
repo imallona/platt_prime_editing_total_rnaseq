@@ -43,10 +43,13 @@ rule collect_gene_counts:
 rule expression_manifest:
     """Which conditions sit on which side of each contrast.
 
-    Same shape and the same staleness guard as rmats_manifest: the content comes
-    from config rather than from a file, so the contrast list has to be in
-    params for a changed definition to trigger a rerun.
+    Same shape and the same staleness guard as rmats_manifest: the tables are
+    inputs and the contrast list is in params, so a changed definition triggers
+    a rerun from either side.
     """
+    input:
+        samples=config["samples"],
+        conditions=config["conditions"],
     output:
         table=op.join(EXPRESSION_DIR, "contrasts.tsv"),
     params:
@@ -69,6 +72,7 @@ rule edger_dge:
         assignment=op.join(EXPRESSION_DIR, "gene_assignment.tsv"),
         manifest=op.join(EXPRESSION_DIR, "contrasts.tsv"),
         gtf=ANNOTATION_GTF,
+        literature=op.join(REFERENCE_DIR, "literature_genes.tsv"),
         samples=config["samples"],
         conditions=config["conditions"],
         palette=config["palette"],
@@ -90,15 +94,18 @@ rule edger_dge:
                            "expression.camera.enabled")).upper(),
         organism=EXPRESSION["camera"]["organism"],
         collections=",".join(EXPRESSION["camera"]["collections"]),
+        literature_sets=str(as_bool(EXPRESSION["camera"]["literature_sets"],
+                                    "expression.camera.literature_sets")).upper(),
         min_size=EXPRESSION["camera"]["min_size"],
         max_size=EXPRESSION["camera"]["max_size"],
         commit=report_version("workflow/report/edger_dge.Rmd"),
     threads: 1
     resources:
-        # 54 libraries by 60000 genes is small; camera over the hallmark
-        # collection and the pairwise distances are what use the memory.
+        # 54 libraries by 60000 genes is small. The cost is camera over GO BP,
+        # which is some 7500 sets before the size filter, and the pairwise
+        # distances, which are 1378 pairs for 53 libraries.
         mem_mb_per_cpu=16000,
-        runtime=120,
+        runtime=240,
     conda:
         "../envs/edger.yaml"
     log:
@@ -115,6 +122,7 @@ rule edger_dge:
                 assignment = '{input.assignment}',
                 manifest = '{input.manifest}',
                 gtf = '{input.gtf}',
+                literature = '{input.literature}',
                 samples = '{input.samples}',
                 conditions = '{input.conditions}',
                 palette = '{input.palette}',
@@ -126,6 +134,7 @@ rule edger_dge:
                 camera = {params.camera},
                 organism = '{params.organism}',
                 collections = '{params.collections}',
+                literature_sets = {params.literature_sets},
                 min_size = {params.min_size},
                 max_size = {params.max_size},
                 commit = '{params.commit}'))"

@@ -141,14 +141,6 @@ splicing:
     # on every panel that rMATS tests annotated events.
     enabled: true
     novel_splice_sites: true
-    # Pairs replicate i of one group with replicate i of the other. The pairing
-    # is real (replicate i of both groups is the same transduction round on the
-    # same plate) but rMATS only accepts it when the two groups are the same
-    # size, and the edit contrasts are 3 against 6 pooled controls. It would
-    # then apply to the control against control contrast alone, which is the
-    # background every edit is read against, so the background would be computed
-    # under a different model than the edits. Off for that reason. See ADR 0006.
-    paired_stats: false
     fdr: 0.05
     min_delta_psi: 0.1
     # How library distances are measured in the report. mean_abs_dpsi is the

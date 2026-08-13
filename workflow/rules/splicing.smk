@@ -91,21 +91,6 @@ def rmats_input_bams(wildcards):
     return bams + [b + ".bai" for b in bams]
 
 
-def rmats_paired_ok(contrast):
-    """Whether the two sides of a contrast pair up replicate by replicate.
-
-    --paired-stats matches the nth library of one group with the nth of the
-    other, so it needs equal group sizes and the same replicate in each
-    position. Pooling two control conditions gives a control group twice the
-    size of the test group, which does not pair.
-    """
-    test, control = contrast_groups(contrast)
-    if len(test) != len(control) or not test:
-        return False
-    replicate = lambda s: SAMPLE_TABLE.loc[s, "replicate"]
-    return [replicate(s) for s in test] == [replicate(s) for s in control]
-
-
 def rmats_group_paths(wildcards, group):
     test, control = contrast_groups(wildcards.contrast)
     samples = test if group == "b1" else control
@@ -164,16 +149,6 @@ rule rmats_run:
             if as_bool(RMATS["novel_splice_sites"], "splicing.rmats.novel_splice_sites")
             else ""
         ),
-        # The b1 and b2 files list libraries in replicate order, which is what
-        # --paired-stats pairs on. contrast_groups returns them in SAMPLES
-        # order, so the two sides agree only while every condition has the same
-        # replicate set; rmats_paired_ok checks that before the flag is used.
-        paired=lambda w: (
-            "--paired-stats"
-            if as_bool(RMATS["paired_stats"], "splicing.rmats.paired_stats")
-            and rmats_paired_ok(w.contrast)
-            else ""
-        ),
     threads: 8
     resources:
         mem_mb_per_cpu=4000,
@@ -198,7 +173,7 @@ rule rmats_run:
             --readLength {params.read_length} \
             --variable-read-length \
             --libType {params.libtype} \
-            {params.novel} {params.paired} \
+            {params.novel} \
             --nthread {threads} \
             --od {params.outdir} \
             --tmp "$tmp"

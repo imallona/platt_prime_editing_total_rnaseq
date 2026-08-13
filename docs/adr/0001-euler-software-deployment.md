@@ -1,7 +1,7 @@
 # ADR 0001: Software deployment on Euler
 
-Status: accepted, with two values still to fill in on the cluster
-Date: 2026-08-06
+Status: accepted
+Date: 2026-08-06, verified on the cluster 2026-08-13
 
 ## Context
 
@@ -56,14 +56,12 @@ The plugin's example profile also sets `default-storage-provider: fs` with a `sh
 
 ## Consequences
 
-- `profiles/euler/config.yaml` carries two placeholders that must be filled in on the cluster: the shareholder account, from `my_share_info`, and the group name in the conda prefix. Both are marked `CHANGE_ME`, and the workflow will fail loudly rather than guess.
+- `profiles/euler/config.yaml` names the shareholder account `es_platt` and expands `$USER` in the conda prefix, so no username is written into a shared file.
 - Environments must be created before the first submission, and re-created after any change to a file under `workflow/envs/`.
 - The `.snakemake` directory and the SLURM logs are themselves many small files. They stay on project or home storage, never `/cluster/work`.
 
-## Unverified on the cluster
+## Checked on the cluster
 
-These could not be checked from outside Euler and each has a concrete command:
-
-- The Platt group's shareholder account string, from `my_share_info`. Do not guess it.
-- Whether `sinfo -o %P` reports a partition marked with an asterisk. The plugin falls back to submitting with `-p <starred partition>` when `slurm_partition` is unset, which would cap jobs at that partition's limits. Euler's documentation says not to choose a partition at all, so if a starred default exists the profile needs to account for it.
-- The variable names `eth_proxy` actually sets, from `module show eth_proxy`. The documentation names the module and the proxy URL but never the variables.
+- `my_share_info` reports membership of `es_platt`, holding 208 CPU cores, 1584 GiB of RAM and 2 GPUs. That is the value in `slurm_account`, and it bounds how much of this workflow can run at once whatever `--jobs` says.
+- `sinfo -o %P` does report a starred partition, `ultramem.bulk`. It has not caused trouble: submitted jobs land in `normal.12`, so Slurm routes by requested time and resources rather than falling back to the star. `slurm_partition` stays unset, which is what Euler's documentation asks for, but the star is there and is the first thing to look at if a job appears in a partition nobody asked for.
+- `module show eth_proxy` sets `http_proxy`, `https_proxy` and `ftp_proxy`, their uppercase forms, and `no_proxy`, all pointing at `http://proxy.service.consul:3128`. The batch script loads the module rather than setting these by hand.

@@ -147,6 +147,7 @@ suppressPackageStartupMessages({
 source("workflow/report/palette.R")
 source("workflow/report/theme.R")
 source("workflow/report/distances.R")
+source("workflow/report/conditions.R")
 palette_table <- read_palette(params$palette)
 theme_set(markdown_theme)
 ```
@@ -193,7 +194,10 @@ metadata <- samples %>%
   left_join(read_tsv(params$conditions, show_col_types = FALSE) %>%
               select(condition_id, protein_change),
             by = "condition_id") %>%
-  mutate(condition_id = factor(condition_id)) %>%
+  # Along the protein, N terminus first, so the legend order matches the other
+  # reports. model.matrix reads the level order, so the coefficient names
+  # follow it too.
+  mutate(condition_id = factor(condition_id, levels = by_residue(condition_id))) %>%
   as.data.frame()
 rownames(metadata) <- metadata$sample_id
 
@@ -376,6 +380,11 @@ if (params$distance_metric == "leading_logfc") {
 }
 
 stopifnot(!any(is.na(distances)), all(diag(distances) == 0))
+
+# Written out so integration.html draws the same distances rather than a second
+# version of them.
+write.table(distances, file.path(params$outdir, "library_distances.tsv"),
+            sep = "\t", quote = FALSE, col.names = NA)
 
 breaks <- quantile_breaks(distances, 50)
 distance_ticks <- quantile_legend(distances, distance_label)
@@ -650,7 +659,10 @@ if (isTRUE(params$literature_sets)) {
 }
 ```
 
-`r length(gene_set_list)` gene sets loaded, before the size filter.
+```{r camera-count, echo = FALSE, results = 'asis', eval = !is.null(genesets)}
+cat(sprintf("\n%d gene sets loaded, before the size filter.\n",
+            length(gene_set_list)))
+```
 
 ```{r camera-text2, echo = FALSE, results = 'asis', eval = !is.null(genesets)}
 cat("# Perform tests

@@ -257,6 +257,7 @@ rule rmats_report:
         conditions=config["conditions"],
         palette=config["palette"],
         theme="workflow/report/theme.R",
+        condition_names="workflow/report/conditions.R",
         distances="workflow/report/distances.R",
         rmd="workflow/report/splicing_rmats.Rmd",
     output:
@@ -318,6 +319,7 @@ rule rmats_sharing_report:
         conditions=config["conditions"],
         palette=config["palette"],
         theme="workflow/report/theme.R",
+        condition_names="workflow/report/conditions.R",
         rmd="workflow/report/splicing_sharing.Rmd",
     output:
         html=op.join(RESULTS, "reports", "splicing_sharing.html"),

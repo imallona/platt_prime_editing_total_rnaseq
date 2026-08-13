@@ -76,12 +76,15 @@ flowchart TB
   rmats_125nt_bam --> rmats_run
   rmats_manifest --> rmats_run
   rmats_run --> collect_rmats --> rmats_report
+  rmats_manifest --> rmats_report
   rmats_run --> rmats_sharing_report
+  rmats_manifest --> rmats_sharing_report
 
   star_pass2 --> collect_gene_counts --> edger_dge
   expression_manifest --> edger_dge
   edger_dge --> integration_report
   rmats_run --> integration_report
+  rmats_manifest --> integration_report
 
   fastqc --> multiqc
   collect_star_stats --> multiqc
@@ -94,6 +97,42 @@ flowchart TB
   event_windows --> genome_tracks_report
   bigwig --> genome_tracks_report
 ```
+
+The two manifests are written from `config/samples.tsv` and `config/conditions.tsv`, which are their declared inputs. They carry the contrast definition, so a report reading a manifest older than the definition sees contrast names that no longer exist; ADR 0002 records what that broke.
+
+## Contrasts and readouts
+
+```mermaid
+flowchart LR
+  subgraph inputs [ ]
+    libs["53 libraries<br/>18 conditions x 3 plates<br/>d6_C2_r3 excluded, ADR 0005"]
+  end
+
+  libs --> psi["PSI per event<br/>rMATS, annotated events"]
+  libs --> counts["counts per gene<br/>STAR GeneCounts"]
+
+  psi --> sp["each edit vs<br/>pooled intergenic"]
+  counts --> ex["each edit vs<br/>pooled intergenic<br/>~ 0 + condition + plate"]
+
+  psi --> bg["chr10 vs chr6a<br/>background"]
+  counts --> bg
+
+  sp --> read["significant events<br/>FDR and dPSI"]
+  ex --> read2["DE genes<br/>FDR"]
+  bg -.floor.-> read
+  bg -.floor.-> read2
+
+  read --> int["integration report"]
+  read2 --> int
+  int --> q1["which edits move which readout"]
+  int --> q2["A3SS share:<br/>the SF3B1 signature"]
+  int --> q3["per gene: logFC vs dPSI,<br/>direction and overlap"]
+
+  classDef note fill:#f7f7f7,stroke:#999
+  class bg note
+```
+
+Both readouts test the same contrasts, built once by `condition_contrasts()`, so the integration report joins them on the contrast name. The control against control contrast is not part of the analysis; it is the floor everything else is read against, because two independently edited populations with no SF3B1 change between them already differ by 310 significant A3SS events. What the two readouts are adjusted for differs: edgeR blocks on the preparation plate, rMATS has no covariate slot and cannot.
 
 Downloads are jobs in this graph, not a separate stage: `align_all` alone plans 200 of them for the priority subset and the scheduler interleaves them with the alignments. The fastq are `temp()`, so each dataset is deleted once the alignments have read it and re-downloaded if a later run needs it. STAR reads the per-run files as a comma separated list, so no read is ever stored twice. `rmats_125nt_bam` runs only for the eight libraries carrying 150 nt reads; for the other 46 the merged BAM is already the 125 nt set.
 

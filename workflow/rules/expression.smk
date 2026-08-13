@@ -77,6 +77,7 @@ rule edger_dge:
         conditions=config["conditions"],
         palette=config["palette"],
         theme="workflow/report/theme.R",
+        condition_names="workflow/report/conditions.R",
         distances="workflow/report/distances.R",
         rmd="workflow/report/edger_dge.Rmd",
     output:
@@ -84,6 +85,7 @@ rule edger_dge:
         results=expand(op.join(EXPRESSION_DIR, "edger_dge_results_{contrast}.tsv"),
                        contrast=sorted(EXPRESSION_CONTRASTS)),
         se=op.join(EXPRESSION_DIR, "edger_dge.rds"),
+        distances=op.join(EXPRESSION_DIR, "library_distances.tsv"),
     params:
         outdir=EXPRESSION_DIR,
         design=EXPRESSION["design"],
@@ -147,7 +149,9 @@ rule integration_report:
         dge=expand(op.join(EXPRESSION_DIR, "edger_dge_results_{contrast}.tsv"),
                    contrast=sorted(EXPRESSION_CONTRASTS)),
         expression_manifest=op.join(EXPRESSION_DIR, "contrasts.tsv"),
+        distances=op.join(EXPRESSION_DIR, "library_distances.tsv"),
         rmats_manifest=op.join(RMATS_DIR, "contrasts.tsv"),
+        literature=op.join(REFERENCE_DIR, "literature_genes.tsv"),
         events=expand(
             op.join(RMATS_DIR, "{read_set}", "{contrast}", "{event}.MATS.JC.txt"),
             read_set=[EXPRESSION["integration_read_set"]],
@@ -158,6 +162,7 @@ rule integration_report:
         conditions=config["conditions"],
         palette=config["palette"],
         theme="workflow/report/theme.R",
+        condition_names="workflow/report/conditions.R",
         rmd="workflow/report/integration.Rmd",
     output:
         html=op.join(RESULTS, "reports", "integration.html"),
@@ -165,6 +170,7 @@ rule integration_report:
         expression_dir=EXPRESSION_DIR,
         rmats_dir=RMATS_DIR,
         read_set=EXPRESSION["integration_read_set"],
+        gene=config["sf3b1"]["symbol"],
         fdr=EXPRESSION["fdr"],
         min_delta_psi=RMATS["min_delta_psi"],
         commit=report_version("workflow/report/integration.Rmd"),
@@ -186,9 +192,12 @@ rule integration_report:
             params = list(
                 expression_dir = '{params.expression_dir}',
                 expression_manifest = '{input.expression_manifest}',
+                distances = '{input.distances}',
                 rmats_dir = '{params.rmats_dir}',
                 rmats_manifest = '{input.rmats_manifest}',
+                literature = '{input.literature}',
                 read_set = '{params.read_set}',
+                gene = '{params.gene}',
                 samples = '{input.samples}',
                 conditions = '{input.conditions}',
                 palette = '{input.palette}',

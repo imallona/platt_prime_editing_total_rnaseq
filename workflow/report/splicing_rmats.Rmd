@@ -44,6 +44,7 @@ source("workflow/report/theme.R")
 # The distance heatmap and the MDS are shared with edger_dge.Rmd, so a distance
 # figure reads the same way in both reports.
 source("workflow/report/distances.R")
+source("workflow/report/conditions.R")
 palette_table <- read_palette(params$palette)
 
 theme_set(markdown_theme)
@@ -138,7 +139,10 @@ if (nrow(events) == 0) {
 
 events <- events %>%
   mutate(event = factor(event, levels = event_levels),
-         condition = sub("_vs_.*$", "", contrast),
+         # Along the protein, N terminus first, in every panel that lists the
+         # edits. Conditions with no residue, the intergenic controls, follow.
+         condition = factor(sub("_vs_.*$", "", contrast),
+                            levels = by_residue(sub("_vs_.*$", "", contrast))),
          control = sub("^.*_vs_", "", contrast),
          significant = !is.na(FDR) & !is.na(IncLevelDifference) &
                        FDR <= params$fdr &
@@ -521,14 +525,6 @@ Replicates of one genotype belong next to each other. A library sitting apart fr
 Each edit placed at its residue, against UniProt `r params$uniprot` drawn to its full `r params$protein_length` amino acids. The published hotspot sits in the HEAT repeats around residues 600 to 800, so whether this panel's tall points fall there is the first thing to read off it. The intergenic controls have no residue and are absent.
 
 ```{r hotspot, fig.width = 11, fig.height = 6}
-# K700E to 700, G241ter to 241, A1076V to 1076. An intergenic condition such as
-# chr10 does not match and drops out, which is what should happen.
-residue_of <- function(condition) {
-  as.integer(sub("^[A-Za-z](\\d+)[A-Za-z]+$", "\\1",
-                 ifelse(grepl("^[A-Za-z]\\d+[A-Za-z]+$", condition),
-                        condition, NA_character_)))
-}
-
 effect_by_residue <- events %>%
   filter(read_set == "all_reads", kind == "edited vs control", significant) %>%
   group_by(condition) %>%

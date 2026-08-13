@@ -49,6 +49,7 @@ library(RColorBrewer)
 
 source("workflow/report/palette.R")
 source("workflow/report/theme.R")
+source("workflow/report/conditions.R")
 palette_table <- read_palette(params$palette)
 
 theme_set(markdown_theme)
@@ -105,10 +106,8 @@ samples <- read_tsv(params$samples, show_col_types = FALSE) %>%
 
 conditions <- read_tsv(params$conditions, show_col_types = FALSE)
 
-condition_levels <- samples %>%
-  distinct(condition_id, group, consequence) %>%
-  arrange(group != "control", consequence, condition_id) %>%
-  pull(condition_id)
+# Along the protein, N terminus first. The controls have no residue and follow.
+condition_levels <- by_residue(samples$condition_id)
 
 samples <- samples %>%
   mutate(condition_id = factor(condition_id, levels = condition_levels))

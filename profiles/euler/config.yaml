@@ -72,6 +72,44 @@ set-resources:
   collect_junction_stats:
     mem_mb_per_cpu: 32000
     runtime: 180
+  # Every report rule below is raised over what its rule declares. The values in
+  # the rules are sized for the 6 library prototype; a report reads all of its
+  # inputs at once, so its footprint grows with the library count rather than
+  # staying flat the way a per library rule does.
+  #
+  # rmats_report and rmats_sharing_report each read every MATS.JC.txt of both
+  # read sets, 170 files and some 4 GB of text, as character before narrowing to
+  # the columns they use. rmats_report was killed at 8.0 GB against 8 GB on the
+  # 54 library set.
+  rmats_report:
+    mem_mb_per_cpu: 32000
+    runtime: 120
+  rmats_sharing_report:
+    mem_mb_per_cpu: 32000
+    runtime: 120
+  # One read set rather than two, so half the input of the two above, plus the
+  # 17 edgeR tables.
+  integration_report:
+    mem_mb_per_cpu: 24000
+    runtime: 120
+  # The count matrix is small. camera over 9000 gene sets and the 1378 pairwise
+  # distances are what use the memory.
+  edger_dge:
+    mem_mb_per_cpu: 32000
+    runtime: 240
+  # Reads the STAR metrics, junction tables, Picard metrics and every FastQC
+  # directory of all 54 libraries. It has no resources block of its own, so
+  # without this it runs on the 4 GB default.
+  qc_report:
+    mem_mb_per_cpu: 24000
+    runtime: 120
+  # Holds the bigwig signal matrices for the literature gene panels.
+  genome_tracks_report:
+    mem_mb_per_cpu: 24000
+    runtime: 120
+  multiqc:
+    mem_mb_per_cpu: 16000
+    runtime: 120
 
 # Array jobs are off: they are broken in snakemake-executor-plugin-slurm 2.7.1,
 # which is the current release. See docs/adr/0001-euler-software-deployment.md.

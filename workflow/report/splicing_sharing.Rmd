@@ -32,6 +32,7 @@ library(UpSetR)
 
 source("workflow/report/palette.R")
 source("workflow/report/theme.R")
+source("workflow/report/conditions.R")
 palette_table <- read_palette(params$palette)
 
 theme_set(markdown_theme)
@@ -69,7 +70,9 @@ edited <- conditions$condition_id[conditions$group == "edited"]
 # pass, 16 in the full set, and the number of distinct intersections grows much
 # faster than that, so both the height and how many bars are drawn follow it.
 upset_fig_height <- max(5, 3 + 0.28 * length(edited))
-upset_intersections <- min(25, max(10, 1.2 * length(edited)))
+# Rounded to a whole number because it is both a count of bars and a %d in the
+# caption, and sprintf takes a double for %d only when it has no fraction.
+upset_intersections <- as.integer(min(25, max(10, round(1.2 * length(edited)))))
 
 # The coordinate columns differ between the classes, so they are taken by name
 # pattern rather than listed: SE has exonStart_0base and exonEnd, A3SS has
@@ -113,7 +116,9 @@ if (length(files) == 0) {
 }
 
 events <- bind_rows(lapply(files, read_event_table)) %>%
-  mutate(event = factor(event, levels = event_levels),
+  # Edits along the protein, N terminus first, as in the other reports.
+  mutate(condition = factor(condition, levels = by_residue(condition)),
+         event = factor(event, levels = event_levels),
          significant = !is.na(fdr) & !is.na(delta_psi) &
                        fdr <= params$fdr &
                        abs(delta_psi) >= params$min_delta_psi)

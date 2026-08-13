@@ -299,3 +299,6 @@ sf3b1:
   end: 197435079
   strand: "-"
   gene_id: ENSG00000115524
+  # The symbol as GENCODE writes it. The integration report draws this gene's
+  # own expression and splicing, since SF3B1 autoregulates through a poison exon.
+  symbol: SF3B1

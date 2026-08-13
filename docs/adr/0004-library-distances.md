@@ -15,7 +15,9 @@ One distance per readout, chosen so both read as an average per gene difference.
 
 Splicing uses mean |dPSI| per gene: the manhattan distance over gene level PSI divided by the number of genes. It reads directly, 0.05 meaning the two libraries differ by five PSI points on an average gene. Euclidean was used before and is worse here, because PSI is a proportion and euclidean weights a shift near 0.5 more than the same shift near 0 or 1. `spearman`, 1 minus the rank correlation, is the alternative and ignores an offset moving a whole library.
 
-Expression uses the leading log fold change: for each pair, the root mean square of their largest per gene logCPM differences, over the top 500 genes chosen separately for that pair. It reads in log2 units, which is the closest expression has to "differ by this much on an average gene".
+Expression uses the root mean square logCPM difference over the 500 most variable genes, the same genes for every pair. It reads in log2 units, which is the closest expression has to "differ by this much on an average gene".
+
+Choosing the genes per pair instead, which is edgeR's own leading log fold change, is available as `leading_logfc` and is not the default. Every pair then takes its own largest differences and carries a similar offset, so the matrix sits close to a constant times (1 - I). Its double centred form has as many near equal eigenvalues as there are libraries, and classical MDS of it puts two or three percent on each axis: on 53 libraries the first dimension came out at 3 percent and the plot showed nothing. The heatmap is unaffected, since only the ordering of distances matters there.
 
 Both feed the same two panels, in `workflow/report/distances.R`, so a distance figure means the same thing in both reports.
 

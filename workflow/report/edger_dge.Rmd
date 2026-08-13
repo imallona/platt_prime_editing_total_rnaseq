@@ -25,7 +25,7 @@ params:
   min_lfc: 0.585
   control_consequences: "intergenic"
   fdr: 0.05
-  distance_metric: "leading_logfc"
+  distance_metric: "common_logfc"
   top_genes: 500
   camera: TRUE
   organism: "Homo sapiens"
@@ -205,6 +205,26 @@ metadata <- samples %>%
   as.data.frame()
 rownames(metadata) <- metadata$sample_id
 
+stopifnot(
+  # STAR writes integers; a non-integer here means the matrix was transformed
+  # somewhere upstream and edgeR's model no longer applies.
+  all(counts == round(counts)),
+  all(counts >= 0),
+  !any(is.na(counts)),
+  # A library with no counts breaks calcNormFactors silently.
+  all(colSums(counts) > 0),
+  nrow(genes) == nrow(counts),
+  identical(genes$gene_id, rownames(counts)),
+  identical(metadata$sample_id, colnames(counts)))
+
+# Depth spread is expected, three fold on this data. Two orders of magnitude
+# means a library that should have been dropped.
+depth <- colSums(counts)
+if (max(depth) / min(depth) > 50) {
+  stop("library depth spans ", round(max(depth) / min(depth)), " fold: ",
+       paste(names(sort(depth))[1:3], collapse = ", "), " are the smallest")
+}
+
 sg <- SummarizedExperiment(assays = list(counts = counts),
                            rowData = genes, colData = metadata)
 sg
@@ -257,15 +277,26 @@ minimize the log-fold changes between the samples for most genes. Here the
 trimmed mean of M-values between each pair of samples (TMM) is used by default
 [@Robinson2010TMM].
 
-This is where the scaffold departs from ARMOR: with STAR gene counts there are
-no average transcript length offsets to add, so TMM factors carry the whole
-normalization.
+The scaffold departs from ARMOR here. STAR gene counts carry no average
+transcript length offsets, so TMM factors carry the whole normalization.
 
 ```{r edgeR-dge-generate}
 dge0 <- DGEList(counts = assay(sg, "counts"),
                 samples = as.data.frame(colData(sg)),
                 genes = as.data.frame(rowData(sg)))
 dge0 <- calcNormFactors(dge0)
+
+# TMM factors are multiplicative around 1 and their product is 1 by
+# construction. A factor far from 1 is a library whose composition differs
+# enough to rescale every gene in it.
+stopifnot(all(is.finite(dge0$samples$norm.factors)),
+          all(dge0$samples$norm.factors > 0))
+if (max(dge0$samples$norm.factors) / min(dge0$samples$norm.factors) > 3) {
+  stop("TMM factors span more than three fold, from ",
+       round(min(dge0$samples$norm.factors), 3), " to ",
+       round(max(dge0$samples$norm.factors), 3),
+       ", so composition differs more than TMM is meant to absorb")
+}
 
 summary(dge0$samples$norm.factors)
 ```
@@ -367,6 +398,20 @@ if (params$dispersion_from == "pooled_controls") {
 }
 qlfit <- glmQLFit(dge, design = des)
 
+stopifnot(
+  nrow(dge) > 1000,
+  is.finite(dge$common.dispersion),
+  dge$common.dispersion > 0,
+  !any(is.na(dge$tagwise.dispersion)))
+
+# A BCV this low means the residual is not measuring what the reader will take
+# it to measure. It is not an error here, and ADR 0006 explains why, but it has
+# to be visible rather than buried in a plot.
+if (sqrt(dge$common.dispersion) < 0.1) {
+  message("common BCV ", round(sqrt(dge$common.dispersion), 3),
+          " is below 0.1, which is technical replicate territory; see ADR 0006")
+}
+
 ## Plot dispersions
 plotBCV(dge)
 ```
@@ -398,7 +443,11 @@ gene, here it is between whole transcriptional profiles.
 # a whole library, at the cost of also ignoring effect size.
 kept_logcpm <- assay(sg, "logcpm")[keep, ]
 
-if (params$distance_metric == "leading_logfc") {
+if (params$distance_metric == "common_logfc") {
+  distances <- as.matrix(common_logfc_distance(kept_logcpm, params$top_genes))
+  distance_label <- sprintf("log2 fold change over the %d\nmost variable genes",
+                            params$top_genes)
+} else if (params$distance_metric == "leading_logfc") {
   distances <- as.matrix(leading_logfc_distance(kept_logcpm, params$top_genes))
   distance_label <- sprintf("leading log2 fold change\nover %d genes",
                             params$top_genes)
@@ -417,7 +466,7 @@ write.table(distances, file.path(params$outdir, "library_distances.tsv"),
             sep = "\t", quote = FALSE, col.names = NA)
 
 breaks <- quantile_breaks(distances, 50)
-distance_ticks <- quantile_legend(distances, distance_label)
+distance_ticks <- quantile_legend(distances, "")
 
 bars <- distance_bars(samples, rownames(distances))
 labels <- distance_labels(samples, rownames(distances))
@@ -438,8 +487,8 @@ pheatmap(
   cellwidth = 9, cellheight = 9,
   border_color = NA, fontsize_row = 7, fontsize_col = 7,
   treeheight_row = 30, treeheight_col = 30,
-  main = sprintf("Library distances, %d genes past the expression filter",
-                 nrow(dge)))
+  main = sprintf("Library distances: %s\n%d genes past the expression filter",
+                 gsub("\n", " ", distance_label), nrow(dge)))
 ```
 
 Rows and columns are ordered by hierarchical clustering of the same matrix.
@@ -521,6 +570,26 @@ for (nm in names(contrast)) {
 print(contrast)
 (contrasts <- as.data.frame(makeContrasts(contrasts = contrast, levels = des)))
 names(contrasts) <- names(contrast)
+
+stopifnot(ncol(contrasts) == length(contrast),
+          nrow(contrasts) == ncol(des))
+
+for (nm in names(contrasts)) {
+  weights <- contrasts[[nm]]
+  # A contrast that does not sum to zero is not a difference; it carries the
+  # overall level and its log fold change is not a fold change.
+  stopifnot(abs(sum(weights)) < 1e-8)
+  # Every weight must land on a condition coefficient. A weight on the plate
+  # terms would compare conditions at different plates.
+  plate_terms <- grep("^condition_id", colnames(des), invert = TRUE)
+  stopifnot(all(weights[plate_terms] == 0))
+  # The positive side is the condition the name promises.
+  tested <- sub("^([A-Za-z0-9]+)_vs_.*$", "\\1", nm)
+  stopifnot(weights[match(paste0("condition_id", tested), colnames(des))] > 0)
+}
+
+# Every contrast the manifest declares gets tested, and nothing else does.
+stopifnot(setequal(names(contrasts), unique(manifest$contrast)))
 ```
 
 # Perform DGE tests
@@ -541,12 +610,29 @@ edgeR_res <- lapply(contrasts, function(cm) {
         glmQLFTest(qlfit, contrast = cm)
     }
     tt <- topTags(qlf, n = Inf, sort.by = "none")$table
+    stopifnot(nrow(tt) == nrow(dge),
+              !any(is.na(tt$PValue)),
+              all(tt$PValue >= 0 & tt$PValue <= 1),
+              all(tt$FDR >= tt$PValue - 1e-9))
     tt %>%
         dplyr::mutate(mlog10PValue = -log10(PValue)) %>%
         dplyr::mutate_at(vars(one_of(c("logFC", "logCPM", "F",
                                        "PValue", "FDR", "mlog10PValue"))),
                          list(signif3))
 })
+```
+
+```{r edgeR-null-check}
+# The control against control contrast is the only comparison here between two
+# populations that should be identical. What it returns is the empirical size
+# of a null comparison, and every other row is read against it.
+control_contrast <- setdiff(names(edgeR_res),
+                            grep("_vs_", names(edgeR_res), value = TRUE)[
+                              grepl("_vs_intergenic", names(edgeR_res))])
+if (length(control_contrast) == 1) {
+  null_hits <- sum(edgeR_res[[control_contrast]]$FDR <= params$fdr)
+  message(control_contrast, " returns ", null_hits, " genes at FDR ", params$fdr)
+}
 ```
 
 # Hits per contrast
@@ -563,9 +649,9 @@ tibble(contrast = names(edgeR_res),
   arrange(desc(significant))
 ```
 
-The control against control row is what two independently edited populations
-with no SF3B1 change between them differ by. An edit with fewer hits than that
-row has not been shown to change expression.
+The control against control row gives the difference between two independently
+edited populations with no SF3B1 change between them. An edit with fewer hits
+than that row has not been shown to change expression.
 
 # Make MA plots
 
@@ -586,8 +672,8 @@ for (nm in names(edgeR_res)) {
 # Volcano plots
 
 Not ARMOR's. The MA plots above show effect against abundance; these show effect
-against evidence, which is where a gene with a large fold change and no support
-separates from one with both.
+against evidence, separating a gene with a large fold change and no support from
+one with both.
 
 ```{r edgeR-volcano, fig.width = 12, fig.height = 10}
 volcano <- bind_rows(lapply(names(edgeR_res), function(nm) {

@@ -211,7 +211,7 @@ p2 <- ggplot(own_site, aes(depth, rna_percent, colour = condition_id)) +
 p1 + p2
 ```
 
-A point below the line is the edited transcript being under-represented, which is what nonsense mediated decay or allele specific expression looks like. A point above it means the edited allele is over-represented in RNA. Systematic departure in one direction across all conditions is more likely a measurement difference between the two assays than biology.
+A point below the line means the edited transcript is under-represented. Nonsense mediated decay and allele specific expression both produce that. A point above it means the edited allele is over-represented in RNA. Systematic departure in one direction across all conditions is more likely a measurement difference between the two assays than biology.
 
 ```{r allele-table, eval = !is.null(alleles)}
 own_site %>%
@@ -421,7 +421,7 @@ if (nrow(rnaseq) > 0) {
 }
 ```
 
-Where the aligned bases land. The intronic fraction is the one to read: total RNA carries pre-mRNA, so it is high by construction, and it is the baseline any intron retention signal has to sit against. Intergenic is the check on that reading, since genomic DNA contamination would raise it.
+The regions the aligned bases fall in. The intronic fraction carries the weight here: total RNA carries pre-mRNA, so it is high by construction, and it is the baseline any intron retention signal sits against. Intergenic is the check on that reading, since genomic DNA contamination would raise it.
 
 `PCT_RIBOSOMAL_BASES` is reported but does not measure residual rRNA, and is left out of the panels below. The 18S and 28S arrays are largely absent from the GENCODE primary assembly, reads matching rRNA repeats exceed `--outFilterMultimapNmax 20` and are dropped, and Ribo-Zero Plus also depletes the mitochondrial rRNA. So almost no rRNA reaches the BAM, and what it measures is rRNA among the reads STAR kept, which came out at 0.0004 percent. The depth actually lost sits in STAR's unmapped fraction, in the Mapping section above.
 
@@ -466,7 +466,7 @@ if (nrow(rnaseq) > 0) {
 }
 ```
 
-A tight intronic spread is what makes the intron retention readout interpretable; a library sitting apart from the rest cannot be compared with them. High intronic with low intergenic is pre-mRNA, which is what total RNA is meant to capture.
+The intron retention readout needs a tight intronic spread; a library sitting apart from the rest cannot be compared with them. High intronic with low intergenic is pre-mRNA, the expected profile for total RNA is meant to capture.
 
 Distance below the diagonal on the right is depth lost to rRNA. That is the number the keep-or-drop decision for a low yield library should rest on, rather than the cluster count.
 
@@ -701,7 +701,7 @@ p2 <- usage %>%
 p1 + p2
 ```
 
-A global shift is small by construction, since most competing pairs are not SF3B1 targets and dilute the average. The per pair view below is where a real effect shows.
+A global shift is small by construction, since most competing pairs are not SF3B1 targets and dilute the average. A real effect shows in the per pair view below.
 
 ```{r competing-top, fig.height = 8, fig.width = 10}
 # Only pairs every library measured, so a difference is a change in usage rather
@@ -822,11 +822,11 @@ pheatmap(t(scale(qc_matrix)),
          main = "Alignment and junction metrics, z scored per metric")
 ```
 
-A library clustering away from its own condition is the thing to look for. If the split follows `topped up` rather than `condition`, read length dominates the biology and has to enter the model.
+A library clustering away from its own condition does not share the profile of its replicates. If the split follows `topped up` rather than `condition`, read length dominates the biology and has to enter the model.
 
 ## Against fitness
 
-Six conditions are detrimental by day 19: A1190E, G241ter, K700E, K741E, L747W and T358A. No control is, which is the direction to expect. If missplicing is what costs the cells fitness, the detrimental conditions should carry more of it.
+Six conditions are detrimental by day 19: A1190E, G241ter, K700E, K741E, L747W and T358A. No control is. If missplicing costs the cells fitness, the detrimental conditions should carry more of it.
 
 ```{r fitness-signature, fig.height = 4.5}
 fit <- cryptic %>% filter(!is.na(fitness_day19))

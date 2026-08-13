@@ -12,9 +12,9 @@ Three questions, in order of how well the data can answer them:
 
 ## Status
 
-Run on the 24 library priority subset: download, two-pass alignment, coverage tracks, the UCSC hub, IGV slices, the QC and genome track reports, allele fractions, rMATS and the sharing report. The full 54 has not been run.
+Run end to end on all 54 libraries: download, two-pass alignment, coverage tracks, the UCSC hub, IGV slices, allele fractions, rMATS and its two reports, the gene count matrix, edgeR with camera, and the QC, genome track and integration reports.
 
-Not written: LeafCutter and LeafCutter2, PAPA, the gene count matrix and edgeR, the intronic coverage ratio, and candidate junction enumeration with decoys. Those are the dashed boxes below.
+Not written: LeafCutter and LeafCutter2, PAPA, the intronic coverage ratio, and candidate junction enumeration with decoys. Those are the dashed boxes below.
 
 ## Analysis
 
@@ -31,10 +31,12 @@ flowchart TB
   bam --> libqc[Picard, RSeQC<br/>rRNA, compartments, strandedness]
 
   sj --> junctions[competing acceptors<br/>annotation free]
-  counts --> matrix[gene count matrix<br/>edgeR]
+  counts --> matrix[gene count matrix<br/>edgeR, camera]
 
   rmats --> contrast[each edit against<br/>the 6 intergenic libraries]
   contrast --> shared[shared events<br/>between edits]
+  matrix --> integrated[expression against splicing<br/>per edit and per gene]
+  contrast --> integrated
 
   junctions --> q1{cryptic 3' acceptor?}
   contrast --> q1
@@ -49,7 +51,7 @@ flowchart TB
   bam --> papa
 
   classDef todo stroke-dasharray: 5 3
-  class leaf,papa,matrix todo
+  class leaf,papa todo
 ```
 
 ## Rules
@@ -59,6 +61,7 @@ flowchart TB
   download_dataset --> fastq_lists
   fastq_lists --> star_pass1
   fastq_lists --> fastqc
+  star_index_pass1 --> star_pass1
   star_pass1 --> filter_pass1_junctions --> star_index_pass2 --> star_pass2
   star_pass2 --> merge_bam --> index_bam
   star_pass2 --> collect_star_stats
@@ -160,7 +163,7 @@ sbatch slurm/01_prototype.sh    # 24 library priority subset
 
 First time through, `docs/euler.md` covers the setup: `make openbis-login`, `make datasets`, `make euler-envs`. `make help` lists every target and knob, `make euler-dry` plans without submitting, `make publish` copies the outputs worth keeping to project storage.
 
-The priority subset is K700E, T358A, L747W and A1076V, the two synonymous conditions and the two intergenic controls, 24 of 54 libraries.
+The priority subset is K700E, T358A, L747W and A1076V, the two synonymous conditions and the two intergenic controls, 24 of 54 libraries. `make FULL=1` runs all of them, which is what the results on the cluster come from.
 
 ## Outputs
 
@@ -174,8 +177,8 @@ The priority subset is K700E, T358A, L747W and A1076V, the two synonymous condit
 
 Editing efficiency runs from 3 to 62 percent. These are mixed populations, so every effect size is diluted by the unedited fraction, by a different amount per condition.
 
-Each condition is one edited population, so the variant effect and the population effect cannot be separated. chr10 against chr6a gives 1709 significant rMATS events with no SF3B1 change between them, which is why each edit is tested against both intergenic controls pooled rather than one at a time.
+Each condition is one edited population, so the variant effect and the population effect cannot be separated. chr10 against chr6a gives 1977 significant rMATS events and 0 differentially expressed genes with no SF3B1 change between them. Each edit is tested against both intergenic controls pooled rather than one at a time, and read against that contrast. ADR 0002 and ADR 0006.
 
 Eight libraries were topped up in a second pool at 150 bp rather than 125 bp. Every rMATS contrast therefore runs twice, on all reads and on the 125 nt subset.
 
-`d6_C2_r3` yielded 49.8M clusters against a median of 113.6M. It carries a `low_yield` flag and stays in, because dropping it would leave a condition with two replicates.
+`d6_C2_r3` yielded 49.8M clusters against a median of 113.6M, and 2 reads at its own edit site. It is excluded from every readout by `exclude_qc_flagged`, leaving I641I with two replicates. `alignment_qc.html` still draws it, marked. ADR 0005.

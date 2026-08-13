@@ -148,6 +148,13 @@ events <- events %>%
                        FDR <= params$fdr &
                        abs(IncLevelDifference) >= params$min_delta_psi)
 
+stopifnot(
+  all(events$FDR >= 0 & events$FDR <= 1, na.rm = TRUE),
+  all(abs(events$IncLevelDifference) <= 1, na.rm = TRUE),
+  # rMATS renumbers per run, so an ID has to be unique inside one contrast and
+  # class or the PSI to library mapping below has nothing to key on.
+  events %>% count(read_set, contrast, event, ID) %>% pull(n) %>% max() == 1)
+
 conditions <- read_tsv(params$conditions, show_col_types = FALSE)
 
 # A library is topped up when its pools field names more than one pool, which is
@@ -362,9 +369,9 @@ ggplot(long, aes(value, n_significant, colour = condition)) +
   labs(x = NULL, y = "significant events, all reads", colour = NULL)
 ```
 
-Editing efficiency is the one to read as a dose: a variant edited in half the cells dilutes its own splicing effect, so a low count at low efficiency is expected rather than a negative result. The other two are here to be ruled out.
+Editing efficiency acts as a dose: a variant edited in half the cells dilutes its own splicing effect, so a low count at low efficiency is expected rather than a negative result. The other two are here to be ruled out.
 
-Read length is the one that can manufacture a result. A 150 bp read crosses a junction with a longer overhang and is placed more often, measured at 8 to 10 percent more splices per read on the two libraries sequenced both ways, so the side carrying more topped up libraries finds more events for that reason alone. Zero means the two conditions are balanced and it cannot. A non-zero value is what the 125 nt read set in the section above exists to check.
+Read length can manufacture a result. A 150 bp read crosses a junction with a longer overhang and is placed more often, measured at 8 to 10 percent more splices per read on the two libraries sequenced both ways, so the side carrying more topped up libraries finds more events for that reason alone. Zero means the two conditions are balanced and it cannot. A non-zero value is what the 125 nt read set in the section above exists to check.
 
 ```{r fitness, fig.height = 4}
 ggplot(covariates, aes(fitness_day19, n_significant, colour = fitness_day19)) +
@@ -471,7 +478,7 @@ for (read_set_name in intersect(names(read_set_labels), unique(events$read_set))
   distance_matrices[[read_set_name]] <- library_distance(wide, params$distance_metric)
   distances <- as.matrix(distance_matrices[[read_set_name]])
   breaks <- quantile_breaks(distances, 50)
-  distance_ticks <- quantile_legend(distances, distance_label)
+  distance_ticks <- quantile_legend(distances, "")
 
   # Keep sample_id as the key until the very end, then rename rows, columns and
   # annotations together. Renaming first left unmatched labels as NA rownames,
@@ -496,7 +503,8 @@ for (read_set_name in intersect(names(read_set_labels), unique(events$read_set))
     cellwidth = 9, cellheight = 9,
     border_color = NA, fontsize_row = 7, fontsize_col = 7,
     treeheight_row = 30, treeheight_col = 30,
-    main = sprintf("Library distances, %s (%d complete case genes)",
+    main = sprintf("Library distances: %s\n%s, %d complete case genes",
+                   gsub("\n", " ", distance_label),
                    read_set_labels[[read_set_name]], ncol(wide)))
 }
 ```
@@ -507,7 +515,7 @@ The distance is `r params$distance_metric`. Mean |dPSI| reads directly: 0.05 mea
 
 # Sample MDS
 
-The heatmap shows every pairwise distance; this places the libraries in two dimensions from the same numbers, which is where a batch effect is easiest to see. Classical multidimensional scaling, so the axes are the leading eigenvectors of the distance matrix and the percentages are the share of its variation each one carries.
+The heatmap shows every pairwise distance; this places the libraries in two dimensions from the same numbers, where a batch effect is easiest to see. Classical multidimensional scaling, so the axes are the leading eigenvectors of the distance matrix and the percentages are the share of its variation each one carries.
 
 ```{r mds, fig.width = 11, fig.height = 5.5}
 mds <- bind_rows(lapply(names(distance_matrices), function(read_set_name) {
@@ -532,9 +540,9 @@ Replicates of one edit belong together. The replicate index is the plate the lib
 
 One matrix per read set, drawn separately rather than merged: if the 125 nt matrix clusters by genotype and the 125 + 150 nt one clusters by which libraries were topped up, read length is driving the profile and the 125 nt set is the one to trust.
 
-Red is close, grey is far, and the cells are square. The bars carry the metadata: whether the library is edited, its consequence class, its day 19 fitness, whether it has 150 nt reads, and its editing efficiency.
+Red is close, grey is far. The bars carry whether the library is edited, its consequence class, its day 19 fitness, whether it has 150 nt reads, and its editing efficiency.
 
-Replicates of one genotype belong next to each other. A library sitting apart from its own replicates is one to distrust before reading any contrast it appears in.
+Replicates of one genotype are expected next to each other. A library sitting apart from its own replicates does not share their profile.
 
 # Position along SF3B1
 

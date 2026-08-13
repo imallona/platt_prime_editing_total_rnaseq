@@ -201,11 +201,14 @@ expression:
   # 36 residual degrees of freedom. rMATS has no covariate slot and cannot do
   # the same, which is one reason its counts and these are not interchangeable.
   design: "~ 0 + condition_id + replicate"
-  # How library distances are measured. leading_logfc is edgeR's own: the root
-  # mean square of the largest log fold changes between each pair, over
-  # top_genes genes chosen per pair. spearman is 1 minus the rank correlation
-  # over logCPM, which ignores anything scaling a whole library.
-  distance_metric: leading_logfc
+  # How library distances are measured. common_logfc is the root mean square
+  # logCPM difference over the top_genes most variable genes, the same genes for
+  # every pair. leading_logfc picks the genes per pair instead, which is edgeR's
+  # own definition but is strongly non-euclidean: every pair carries a similar
+  # offset from its own worst genes, so an MDS of it puts two or three percent
+  # on each axis and shows nothing. spearman is 1 minus the rank correlation
+  # over logCPM and ignores anything scaling a whole library.
+  distance_metric: common_logfc
   top_genes: 500
   # Read set the integration report compares expression against. reads_125nt
   # cannot be confounded by the top up; all_reads is deeper.

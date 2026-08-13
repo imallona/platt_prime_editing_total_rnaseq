@@ -36,13 +36,17 @@ quantile_breaks <- function(distances, n) {
   edges
 }
 
-# pheatmap has no legend title. The unit rides on the topmost tick label, the
-# only place pheatmap will draw text beside the colour scale.
-quantile_legend <- function(distances, unit) {
+# Quartile ticks for the colour scale. pheatmap has no legend title and draws
+# the labels inside the panel, so a unit appended here is clipped when it runs
+# to two lines. The unit goes in the panel title instead; `unit` is kept for a
+# short one and is empty by default.
+quantile_legend <- function(distances, unit = "") {
   off <- distances[upper.tri(distances)]
   at <- quantile(off, probs = c(0, 0.25, 0.5, 0.75, 1), na.rm = TRUE)
   labels <- sprintf("%.3g", at)
-  labels[length(labels)] <- paste0(labels[length(labels)], "\n\n", unit)
+  if (nzchar(unit)) {
+    labels[length(labels)] <- paste0(labels[length(labels)], "\n\n", unit)
+  }
   setNames(unname(at), labels)
 }
 
@@ -77,10 +81,15 @@ distance_labels <- function(samples, ids) {
 # it concentrates variation in the leading dimensions and the percentages on the
 # axes mean what they usually mean.
 common_logfc_distance <- function(logcpm, top) {
-  variable <- order(matrixStats::rowVars(logcpm), decreasing = TRUE)
+  centred <- logcpm - rowMeans(logcpm)
+  variable <- order(rowSums(centred^2), decreasing = TRUE)
   chosen <- logcpm[head(variable, min(top, nrow(logcpm))), , drop = FALSE]
-  as.dist(sqrt(outer(colSums(chosen^2), colSums(chosen^2), "+") -
-               2 * crossprod(chosen)) / sqrt(nrow(chosen)))
+  # dist() takes the differences directly. Expanding the square as
+  # colSums(x^2) + colSums(y^2) - 2 x'y is faster and loses the low bits to
+  # cancellation: two identical libraries came out 3e-8 apart rather than 0,
+  # and the same cancellation puts small negatives on the diagonal, whose
+  # square root is NaN.
+  dist(t(chosen)) / sqrt(nrow(chosen))
 }
 
 # The leading log fold change between each pair of libraries: the root mean

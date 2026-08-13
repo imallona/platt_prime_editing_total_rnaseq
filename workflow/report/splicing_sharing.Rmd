@@ -47,7 +47,7 @@ each edit have its own list.
 An event is the same event across contrasts when its coordinates are the same.
 rMATS numbers events per run, so the ID cannot be used: every contrast is its
 own run and the numbering restarts. The key is the chromosome, the strand and
-every coordinate column of the class, which is what the class is defined by.
+every coordinate column of the class, the columns that define it.
 
 An event counts for an edit when it clears `r params$fdr` FDR and
 `r params$min_delta_psi` dPSI. Each edit is tested against the intergenic

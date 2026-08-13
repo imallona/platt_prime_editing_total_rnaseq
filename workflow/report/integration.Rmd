@@ -124,6 +124,30 @@ splicing <- filter(splicing, contrast %in% shared_contrasts)
 
 condition_of <- function(contrast) sub("_vs_.*$", "", contrast)
 edited <- conditions$condition_id[conditions$group == "edited"]
+
+stopifnot(
+  # Both readouts must carry every contrast, or a panel silently compares a
+  # different set of edits on each axis.
+  setequal(unique(dge$contrast), unique(splicing$contrast)),
+  # A contrast name whose condition is not in the table means the naming
+  # convention changed under the reports.
+  all(condition_of(shared_contrasts) %in% conditions$condition_id),
+  # Exactly one contrast is the background, and everything is read against it.
+  sum(!condition_of(shared_contrasts) %in% edited) == 1,
+  all(editing$editing_eff >= 0), all(editing$editing_eff <= 1),
+  all(is.finite(dge$logFC)),
+  all(splicing$delta_psi >= -1 & splicing$delta_psi <= 1, na.rm = TRUE),
+  all(splicing$fdr >= 0 & splicing$fdr <= 1, na.rm = TRUE))
+
+# The two readouts have to name genes the same way for the per gene panels to
+# mean anything. No overlap at all is a symbol convention that changed on one
+# side; a small overlap is a small dataset and is left to the reader.
+shared_genes <- intersect(dge$gene_name, splicing$gene_name)
+if (length(shared_genes) == 0) {
+  stop("expression and splicing share no gene symbol. Expression has ",
+       paste(head(unique(dge$gene_name), 3), collapse = ", "),
+       "; splicing has ", paste(head(unique(splicing$gene_name), 3), collapse = ", "))
+}
 ```
 
 ```{r prepare, include = FALSE}
@@ -315,8 +339,8 @@ splicing change, up for more inclusion and down for less. Size is its size.
 Fill is the expression log fold change, blue down and red up. A black outline
 means the gene is significant in both readouts.
 
-A large blue up-triangle is more inclusion with less expression, which is what
-decay of a poison isoform looks like. A small strongly coloured circle is a gene
+A large blue up-triangle is more inclusion with less expression, the pattern
+decay of a poison isoform produces. A small strongly coloured circle is a gene
 that moves in expression with no splicing event behind it. A large pale triangle
 is the reverse, an isoform switch at constant gene output.
 
@@ -650,8 +674,8 @@ per_contrast %>%
 
 
 The control against control contrast reaches `r background_dge` differentially
-expressed genes and `r background_splicing` splicing events. That is what two
-independently edited populations with no SF3B1 change between them differ by. An
+expressed genes and `r background_splicing` splicing events. Two independently
+edited populations with no SF3B1 change between them differ by that much. An
 edit below either number on that axis has not been shown to move it.
 
 # Expression against splicing
@@ -739,7 +763,7 @@ ggplot() +
 ```
 
 An edit near the splicing corner changed splicing with little change in
-expression, which is what an SF3B1 variant is expected to do. An edit near the
+expression, the expected behaviour for an SF3B1 variant. An edit near the
 expression corner changed expression without a splicing signature; for a
 splicing factor variant, check the library QC before reading that as biology.
 
@@ -768,7 +792,7 @@ class_profile %>%
 ```
 
 SF3B1 K700E is reported to cause use of cryptic 3' splice sites, so the A3SS
-band is the one to compare across edits. The number above each bar is the event
+band carries the comparison across edits. The number above each bar is the event
 count the shares are computed from.
 
 # Per-gene direction
@@ -777,9 +801,8 @@ count the shares are computed from.
 concordance
 ```
 
-More inclusion with less expression is what nonsense mediated decay of a poison
-isoform looks like, and it is the mechanism SF3B1 mutants are described to act
-through. A negative `rho` is that direction. Below five shared genes the
+Nonsense mediated decay of a poison isoform produces more inclusion with less
+expression, and it is the mechanism SF3B1 mutants are described to act through. A negative `rho` is that direction. Below five shared genes the
 correlation is left blank.
 
 ```{r concordance-plot, fig.width = 11, fig.height = 8}

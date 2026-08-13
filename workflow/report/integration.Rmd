@@ -1,0 +1,423 @@
+---
+title: "Expression and splicing together"
+subtitle: "SF3B1 prime editing, HAP1 day 6, the two readouts on the same contrasts"
+author: "Izaskun Mallona"
+date: "`r paste(format(Sys.time(), '%Y-%m-%d %H:%M %Z'), '| report commit', params$commit)`"
+output:
+  html_document:
+    toc: true
+    toc_float: true
+    toc_depth: 2
+    code_folding: hide
+    df_print: paged
+params:
+  expression_dir: "results/expression"
+  expression_manifest: "results/expression/contrasts.tsv"
+  rmats_dir: "results/splicing/rmats"
+  rmats_manifest: "results/splicing/rmats/contrasts.tsv"
+  read_set: "all_reads"
+  samples: "config/samples.tsv"
+  conditions: "config/conditions.tsv"
+  palette: "config/palette.tsv"
+  fdr: 0.05
+  min_delta_psi: 0.1
+  commit: "unknown"
+---
+
+```{r setup, include = FALSE}
+knitr::opts_chunk$set(echo = TRUE, warning = FALSE, message = FALSE,
+                      fig.width = 10, fig.height = 6, dpi = 110)
+
+library(dplyr)
+library(tidyr)
+library(readr)
+library(ggplot2)
+
+source("workflow/report/palette.R")
+source("workflow/report/theme.R")
+palette_table <- read_palette(params$palette)
+theme_set(markdown_theme)
+
+event_levels <- c("SE", "A5SS", "A3SS", "MXE", "RI")
+```
+
+`edger_dge.html` and `splicing_rmats.html` test the same contrasts on the same
+libraries. This report compares them: which edits move which readout, and
+whether the two agree per gene.
+
+Read set `r params$read_set`, FDR `r params$fdr`, and |dPSI| >=
+`r params$min_delta_psi` on the splicing side.
+
+# Load
+
+```{r load}
+samples <- read_tsv(params$samples, show_col_types = FALSE) %>%
+  mutate(editing_eff = as.numeric(editing_eff))
+conditions <- read_tsv(params$conditions, show_col_types = FALSE)
+
+# The controls carry no intended substitution, so their efficiency is 0.
+editing <- samples %>%
+  group_by(condition_id) %>%
+  summarise(editing_eff = mean(editing_eff, na.rm = TRUE), .groups = "drop") %>%
+  mutate(editing_eff = ifelse(is.na(editing_eff), 0, editing_eff))
+
+dge_files <- list.files(params$expression_dir,
+                        pattern = "^edger_dge_results_.*\\.tsv$",
+                        full.names = TRUE)
+stopifnot(length(dge_files) > 0)
+
+dge <- bind_rows(lapply(dge_files, function(path) {
+  read_tsv(path, show_col_types = FALSE) %>%
+    mutate(contrast = sub("^edger_dge_results_(.*)\\.tsv$", "\\1", basename(path)))
+}))
+
+# rMATS renumbers events in every run, so coordinates are the event identity.
+coordinate_pattern <- "(Start_0base|End|ES|EE)$"
+
+read_event_table <- function(path) {
+  table <- read_tsv(path, show_col_types = FALSE, progress = FALSE,
+                    name_repair = "minimal",
+                    col_types = cols(.default = col_character()))
+  # rMATS writes ID twice, once from the event and once from the counts.
+  table <- table[, !duplicated(names(table))]
+  coordinates <- sort(grep(coordinate_pattern, names(table), value = TRUE))
+  tibble(
+    contrast = basename(dirname(path)),
+    event = sub("\\.MATS\\.JC\\.txt$", "", basename(path)),
+    gene_name = table$geneSymbol,
+    key = do.call(paste, c(list(table$chr, table$strand),
+                           table[coordinates], list(sep = ":"))),
+    fdr = as.numeric(table$FDR),
+    delta_psi = as.numeric(table$IncLevelDifference))
+}
+
+rmats_files <- list.files(file.path(params$rmats_dir, params$read_set),
+                          pattern = "\\.MATS\\.JC\\.txt$",
+                          recursive = TRUE, full.names = TRUE)
+stopifnot(length(rmats_files) > 0)
+
+splicing <- bind_rows(lapply(rmats_files, read_event_table)) %>%
+  mutate(event = factor(event, levels = event_levels),
+         significant = !is.na(fdr) & !is.na(delta_psi) &
+                       fdr <= params$fdr &
+                       abs(delta_psi) >= params$min_delta_psi)
+
+# Both sides build their contrast names from condition_contrasts(), so a
+# mismatch here means the two configs have drifted apart.
+shared_contrasts <- intersect(unique(dge$contrast), unique(splicing$contrast))
+if (length(shared_contrasts) == 0) {
+  stop("expression and splicing share no contrast. Expression has ",
+       paste(sort(unique(dge$contrast)), collapse = ", "),
+       "; splicing has ", paste(sort(unique(splicing$contrast)), collapse = ", "))
+}
+
+dge <- filter(dge, contrast %in% shared_contrasts)
+splicing <- filter(splicing, contrast %in% shared_contrasts)
+
+condition_of <- function(contrast) sub("_vs_.*$", "", contrast)
+edited <- conditions$condition_id[conditions$group == "edited"]
+```
+
+# Per contrast
+
+```{r per-contrast}
+per_contrast <- dge %>%
+  group_by(contrast) %>%
+  summarise(dge_genes = sum(FDR <= params$fdr),
+            dge_up = sum(FDR <= params$fdr & logFC > 0),
+            dge_down = sum(FDR <= params$fdr & logFC < 0),
+            .groups = "drop") %>%
+  full_join(splicing %>%
+              group_by(contrast) %>%
+              summarise(splicing_events = sum(significant),
+                        splicing_genes = n_distinct(gene_name[significant]),
+                        .groups = "drop"),
+            by = "contrast") %>%
+  mutate(condition_id = condition_of(contrast)) %>%
+  left_join(editing, by = "condition_id") %>%
+  left_join(conditions %>% select(condition_id, consequence, group,
+                                  fitness_day19, protein_change),
+            by = "condition_id") %>%
+  arrange(desc(splicing_events))
+
+per_contrast %>%
+  select(contrast, consequence, editing_eff, dge_genes, dge_up, dge_down,
+         splicing_events, splicing_genes, fitness_day19)
+```
+
+```{r background}
+background <- per_contrast %>% filter(!condition_id %in% edited)
+background_dge <- if (nrow(background) > 0) max(background$dge_genes) else 0
+background_splicing <- if (nrow(background) > 0) max(background$splicing_events) else 0
+```
+
+The control against control contrast reaches `r background_dge` differentially
+expressed genes and `r background_splicing` splicing events. That is what two
+independently edited populations with no SF3B1 change between them differ by. An
+edit below either number on that axis has not been shown to move it.
+
+# Expression against splicing
+
+```{r scatter, fig.width = 10, fig.height = 7}
+edits <- per_contrast %>% filter(condition_id %in% edited)
+
+ggplot(edits, aes(dge_genes, splicing_events)) +
+  geom_hline(yintercept = background_splicing, linetype = "dashed",
+             colour = "grey50") +
+  geom_vline(xintercept = background_dge, linetype = "dashed",
+             colour = "grey50") +
+  geom_point(aes(colour = consequence, size = editing_eff), alpha = 0.85) +
+  geom_text(aes(label = condition_id), vjust = -1.2, size = 3) +
+  scale_colour_manual(values = palette_scope(palette_table, "consequence"),
+                      na.value = palette_fallback(palette_table)) +
+  scale_size_continuous(range = c(2, 8), name = "editing %") +
+  scale_x_continuous(trans = "log1p", breaks = c(0, 10, 100, 1000, 10000)) +
+  scale_y_continuous(trans = "log1p", breaks = c(0, 10, 100, 1000, 10000)) +
+  labs(x = "differentially expressed genes", y = "significant splicing events")
+```
+
+Dashed lines are the background contrast, so the bottom left quadrant is
+indistinguishable from two controls. Both axes are log1p, which keeps zero as a
+real position. Point size is editing efficiency, the ceiling on any effect an
+edit can show.
+
+# Ternary
+
+```{r ternary, fig.width = 9, fig.height = 8}
+# The three are in different units, so each is scaled to its own maximum across
+# the edits before being divided by their sum. The result is the mix, not the
+# size: an edit that changes nothing and an edit that changes everything in
+# equal proportion both sit in the middle. Magnitude is the scatter above.
+scale01 <- function(x) {
+  top <- max(x, na.rm = TRUE)
+  if (!is.finite(top) || top == 0) return(rep(0, length(x)))
+  x / top
+}
+
+simplex <- edits %>%
+  mutate(a = scale01(editing_eff),
+         b = scale01(dge_genes),
+         c = scale01(splicing_events),
+         total = a + b + c) %>%
+  filter(total > 0) %>%
+  mutate(a = a / total, b = b / total, c = c / total,
+         # Barycentric, corner a top, b bottom left, c bottom right:
+         # a*(0.5, sqrt(3)/2) + b*(0, 0) + c*(1, 0).
+         x = 0.5 * a + c,
+         y = (sqrt(3) / 2) * a)
+
+corners <- tibble(x = c(0.5, 0, 1), y = c(sqrt(3) / 2, 0, 0),
+                  label = c("editing efficiency", "expression", "splicing"),
+                  vjust = c(-0.8, 1.6, 1.6))
+
+# Lines of constant a, b and c at each fifth, drawn between the two edges each
+# one meets.
+gridlines <- bind_rows(lapply(seq(0.2, 0.8, by = 0.2), function(f) {
+  bind_rows(
+    tibble(g = paste0("a", f),
+           x = c(0.5 * f, 1 - 0.5 * f), y = c(sqrt(3) / 2 * f, sqrt(3) / 2 * f)),
+    tibble(g = paste0("b", f),
+           x = c(0.5 * (1 - f), 1 - f), y = c(sqrt(3) / 2 * (1 - f), 0)),
+    tibble(g = paste0("c", f),
+           x = c(f, 0.5 * (1 + f)), y = c(0, sqrt(3) / 2 * (1 - f))))
+}))
+
+ggplot() +
+  geom_polygon(data = corners, aes(x, y), fill = NA, colour = "grey30") +
+  geom_line(data = gridlines, aes(x, y, group = g), colour = "grey85",
+            linewidth = 0.3) +
+  geom_point(data = simplex, aes(x, y, colour = consequence,
+                                 shape = fitness_day19), size = 3.5) +
+  geom_text(data = simplex, aes(x, y, label = condition_id), size = 3,
+            vjust = -1.2) +
+  geom_text(data = corners, aes(x, y, label = label, vjust = vjust), size = 4) +
+  scale_colour_manual(values = palette_scope(palette_table, "consequence"),
+                      na.value = palette_fallback(palette_table)) +
+  coord_equal(clip = "off") +
+  theme_void() +
+  theme(legend.position = "bottom", plot.margin = margin(20, 20, 20, 20))
+```
+
+Near the splicing corner is the SF3B1 expectation: a splicing signature with the
+transcriptome otherwise intact. Near the expression corner is the one to
+distrust first, since a splicing factor variant moving the transcriptome without
+a splicing signature is more often a confounder than a result.
+
+# Event class composition
+
+```{r class-profile, fig.width = 11, fig.height = 5}
+class_profile <- splicing %>%
+  filter(significant, condition_of(contrast) %in% edited) %>%
+  count(contrast, event, name = "n") %>%
+  mutate(condition_id = condition_of(contrast)) %>%
+  group_by(contrast) %>%
+  mutate(share = n / sum(n), total = sum(n)) %>%
+  ungroup()
+
+order_by_a3ss <- class_profile %>%
+  filter(event == "A3SS") %>%
+  arrange(desc(share)) %>%
+  pull(condition_id)
+
+class_profile %>%
+  mutate(condition_id = factor(condition_id, levels = order_by_a3ss)) %>%
+  ggplot(aes(condition_id, share, fill = event)) +
+  geom_col() +
+  geom_text(aes(label = total, y = 1.02), vjust = 0, size = 2.6,
+            check_overlap = TRUE) +
+  scale_fill_manual(values = palette_scope(palette_table, "event"), name = NULL) +
+  scale_y_continuous(labels = scales::percent, limits = c(0, 1.08)) +
+  labs(x = NULL, y = "of an edit's significant events") +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1),
+        legend.position = "bottom")
+```
+
+Ordered by A3SS share. The published K700E phenotype is cryptic 3' splice site
+use, so an edit whose events are disproportionately A3SS behaves like a hypomorph
+of the same kind. The number above each bar is the event count the composition
+is computed from.
+
+# Per-gene direction
+
+```{r concordance-table}
+# One value per gene and contrast on each side. The event with the largest
+# |dPSI| stands for its gene: several events in one gene are usually several
+# views of one change.
+splicing_gene <- splicing %>%
+  filter(significant) %>%
+  group_by(contrast, gene_name) %>%
+  slice_max(abs(delta_psi), n = 1, with_ties = FALSE) %>%
+  ungroup() %>%
+  select(contrast, gene_name, event, delta_psi, splicing_fdr = fdr)
+
+joint <- dge %>%
+  filter(FDR <= params$fdr) %>%
+  select(contrast, gene_name, logFC, dge_fdr = FDR) %>%
+  inner_join(splicing_gene, by = c("contrast", "gene_name")) %>%
+  mutate(condition_id = condition_of(contrast))
+
+concordance <- joint %>%
+  group_by(contrast) %>%
+  summarise(genes = n(),
+            same = sum(sign(logFC) == sign(delta_psi)),
+            opposite = sum(sign(logFC) != sign(delta_psi)),
+            rho = ifelse(n() >= 5,
+                         cor(logFC, delta_psi, method = "spearman"), NA_real_),
+            .groups = "drop") %>%
+  arrange(desc(genes))
+
+concordance
+```
+
+More inclusion with less expression is what nonsense mediated decay of a poison
+isoform looks like, and it is the mechanism SF3B1 mutants are described to act
+through. A negative `rho` is that direction. Below five shared genes the
+correlation is left blank.
+
+```{r concordance-plot, fig.width = 11, fig.height = 8}
+top_contrasts <- concordance %>% filter(genes >= 5) %>% head(9) %>% pull(contrast)
+
+if (length(top_contrasts) == 0) {
+  cat("\n\nNo contrast has five genes significant on both sides.\n\n")
+} else {
+  joint %>%
+    filter(contrast %in% top_contrasts) %>%
+    ggplot(aes(delta_psi, logFC)) +
+    geom_hline(yintercept = 0, colour = "grey70") +
+    geom_vline(xintercept = 0, colour = "grey70") +
+    geom_point(aes(colour = event), size = 1.6, alpha = 0.8) +
+    facet_wrap(~ contrast, scales = "free") +
+    scale_colour_manual(values = palette_scope(palette_table, "event"),
+                        name = NULL) +
+    labs(x = "dPSI of the strongest event", y = "log2 fold change") +
+    theme(legend.position = "bottom")
+}
+```
+
+```{r overlap-enrichment}
+# The universe is the genes tested on both sides, so a gene dropped by the
+# expression filter for low counts is not counted as a miss.
+universe <- dge %>%
+  select(contrast, gene_name) %>%
+  inner_join(splicing %>% distinct(contrast, gene_name),
+             by = c("contrast", "gene_name"))
+
+enrichment <- universe %>%
+  group_by(contrast) %>%
+  summarise(tested = n_distinct(gene_name), .groups = "drop") %>%
+  left_join(dge %>% filter(FDR <= params$fdr) %>%
+              group_by(contrast) %>%
+              summarise(dge_genes = n_distinct(gene_name), .groups = "drop"),
+            by = "contrast") %>%
+  left_join(splicing_gene %>%
+              group_by(contrast) %>%
+              summarise(spliced_genes = n_distinct(gene_name), .groups = "drop"),
+            by = "contrast") %>%
+  left_join(joint %>%
+              group_by(contrast) %>%
+              summarise(both = n_distinct(gene_name), .groups = "drop"),
+            by = "contrast") %>%
+  mutate(across(c(dge_genes, spliced_genes, both), ~ tidyr::replace_na(.x, 0)),
+         expected = dge_genes * spliced_genes / tested,
+         p_value = phyper(both - 1, spliced_genes, tested - spliced_genes,
+                          dge_genes, lower.tail = FALSE)) %>%
+  arrange(p_value)
+
+enrichment %>%
+  select(contrast, tested, dge_genes, spliced_genes, both, expected, p_value)
+```
+
+An overlap at chance means the two readouts are hitting different genes, and the
+expression changes are then downstream or unrelated rather than a consequence of
+the mis-splicing.
+
+# Ranking
+
+```{r ranking, fig.width = 10, fig.height = 6}
+ranking <- edits %>%
+  mutate(dge_rank = rank(dge_genes), splicing_rank = rank(splicing_events),
+         combined = dge_rank + splicing_rank) %>%
+  arrange(desc(combined)) %>%
+  mutate(condition_id = factor(condition_id, levels = condition_id))
+
+readout_colours <- palette_scope(palette_table, "readout")
+
+ranking %>%
+  select(condition_id, expression = dge_genes, splicing = splicing_events) %>%
+  pivot_longer(c(expression, splicing), names_to = "readout",
+               values_to = "n") %>%
+  mutate(readout = factor(readout, levels = names(readout_colours))) %>%
+  ggplot(aes(condition_id, n, fill = readout)) +
+  geom_col(position = "dodge") +
+  scale_fill_manual(values = readout_colours, labels = names(readout_colours),
+                    name = NULL) +
+  scale_y_continuous(trans = "log1p", breaks = c(0, 10, 100, 1000, 10000)) +
+  labs(x = NULL, y = "significant features") +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1),
+        legend.position = "bottom")
+```
+
+Ordered by the sum of the two ranks rather than by raw counts, which are on
+different scales.
+
+# Limits
+
+Editing efficiency runs from 10 to 62 percent and every condition is a bulk
+population, not a clone. Each effect size here is a floor: at 20 percent editing
+a change complete in the edited cells appears as a fifth of itself. Two edits
+compared are two different dilutions compared, which is why editing efficiency
+is an axis of the ternary.
+
+rMATS tests annotated events, so a cryptic acceptor absent from every transcript
+model is invisible to every panel here. `junction_stats.py` carries the
+annotation-free readout.
+
+STAR gene counts have no transcript length offsets, so a gene that switches
+isoform without changing its total output is invisible to the expression axis.
+
+# Session info
+
+```{r session-info}
+sessionInfo()
+date()
+```

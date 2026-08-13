@@ -27,6 +27,7 @@ TARGETS = [
     "align_all",
     "coverage_all",
     "qc_all",
+    "expression_all",
     "all",
 ]
 

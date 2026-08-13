@@ -100,7 +100,17 @@ read_event_table <- function(path) {
 
 files <- list.files(params$rmats_dir, pattern = "\\.MATS\\.JC\\.txt$",
                     recursive = TRUE, full.names = TRUE)
+found <- unique(basename(dirname(files)))
 files <- files[basename(dirname(files)) %in% unique(manifest$contrast)]
+
+# A manifest left over from an earlier contrast definition names contrasts that
+# no longer exist on disk. The filter above then drops everything and the report
+# renders empty panels, so the mismatch is caught here instead.
+if (length(files) == 0) {
+  stop("no rMATS table matches the manifest. On disk: ",
+       paste(sort(found), collapse = ", "),
+       ". In the manifest: ", paste(sort(unique(manifest$contrast)), collapse = ", "))
+}
 
 events <- bind_rows(lapply(files, read_event_table)) %>%
   mutate(event = factor(event, levels = event_levels),

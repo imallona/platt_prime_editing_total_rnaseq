@@ -41,6 +41,9 @@ library(pheatmap)
 
 source("workflow/report/palette.R")
 source("workflow/report/theme.R")
+# The distance heatmap and the MDS are shared with edger_dge.Rmd, so a distance
+# figure reads the same way in both reports.
+source("workflow/report/distances.R")
 palette_table <- read_palette(params$palette)
 
 theme_set(markdown_theme)
@@ -57,16 +60,8 @@ fitness_colours <- palette_scope(palette_table, "fitness")
 # send the reader back to the introduction.
 read_set_labels <- c(all_reads = "125 + 150 nt reads", reads_125nt = "125 nt reads")
 
-# Annotation bars on the distance heatmap. Kept apart from the event palette so
-# a colour never means two things in the same figure.
-annotation_colours <- list(
-  group = c(edited = "#882255", control = "#88CCEE"),
-  consequence = c(missense = "#CC6677", nonsense = "#AA4499",
-                  synonymous = "#44AA99", intergenic = "#DDDDDD"),
-  fitness_day19 = c(neutral = "#EEEEEE", detrimental = "#332288"),
-  read_length = c(`125 nt` = "#EEEEEE", `125 + 150 nt` = "#332288"),
-  editing = c(none = "#F7F7F7", low = "#C7E9C0", mid = "#74C476",
-              high = "#238B45"))
+# annotation_colours, viridis_ramp, quantile_breaks, quantile_legend,
+# distance_bars, distance_labels and mds_points come from distances.R.
 
 # pheatmap has no legend title. The unit rides on the topmost tick label, the
 # only place pheatmap will draw text beside the colour scale. Ticks outside the
@@ -441,38 +436,6 @@ distance_label <- c(
   mean_abs_dpsi = "mean |dPSI| per gene",
   spearman = "1 - Spearman rho\nover gene PSI")[[params$distance_metric]]
 
-viridis_ramp <- function(n) {
-  stops <- palette_scope(palette_table, "ramp")
-  stops <- stops[grep("^viridis_", names(stops))]
-  stops <- stops[order(as.numeric(sub("viridis_", "", names(stops))))]
-  colorRampPalette(unname(stops))(n)
-}
-
-# Distances pile up in the middle: on this data 41 percent of pairs fall in the
-# lowest fifth of the range, so an evenly spaced ramp spends a fifth of its
-# colours on them and the replicate blocks wash out. One break per quantile
-# gives every colour the same number of cells, which is what makes close and
-# far separable by eye.
-quantile_breaks <- function(distances, n) {
-  off <- distances[upper.tri(distances)]
-  edges <- unique(quantile(off, probs = seq(0, 1, length.out = n + 1),
-                           na.rm = TRUE))
-  # Heavy ties can collapse the edges; fall back to even spacing.
-  if (length(edges) < 3) {
-    edges <- seq(min(off, na.rm = TRUE), max(off, na.rm = TRUE),
-                 length.out = n + 1)
-  }
-  edges
-}
-
-quantile_legend <- function(distances, unit) {
-  off <- distances[upper.tri(distances)]
-  at <- quantile(off, probs = c(0, 0.25, 0.5, 0.75, 1), na.rm = TRUE)
-  labels <- sprintf("%.3g", at)
-  labels[length(labels)] <- paste0(labels[length(labels)], "\n\n", unit)
-  setNames(unname(at), labels)
-}
-
 # Reused by the MDS below, so the two views rest on the same numbers.
 psi_matrices <- list()
 distance_matrices <- list()
@@ -493,24 +456,8 @@ for (read_set_name in intersect(names(read_set_labels), unique(events$read_set))
   # Keep sample_id as the key until the very end, then rename rows, columns and
   # annotations together. Renaming first left unmatched labels as NA rownames,
   # which pheatmap sees as an all NA annotation and tries to bin as continuous.
-  bars <- samples %>%
-    filter(sample_id %in% rownames(distances)) %>%
-    mutate(read_length = ifelse(topped_up, "125 + 150 nt", "125 nt"),
-           editing = cut(editing_eff, c(-1, 0, 35, 45, 100),
-                         labels = c("none", "low", "mid", "high"))) %>%
-    select(sample_id, group, consequence, fitness_day19, read_length, editing) %>%
-    as.data.frame()
-  rownames(bars) <- bars$sample_id
-  bars <- bars[rownames(distances), setdiff(names(bars), "sample_id"),
-               drop = FALSE]
-
-  # The library id alone says nothing on an axis, so it carries its edit.
-  readable <- samples %>%
-    mutate(label = paste0(sample_id, " (", condition_id, ") ",
-                          ifelse(topped_up, "125+150", "125"))) %>%
-    select(sample_id, label)
-  labels <- readable$label[match(rownames(distances), readable$sample_id)]
-  stopifnot(!any(is.na(labels)))
+  bars <- distance_bars(samples, rownames(distances))
+  labels <- distance_labels(samples, rownames(distances))
   rownames(distances) <- colnames(distances) <- labels
   rownames(bars) <- labels
 
@@ -521,7 +468,7 @@ for (read_set_name in intersect(names(read_set_labels), unique(events$read_set))
     annotation_colors = annotation_colours,
     # Reversed, so a close pair is bright and a distant one is dark. The eye
     # finds a bright block faster than a dark one.
-    color = rev(viridis_ramp(length(breaks) - 1)),
+    color = rev(viridis_ramp(palette_table, length(breaks) - 1)),
     breaks = breaks,
     legend_breaks = distance_ticks,
     legend_labels = names(distance_ticks),
@@ -543,20 +490,10 @@ The distance is `r params$distance_metric`. Mean |dPSI| reads directly: 0.05 mea
 The heatmap shows every pairwise distance; this places the libraries in two dimensions from the same numbers, which is where a batch effect is easiest to see. Classical multidimensional scaling, so the axes are the leading eigenvectors of the distance matrix and the percentages are the share of its variation each one carries.
 
 ```{r mds, fig.width = 11, fig.height = 5.5}
-mds_points <- function(read_set_name) {
-  distances <- distance_matrices[[read_set_name]]
-  fit <- cmdscale(distances, k = 2, eig = TRUE)
-  # Negative eigenvalues appear when the distance is not euclidean, which
-  # Spearman's is not. Only the positive ones carry variation.
-  positive <- fit$eig[fit$eig > 0]
-  tibble(sample_id = rownames(as.matrix(distances)),
-         dim1 = fit$points[, 1], dim2 = fit$points[, 2],
-         read_set = read_set_name,
-         share1 = 100 * positive[1] / sum(positive),
-         share2 = 100 * positive[2] / sum(positive))
-}
-
-mds <- bind_rows(lapply(names(distance_matrices), mds_points)) %>%
+mds <- bind_rows(lapply(names(distance_matrices), function(read_set_name) {
+  mds_points(distance_matrices[[read_set_name]]) %>%
+    mutate(read_set = read_set_name)
+})) %>%
   left_join(samples, by = "sample_id")
 
 ggplot(mds, aes(dim1, dim2, colour = condition_id, shape = replicate)) +

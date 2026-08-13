@@ -351,6 +351,9 @@ rule qc_report:
         rnaseq_metrics_dir=lambda w, input: op.dirname(input.rnaseq_metrics[0]),
         fastqc_dir=lambda w, input: op.dirname(op.dirname(input.fastqc[0])),
         declared_strandedness=config["strandedness"],
+        # The report draws every library in samples.tsv, so it has to say which
+        # of them no other readout used.
+        excluded=",".join(sorted(EXCLUDED)),
         commit=report_version("workflow/report/alignment_qc.Rmd"),
     threads: 1
     conda:
@@ -377,6 +380,7 @@ rule qc_report:
                 rnaseq_metrics_dir = '{params.rnaseq_metrics_dir}',
                 fastqc_dir = '{params.fastqc_dir}',
                 declared_strandedness = '{params.declared_strandedness}',
+                excluded = '{params.excluded}',
                 literature_signal = '{input.literature}',
                 literature_table = '{input.literature_table}',
                 samples = '{input.samples}',

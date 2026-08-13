@@ -44,7 +44,7 @@ The read length difference is almost certainly second order to a depth differenc
 
 So: keep everything, align per pool, merge the BAMs. Nothing is discarded, the per-pool alignment statistics come out as a by-product, and the tools that require one BAM per sample get one. Read length then enters the differential model the same way depth does, as a per-library covariate, with its measured size reported rather than assumed.
 
-MG-C8-d6-C2-r3 (`d6_C2_r3`, a synonymous control replicate) yielded 49.8 million PF clusters against a median of 113.6 million. The facility flagged it as an outlier at library prep. It carries a `low_yield` flag in `samples.tsv` and stays in the analysis. Dropping it would leave one control condition with two replicates, and the alignment statistics needed to make that call do not exist yet.
+MG-C8-d6-C2-r3 (`d6_C2_r3`, the I641I synonymous control replicate 3) yielded 49.8 million PF clusters against a median of 113.6 million. The facility flagged it as an outlier at library prep. It carries a `low_yield` flag in `samples.tsv` and is excluded from every readout by `exclude_qc_flagged`, which is true by default. The full run confirmed the yield problem reaches the analysis: its depth at the I641I edit site is 2 reads, against 241 for the next lowest library at its own site. I641I keeps two replicates. `alignment_qc.html` still draws all 54, marked, so the exclusion is visible rather than silent.
 
 ## Cryptic 3 prime exons
 
@@ -251,13 +251,16 @@ A ticked item means the code is written and its tests pass. Items that need the 
 - [ ] Raise `coverage.max_literature_figures` past 9, which was sized for the K700E gene set
 - [ ] Widen `igv_regions` beyond the literature list, to the top scoring event windows
 - [ ] Publish the IGV slices, which are what makes a locus browsable without the merged BAM
-- [ ] Aggregate `ReadsPerGene.out.tab` into one gene by library count matrix; STAR already writes it and nothing reads it
-- [ ] Differential expression on that matrix with edgeR, design `~ replicate + condition`
-- [ ] Take the strand column from the measured strandedness rather than the declaration
-- [ ] Sum the per pool counts into one column per library, and keep the per pool tables as the read length measurement
+- [x] Aggregate `ReadsPerGene.out.tab` into one gene by library count matrix, in `collect_gene_counts`
+- [x] Differential expression on that matrix with edgeR, design `~ 0 + condition_id + replicate`, on ARMOR's `scripts/edgeR_dge.Rmd` scaffold. camera over the MSigDB hallmark collection comes with it
+- [x] Take the strand column from the measured strandedness rather than the declaration
+- [x] Sum the per pool counts into one column per library, and keep the per pool tables as the read length measurement
 - [ ] Check the per gene 125 against 150 count ratio inside the eight libraries sequenced in both pools, against expression level and gene length
 - [ ] Carry the fraction of 150 nt reads as the covariate, not a topped up flag
-- [ ] Keep `N_unmapped`, `N_multimapping`, `N_noFeature` and `N_ambiguous` in their own table
+- [x] Exclude the low yield libraries from every readout, behind `exclude_qc_flagged`. One is flagged, d6_C2_r3
+- [ ] Read the integration report: whether an edit's differentially expressed genes and its mis-spliced genes overlap more than chance, and whether they share direction
+- [ ] Offsets for the expression side. STAR gene counts carry no transcript lengths, so an isoform switch at constant gene output is invisible to edgeR here
+- [x] Keep `N_unmapped`, `N_multimapping`, `N_noFeature` and `N_ambiguous` in their own table
 - [ ] Rename `pooled_junctions`, which shares the word with the sequencing pools
 
 ### QC

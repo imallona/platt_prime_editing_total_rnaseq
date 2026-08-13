@@ -1,0 +1,85 @@
+# Library distance heatmaps, shared by the splicing and the expression reports
+# so a distance figure reads the same way in both. Sourced after palette.R.
+
+# Annotation bars on the distance heatmaps. Kept apart from the event and
+# condition palettes so a colour never means two things in the same figure.
+annotation_colours <- list(
+  group = c(edited = "#882255", control = "#88CCEE"),
+  consequence = c(missense = "#CC6677", nonsense = "#AA4499",
+                  synonymous = "#44AA99", intergenic = "#DDDDDD"),
+  fitness_day19 = c(neutral = "#EEEEEE", detrimental = "#332288"),
+  read_length = c(`125 nt` = "#EEEEEE", `125 + 150 nt` = "#332288"),
+  editing = c(none = "#F7F7F7", low = "#C7E9C0", mid = "#74C476",
+              high = "#238B45"))
+
+viridis_ramp <- function(palette_table, n) {
+  stops <- palette_scope(palette_table, "ramp")
+  stops <- stops[grep("^viridis_", names(stops))]
+  stops <- stops[order(as.numeric(sub("viridis_", "", names(stops))))]
+  colorRampPalette(unname(stops))(n)
+}
+
+# Distances pile up in the middle: on this data 41 percent of pairs fall in the
+# lowest fifth of the range, so an evenly spaced ramp spends a fifth of its
+# colours on them and the replicate blocks wash out. One break per quantile
+# gives every colour the same number of cells, which is what makes close and
+# far separable by eye.
+quantile_breaks <- function(distances, n) {
+  off <- distances[upper.tri(distances)]
+  edges <- unique(quantile(off, probs = seq(0, 1, length.out = n + 1),
+                           na.rm = TRUE))
+  # Heavy ties can collapse the edges; fall back to even spacing.
+  if (length(edges) < 3) {
+    edges <- seq(min(off, na.rm = TRUE), max(off, na.rm = TRUE),
+                 length.out = n + 1)
+  }
+  edges
+}
+
+# pheatmap has no legend title. The unit rides on the topmost tick label, the
+# only place pheatmap will draw text beside the colour scale.
+quantile_legend <- function(distances, unit) {
+  off <- distances[upper.tri(distances)]
+  at <- quantile(off, probs = c(0, 0.25, 0.5, 0.75, 1), na.rm = TRUE)
+  labels <- sprintf("%.3g", at)
+  labels[length(labels)] <- paste0(labels[length(labels)], "\n\n", unit)
+  setNames(unname(at), labels)
+}
+
+# The metadata bars, in the row order of the distance matrix. sample_id stays
+# the key until the caller renames rows and columns together: renaming first
+# leaves unmatched labels as NA rownames, which pheatmap sees as an all NA
+# annotation and tries to bin as continuous.
+distance_bars <- function(samples, ids) {
+  bars <- samples %>%
+    filter(sample_id %in% ids) %>%
+    mutate(read_length = ifelse(topped_up, "125 + 150 nt", "125 nt"),
+           editing = cut(editing_eff, c(-1, 0, 35, 45, 100),
+                         labels = c("none", "low", "mid", "high"))) %>%
+    select(sample_id, group, consequence, fitness_day19, read_length, editing) %>%
+    as.data.frame()
+  rownames(bars) <- bars$sample_id
+  bars[ids, setdiff(names(bars), "sample_id"), drop = FALSE]
+}
+
+# The library id alone says nothing on an axis, so it carries its edit.
+distance_labels <- function(samples, ids) {
+  readable <- samples %>%
+    mutate(label = paste0(sample_id, " (", condition_id, ") ",
+                          ifelse(topped_up, "125+150", "125")))
+  labels <- readable$label[match(ids, readable$sample_id)]
+  stopifnot(!any(is.na(labels)))
+  labels
+}
+
+# Classical multidimensional scaling of a distance matrix, with the share of
+# variation each axis carries. Negative eigenvalues appear when the distance is
+# not euclidean, as Spearman's is not; only the positive ones carry variation.
+mds_points <- function(distances) {
+  fit <- cmdscale(distances, k = 2, eig = TRUE)
+  positive <- fit$eig[fit$eig > 0]
+  tibble(sample_id = rownames(as.matrix(distances)),
+         dim1 = fit$points[, 1], dim2 = fit$points[, 2],
+         share1 = 100 * positive[1] / sum(positive),
+         share2 = 100 * positive[2] / sum(positive))
+}

@@ -110,7 +110,8 @@ POOL_1507 := /BSSE_PLATT/POOL-1507
 POOL_1532 := /BSSE_PLATT/POOL-1532
 
 .PHONY: help samples openbis-env openbis-login openbis-check datasets download \
-        reference align coverage igv multiqc qc report prototype euler-prototype \
+        reference align coverage igv multiqc qc report expression \
+        prototype euler-prototype \
         euler-download euler-download-prototype euler-download-verify \
         publish all dry euler test-integration \
         euler-dry euler-unlock euler-envs euler-probe dag test clean
@@ -136,6 +137,7 @@ help:
 	@echo "  make publish        copy results from scratch to project storage (Euler)"
 	@echo "  make all            everything above"
 	@echo "  make dry            dry run of all"
+	@echo "  make expression     edgeR differential expression and the integration report"
 	@echo "  make euler          submit through the Euler slurm profile"
 	@echo "  make euler-dry      dry run against the Euler profile"
 	@echo "  make euler-unlock   clear the lock a killed run left behind"
@@ -231,6 +233,9 @@ multiqc:
 
 qc report:
 	$(ACTIVATE) && $(SMK) --cores $(CORES) $(EXTRA) qc_all
+
+expression:
+	$(ACTIVATE) && $(SMK) --cores $(CORES) $(EXTRA) expression_all
 
 # The prototype: one variant against one control, six libraries. Enough to see
 # whether the K700E cryptic acceptor signal appears at all, at about a quarter

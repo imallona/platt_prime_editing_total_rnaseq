@@ -45,7 +45,27 @@ if ONLY:
             f"only_conditions {ONLY} selects no library; they are probably "
             f"outside the priority set, so add --config priority_only=false")
 
+# build_sample_tables.py writes qc_flag for a library whose cluster count is
+# below the yield floor. Excluded here rather than in each analysis, so the
+# splicing, expression and QC readouts all rest on the same libraries.
+# --config exclude_qc_flagged=false keeps them, which is how the alignment QC
+# report can still show what was dropped.
+EXCLUDED = []
+if as_bool(config["exclude_qc_flagged"], "exclude_qc_flagged"):
+    flagged = SAMPLE_TABLE["qc_flag"].fillna("").astype(str).str.strip()
+    EXCLUDED = [s for s in SAMPLES if flagged.get(s, "")]
+    SAMPLES = [s for s in SAMPLES if s not in EXCLUDED]
+
 CONDITIONS = sorted(set(SAMPLE_TABLE.loc[SAMPLES, "condition_id"]))
+
+# A condition down to one library has no within-group variance, and every
+# contrast it enters reports a fold change with no error attached.
+_replicates = SAMPLE_TABLE.loc[SAMPLES, "condition_id"].value_counts()
+_thin = sorted(_replicates[_replicates < 2].index)
+if _thin:
+    raise ValueError(
+        f"conditions left with fewer than two libraries: {_thin}. Excluded "
+        f"{sorted(EXCLUDED)}; set exclude_qc_flagged=false to keep them")
 
 
 def sample_pools(sample):
@@ -164,6 +184,36 @@ def star_input_fastq(wildcards):
 
 def expand_samples(pattern, **kwargs):
     return expand(pattern, sample=SAMPLES, **kwargs)
+
+
+def condition_contrasts(control_consequences):
+    """Each edited condition against every control condition at once.
+
+    Testing against one control at a time leaves the difference between the
+    controls in the baseline. Pooling puts it in the control group's
+    within-group variance: where the controls disagree the variance is wide and
+    nothing reaches significance, where they agree power is unaffected.
+
+    The controls are also contrasted against each other, as a diagnostic of how
+    far apart they are rather than as part of the analysis.
+
+    Splicing and expression share this so a contrast means the same thing in
+    both, and the two reports can be read side by side.
+
+    Values are (test conditions, control conditions), both lists.
+    """
+    def of_group(group):
+        return [c for c in CONDITIONS
+                if CONDITION_TABLE.loc[c, "group"] == group]
+
+    controls = [c for c in of_group("control")
+                if CONDITION_TABLE.loc[c, "consequence"] in control_consequences]
+    label = "_".join(sorted(control_consequences))
+    contrasts = {f"{edited}_vs_{label}": ([edited], controls)
+                 for edited in of_group("edited")}
+    contrasts.update({f"{a}_vs_{b}": ([a], [b])
+                      for i, a in enumerate(controls) for b in controls[i + 1:]})
+    return contrasts
 
 
 def report_version(rmd):

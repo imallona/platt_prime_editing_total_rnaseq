@@ -23,6 +23,7 @@ params:
   fastqc_dir: "results/qc/fastqc"
   rnaseq_metrics_dir: "results/qc/rnaseq_metrics"
   declared_strandedness: "reverse"
+  excluded: ""
   literature_signal: "results/coverage/literature_genes.signal.tsv"
   palette: "config/palette.tsv"
   literature_table: "resources/reference/human_GRCh38_gencode/literature_genes.tsv"
@@ -125,7 +126,16 @@ annotate_samples <- function(x) {
 }
 ```
 
-`r nrow(samples)` libraries, `r n_distinct(samples$condition_id)` conditions. `r sum(samples$topped_up)` were topped up in a second pool and mix 125 bp and 150 bp reads; `r sum(samples$qc_flag != "")` are flagged for low yield.
+```{r excluded}
+# Every library in samples.tsv is drawn below, including any this run excluded,
+# so the panels show what was dropped and why.
+excluded <- strsplit(params$excluded, ",")[[1]]
+excluded <- excluded[nzchar(excluded)]
+samples <- samples %>%
+  mutate(analysed = ifelse(sample_id %in% excluded, "excluded", "analysed"))
+```
+
+`r nrow(samples)` libraries, `r n_distinct(samples$condition_id)` conditions. `r sum(samples$topped_up)` were topped up in a second pool and mix 125 bp and 150 bp reads; `r sum(samples$qc_flag != "")` are flagged for low yield. `r if (length(excluded) == 0) "No library was excluded from the other readouts." else paste0("Excluded from every other readout: ", paste(excluded, collapse = ", "), ". They are drawn here so the reason is visible.")`
 
 # Libraries
 

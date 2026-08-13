@@ -77,3 +77,14 @@ ramp	editing_high	#238b45
 accent	muted	#999999
 accent	primary	#467db8
 unknown	fallback	#660099
+# The two readouts, wherever expression and splicing are drawn side by side.
+readout	expression	#467db8
+readout	splicing	#e1475e
+# Where STAR put each read. Assigned takes the lab blue; the four discard
+# classes take greys of increasing darkness, so the bar reads as one block of
+# signal above a graded block of loss.
+assignment	N_assigned	#467db8
+assignment	N_noFeature	#bdbdbd
+assignment	N_ambiguous	#969696
+assignment	N_multimapping	#737373
+assignment	N_unmapped	#4d4d4d

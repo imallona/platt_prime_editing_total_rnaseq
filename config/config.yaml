@@ -24,6 +24,11 @@ palette: config/palette.tsv
 # command line with --config priority_only=false.
 priority_only: true
 
+# Drop the libraries build_sample_tables.py flagged for low yield. One is
+# flagged, d6_C2_r3 at 49.8 M clusters against a median near 110 M, which leaves
+# I641I with two replicates. False keeps them in every analysis.
+exclude_qc_flagged: true
+
 # Narrow the run further to named conditions, for a prototype. Empty means no
 # extra filter. Overridden on the command line, for example
 #   --config only_conditions='["K700E","chr10"]'
@@ -164,6 +169,42 @@ splicing:
     # class becomes the control side of the contrast name.
     control_consequences:
       - intergenic
+
+expression:
+  # Differential gene expression with edgeR, from the STAR gene counts. The
+  # scaffold is ARMOR's scripts/edgeR_dge.Rmd, kept close to the original so it
+  # stays comparable to a standard analysis; see the report header.
+  enabled: true
+  # Same contrasts as rMATS, so a variant's expression and splicing answers are
+  # about the same comparison and can be read side by side.
+  control_consequences:
+    - intergenic
+  fdr: 0.05
+  # 0 + condition_id gives one coefficient per condition, which is what
+  # makeContrasts needs to pool the controls the way rMATS does. replicate is
+  # the preparation plate and every condition has exactly one library on each of
+  # r1, r2 and r3, so the design is a complete block and blocking costs 2 of the
+  # 36 residual degrees of freedom. rMATS has no covariate slot and cannot do
+  # the same, which is one reason its counts and these are not interchangeable.
+  design: "~ 0 + condition_id + replicate"
+  # How library distances are measured. leading_logfc is edgeR's own: the root
+  # mean square of the largest log fold changes between each pair, over
+  # top_genes genes chosen per pair. spearman is 1 minus the rank correlation
+  # over logCPM, which ignores anything scaling a whole library.
+  distance_metric: leading_logfc
+  top_genes: 500
+  # Read set the integration report compares expression against. reads_125nt
+  # cannot be confounded by the top up; all_reads is deeper.
+  integration_read_set: all_reads
+  # camera gene set testing over MSigDB, the second half of the ARMOR scaffold.
+  # H is the hallmark collection; C2 and C5 are much larger and slower.
+  camera:
+    enabled: true
+    organism: "Homo sapiens"
+    collections:
+      - H
+    min_size: 3
+    max_size: 500
 
 coverage:
   # RPM or None, the only two STAR offers. RPM divides by uniquely mapped reads,

@@ -60,35 +60,7 @@ def pool_125nt():
 POOL_125NT = pool_125nt() if SAMPLES else None
 
 
-def rmats_contrasts():
-    """Each edited condition against every control condition at once.
-
-    Testing against one control at a time leaves the difference between the
-    controls in the baseline. Pooling puts it in the control group's
-    within-group variance: where the controls disagree the variance is wide and
-    nothing reaches significance, where they agree power is unaffected.
-
-    The controls are also contrasted against each other, as a diagnostic of how
-    far apart they are rather than as part of the analysis.
-
-    Values are (test conditions, control conditions), both lists.
-    """
-    def of_group(group):
-        return [c for c in CONDITIONS
-                if CONDITION_TABLE.loc[c, "group"] == group]
-
-    controls = [c for c in of_group("control")
-                if CONDITION_TABLE.loc[c, "consequence"]
-                in RMATS["control_consequences"]]
-    label = "_".join(sorted(RMATS["control_consequences"]))
-    contrasts = {f"{edited}_vs_{label}": ([edited], controls)
-                 for edited in of_group("edited")}
-    contrasts.update({f"{a}_vs_{b}": ([a], [b])
-                      for i, a in enumerate(controls) for b in controls[i + 1:]})
-    return contrasts
-
-
-RMATS_CONTRASTS = rmats_contrasts()
+RMATS_CONTRASTS = condition_contrasts(RMATS["control_consequences"])
 
 
 def read_set_bam(sample, read_set):
@@ -242,9 +214,18 @@ rule collect_rmats:
 
 rule rmats_manifest:
     """Which libraries went into which side of each contrast, so the report
-    describes what ran rather than re-deriving it from the sample table."""
+    describes what ran rather than re-deriving it from the sample table.
+
+    The rule reads no file: its content comes from RMATS_CONTRASTS, which config
+    decides. Listing the contrasts in params is what makes Snakemake notice a
+    changed contrast definition. Without it the table survives the change, and
+    the reports filter their event files through a manifest naming contrasts
+    that no longer exist, which empties them rather than failing.
+    """
     output:
         table=op.join(RMATS_DIR, "contrasts.tsv"),
+    params:
+        contrasts=sorted(RMATS_CONTRASTS),
     run:
         rows = [
             {"contrast": contrast, "role": role, "sample_id": sample}
@@ -272,6 +253,7 @@ rule rmats_report:
         conditions=config["conditions"],
         palette=config["palette"],
         theme="workflow/report/theme.R",
+        distances="workflow/report/distances.R",
         rmd="workflow/report/splicing_rmats.Rmd",
     output:
         html=op.join(RESULTS, "reports", "splicing_rmats.html"),

@@ -78,6 +78,11 @@ flowchart TB
   rmats_run --> collect_rmats --> rmats_report
   rmats_run --> rmats_sharing_report
 
+  star_pass2 --> collect_gene_counts --> edger_dge
+  expression_manifest --> edger_dge
+  edger_dge --> integration_report
+  rmats_run --> integration_report
+
   fastqc --> multiqc
   collect_star_stats --> multiqc
   rnaseq_metrics --> multiqc
@@ -124,7 +129,7 @@ The priority subset is K700E, T358A, L747W and A1076V, the two synonymous condit
 - `results/coverage/` stranded bigwigs, RPM, `coverage.bin_size` bp bins, and `results/hub/` the UCSC track hub
 - `results/igv/<sample>.bam` the merged BAM cut to the literature loci, for browsing without moving tens of GB
 - `results/splicing/rmats/` event tables per contrast and read set
-- `results/reports/` `alignment_qc.html`, `multiqc.html`, `genome_tracks.html`, `splicing_rmats.html`, `splicing_sharing.html`
+- `results/reports/` `alignment_qc.html`, `multiqc.html`, `genome_tracks.html`, `splicing_rmats.html`, `splicing_sharing.html`, `edger_dge.html`, `integration.html`
 
 ## Caveats
 

@@ -61,7 +61,9 @@ echo "make euler ${args[*]}"
 
 echo
 echo "=================== the plan ==================="
-plan=$(make euler "${args[@]}" EXTRA="-n")
+# euler-dry, not EXTRA="-n". EXTRA carries the --config that FULL=1 and RMATS=0
+# set, and a command line assignment would replace it.
+plan=$(make euler-dry "${args[@]}")
 printf '%s\n' "$plan" | tail -40
 
 downloads=$(printf '%s\n' "$plan" | grep -cE '^download_dataset[[:space:]]' || true)

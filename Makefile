@@ -44,6 +44,10 @@ CLUSTER_RES := --resources openbis_slots=$(DL_SLOTS) cores_used=$(EULER_CORES)
 SET_RESOURCES ?=
 RES_FLAG := $(if $(SET_RESOURCES),--set-resources $(SET_RESOURCES),)
 
+# EXTRA carries the --config that FULL and RMATS build, so assigning it on the
+# command line replaces that config rather than adding to it. To plan without
+# submitting, use euler-dry; to add flags, put them in SET_RESOURCES or FORCE.
+
 DRY ?=
 DRY_FLAG := $(if $(DRY),-n,)
 # Conda base, taken from whatever conda is on PATH. The laptop has miniconda in
@@ -109,7 +113,7 @@ POOL_1532 := /BSSE_PLATT/POOL-1532
         reference align coverage igv multiqc qc report prototype euler-prototype \
         euler-download euler-download-prototype euler-download-verify \
         publish all dry euler test-integration \
-        euler-dry euler-envs euler-probe dag test clean
+        euler-dry euler-unlock euler-envs euler-probe dag test clean
 
 help:
 	@echo "targets"
@@ -134,6 +138,7 @@ help:
 	@echo "  make dry            dry run of all"
 	@echo "  make euler          submit through the Euler slurm profile"
 	@echo "  make euler-dry      dry run against the Euler profile"
+	@echo "  make euler-unlock   clear the lock a killed run left behind"
 	@echo "  make euler-envs     build the conda environments on a login node, before submitting"
 	@echo "  make euler-probe    submit one trivial job and report its partition, cores, memory"
 	@echo "  make dag            job counts for all"
@@ -291,6 +296,12 @@ euler-dry:
 	$(ACTIVATE) && $(SMK) --profile profiles/euler $(EULER_CFG) \
 	    --jobs $(JOBS) --cores $(EULER_CORES) --local-cores $(LOCAL_DL) \
 	    $(TRIGGERS) $(FORCE_FLAG) $(EXTRA) $(RES_FLAG) $(CLUSTER_RES) -n
+
+# A run killed rather than stopped leaves its lock, and the next one refuses to
+# start. Only run this when nothing of yours is in squeue. No profile, so the
+# executor plugin is not needed to clear a lock.
+euler-unlock:
+	$(ACTIVATE) && $(SMK) $(EULER_FILES) --unlock
 
 # Compute nodes reach the internet only through a shared, rate limited proxy, so
 # the environments are built once here rather than by the jobs themselves.

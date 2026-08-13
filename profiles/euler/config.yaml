@@ -65,8 +65,12 @@ set-resources:
   # The probe writes nothing; it reports the MinTmpDiskNode this request sets.
   slurm_probe:
     slurm_extra: "'--tmp=1000'"
+  # Holds every junction of all 54 libraries in memory at once. Job 10523145
+  # peaked at 16.2 GB and was killed against a 16 GB request; 32 GB leaves room
+  # for the deeper libraries of a topup. It finished the reading in 18 minutes,
+  # so the runtime is generous already.
   collect_junction_stats:
-    mem_mb_per_cpu: 16000
+    mem_mb_per_cpu: 32000
     runtime: 180
 
 # Array jobs are off: they are broken in snakemake-executor-plugin-slurm 2.7.1,

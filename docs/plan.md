@@ -276,7 +276,7 @@ A ticked item means the code is written and its tests pass. Items that need the 
 - [x] Sample swap check, which is the same table read off its diagonal
 - [ ] Read the RNA allele fractions against the lab's gDNA numbers, once the rule has run
 - [ ] SF3B1 expression and poison exon inclusion per condition
-- [ ] Recheck `collect_junction_stats` memory, which reads 54 SJ.out.tab instead of 24
+- [x] Recheck `collect_junction_stats` memory, which reads 54 SJ.out.tab instead of 24: it peaked at 16.2 GB and was killed against the 16 GB request, so the Euler profile now asks for 32 GB
 - [x] Name the FastQC reports per library, by streaming the reads into `fastqc stdin:<sample>_<pool>_R<mate>`; every report used to be called `POOL-1507_R1` and MultiQC kept one row
 - [x] Consistency checks section in the QC report: FastQC name collisions, strandedness against the declaration, the allele fraction off its diagonal, RNA against gDNA editing, reads reaching STAR against the facility count, and palette coverage
 - [ ] Check whether the bare `Log.final.out` filenames collide in MultiQC the same way

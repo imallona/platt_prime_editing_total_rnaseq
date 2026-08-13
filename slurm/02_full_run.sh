@@ -96,7 +96,9 @@ fi
 
 echo
 echo "=================== the plan ==================="
-plan=$(make euler "${args[@]}" EXTRA="-n")
+# euler-dry, not EXTRA="-n". EXTRA carries the --config that FULL=1 sets, and a
+# command line assignment would replace it, planning the wrong library set.
+plan=$(make euler-dry "${args[@]}")
 printf '%s\n' "$plan" | tail -40
 
 downloads=$(printf '%s\n' "$plan" | grep -cE '^download_dataset[[:space:]]' || true)

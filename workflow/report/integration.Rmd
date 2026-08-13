@@ -802,6 +802,31 @@ if (length(top_contrasts) == 0) {
 }
 ```
 
+Splicing volcanoes, the same view on the other readout. dPSI on the x axis and
+the rMATS FDR on the y, one panel per edit.
+
+```{r splicing-volcano, fig.width = 12, fig.height = 9}
+splicing %>%
+  filter(condition_of(contrast) %in% edited, !is.na(fdr), !is.na(delta_psi)) %>%
+  mutate(condition_id = factor(condition_of(contrast), levels = order_by),
+         called = significant) %>%
+  ggplot(aes(delta_psi, -log10(fdr))) +
+  geom_vline(xintercept = c(-params$min_delta_psi, params$min_delta_psi),
+             linetype = "dashed", colour = "grey70") +
+  geom_hline(yintercept = -log10(params$fdr), linetype = "dashed",
+             colour = "grey70") +
+  geom_point(aes(colour = event, alpha = called), size = 0.5) +
+  facet_wrap(~ condition_id, scales = "free_y") +
+  scale_colour_manual(values = palette_scope(palette_table, "event"),
+                      name = NULL) +
+  scale_alpha_manual(values = c(`TRUE` = 0.9, `FALSE` = 0.15), guide = "none") +
+  labs(x = "dPSI", y = "-log10 FDR") +
+  theme(legend.position = "bottom")
+```
+
+Dashed lines are the two cutoffs, `r params$min_delta_psi` dPSI and
+`r params$fdr` FDR. Faded points fall outside them.
+
 ```{r overlap-enrichment}
 enrichment %>%
   select(contrast, tested, dge_genes, spliced_genes, both, expected, p_value)

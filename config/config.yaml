@@ -141,6 +141,14 @@ splicing:
     # on every panel that rMATS tests annotated events.
     enabled: true
     novel_splice_sites: true
+    # Pairs replicate i of one group with replicate i of the other. The pairing
+    # is real (replicate i of both groups is the same transduction round on the
+    # same plate) but rMATS only accepts it when the two groups are the same
+    # size, and the edit contrasts are 3 against 6 pooled controls. It would
+    # then apply to the control against control contrast alone, which is the
+    # background every edit is read against, so the background would be computed
+    # under a different model than the edits. Off for that reason. See ADR 0006.
+    paired_stats: false
     fdr: 0.05
     min_delta_psi: 0.1
     # How library distances are measured in the report. mean_abs_dpsi is the
@@ -180,6 +188,20 @@ expression:
   control_consequences:
     - intergenic
   fdr: 0.05
+  # Where the dispersion comes from. full estimates it from within-condition
+  # variation, transduction to transduction within one edited population, and
+  # gives a common BCV of 0.055. That is low, but the null behaves: chr10
+  # against chr6a returns 0 genes, so full is the default. pooled_controls
+  # merges the two intergenic controls into one level for the dispersion step,
+  # putting the difference between two independently edited populations into the
+  # residual; it is there for a design where the controls stop agreeing. ADR
+  # 0006 has the argument.
+  dispersion_from: full
+  # Test against a fold change rather than against zero, with edgeR's glmTreat.
+  # 0 disables it and tests against zero. log2(1.5) is 0.585, which on this data
+  # takes K700E from 4639 genes to 37, so it is an effect size filter rather
+  # than a correction and is off by default.
+  min_lfc: 0
   # 0 + condition_id gives one coefficient per condition, which is what
   # makeContrasts needs to pool the controls the way rMATS does. replicate is
   # the preparation plate and every condition has exactly one library on each of

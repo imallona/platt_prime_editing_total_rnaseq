@@ -72,9 +72,26 @@ distance_labels <- function(samples, ids) {
   labels
 }
 
+# Root mean square logCPM difference over the `top` most variable genes, the
+# same genes for every pair. Euclidean up to the constant, so classical MDS on
+# it concentrates variation in the leading dimensions and the percentages on the
+# axes mean what they usually mean.
+common_logfc_distance <- function(logcpm, top) {
+  variable <- order(matrixStats::rowVars(logcpm), decreasing = TRUE)
+  chosen <- logcpm[head(variable, min(top, nrow(logcpm))), , drop = FALSE]
+  as.dist(sqrt(outer(colSums(chosen^2), colSums(chosen^2), "+") -
+               2 * crossprod(chosen)) / sqrt(nrow(chosen)))
+}
+
 # The leading log fold change between each pair of libraries: the root mean
 # square of their largest per gene logCPM differences, over `top` genes chosen
-# separately for each pair. Same definition plotMDS uses with
+# separately for each pair.
+#
+# Pairwise gene selection makes this strongly non-euclidean: every pair takes
+# its own largest differences, so all pairs carry a similar offset and the
+# double centred matrix has many near equal eigenvalues. An MDS of it puts a few
+# percent on each axis. Use it for the heatmap, where only the ordering of
+# distances matters, and common_logfc_distance for the MDS. Same definition plotMDS uses with
 # gene.selection = "pairwise", computed here because the MDS object limma
 # returns carries the double centred Gram matrix rather than the distances, and
 # its diagonal is negative.

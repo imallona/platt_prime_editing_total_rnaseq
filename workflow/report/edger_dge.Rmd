@@ -21,6 +21,9 @@ params:
   palette: "config/palette.tsv"
   outdir: "results/expression"
   design: "~ 0 + condition_id + replicate"
+  dispersion_from: "pooled_controls"
+  min_lfc: 0.585
+  control_consequences: "intergenic"
   fdr: 0.05
   distance_metric: "leading_logfc"
   top_genes: 500
@@ -190,9 +193,10 @@ if (length(missing) > 0) {
 }
 genes <- genes[match(rownames(counts), genes$gene_id), ]
 
+conditions_table <- read_tsv(params$conditions, show_col_types = FALSE)
+
 metadata <- samples %>%
-  left_join(read_tsv(params$conditions, show_col_types = FALSE) %>%
-              select(condition_id, protein_change),
+  left_join(conditions_table %>% select(condition_id, protein_change),
             by = "condition_id") %>%
   # Along the protein, N terminus first, so the legend order matches the other
   # reports. model.matrix reads the level order, so the coefficient names
@@ -341,7 +345,26 @@ coefficient of variation (NB dispersion) and the gene abundance (in logCPMs).
 
 ```{r edgeR-estimate-disp}
 ## Estimate dispersion and fit model
-dge <- estimateDisp(dge, design = des)
+if (params$dispersion_from == "pooled_controls") {
+  # The two intergenic controls are independently edited populations that
+  # should be identical. Merging them into one level puts the difference
+  # between them into the residual, so the dispersion carries the population to
+  # population variance the full design cannot see. See ADR 0006.
+  controls <- conditions_table$condition_id[
+    conditions_table$consequence %in%
+      strsplit(params$control_consequences, ",")[[1]]]
+  pooled <- metadata
+  pooled$condition_id <- factor(ifelse(pooled$condition_id %in% controls,
+                                       "control", as.character(pooled$condition_id)))
+  des_disp <- model.matrix(as.formula(params$design), data = pooled)
+  des_disp <- des_disp[, qr(des_disp)$pivot[seq_len(qr(des_disp)$rank)],
+                       drop = FALSE]
+  dge <- estimateDisp(dge, design = des_disp)
+} else if (params$dispersion_from == "full") {
+  dge <- estimateDisp(dge, design = des)
+} else {
+  stop("unknown dispersion_from: ", params$dispersion_from)
+}
 qlfit <- glmQLFit(dge, design = des)
 
 ## Plot dispersions
@@ -349,10 +372,17 @@ plotBCV(dge)
 ```
 
 The common biological coefficient of variation is
-`r sprintf("%.2f", sqrt(dge$common.dispersion))`. Each condition is an
-independently edited bulk population, not a clonal line, so replicates differ by
-editing efficiency as well as by biology. A BCV above the 0.4 a cell line
-usually shows is expected here.
+`r sprintf("%.3f", sqrt(dge$common.dispersion))`, estimated with
+`dispersion_from = "`r params$dispersion_from`"`.
+
+The three replicates of a condition are three lentiviral transductions of one
+parental well, so the within-condition residual measures transduction to
+transduction variation and comes out near 0.05. It does not include the
+difference between two independently edited populations, which is the variance
+that matters for a claim about a variant, and which this design cannot estimate
+except from the two intergenic controls. `pooled_controls` merges those two into
+one level for the dispersion step so that difference enters the residual. ADR
+0006 has the argument.
 
 # Library distances
 
@@ -473,10 +503,20 @@ contrast_string <- function(rows) {
   paste(side(test), "-", side(control))
 }
 
-contrast <- manifest %>%
-  group_split(contrast) %>%
-  setNames(sort(unique(manifest$contrast))) %>%
-  vapply(contrast_string, "")
+# Built by looking each name up, not by zipping group_split() against sort().
+# Those two order differently: sort() uses locale collation and group_split()
+# the C locale, so "chr10_vs_chr6a" lands fourth in one and last in the other,
+# and every name from the fourth on is attached to the wrong contrast.
+contrast_names <- sort(unique(manifest$contrast))
+contrast <- vapply(contrast_names,
+                   function(nm) contrast_string(manifest[manifest$contrast == nm, ]),
+                   "")
+
+# The name has to match the coefficient the contrast actually tests.
+for (nm in names(contrast)) {
+  tested <- sub("^([A-Za-z0-9]+)_vs_.*$", "\\1", nm)
+  stopifnot(grepl(paste0("condition_id", tested, "\\b"), contrast[[nm]]))
+}
 
 print(contrast)
 (contrasts <- as.data.frame(makeContrasts(contrasts = contrast, levels = des)))
@@ -491,7 +531,15 @@ results for every contrast.
 ```{r edgeR-perform-tests}
 signif3 <- function(x) signif(x, digits = 3)
 edgeR_res <- lapply(contrasts, function(cm) {
-    qlf <- glmQLFTest(qlfit, contrast = cm)
+    # glmTreat tests against a fold change rather than against zero. At a BCV
+    # near 0.05 a 10 percent change clears FDR, so testing against zero returns
+    # thousands of genes whose effect is smaller than the difference between two
+    # control populations.
+    qlf <- if (params$min_lfc > 0) {
+        glmTreat(qlfit, contrast = cm, lfc = params$min_lfc)
+    } else {
+        glmQLFTest(qlfit, contrast = cm)
+    }
     tt <- topTags(qlf, n = Inf, sort.by = "none")$table
     tt %>%
         dplyr::mutate(mlog10PValue = -log10(PValue)) %>%
@@ -535,6 +583,39 @@ for (nm in names(edgeR_res)) {
 }
 ```
 
+# Volcano plots
+
+Not ARMOR's. The MA plots above show effect against abundance; these show effect
+against evidence, which is where a gene with a large fold change and no support
+separates from one with both.
+
+```{r edgeR-volcano, fig.width = 12, fig.height = 10}
+volcano <- bind_rows(lapply(names(edgeR_res), function(nm) {
+    edgeR_res[[nm]] %>%
+        dplyr::select(gene_name, logFC, FDR, mlog10PValue) %>%
+        dplyr::mutate(contrast = nm)
+}))
+
+# Labels are the ten strongest calls per contrast, by p-value among the genes
+# that clear the FDR cutoff. More than that is unreadable at this panel size.
+labelled <- volcano %>%
+    dplyr::filter(FDR <= params$fdr) %>%
+    dplyr::group_by(contrast) %>%
+    dplyr::slice_max(mlog10PValue, n = 10, with_ties = FALSE) %>%
+    dplyr::ungroup()
+
+ggplot(volcano, aes(logFC, mlog10PValue)) +
+    geom_point(aes(colour = FDR <= params$fdr), size = 0.5, alpha = 0.6) +
+    geom_text(data = labelled, aes(label = gene_name), size = 2, vjust = -0.6,
+              check_overlap = TRUE) +
+    facet_wrap(~ contrast, scales = "free_y") +
+    scale_colour_manual(values = c(`TRUE` = "#e1475e", `FALSE` = "grey70"),
+                        name = sprintf("FDR <= %s", params$fdr)) +
+    labs(x = "log2 fold change", y = "-log10 p-value") +
+    theme_bw() +
+    theme(legend.position = "bottom")
+```
+
 # Write DGE results to text files
 
 We export the results into text files that can be opened using any text editor.
@@ -564,9 +645,10 @@ edgeR_resA <- lapply(seq_along(edgeR_res), FUN = function(x) {
 
     ## Genes that are not filtered out
     resX <- edgeR_res[[x]]
+    # glmTreat returns no F column, so it is taken only when present.
     resX <- resX %>%
-        dplyr::select(c("gene_id", "gene_name", "logFC", "logCPM",
-                        "F", "FDR", "PValue", "mlog10PValue"))
+        dplyr::select(dplyr::any_of(c("gene_id", "gene_name", "logFC", "logCPM",
+                                      "F", "FDR", "PValue", "mlog10PValue")))
     rownames(resX) <- resX$gene_id
 
     ## Genes that are filtered out

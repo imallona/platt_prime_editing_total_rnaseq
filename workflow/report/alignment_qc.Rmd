@@ -104,6 +104,12 @@ samples <- read_tsv(params$samples, show_col_types = FALSE) %>%
          # names its edit too, controls included.
          sample_label = paste0(sample_id, " (", condition_id, ")"))
 
+# Every library panel keys on sample_label, so it carries the residue order too.
+# Ordering condition_id alone leaves those panels alphabetical by sample_id.
+samples <- samples %>%
+  arrange(match(condition_id, by_residue(condition_id)), sample_id) %>%
+  mutate(sample_label = factor(sample_label, levels = sample_label))
+
 conditions <- read_tsv(params$conditions, show_col_types = FALSE)
 
 # Along the protein, N terminus first. The controls have no residue and follow.
@@ -200,7 +206,7 @@ p2 <- ggplot(own_site, aes(depth, rna_percent, colour = condition_id)) +
   labs(x = "reads over the edit site (log10)",
        y = "RNA, reads at the edit site (percent)",
        title = "Against coverage at the site",
-       subtitle = "a fraction from few reads is not a measurement")
+       subtitle = "libraries below the read floor are drawn open")
 
 p1 + p2
 ```
@@ -318,7 +324,7 @@ ggplot(mapping, aes(percent, fct_rev(sample_label), colour = group,
                      name = "topped up") +
   labs(x = "reads (percent of input)", y = "library",
        title = "Second pass mapping rates",
-       subtitle = "a library out of line with the rest here is a library to distrust downstream")
+       subtitle = NULL)
 ```
 
 A read spanning a junction absent from the index is soft-clipped until it falls below the length filter and lands in "unmapped, too short". An excess there means lost junctions rather than a bad library.
@@ -543,7 +549,7 @@ p2 <- ggplot(pool_effect, aes(pool, novel_per_million, colour = pool)) +
                       guide = "none") +
   labs(x = NULL, y = "novel junctions per million junction reads",
        title = "Normalised for depth",
-       subtitle = "this is the read length comparison") +
+       subtitle = "125 nt reads against 125 + 150 nt") +
   theme(axis.text.x = element_text(angle = 20, hjust = 1))
 
 p3 <- ggplot(pool_effect, aes(unique_reads_on_junctions, n_novel_expressed,
@@ -928,7 +934,7 @@ dose %>%
   labs(x = "condition",
        y = "junctions per million junction reads, per unit edited fraction",
        title = "Scaled by editing efficiency",
-       subtitle = "what each condition would show if every allele were edited")
+       subtitle = "scaled to 100 percent editing")
 ```
 
 Dividing a 3 percent measurement by 0.03 multiplies its noise by 33 along with its signal. Low efficiency conditions therefore look both larger and more variable here, and K666R at 3 percent is unmeasured rather than large.

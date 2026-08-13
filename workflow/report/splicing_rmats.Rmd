@@ -246,7 +246,7 @@ summary_table %>%
                      labels = read_set_labels, name = NULL) +
   labs(x = NULL, y = "significant events", colour = "compared against",
        title = "Events per class, each genotype against both intergenic controls",
-       subtitle = "a real effect is high against both, filled and open alike") +
+       subtitle = NULL) +
   theme(axis.text.x = element_text(angle = 45, hjust = 1))
 ```
 
@@ -265,7 +265,7 @@ events %>%
   square +
   labs(x = NULL, y = "deltaPSI, edited minus control",
        title = "Effect size per class and genotype",
-       subtitle = "A3SS off zero is the shift SF3B1 predicts") +
+       subtitle = "A3SS against the other event classes") +
   theme(axis.text.x = element_text(angle = 45, hjust = 1))
 ```
 
@@ -288,7 +288,7 @@ if (all(c("all_reads", "reads_125nt") %in% names(counts))) {
     labs(x = "significant events, 125 + 150 nt reads",
          y = "significant events, 125 nt reads",
          title = "Same comparison with and without the 150 nt reads",
-         subtitle = "off the diagonal means read length is changing the answer")
+         subtitle = "125 nt against 125 + 150 nt")
 } else {
   knitr::asis_output("Only one read set was run, so there is nothing to compare.")
 }
@@ -313,7 +313,7 @@ events %>%
                       name = "fraction\nshared") +
   labs(x = NULL, y = NULL,
        title = "Genes called with 125 + 150 nt and also with 125 nt alone",
-       subtitle = "green means read length does not change which genes come out")
+       subtitle = "genes recovered in both read sets, and in one only")
 ```
 
 # Covariates
@@ -392,16 +392,32 @@ library_order <- members %>%
   select(contrast, role, position, sample_id)
 
 psi_matrix <- function(read_set_name) {
+  # ID has to be in the grouping. `event` is the class, SE or A3SS, so without
+  # the ID every event of one class in one gene lands in a single group,
+  # row_number() runs past the number of libraries, and the join below drops
+  # each event after the first instead of averaging over them.
   gene_psi <- events %>%
     filter(read_set == read_set_name) %>%
-    select(contrast, event, geneSymbol, IncLevel1, IncLevel2) %>%
+    select(contrast, event, ID, geneSymbol, IncLevel1, IncLevel2) %>%
     pivot_longer(c(IncLevel1, IncLevel2), names_to = "side", values_to = "psi") %>%
     mutate(role = ifelse(side == "IncLevel1", "test", "control")) %>%
     separate_longer_delim(psi, delim = ",") %>%
-    group_by(contrast, event, geneSymbol, role) %>%
+    group_by(contrast, event, ID, geneSymbol, role) %>%
     mutate(position = row_number()) %>%
     ungroup() %>%
-    mutate(psi = suppressWarnings(as.numeric(psi))) %>%
+    mutate(psi = suppressWarnings(as.numeric(psi)))
+
+  # A position with no library is a PSI value that would be dropped silently.
+  unmatched <- gene_psi %>%
+    filter(!is.na(psi)) %>%
+    anti_join(library_order, by = c("contrast", "role", "position"))
+  if (nrow(unmatched) > 0) {
+    stop(nrow(unmatched), " PSI values have no library at their position; ",
+         "the manifest and the rMATS input order disagree for ",
+         paste(head(unique(unmatched$contrast), 3), collapse = ", "))
+  }
+
+  gene_psi <- gene_psi %>%
     filter(!is.na(psi)) %>%
     inner_join(library_order, by = c("contrast", "role", "position")) %>%
     group_by(sample_id, geneSymbol) %>%

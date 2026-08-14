@@ -624,8 +624,10 @@ radar <- profile %>%
   group_by(axis) %>%
   # Scaled to the largest value on that axis, so ten different units share one
   # radius. An axis where nothing moves stays at zero rather than dividing by 0.
-  mutate(value = ifelse(max(raw, na.rm = TRUE) > 0,
-                        raw / max(raw, na.rm = TRUE), 0)) %>%
+  # if() and not ifelse(): the test is one value per axis, and ifelse() would
+  # return one value per axis too, giving every edit the first edit's profile.
+  mutate(value = if (max(raw, na.rm = TRUE) > 0)
+                   raw / max(raw, na.rm = TRUE) else 0) %>%
   ungroup() %>%
   mutate(axis = factor(axis, levels = axis_levels,
                        labels = axis_labels[axis_levels]),

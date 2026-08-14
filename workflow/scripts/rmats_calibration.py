@@ -1,13 +1,12 @@
-"""Count rMATS calls over a grid of thresholds, so they can be chosen later.
+"""Count rMATS calls over a grid of thresholds.
 
 One row per read set, contrast, event class and threshold combination. The
-control against control contrast is in there like any other, and it is what the
-grid is read against: the thresholds worth using are the ones that bring it near
-zero while leaving the edits standing. ADR 0007.
+control against control contrast is counted like any other, and the edit counts
+are read against it. ADR 0007.
 
 The three thresholds here are applied to tables rMATS has already written, so
-this is cheap and needs no rerun. The fourth, --cstat, changes what rMATS
-computes and needs one run per value; rmats_cstat_run does that for a subset.
+they need no rerun. The fourth, --cstat, changes what rMATS computes and needs
+one run per value; rmats_cstat_run does that for a subset.
 """
 
 import argparse

@@ -41,7 +41,7 @@ palette_table <- read_palette(params$palette)
 theme_set(markdown_theme)
 ```
 
-`chr10_vs_chr6a` compares two intergenic controls, which differ by no SF3B1 edit. Whatever it calls is what the thresholds let through, so it is the yardstick the other thresholds are chosen against. ADR 0007 records the decision this report supports.
+`chr10_vs_chr6a` compares two intergenic controls, which differ by no SF3B1 edit. Whatever it calls is what the thresholds let through with nothing to find, and the other contrasts are read against that count. ADR 0007 records the decision this report supports.
 
 Three of the four thresholds are applied after rMATS has run, so they are swept here over tables already on disk. The fourth, `--cstat`, is the null the test itself uses and needs one rMATS run per value; that sweep is at the end and covers a subset of contrasts.
 
@@ -88,14 +88,14 @@ ggplot(null_counts,
   scale_colour_viridis_d(name = "|dPSI| threshold", option = "viridis", end = 0.9) +
   labs(x = "informative reads required per replicate (count)",
        y = "events called between the two controls (count, log1p)",
-       title = "What the thresholds let through when there is nothing to find")
+       title = "Calls between the two intergenic controls")
 ```
 
-The read floor moves this more than the effect size threshold does, which is what a coverage artefact looks like: the calls it removes are the ones resting on a handful of reads.
+The read floor moves this count more than the effect size threshold does. The calls it removes carry a handful of reads.
 
 ## Edits against the control comparison
 
-A threshold is only useful if it empties the control comparison while leaving the edits standing. The ratio below is each edit's count over the control count at the same thresholds.
+The ratio below is each edit's count over the control count at the same thresholds. A setting worth using empties the control comparison and leaves the edits with calls.
 
 ```{r ratio, fig.height = 7}
 against_null %>%
@@ -112,7 +112,7 @@ against_null %>%
        title = "Separation from the control comparison")
 ```
 
-An edit whose ratio stays near 1 at every threshold has not been shown to do anything: it calls what two identical populations call.
+An edit whose ratio stays near 1 at every threshold calls what two identical populations call.
 
 ## Counts at the configured thresholds
 

@@ -52,7 +52,7 @@ The threshold grid, all reads, FDR 0.05:
 | 20 | 0.20 | 335 | 115 | 129 | 51 | 20 | 5.8 |
 | 20 | 0.25 | 167 | 71 | 73 | 15 | 6 | 11.8 |
 
-The read floor buys more separation than the effect size threshold does, and 10 is not enough: it leaves 364 control calls where 20 leaves 182 at the same deltaPSI. Raising the post hoc cut is not the same as raising `cstat`, since `cstat` also fixes what the FDR is computed against, so these counts are an upper bound on what a `cstat` run will call.
+The read floor gives more separation than the effect size threshold does, and 10 is not enough: it leaves 364 control calls where 20 leaves 182 at the same deltaPSI. Raising the post hoc cut is not the same as raising `cstat`, since `cstat` also fixes what the FDR is computed against, so these counts are an upper bound on what a `cstat` run will call.
 
 ## Decision
 
@@ -66,9 +66,9 @@ Calibration against the null. `chr10_vs_chr6a` stays in every run and every repo
 
 The control side stays the six pooled intergenic libraries, three chr10 and three chr6a, as ADR 0002 sets out and as `contrasts.tsv` records. That pooling is what puts the between-clone variance into the comparison, and it is the same control set edgeR uses.
 
-Two pieces of automation, so the thresholds stay a decision rather than a constant.
+Two pieces of automation.
 
-`rmats_calibration.tsv` counts every combination of FDR, deltaPSI and read floor in `splicing.rmats.calibration` over the tables rMATS has already written. It is cheap and needs no rerun, so the grid above can be recomputed whenever the data changes.
+`rmats_calibration.tsv` counts every combination of FDR, deltaPSI and read floor in `splicing.rmats.calibration` over the tables rMATS has already written. It needs no rerun, so the grid above can be recomputed whenever the data changes.
 
 `splicing.rmats.cstat_sweep` reruns rMATS at several `cstat` values over the control contrast and two edits, 9 jobs rather than the 34 a full rerun costs, and `rmats_cstat_calibration.tsv` collects them. It is on by default until a value is settled.
 
@@ -76,7 +76,7 @@ Two pieces of automation, so the thresholds stay a decision rather than a consta
 
 ## Alternatives
 
-**Post hoc |dPSI| filtering alone.** What the run does now. It filters the estimate rather than testing against it, and the table above is what that costs.
+**Post hoc |dPSI| filtering alone.** What the run does now. It filters the estimate rather than testing against it, and the table above counts what it leaves.
 
 **`--paired-stats`.** The replicates are paired, r1 of every condition on one plate and so on, and edgeR carries that as `+ replicate` in the design. rMATS accepts the paired model only when the two groups are the same size, and pooling the controls makes every edit contrast 3 against 6. ADR 0006 records this and the reason the flag is not wired.
 
@@ -84,7 +84,7 @@ Two pieces of automation, so the thresholds stay a decision rather than a consta
 
 **Dropping `--novelSS`.** It would remove much of the same noise, and with it the unannotated cryptic acceptors that are the point of the experiment. The junction level scan in `alignment_qc.html` covers those separately, but rMATS is where their event class and effect size come from.
 
-**LeafCutter as the primary caller.** Its Dirichlet-multinomial models replicate overdispersion better than a likelihood ratio at n = 3. It remains the planned cross-check rather than a replacement, since it reports no intron retention and no event classes, which is what rMATS is here for.
+**LeafCutter as the primary caller.** Its Dirichlet-multinomial models replicate overdispersion better than a likelihood ratio at n = 3. It remains the planned cross-check rather than a replacement, since it reports no intron retention and no event classes.
 
 ## Consequences
 

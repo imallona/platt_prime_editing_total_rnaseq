@@ -173,6 +173,8 @@ The priority subset is K700E, T358A, L747W and A1076V, the two synonymous condit
 - `results/splicing/rmats/` event tables per contrast and read set
 - `results/reports/` `alignment_qc.html`, `multiqc.html`, `genome_tracks.html`, `splicing_rmats.html`, `splicing_sharing.html`, `edger_dge.html`, `integration.html`
 
+Each report splits into a `Main` section, the readouts worth reading first, and an `Accessory` one, the per library diagnostics behind them. In `edger_dge.html` the accessory section comes first, because the ARMOR pipeline it wraps runs in order and each step feeds the next.
+
 ## Caveats
 
 Editing efficiency runs from 3 to 62 percent. These are mixed populations, so every effect size is diluted by the unedited fraction, by a different amount per condition.

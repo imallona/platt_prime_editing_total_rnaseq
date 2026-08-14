@@ -11,9 +11,11 @@
 # holds the full set.
 #
 # Ramp scopes give the endpoints of a continuous scale, not discrete levels.
+# The control tone is a light blue rather than a near white grey: a control
+# point on a white panel has to be visible.
 scope	key	hex
 group	edited	#332288
-group	control	#dddddd
+group	control	#88ccee
 consequence	missense	#f5b452
 consequence	nonsense	#e1475e
 consequence	synonymous	#019e73
@@ -38,6 +40,12 @@ read_length	125 nt	#eeeeee
 read_length	125 + 150 nt	#332288
 call	also background	#ee6677
 call	edit specific	#228833
+# A point or a bar that passed both thresholds, and one that did not.
+significance	significant	#e1475e
+significance	not significant	#bdbdbd
+# Whether the gene or the junction is in the literature misspliced list.
+literature	literature	#332288
+literature	other	#dddddd
 junction	donor	#117733
 junction	major	#bbbbbb
 junction	minor	#cc6677

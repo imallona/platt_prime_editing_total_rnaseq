@@ -283,7 +283,7 @@ A ticked item means the code is written and its tests pass. Items that need the 
 - [x] Recheck `collect_junction_stats` memory, which reads 54 SJ.out.tab instead of 24: it peaked at 16.2 GB and was killed against the 16 GB request, so the Euler profile now asks for 32 GB
 - [x] Name the FastQC reports per library, by streaming the reads into `fastqc stdin:<sample>_<pool>_R<mate>`; every report used to be called `POOL-1507_R1` and MultiQC kept one row
 - [x] Consistency checks section in the QC report: FastQC name collisions, strandedness against the declaration, the allele fraction off its diagonal, RNA against gDNA editing, reads reaching STAR against the facility count, and palette coverage
-- [ ] Check whether the bare `Log.final.out` filenames collide in MultiQC the same way
+- [x] The bare `Log.final.out` filenames did collide in MultiQC: it strips `Log.final` as an extension and falls back to the containing directory, so both passes of all 54 libraries landed on `POOL-1507` and `POOL-1532`. The `multiqc` rule now stages the logs under `{sample}_{pool}_{pass}.Log.final.out`. Picard collided the same way on `stdin`, because the BAM is piped in; `config/multiqc_config.yaml` sets `use_filename_as_sample_name` for it
 - [ ] Give MultiQC a sample metadata table from `samples.tsv`, so condition is a column in the general statistics
 
 ### Splicing

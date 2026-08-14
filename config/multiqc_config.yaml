@@ -1,0 +1,12 @@
+# MultiQC settings for the rule in workflow/rules/qc.smk.
+#
+# Picard reads the BAM from stdin, so its header records the input as `stdin`
+# and MultiQC prefers that over the filename: every library lands on one row.
+# The filename is {sample}.RNA_Metrics and carries the library.
+#
+# STAR is handled in the rule instead, by staging the logs under names that
+# carry the library, the pool and the pass. Its logs are all called
+# Log.final.out, and MultiQC falls back to the containing directory, which is
+# the pool.
+use_filename_as_sample_name:
+  - picard

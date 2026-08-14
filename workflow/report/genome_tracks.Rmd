@@ -7,7 +7,7 @@ output:
   html_document:
     toc: true
     toc_float: true
-    toc_depth: 2
+    toc_depth: 3
     code_folding: hide
 params:
   literature_table: "resources/reference/human_GRCh38_gencode/literature_genes.tsv"
@@ -91,21 +91,11 @@ condition_alignment_tracks <- function(colours) {
 }
 ```
 
-One figure per gene the literature reports as misspliced in SF3B1 mutants, drawn
-only for the genes whose entry names a variant present in this run. Coverage is
-one row per condition, the mean of its replicates, on the strand the gene is
-transcribed from, with a shared y scale inside each figure so the rows can be
-compared. Colour follows the predicted consequence, as in the track hub.
+Coverage over the competing acceptor events, then over the genes the literature
+reports as misspliced. One row per condition, the deepest library of each,
+coloured by the predicted consequence as in the track hub.
 
-The bottom track is the GENCODE gene model, every transcript of the gene, so the
-coverage reads against the exons rather than against a bare span.
-
-Coverage only. Splicing is quantified elsewhere, in `competing_acceptors.tsv`
-and in the SF3B1 signature section of the alignment QC report.
-
-# Literature genes
-
-```{r literature-loci, fig.width = 10, fig.height = 8, results = "asis"}
+```{r locus-setup, include = FALSE}
 consequence_colours <- palette_scope(palette_table, "consequence")
 
 locus_ok <- requireNamespace("rtracklayer", quietly = TRUE) &&
@@ -140,12 +130,10 @@ if (locus_ok) {
   })
 }
 
-if (!locus_ok) {
-  cat("Locus views skipped: they need rtracklayer, Gviz, the resolved",
-      "literature table, and at least one gene naming a variant in this run.\n")
-} else {
-  # Exon records for the gene models. The GTF is already cut down to these loci
-  # by the literature_genes_gtf rule, so this is small.
+# Exon records for the gene models, used by the SF3B1 panel as well as by the
+# literature figures. The GTF is already cut down to these loci by the
+# literature_genes_gtf rule, so this is small.
+if (locus_ok) {
   annotation <- rtracklayer::import(params$gtf)
   exons <- annotation[annotation$type == "exon"]
   GenomicRanges::mcols(exons) <- data.frame(
@@ -154,144 +142,20 @@ if (!locus_ok) {
     exon = exons$exon_id,
     transcript = exons$transcript_id,
     symbol = exons$gene_name)
-
-  # summary() on a BigWigFile bins the locus server side, so a 400 MB track
-  # costs one region read rather than a load.
-  grid_points <- 400L
-
-  for (i in seq_len(nrow(genes))) {
-    gene <- genes[i, ]
-    flank <- max(round(0.1 * (gene$end - gene$start)), 200L)
-    from <- max(gene$start - flank, 1L)
-    to <- gene$end + flank
-    strand_file <- if (gene$strand == "-") "reverse" else "forward"
-    locus <- GenomicRanges::GRanges(gene$chrom, IRanges::IRanges(from, to))
-
-    profiles <- list()
-    for (condition in conditions_here) {
-      members <- samples$sample_id[samples$condition_id == condition]
-      paths <- file.path(params$bigwig_dir,
-                         paste0(members, ".", strand_file, ".bw"))
-      paths <- paths[file.exists(paths)]
-      if (length(paths) == 0) next
-      values <- vapply(paths, function(path) {
-        bins <- rtracklayer::summary(rtracklayer::BigWigFile(path), locus,
-                                     size = grid_points, type = "mean",
-                                     defaultValue = 0)[[1]]
-        abs(as.numeric(bins$score))
-      }, numeric(grid_points))
-      profiles[[condition]] <- rowMeans(as.matrix(values))
-    }
-    if (length(profiles) == 0) next
-
-    edges <- round(seq(from, to, length.out = grid_points + 1))
-    grid <- GenomicRanges::GRanges(
-      gene$chrom, IRanges::IRanges(edges[-length(edges)], edges[-1] - 1))
-    ceiling_rpm <- max(unlist(profiles), na.rm = TRUE)
-
-    coverage_tracks <- lapply(names(profiles), function(condition) {
-      consequence <- as.character(
-        samples$consequence[samples$condition_id == condition][1])
-      colour <- consequence_colours[consequence]
-      if (is.na(colour)) colour <- palette_fallback(palette_table)
-      Gviz::DataTrack(range = grid, data = profiles[[condition]],
-                      name = condition, type = "histogram",
-                      col.histogram = colour, fill.histogram = colour,
-                      ylim = c(0, ceiling_rpm))
-    })
-
-    model <- exons[GenomicRanges::seqnames(exons) == gene$chrom &
-                   GenomicRanges::start(exons) <= to &
-                   GenomicRanges::end(exons) >= from]
-    gene_track <- if (length(model) > 0) {
-      Gviz::GeneRegionTrack(model, chromosome = gene$chrom,
-                            name = gene$gencode_symbol,
-                            transcriptAnnotation = "symbol",
-                            fill = "grey40", col = NA, col.line = "grey40")
-    } else {
-      Gviz::GenomeAxisTrack()
-    }
-
-    cat(sprintf("\n\n## %s\n\n", gene$gencode_symbol))
-    Gviz::plotTracks(
-      c(list(Gviz::GenomeAxisTrack()), coverage_tracks, list(gene_track)),
-      from = from, to = to, chromosome = gene$chrom,
-      background.title = "white", col.title = "black", col.axis = "black",
-      cex.title = 0.8, title.width = 1.6,
-      main = sprintf("%s  %s:%d-%d  %s strand, RPM", gene$gencode_symbol,
-                     gene$chrom, from, to, gene$strand),
-      cex.main = 0.9)
-
-  }
 }
 ```
 
-# SF3B1 itself
+# Main
 
-SF3B1 autoregulates, so its own terminal exon is read directly rather than inferred from the genome wide counts. The window is the terminal exon in transcription order, the intron before it and the exon before that, one panel per condition.
+## Competing acceptor events
 
-Measured in this run the locus is flat. Every strong junction across SF3B1 is canonical and the last intron is spliced efficiently in all conditions. The competing acceptor prescreen puts 1, 1, 1 and 5 reads on the four candidate cryptic acceptors, against 11051, 26364, 14540 and 11067 on their canonical partners, summed over all 24 libraries. `cryptic_acceptor_candidates.tsv` contains no SF3B1 row.
-
-```{r sf3b1-terminal-exon, fig.width = 11, fig.height = 9, results = "asis"}
-sf3b1_ok <- locus_ok && "SF3B1" %in% exons$symbol
-
-if (!sf3b1_ok) {
-  cat("SF3B1 is not in the resolved literature table, so its terminal exon",
-      "is not drawn. It is normally kept there by coverage.always_plot.\n")
-} else {
-  sf3b1_exons <- exons[exons$symbol == "SF3B1"]
-
-  # The terminal exon and the one before it, taken by strand rather than by
-  # coordinate: SF3B1 is on the minus strand, so its last exon is the leftmost.
-  # reduce() collapses the transcripts first, so a short terminal exon in one
-  # isoform cannot be mistaken for the intron boundary.
-  blocks <- GenomicRanges::reduce(sf3b1_exons, ignore.strand = TRUE)
-  blocks <- blocks[order(GenomicRanges::start(blocks))]
-  span <- if (as.character(GenomicRanges::strand(sf3b1_exons))[1] == "-") {
-    blocks[1:2]
-  } else {
-    blocks[(length(blocks) - 1):length(blocks)]
-  }
-  from <- min(GenomicRanges::start(span)) - 300
-  to <- max(GenomicRanges::end(span)) + 300
-
-  alignment_tracks <- condition_alignment_tracks(consequence_colours)
-  model <- sf3b1_exons[GenomicRanges::start(sf3b1_exons) <= to &
-                       GenomicRanges::end(sf3b1_exons) >= from]
-  gene_track <- Gviz::GeneRegionTrack(
-    model, chromosome = as.character(GenomicRanges::seqnames(span))[1],
-    name = "SF3B1", transcriptAnnotation = "symbol",
-    fill = "grey40", col = NA, col.line = "grey40",
-    collapseTranscripts = "meta", stacking = "squish")
-
-  if (length(alignment_tracks) == 0) {
-    cat("No merged BAM was readable, so the SF3B1 panel is skipped.\n")
-  } else {
-    # Without explicit sizes every track gets an equal share, which leaves the
-    # gene model too little height and Gviz aborts with "too many stacks".
-    Gviz::plotTracks(
-      c(list(Gviz::GenomeAxisTrack()), unname(alignment_tracks),
-        list(gene_track)),
-      from = from, to = to,
-      chromosome = as.character(GenomicRanges::seqnames(span))[1],
-      sizes = c(1, rep(3, length(alignment_tracks)), 2),
-      background.title = "white", col.title = "black", col.axis = "black",
-      cex.title = 0.8, title.width = 1.6,
-      main = sprintf("SF3B1 terminal exon and last intron, %s:%d-%d",
-                     as.character(GenomicRanges::seqnames(span))[1], from, to),
-      cex.main = 0.9)
-  }
-}
-```
-
-# Competing acceptor events
-
-The section above is one figure per gene, binned to 400 points across the whole
-locus. At that scale one bin is around 100 nt for a typical gene, so the 10 to
-30 nt acceptor shift this experiment is looking for falls inside a single bin
-and cannot be seen. These figures are the zoomed counterpart: a few hundred
-bases around one competing acceptor pair, at close to base resolution, where the
-shift is a step in coverage over exactly the bases between the two acceptors.
+The literature gene figures in the accessory section are binned to 400 points
+across a whole locus. At that scale one bin is around 100 nt for a typical gene,
+so the 10 to 30 nt acceptor shift this experiment is looking for falls inside a
+single bin and cannot be seen. These figures are the zoomed counterpart: a few
+hundred bases around one competing acceptor pair, at close to base resolution,
+where the shift is a step in coverage over exactly the bases between the two
+acceptors.
 
 Events are ranked by the single edited condition that moves furthest from the
 control mean, not by the average over all edited conditions, since averaging a
@@ -363,14 +227,28 @@ if (!events_ok) {
     # The two acceptors and the donor both junctions leave from. A shared donor
     # is what separates an acceptor shift from two unrelated transcripts.
     #
+    # STAR reports a junction by its intron, so acceptor_major and acceptor_minor
+    # are the last intronic base and the exon starts one base further along in
+    # transcription order. The marks are drawn on the exonic side, which is the
+    # edge the coverage steps at.
+    exon_side <- function(position) {
+      if (event$strand == "-") position - 1L else position + 1L
+    }
+    major_edge <- exon_side(event$acceptor_major)
+    minor_edge <- exon_side(event$acceptor_minor)
+
+    # A one base mark is invisible on a 500 base panel, so each site is drawn as
+    # a fraction of the window.
+    mark_width <- max(2L, as.integer(round(0.004 * (to - from))))
+
     # Colours go through feature names, not a fill vector: Gviz applies fill in
     # the order given while drawing the marks in coordinate order, so a fill
     # vector recolours the wrong site once one falls outside the window.
     site_ranges <- GenomicRanges::GRanges(
       event$chrom,
       IRanges::IRanges(
-        start = c(event$donor, event$acceptor_major, event$acceptor_minor),
-        width = 1),
+        start = c(event$donor, major_edge, minor_edge),
+        width = mark_width),
       strand = event$strand,
       feature = c("donor", "major", "minor"),
       id = c("donor", "major", "minor"))
@@ -398,7 +276,28 @@ if (!events_ok) {
       Gviz::GenomeAxisTrack()
     }
 
-    cat(sprintf("\n\n## %s, %s\n\n", symbol, event$label))
+    # The meta transcript is the union of every isoform, so its exon edge is the
+    # outermost one and need not sit at either acceptor. These are the isoforms
+    # that do end at one of the three sites, up to six of them, which is what
+    # the acceptors are being compared against.
+    edges <- c(major_edge, minor_edge, event$donor)
+    at_site <- if (length(model) > 0) {
+      unique(model$transcript[GenomicRanges::start(model) %in% edges |
+                              GenomicRanges::end(model) %in% edges])
+    } else {
+      character(0)
+    }
+    isoform_track <- if (length(at_site) > 0) {
+      Gviz::GeneRegionTrack(
+        model[model$transcript %in% head(at_site, 6)],
+        chromosome = event$chrom, name = "isoforms at these sites",
+        transcriptAnnotation = "transcript",
+        fill = "grey55", col = NA, col.line = "grey55", stacking = "squish")
+    } else {
+      NULL
+    }
+
+    cat(sprintf("\n\n### %s, %s\n\n", symbol, event$label))
     cat(sprintf(
       "Acceptor %d nt upstream of the canonical one, %s. %s moves it to %.2f against %.2f in the controls, deltaPSI %.2f, over %d reads. Both junctions leave the same donor at %d, which is what makes this an acceptor shift rather than two separate transcripts.\n\n",
       -event$offset_nt,
@@ -407,19 +306,37 @@ if (!events_ok) {
       event$delta_psi, as.integer(event$total_reads), event$donor))
 
     panel <- c(list(Gviz::GenomeAxisTrack()), unname(alignment_tracks),
-               list(sites, gene_track))
+               list(sites), if (is.null(isoform_track)) NULL else list(isoform_track),
+               list(gene_track))
     # Explicit, for the same reason as the SF3B1 panel above.
-    panel_sizes <- c(1, rep(3, length(alignment_tracks)), 0.8, 2)
+    panel_sizes <- c(1, rep(3, length(alignment_tracks)), 0.8,
+                     if (is.null(isoform_track)) NULL else 1.6, 2)
+
+    # Boxes across every track: the bases between the two acceptors, which are
+    # the ones the shift adds or removes, and the shared donor. A one base tick
+    # on the site track alone is not findable at this width.
+    shifted_start <- min(major_edge, minor_edge)
+    shifted_end <- max(major_edge, minor_edge)
+    highlighted <- Gviz::HighlightTrack(
+      trackList = panel,
+      start = c(shifted_start, event$donor - mark_width),
+      end = c(shifted_end, event$donor + mark_width),
+      chromosome = event$chrom,
+      col = c(palette_scope(palette_table, "junction")[["minor"]],
+              palette_scope(palette_table, "junction")[["donor"]]),
+      fill = c(palette_scope(palette_table, "junction")[["minor"]],
+               palette_scope(palette_table, "junction")[["donor"]]),
+      alpha = 0.12, inBackground = TRUE)
 
     # One unplottable locus reports itself and the remaining events still get
     # drawn, rather than taking the report and the rule down with it.
     draw_panel <- function(left, right, title) {
       tryCatch(
         Gviz::plotTracks(
-          panel, from = left, to = right, chromosome = event$chrom,
+          highlighted, from = left, to = right, chromosome = event$chrom,
           sizes = panel_sizes,
           background.title = "white", col.title = "black", col.axis = "black",
-          cex.title = 0.8, title.width = 1.6,
+          rotation.title = 0, cex.title = 1, title.width = 2.6, cex.axis = 0.8,
           main = title, cex.main = 0.9),
         error = function(e) {
           cat(sprintf("\n\nPanel not drawn for %s: %s\n\n",
@@ -443,7 +360,9 @@ Two panels per event. The first spans the whole intron so both junctions and the
 
 One BAM per condition, the deepest library of each. Arc labels are junction read counts in that library, so they are not normalised between panels; the normalised, all-library quantity is the PSI below.
 
-The gene model is the union of the exons of each gene in the window, one row per gene rather than one per transcript: some of these loci carry tens of transcripts, and they do not fit under the condition tracks.
+The grey model at the bottom is the union of the exons of each gene in the window, one row per gene rather than one per transcript: some of these loci carry tens of transcripts, and they do not fit under the condition tracks. Its exon edge is therefore the outermost one across the isoforms and need not sit at either acceptor, which is why the shaded band and the model border can disagree. The track above it draws the isoforms whose own exon ends at the donor or at one of the two acceptors, up to six of them.
+
+The shaded bands are the bases between the two acceptors, the ones the shift adds or removes, and the shared donor. Both are drawn on the exonic side: STAR reports a junction by its intron, so the acceptor coordinate is the last intronic base and the exon starts one base further along.
 
 ```{r event-psi, fig.width = 10, fig.height = 7, eval = nrow(windows) > 0}
 # The junction level quantity the arcs would have carried, as a number per
@@ -464,4 +383,154 @@ ggplot(event_psi, aes(psi_minor, condition_id, colour = group)) +
   labs(x = "reads on the upstream acceptor (fraction)", y = NULL,
        title = "Upstream acceptor usage per library, for each event above",
        subtitle = "one point per library; the controls should sit together near zero")
+```
+
+## SF3B1 itself
+
+SF3B1 autoregulates, so its own terminal exon is read directly rather than inferred from the genome wide counts. The window is the terminal exon in transcription order, the intron before it and the exon before that, one panel per condition.
+
+Measured in this run the locus is flat. Every strong junction across SF3B1 is canonical and the last intron is spliced efficiently in all conditions. The competing acceptor prescreen puts 1, 1, 1 and 5 reads on the four candidate cryptic acceptors, against 11051, 26364, 14540 and 11067 on their canonical partners, summed over all 24 libraries. `cryptic_acceptor_candidates.tsv` contains no SF3B1 row.
+
+```{r sf3b1-terminal-exon, fig.width = 11, fig.height = 9, results = "asis"}
+sf3b1_ok <- locus_ok && "SF3B1" %in% exons$symbol
+
+if (!sf3b1_ok) {
+  cat("SF3B1 is not in the resolved literature table, so its terminal exon",
+      "is not drawn. It is normally kept there by coverage.always_plot.\n")
+} else {
+  sf3b1_exons <- exons[exons$symbol == "SF3B1"]
+
+  # The terminal exon and the one before it, taken by strand rather than by
+  # coordinate: SF3B1 is on the minus strand, so its last exon is the leftmost.
+  # reduce() collapses the transcripts first, so a short terminal exon in one
+  # isoform cannot be mistaken for the intron boundary.
+  blocks <- GenomicRanges::reduce(sf3b1_exons, ignore.strand = TRUE)
+  blocks <- blocks[order(GenomicRanges::start(blocks))]
+  span <- if (as.character(GenomicRanges::strand(sf3b1_exons))[1] == "-") {
+    blocks[1:2]
+  } else {
+    blocks[(length(blocks) - 1):length(blocks)]
+  }
+  from <- min(GenomicRanges::start(span)) - 300
+  to <- max(GenomicRanges::end(span)) + 300
+
+  alignment_tracks <- condition_alignment_tracks(consequence_colours)
+  model <- sf3b1_exons[GenomicRanges::start(sf3b1_exons) <= to &
+                       GenomicRanges::end(sf3b1_exons) >= from]
+  gene_track <- Gviz::GeneRegionTrack(
+    model, chromosome = as.character(GenomicRanges::seqnames(span))[1],
+    name = "SF3B1", transcriptAnnotation = "symbol",
+    fill = "grey40", col = NA, col.line = "grey40",
+    collapseTranscripts = "meta", stacking = "squish")
+
+  if (length(alignment_tracks) == 0) {
+    cat("No merged BAM was readable, so the SF3B1 panel is skipped.\n")
+  } else {
+    # Without explicit sizes every track gets an equal share, which leaves the
+    # gene model too little height and Gviz aborts with "too many stacks".
+    Gviz::plotTracks(
+      c(list(Gviz::GenomeAxisTrack()), unname(alignment_tracks),
+        list(gene_track)),
+      from = from, to = to,
+      chromosome = as.character(GenomicRanges::seqnames(span))[1],
+      sizes = c(1, rep(3, length(alignment_tracks)), 2),
+      background.title = "white", col.title = "black", col.axis = "black",
+      rotation.title = 0, cex.title = 1, title.width = 2.6, cex.axis = 0.8,
+      main = sprintf("SF3B1 terminal exon and last intron, %s:%d-%d",
+                     as.character(GenomicRanges::seqnames(span))[1], from, to),
+      cex.main = 0.9)
+  }
+}
+```
+
+# Accessory
+
+## Literature genes
+
+One figure per gene the literature reports as misspliced in SF3B1 mutants, drawn
+only for the genes whose entry names a variant present in this run. Coverage is
+one row per condition, the mean of its replicates, on the strand the gene is
+transcribed from, with a shared y scale inside each figure so the rows can be
+compared.
+
+The bottom track is the GENCODE gene model, every transcript of the gene, so the
+coverage reads against the exons rather than against a bare span.
+
+Coverage only. Splicing is quantified elsewhere, in `competing_acceptors.tsv`
+and in the SF3B1 signature section of the alignment QC report.
+
+```{r literature-loci, fig.width = 10, fig.height = 8, results = "asis"}
+if (!locus_ok) {
+  cat("Locus views skipped: they need rtracklayer, Gviz, the resolved",
+      "literature table, and at least one gene naming a variant in this run.\n")
+} else {
+  # summary() on a BigWigFile bins the locus server side, so a 400 MB track
+  # costs one region read rather than a load.
+  grid_points <- 400L
+
+  for (i in seq_len(nrow(genes))) {
+    gene <- genes[i, ]
+    flank <- max(round(0.1 * (gene$end - gene$start)), 200L)
+    from <- max(gene$start - flank, 1L)
+    to <- gene$end + flank
+    strand_file <- if (gene$strand == "-") "reverse" else "forward"
+    locus <- GenomicRanges::GRanges(gene$chrom, IRanges::IRanges(from, to))
+
+    profiles <- list()
+    for (condition in conditions_here) {
+      members <- samples$sample_id[samples$condition_id == condition]
+      paths <- file.path(params$bigwig_dir,
+                         paste0(members, ".", strand_file, ".bw"))
+      paths <- paths[file.exists(paths)]
+      if (length(paths) == 0) next
+      values <- vapply(paths, function(path) {
+        bins <- rtracklayer::summary(rtracklayer::BigWigFile(path), locus,
+                                     size = grid_points, type = "mean",
+                                     defaultValue = 0)[[1]]
+        abs(as.numeric(bins$score))
+      }, numeric(grid_points))
+      profiles[[condition]] <- rowMeans(as.matrix(values))
+    }
+    if (length(profiles) == 0) next
+
+    edges <- round(seq(from, to, length.out = grid_points + 1))
+    grid <- GenomicRanges::GRanges(
+      gene$chrom, IRanges::IRanges(edges[-length(edges)], edges[-1] - 1))
+    ceiling_rpm <- max(unlist(profiles), na.rm = TRUE)
+
+    coverage_tracks <- lapply(names(profiles), function(condition) {
+      consequence <- as.character(
+        samples$consequence[samples$condition_id == condition][1])
+      colour <- consequence_colours[consequence]
+      if (is.na(colour)) colour <- palette_fallback(palette_table)
+      Gviz::DataTrack(range = grid, data = profiles[[condition]],
+                      name = condition, type = "histogram",
+                      col.histogram = colour, fill.histogram = colour,
+                      ylim = c(0, ceiling_rpm))
+    })
+
+    model <- exons[GenomicRanges::seqnames(exons) == gene$chrom &
+                   GenomicRanges::start(exons) <= to &
+                   GenomicRanges::end(exons) >= from]
+    gene_track <- if (length(model) > 0) {
+      Gviz::GeneRegionTrack(model, chromosome = gene$chrom,
+                            name = gene$gencode_symbol,
+                            transcriptAnnotation = "symbol",
+                            fill = "grey40", col = NA, col.line = "grey40")
+    } else {
+      Gviz::GenomeAxisTrack()
+    }
+
+    cat(sprintf("\n\n### %s\n\n", gene$gencode_symbol))
+    Gviz::plotTracks(
+      c(list(Gviz::GenomeAxisTrack()), coverage_tracks, list(gene_track)),
+      from = from, to = to, chromosome = gene$chrom,
+      background.title = "white", col.title = "black", col.axis = "black",
+      rotation.title = 0, cex.title = 1, title.width = 2.6, cex.axis = 0.8,
+      main = sprintf("%s  %s:%d-%d  %s strand, RPM", gene$gencode_symbol,
+                     gene$chrom, from, to, gene$strand),
+      cex.main = 0.9)
+
+  }
+}
 ```

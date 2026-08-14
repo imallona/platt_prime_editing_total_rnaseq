@@ -1,0 +1,94 @@
+# ADR 0007: Calibrating the rMATS calls
+
+Status: accepted
+Date: 2026-08-14
+
+## Context
+
+The 2026-08-13 full run calls 1977 significant splicing events between the two intergenic controls, `chr10_vs_chr6a`, on the same libraries where edgeR calls 0 differentially expressed genes. Four edits sit at or below that count: L544P 1670, P363P 1689, A708V 1807, K666R 1816. A comparison that should be empty is not, and it is the yardstick every edit is read against, so the splicing counts as they stand cannot be ranked.
+
+The control comparison is not zero for two reasons, and only the second is a fault. The two intergenic lines are separately prime edited HAP1 populations, so clone to clone differences in splicing are real. And it is the better powered comparison of the two: three libraries against three with replicate-only variance, while every edit is three against the six pooled controls whose variance already carries the clone difference. Neither of those explains 1977 events against 0 genes.
+
+Three properties of the rMATS invocation do.
+
+`rmats.py` was called without `--cstat`, so the likelihood ratio test uses the default 0.0001: the null hypothesis is that |dPSI| exceeds 0.0001, which is a test for any difference at all. The `|dPSI| >= 0.1` threshold is then applied afterwards, to the point estimate, in `collect_rmats.py` and in the reports. Those are not the same operation. An event with a handful of junction reads reaches |dPSI| = 0.3 by chance, and its FDR is computed against a null of approximately zero, so it passes both.
+
+There is no read support requirement. rMATS reports an event whenever it can form the counts, including events carrying one or two reads in a library, whose PSI is an estimate on almost nothing.
+
+`--novelSS` is on, which is what lets the run see the cryptic acceptors this project is about, and it adds exactly the class of low coverage novel events the first two properties then call significant.
+
+Measured on the existing tables, requiring at least 10 informative reads, inclusion plus skipping, in every replicate of both groups:
+
+| contrast | called | called with coverage | kept |
+|---|---|---|---|
+| G241ter | 6022 | 2580 | 43 percent |
+| K700E | 3514 | 923 | 26 percent |
+| K666R | 1816 | 323 | 18 percent |
+| L544P | 1670 | 326 | 20 percent |
+| P363P | 1689 | 247 | 15 percent |
+| chr10_vs_chr6a | 1977 | 364 | 18 percent |
+
+The filter removes more from the weak contrasts than from the strong ones, which is what a coverage artefact looks like. Separation from the null improves: G241ter goes from 3.0 to 7.1 times the control count, K700E from 1.8 to 2.5. In the control contrast 226959 of 341395 tested events carry the coverage, so two thirds of the tests survive and four fifths of the calls do not.
+
+The same tables also say where `--cstat` should sit, without a rerun. `cstat` is the null the test uses, so the |dPSI| two identical populations produce is the quantity it has to exceed. In `chr10_vs_chr6a`:
+
+| read floor | median | 90th | 95th | 99th | 99.9th |
+|---|---|---|---|---|---|
+| none | 0.022 | 0.251 | 0.467 | 1.000 | 1.000 |
+| 10 per replicate | 0.010 | 0.053 | 0.078 | 0.144 | 0.241 |
+| 20 per replicate | 0.008 | 0.040 | 0.060 | 0.109 | 0.182 |
+
+Without a read floor the null reaches the largest effect the measure allows. With 10 reads required, 0.1 sits at about the 97th percentile of the null; with 20 it sits at the 99th.
+
+The threshold grid, all reads, FDR 0.05:
+
+| read floor | dPSI cut | G241ter | K700E | W658C | L544P | control | K700E over control |
+|---|---|---|---|---|---|---|---|
+| 10 | 0.10 | 2580 | 923 | 500 | 326 | 364 | 2.5 |
+| 10 | 0.15 | 1322 | 470 | 276 | 159 | 219 | 2.1 |
+| 10 | 0.20 | 656 | 244 | | | 113 | 2.2 |
+| 20 | 0.10 | 1764 | 523 | | | 182 | 2.9 |
+| 20 | 0.15 | 770 | 224 | | | 69 | 3.2 |
+| 20 | 0.20 | 335 | 115 | 129 | 51 | 20 | 5.8 |
+| 20 | 0.25 | 167 | 71 | 73 | 15 | 6 | 11.8 |
+
+The read floor buys more separation than the effect size threshold does, and 10 is not enough: it leaves 364 control calls where 20 leaves 182 at the same deltaPSI. Raising the post hoc cut is not the same as raising `cstat`, since `cstat` also fixes what the FDR is computed against, so these counts are an upper bound on what a `cstat` run will call.
+
+## Decision
+
+Three changes, in the order they act.
+
+`--cstat 0.1` on the rMATS call, from `splicing.rmats.cstat`. The test's null becomes |dPSI| > 0.1, which is the quantity the report has been thresholding on afterwards. This is the intended way to ask rMATS for an effect size, and it needs a rerun of the 34 rMATS jobs.
+
+A read support requirement, `splicing.rmats.min_reads_per_replicate`, at 20. An event counts only where every replicate of both groups carries at least that many informative reads, inclusion plus skipping junction counts. It is applied in `collect_rmats.py` and in the three reports that read the MATS tables, through one shared helper so the rule cannot drift between them, and it needs no rerun.
+
+Calibration against the null. `chr10_vs_chr6a` stays in every run and every report, and the two settings above are read against it: the target is a control comparison near zero, and an edit is only interesting above whatever the control comparison reaches. The rMATS report prints the control count beside the edited ones and repeats the counts with the control events subtracted.
+
+The control side stays the six pooled intergenic libraries, three chr10 and three chr6a, as ADR 0002 sets out and as `contrasts.tsv` records. That pooling is what puts the between-clone variance into the comparison, and it is the same control set edgeR uses.
+
+Two pieces of automation, so the thresholds stay a decision rather than a constant.
+
+`rmats_calibration.tsv` counts every combination of FDR, deltaPSI and read floor in `splicing.rmats.calibration` over the tables rMATS has already written. It is cheap and needs no rerun, so the grid above can be recomputed whenever the data changes.
+
+`splicing.rmats.cstat_sweep` reruns rMATS at several `cstat` values over the control contrast and two edits, 9 jobs rather than the 34 a full rerun costs, and `rmats_cstat_calibration.tsv` collects them. It is on by default until a value is settled.
+
+`splicing_calibration.html` draws both: what the thresholds let through when there is nothing to find, each edit's separation from that, the counts at the configured thresholds, and the sweep.
+
+## Alternatives
+
+**Post hoc |dPSI| filtering alone.** What the run does now. It filters the estimate rather than testing against it, and the table above is what that costs.
+
+**`--paired-stats`.** The replicates are paired, r1 of every condition on one plate and so on, and edgeR carries that as `+ replicate` in the design. rMATS accepts the paired model only when the two groups are the same size, and pooling the controls makes every edit contrast 3 against 6. ADR 0006 records this and the reason the flag is not wired.
+
+**One contrast per control, 3 against 3, paired.** This would allow `--paired-stats`, and it throws away what the pooled control is for: an edit would be tested against one clone at a time, so the clone to clone difference would move from the residual into the result.
+
+**Dropping `--novelSS`.** It would remove much of the same noise, and with it the unannotated cryptic acceptors that are the point of the experiment. The junction level scan in `alignment_qc.html` covers those separately, but rMATS is where their event class and effect size come from.
+
+**LeafCutter as the primary caller.** Its Dirichlet-multinomial models replicate overdispersion better than a likelihood ratio at n = 3. It remains the planned cross-check rather than a replacement, since it reports no intron retention and no event classes, which is what rMATS is here for.
+
+## Consequences
+
+- Counts drop across every contrast, and the drop is largest where the evidence was thinnest. Numbers in reports rendered before this ADR are not comparable with numbers after it.
+- `splicing.rmats.cstat` changes the rMATS command line, so Snakemake reruns all 34 rMATS jobs. `min_reads_per_replicate` does not.
+- The coverage rule lives in `workflow/report/rmats.R`, `collect_rmats.py` and `rmats_calibration.py`. `tests/test_rmats_summary.py` asserts the Python and R sides agree; a change to one without the others is a defect.
+- If the control contrast stays far from zero after both changes, the next thing to look at is the plate structure inside the control group rather than the thresholds.

@@ -7,17 +7,19 @@ output:
   html_document:
     toc: true
     toc_float: true
-    toc_depth: 2
+    toc_depth: 3
     code_folding: hide
     df_print: paged
 params:
   manifest: "results/splicing/rmats/contrasts.tsv"
   rmats_dir: "results/splicing/rmats"
   conditions: "config/conditions.tsv"
+  literature: "resources/reference/human_GRCh38_gencode/literature_genes.tsv"
   palette: "config/palette.tsv"
   read_set: "all_reads"
   fdr: 0.05
   min_delta_psi: 0.1
+  min_reads_per_replicate: 10
   commit: "unknown"
 ---
 
@@ -28,11 +30,13 @@ knitr::opts_chunk$set(echo = TRUE, warning = FALSE, message = FALSE,
 library(dplyr)
 library(readr)
 library(ggplot2)
-library(UpSetR)
+library(patchwork)
 
 source("workflow/report/palette.R")
 source("workflow/report/theme.R")
 source("workflow/report/conditions.R")
+# informative_reads and rmats_event_key, shared with the other rMATS reports.
+source("workflow/report/rmats.R")
 palette_table <- read_palette(params$palette)
 
 theme_set(markdown_theme)
@@ -49,8 +53,9 @@ rMATS numbers events per run, so the ID cannot be used: every contrast is its
 own run and the numbering restarts. The key is the chromosome, the strand and
 every coordinate column of the class, the columns that define it.
 
-An event counts for an edit when it clears `r params$fdr` FDR and
-`r params$min_delta_psi` dPSI. Each edit is tested against the intergenic
+An event counts for an edit when it clears `r params$fdr` FDR,
+`r params$min_delta_psi` dPSI and `r params$min_reads_per_replicate` informative
+reads in every replicate of both groups, the thresholds ADR 0007 sets. Each edit is tested against the intergenic
 controls pooled, so there is one diagram per event class and the sets in it are
 the edits. `chr10_vs_chr6a` is not an edit and stays out of the diagrams; it is
 the background subtracted below.
@@ -66,19 +71,14 @@ manifest <- read_tsv(params$manifest, show_col_types = FALSE)
 conditions <- read_tsv(params$conditions, show_col_types = FALSE)
 edited <- conditions$condition_id[conditions$group == "edited"]
 
-# UpSetR draws one row per set and one bar per intersection. 6 edits in the first
-# pass, 16 in the full set, and the number of distinct intersections grows much
-# faster than that, so both the height and how many bars are drawn follow it.
-upset_fig_height <- max(5, 3 + 0.28 * length(edited))
+# One row per edit in the membership matrix and one bar per intersection. 6
+# edits in the first pass, 16 in the full set, and the number of distinct
+# intersections grows much faster than that, so both the height and how many
+# bars are drawn follow it.
+upset_fig_height <- max(6, 4 + 0.28 * length(edited))
 # Rounded to a whole number because it is both a count of bars and a %d in the
 # caption, and sprintf takes a double for %d only when it has no fraction.
 upset_intersections <- as.integer(min(25, max(10, round(1.2 * length(edited)))))
-
-# The coordinate columns differ between the classes, so they are taken by name
-# pattern rather than listed: SE has exonStart_0base and exonEnd, A3SS has
-# longExonStart_0base and shortES, MXE has both exons, and all of them carry the
-# flanking or upstream and downstream pair.
-coordinate_pattern <- "(Start_0base|End|ES|EE)$"
 
 read_event_table <- function(path) {
   table <- read_tsv(path, show_col_types = FALSE, progress = FALSE,
@@ -86,7 +86,6 @@ read_event_table <- function(path) {
                     col_types = cols(.default = col_character()))
   # rMATS writes ID twice, once from the event and once from the counts.
   table <- table[, !duplicated(names(table))]
-  coordinates <- sort(grep(coordinate_pattern, names(table), value = TRUE))
   contrast <- basename(dirname(path))
   tibble(
     read_set = basename(dirname(dirname(path))),
@@ -95,8 +94,8 @@ read_event_table <- function(path) {
     control = sub("^.*_vs_", "", contrast),
     event = sub("\\.MATS\\.JC\\.txt$", "", basename(path)),
     gene = table$geneSymbol,
-    key = do.call(paste, c(list(table$chr, table$strand),
-                           table[coordinates], list(sep = ":"))),
+    key = rmats_event_key(table),
+    informative = informative_reads(table),
     fdr = as.numeric(table$FDR),
     delta_psi = as.numeric(table$IncLevelDifference))
 }
@@ -119,13 +118,23 @@ events <- bind_rows(lapply(files, read_event_table)) %>%
   # Edits along the protein, N terminus first, as in the other reports.
   mutate(condition = factor(condition, levels = by_residue(condition)),
          event = factor(event, levels = event_levels),
+         # Read support in every replicate of both groups, as in the other
+         # rMATS reports. ADR 0007.
          significant = !is.na(fdr) & !is.na(delta_psi) &
                        fdr <= params$fdr &
-                       abs(delta_psi) >= params$min_delta_psi)
+                       abs(delta_psi) >= params$min_delta_psi &
+                       informative >= params$min_reads_per_replicate)
 
 significant_events <- events %>%
   filter(significant) %>%
-  distinct(read_set, contrast, event, condition, control, key)
+  distinct(read_set, contrast, event, condition, control, key, gene)
+
+# The genes the literature reports as misspliced in SF3B1 mutants, in the
+# spelling the annotation uses, which is what rMATS writes in geneSymbol.
+literature_genes <- character(0)
+if (file.exists(params$literature)) {
+  literature_genes <- read_tsv(params$literature, show_col_types = FALSE)$gencode_symbol
+}
 
 edit_events <- significant_events %>%
   filter(read_set == params$read_set, condition %in% edited)
@@ -148,27 +157,14 @@ definition_levels <- c("also background", "edit specific")
 definition_colours <- palette_scope(palette_table, "call")
 ```
 
-# Counts per contrast
+# Main
 
-Every contrast, the edits and the two controls against each other alike, so the
-control row is there to be compared against the rest rather than folded into
-them.
+## Background
 
-```{r counts}
-significant_events %>%
-  filter(read_set == params$read_set) %>%
-  count(contrast, event, name = "n") %>%
-  tidyr::pivot_wider(names_from = event, values_from = n, values_fill = 0) %>%
-  arrange(contrast)
-```
+How each edit's list splits into calls that are also significant between chr10
+and chr6a, and calls that are not.
 
-# Background
-
-Left panel, how an edit's list splits into calls that are also significant
-between chr10 and chr6a and calls that are not. Right panel, the same as a
-share.
-
-```{r control-split, fig.width = 11, fig.height = 4.5}
+```{r control-split, fig.width = 14, fig.height = 5}
 split_counts <- kept_calls %>%
   count(event, condition, name = "n") %>%
   mutate(slice = "edit specific") %>%
@@ -178,40 +174,43 @@ split_counts <- kept_calls %>%
               mutate(slice = "also background")) %>%
   mutate(slice = factor(slice, levels = definition_levels))
 
-split_plot <- ggplot(split_counts, aes(condition, n, fill = slice)) +
+ggplot(split_counts, aes(condition, n, fill = slice)) +
   geom_col() +
   facet_wrap(~ event, nrow = 1, scales = "free_y") +
   scale_fill_manual(values = definition_colours, name = NULL) +
-  labs(x = NULL, y = "events") +
-  theme(axis.text.x = element_text(angle = 45, hjust = 1),
+  labs(x = NULL, y = "events (count)") +
+  theme(axis.text.x = element_text(angle = 90, hjust = 1, vjust = 0.5),
         legend.position = "bottom")
+```
 
+The same split as a share: how much of each edit's list the two controls also
+call between themselves. A tall bar is an edit whose events are mostly the
+difference between the two control clones rather than its own.
+
+```{r control-share, fig.width = 14, fig.height = 5}
 background_share <- edit_calls %>%
   left_join(background_events, by = c("event", "key")) %>%
   group_by(event, condition) %>%
   summarise(share = mean(!is.na(is_background)), .groups = "drop")
 
-share_plot <- ggplot(background_share, aes(condition, share, fill = event)) +
+ggplot(background_share, aes(condition, share, fill = event)) +
   geom_col(position = "dodge") +
   scale_fill_manual(values = palette_scope(palette_table, "event"), name = NULL) +
   scale_y_continuous(labels = scales::percent) +
-  labs(x = NULL, y = "of an edit's calls, also background") +
-  theme(axis.text.x = element_text(angle = 45, hjust = 1),
+  labs(x = NULL, y = "calls also called between the controls (percent)") +
+  theme(axis.text.x = element_text(angle = 90, hjust = 1, vjust = 0.5),
         legend.position = "bottom")
-
-split_plot
-share_plot
 ```
 
-# UpSet per event class
+## UpSet per event class
 
 Sets are the edits, membership is significance against the pooled intergenic
-control, read set `r params$read_set`. A bar at degree one is an event only that
-edit has, the bars to the right are the shared ones.
+control, read set `r params$read_set`. A bar over a single dot is an event only
+that edit has; the bars over several dots are the shared ones.
 
-```{r upset, fig.width = 9, fig.height = upset_fig_height, results = "asis"}
+```{r upset, fig.width = 11, fig.height = upset_fig_height, results = "asis"}
 for (event_class in event_levels) {
-  cat(sprintf("\n\n## %s\n\n", event_class))
+  cat(sprintf("\n\n### %s\n\n", event_class))
   rows <- significant_events %>%
     filter(read_set == params$read_set, event == event_class,
            condition %in% edited)
@@ -221,22 +220,92 @@ for (event_class in event_levels) {
     cat("Fewer than two edits have an event of this class, nothing to intersect.\n\n")
     next
   }
+
+  # The set of edits each event belongs to, as one string, which is what an
+  # intersection is.
+  signature_of <- vapply(split(rep(names(sets), lengths(sets)), unlist(sets)),
+                         function(x) paste(sort(x), collapse = "&"), character(1))
+
+  events_by_signature <- tibble(key = names(signature_of),
+                                signature = unname(signature_of)) %>%
+    left_join(rows %>% distinct(key, gene), by = "key") %>%
+    mutate(in_literature = ifelse(gene %in% literature_genes,
+                                  "literature", "other"))
+
   # Only the largest intersections are drawn, so say what that leaves out rather
   # than let a truncated figure read as the whole picture.
-  signatures <- vapply(split(rep(names(sets), lengths(sets)), unlist(sets)),
-                       function(x) paste(sort(x), collapse = "&"), character(1))
+  sizes <- events_by_signature %>%
+    count(signature, name = "total") %>%
+    arrange(desc(total)) %>%
+    head(upset_intersections) %>%
+    mutate(rank = row_number())
+
   cat(sprintf("%d edits, %d distinct events, %d distinct intersections of which the %d largest are drawn.\n\n",
-              length(sets), n_distinct(unlist(sets)), n_distinct(signatures),
-              upset_intersections))
-  print(upset(fromList(sets), nsets = length(sets),
-              nintersects = upset_intersections,
-              order.by = "freq", mainbar.y.label = "events in intersection",
-              sets.x.label = "events per edit", text.scale = 1.1))
+              length(sets), n_distinct(unlist(sets)), n_distinct(signature_of),
+              nrow(sizes)))
+
+  bars <- events_by_signature %>%
+    semi_join(sizes, by = "signature") %>%
+    count(signature, in_literature, name = "n") %>%
+    left_join(sizes, by = "signature")
+
+  shares <- events_by_signature %>%
+    semi_join(sizes, by = "signature") %>%
+    group_by(signature) %>%
+    summarise(share = mean(in_literature == "literature"), .groups = "drop") %>%
+    left_join(sizes, by = "signature")
+
+  # The membership matrix under the bars. Edits run along the protein, so the
+  # dots of one intersection read in the same order as every other figure.
+  edit_levels <- rev(by_residue(names(sets)))
+  members <- sizes %>%
+    mutate(edit = strsplit(signature, "&", fixed = TRUE)) %>%
+    tidyr::unnest(edit) %>%
+    mutate(edit = factor(edit, levels = edit_levels))
+
+  # One line per intersection, from its lowest member to its highest, so a
+  # degree four intersection reads as one mark rather than four.
+  spans <- members %>%
+    group_by(rank) %>%
+    summarise(low = min(as.integer(edit)), high = max(as.integer(edit)),
+              .groups = "drop")
+
+  background <- tidyr::expand_grid(rank = sizes$rank,
+                                   edit = factor(edit_levels, levels = edit_levels))
+
+  bar_panel <- ggplot(bars, aes(factor(rank), n, fill = in_literature)) +
+    geom_col() +
+    geom_text(data = shares,
+              aes(factor(rank), total, label = sprintf("%.0f%%", 100 * share)),
+              inherit.aes = FALSE, vjust = -0.4, size = 2.6) +
+    scale_fill_manual(values = palette_scope(palette_table, "literature"),
+                      name = NULL) +
+    scale_y_continuous(expand = expansion(mult = c(0, 0.12))) +
+    labs(x = NULL, y = "events in intersection (count)") +
+    theme(axis.text.x = element_blank(), axis.ticks.x = element_blank(),
+          legend.position = "top")
+
+  matrix_panel <- ggplot() +
+    geom_point(data = background, aes(factor(rank), edit), colour = "grey88",
+               size = 2.6) +
+    geom_segment(data = spans, aes(x = factor(rank), xend = factor(rank),
+                                   y = low, yend = high), colour = "grey25",
+                 linewidth = 0.5) +
+    geom_point(data = members, aes(factor(rank), edit), colour = "grey25",
+               size = 2.6) +
+    labs(x = "intersection, largest first", y = NULL) +
+    theme(panel.grid = element_blank())
+
+  print(bar_panel / matrix_panel + plot_layout(heights = c(2, 1.6)))
   cat("\n\n")
 }
 ```
 
-# Sharing spectrum
+The bars are the intersections, split by whether the event falls in a gene from
+the literature list, with the literature share above each bar. The dots under a
+bar are the edits sharing that event.
+
+## Sharing spectrum
 
 The UpSets collapsed: how many edits carry an event, against how many events are
 carried by that many edits. A signature common to the mechanism piles up on the
@@ -263,7 +332,23 @@ ggplot(spectrum, aes(factor(n_edits), n_events, fill = definition)) +
   theme(legend.position = "bottom")
 ```
 
-# Direction agreement
+# Accessory
+
+## Counts per contrast
+
+Every contrast, the edits and the two controls against each other alike, so the
+control row is there to be compared against the rest rather than folded into
+them.
+
+```{r counts}
+significant_events %>%
+  filter(read_set == params$read_set) %>%
+  count(contrast, event, name = "n") %>%
+  tidyr::pivot_wider(names_from = event, values_from = n, values_fill = 0) %>%
+  arrange(contrast)
+```
+
+## Direction agreement
 
 An event called in two edits but moving up in one and down in the other is not a
 shared signature. This is the sign of dPSI over the events carried by at least
@@ -286,7 +371,7 @@ count(directions, event, agreement, name = "n_events") %>%
                      values_fill = 0)
 ```
 
-# Caveats
+## Caveats
 
 Only events rMATS tested are here, and rMATS tests annotated events plus the
 novel junctions it finds in these libraries, so an unannotated acceptor shift

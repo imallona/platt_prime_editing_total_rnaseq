@@ -57,6 +57,9 @@ custom_theme_venn <- theme_void() +
     plot.margin = margin(0, 5, 0, 5)
   )
 
+# Legend keys are 1.1 lines rather than the 0.3 the print theme uses. A colour
+# bar takes its height from the same setting, and at 0.3 lines its tick labels
+# overlap into one block.
 markdown_theme <- theme_classic() +
   theme(
     axis.text = element_text(size = 12, family = font),
@@ -67,7 +70,6 @@ markdown_theme <- theme_classic() +
     legend.title = element_text(size = 10, family = font),
     strip.text = element_text(size = 12, family = font, face = "bold"),
     strip.placement = "outside",
-    legend.key.size = unit(0.3, "lines"),
-    legend.margin = margin(t = -5, r = 0, b = 0, l = -5, unit = "pt"),
-    legend.spacing = unit(0.2, "lines")
+    legend.key.size = unit(1.1, "lines"),
+    legend.spacing = unit(0.4, "lines")
   )

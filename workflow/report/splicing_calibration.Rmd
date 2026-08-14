@@ -1,0 +1,184 @@
+---
+title: "rMATS calibration"
+subtitle: "SF3B1 prime editing, HAP1 day 6, choosing the splicing thresholds against the control comparison"
+author: "Izaskun Mallona"
+date: "`r paste(format(Sys.time(), '%Y-%m-%d %H:%M %Z'), '| report commit', params$commit)`"
+output:
+  html_document:
+    toc: true
+    toc_float: true
+    toc_depth: 3
+    code_folding: hide
+    df_print: paged
+params:
+  calibration: "results/splicing/rmats/rmats_calibration.tsv"
+  cstat_calibration: "results/splicing/rmats/rmats_cstat_calibration.tsv"
+  conditions: "config/conditions.tsv"
+  palette: "config/palette.tsv"
+  read_set: "all_reads"
+  fdr: 0.05
+  min_delta_psi: 0.1
+  min_reads_per_replicate: 20
+  cstat: 0.1
+  commit: "unknown"
+---
+
+```{r setup, include = FALSE}
+knitr::opts_chunk$set(echo = TRUE, warning = FALSE, message = FALSE,
+                      fig.width = 11, fig.height = 6, dpi = 110)
+
+library(dplyr)
+library(tidyr)
+library(readr)
+library(ggplot2)
+library(forcats)
+
+source("workflow/report/palette.R")
+source("workflow/report/theme.R")
+source("workflow/report/conditions.R")
+palette_table <- read_palette(params$palette)
+
+theme_set(markdown_theme)
+```
+
+`chr10_vs_chr6a` compares two intergenic controls, which differ by no SF3B1 edit. Whatever it calls is what the thresholds let through, so it is the yardstick the other thresholds are chosen against. ADR 0007 records the decision this report supports.
+
+Three of the four thresholds are applied after rMATS has run, so they are swept here over tables already on disk. The fourth, `--cstat`, is the null the test itself uses and needs one rMATS run per value; that sweep is at the end and covers a subset of contrasts.
+
+```{r load}
+grid <- read_tsv(params$calibration, show_col_types = FALSE)
+conditions <- read_tsv(params$conditions, show_col_types = FALSE)
+edited <- conditions$condition_id[conditions$group == "edited"]
+
+condition_of <- function(contrast) sub("_vs_.*$", "", contrast)
+
+totals <- grid %>%
+  filter(read_set == params$read_set) %>%
+  group_by(contrast, fdr, min_delta_psi, min_reads_per_replicate) %>%
+  summarise(n_significant = sum(n_significant),
+            n_tested = sum(n_tested),
+            n_supported = sum(n_supported), .groups = "drop") %>%
+  mutate(condition = condition_of(contrast),
+         kind = ifelse(condition %in% edited, "edit", "control comparison"))
+
+null_counts <- totals %>%
+  filter(kind == "control comparison") %>%
+  select(fdr, min_delta_psi, min_reads_per_replicate, null = n_significant)
+
+against_null <- totals %>%
+  filter(kind == "edit") %>%
+  left_join(null_counts, by = c("fdr", "min_delta_psi", "min_reads_per_replicate")) %>%
+  mutate(ratio = ifelse(null > 0, n_significant / null, NA_real_))
+```
+
+# Main
+
+## The control comparison
+
+Every threshold combination, counted on `r params$read_set`. The dashed lines are the values the run is configured with.
+
+```{r null-curve, fig.height = 5}
+ggplot(null_counts,
+       aes(min_reads_per_replicate, null, colour = factor(min_delta_psi))) +
+  geom_line(linewidth = 0.6) +
+  geom_point(size = 2) +
+  geom_vline(xintercept = params$min_reads_per_replicate, linetype = "dashed",
+             colour = "grey50") +
+  scale_y_continuous(trans = "log1p", breaks = c(0, 10, 100, 1000, 10000)) +
+  scale_colour_viridis_d(name = "|dPSI| threshold", option = "viridis", end = 0.9) +
+  labs(x = "informative reads required per replicate (count)",
+       y = "events called between the two controls (count, log1p)",
+       title = "What the thresholds let through when there is nothing to find")
+```
+
+The read floor moves this more than the effect size threshold does, which is what a coverage artefact looks like: the calls it removes are the ones resting on a handful of reads.
+
+## Edits against the control comparison
+
+A threshold is only useful if it empties the control comparison while leaving the edits standing. The ratio below is each edit's count over the control count at the same thresholds.
+
+```{r ratio, fig.height = 7}
+against_null %>%
+  mutate(condition = factor(condition, levels = by_residue(condition))) %>%
+  ggplot(aes(min_reads_per_replicate, ratio, colour = factor(min_delta_psi))) +
+  geom_hline(yintercept = 1, linetype = "dashed", colour = "grey50") +
+  geom_line(linewidth = 0.5) +
+  geom_point(size = 1.4) +
+  facet_wrap(~ condition) +
+  scale_y_continuous(trans = "log1p") +
+  scale_colour_viridis_d(name = "|dPSI| threshold", option = "viridis", end = 0.9) +
+  labs(x = "informative reads required per replicate (count)",
+       y = "edit calls over control calls (ratio, log1p)",
+       title = "Separation from the control comparison")
+```
+
+An edit whose ratio stays near 1 at every threshold has not been shown to do anything: it calls what two identical populations call.
+
+## Counts at the configured thresholds
+
+```{r configured}
+totals %>%
+  filter(fdr == params$fdr,
+         min_delta_psi == params$min_delta_psi,
+         min_reads_per_replicate == params$min_reads_per_replicate) %>%
+  left_join(null_counts, by = c("fdr", "min_delta_psi", "min_reads_per_replicate")) %>%
+  transmute(contrast, kind, n_tested, n_supported, n_significant,
+            over_control = ifelse(null > 0, round(n_significant / null, 1), NA_real_)) %>%
+  arrange(desc(n_significant))
+```
+
+## The cstat sweep
+
+`--cstat` is the null hypothesis of the rMATS test. Unlike the three thresholds above it cannot be applied afterwards, so each value is a separate rMATS run over the contrasts named in `splicing.rmats.cstat_sweep.contrasts`.
+
+```{r cstat, fig.height = 5}
+if (!file.exists(params$cstat_calibration)) {
+  knitr::asis_output(
+    "The sweep has not been run. Turn on `splicing.rmats.cstat_sweep.enabled`.")
+} else {
+  sweep <- read_tsv(params$cstat_calibration, show_col_types = FALSE) %>%
+    group_by(cstat, contrast, fdr, min_delta_psi, min_reads_per_replicate) %>%
+    summarise(n_significant = sum(n_significant), .groups = "drop") %>%
+    mutate(condition = condition_of(contrast),
+           kind = ifelse(condition %in% edited, "edit", "control comparison"))
+
+  ggplot(sweep %>% filter(min_delta_psi == params$min_delta_psi,
+                          min_reads_per_replicate == params$min_reads_per_replicate),
+         aes(cstat, n_significant, colour = condition, linetype = kind)) +
+    geom_line(linewidth = 0.6) +
+    geom_point(size = 2) +
+    geom_vline(xintercept = params$cstat, linetype = "dashed", colour = "grey50") +
+    scale_y_continuous(trans = "log1p", breaks = c(0, 10, 100, 1000, 10000)) +
+    scale_colour_manual(values = palette_scope(palette_table, "condition"),
+                        na.value = palette_fallback(palette_table), name = NULL) +
+    labs(x = "cstat, the |dPSI| the test takes as its null",
+         y = "events called (count, log1p)",
+         title = "Calls against the null the test uses")
+}
+```
+
+```{r cstat-table}
+if (file.exists(params$cstat_calibration)) {
+  read_tsv(params$cstat_calibration, show_col_types = FALSE) %>%
+    filter(min_delta_psi == params$min_delta_psi,
+           min_reads_per_replicate == params$min_reads_per_replicate) %>%
+    group_by(cstat, contrast) %>%
+    summarise(n_significant = sum(n_significant), .groups = "drop") %>%
+    pivot_wider(names_from = contrast, values_from = n_significant)
+}
+```
+
+# Accessory
+
+## The whole grid
+
+```{r grid-table}
+totals %>%
+  arrange(fdr, min_delta_psi, min_reads_per_replicate, desc(n_significant))
+```
+
+## Session
+
+```{r session}
+sessionInfo()
+```

@@ -279,6 +279,12 @@ rule multiqc:
     MultiQC is given the file list explicitly rather than a directory to walk,
     so a run restricted to the priority libraries reports on those libraries and
     does not silently pick up leftovers from an earlier full run.
+
+    Every STAR log is called Log.final.out. MultiQC strips that as an extension,
+    is left with no name, and falls back to the containing directory, which is
+    the pool: all libraries and both passes collapse onto two rows. The logs are
+    staged here under names carrying the library, the pool and the pass. The
+    Picard half of the same problem is in config/multiqc_config.yaml.
     """
     input:
         fastqc=expand_sample_pools(op.join(RESULTS, "qc", "fastqc", "{sample}",
@@ -292,9 +298,11 @@ rule multiqc:
                                             "{sample}.txt")),
         rnaseq_metrics=expand_samples(op.join(RESULTS, "qc", "rnaseq_metrics",
                                               "{sample}.RNA_Metrics")),
+        multiqc_config=config["multiqc_config"],
     output:
         html=op.join(RESULTS, "reports", "multiqc.html"),
         data=directory(op.join(RESULTS, "reports", "multiqc_data")),
+        staging=temp(directory(op.join(RESULTS, "qc", "multiqc_star_logs"))),
     params:
         directory=lambda w, output: op.dirname(output.html),
         file_list=op.join(RESULTS, "qc", "multiqc_file_list.txt"),
@@ -309,10 +317,18 @@ rule multiqc:
     shell:
         """
         exec > {log} 2>&1
-        mkdir -p $(dirname {params.file_list})
-        printf '%s\\n' {input.fastqc} {input.pass1} {input.pass2} \
+        mkdir -p $(dirname {params.file_list}) {output.staging}
+        for star_log in {input.pass1} {input.pass2}; do
+            pool=$(basename $(dirname "$star_log"))
+            sample=$(basename $(dirname $(dirname "$star_log")))
+            pass=$(basename $(dirname $(dirname $(dirname "$star_log"))))
+            ln -sf $(readlink -f "$star_log") \
+                {output.staging}/"$sample"_"$pool"_"$pass".Log.final.out
+        done
+        printf '%s\\n' {input.fastqc} {output.staging}/*.Log.final.out \
             {input.strandedness} {input.rnaseq_metrics} > {params.file_list}
         multiqc --force \
+            --config {input.multiqc_config} \
             --file-list {params.file_list} \
             --outdir {params.directory} \
             --filename multiqc.html \
@@ -344,6 +360,8 @@ rule qc_report:
         palette=config["palette"],
         theme="workflow/report/theme.R",
         condition_names="workflow/report/conditions.R",
+        distances="workflow/report/distances.R",
+        outliers="workflow/report/outliers.R",
         rmd="workflow/report/alignment_qc.Rmd",
     output:
         html=op.join(RESULTS, "reports", "alignment_qc.html"),

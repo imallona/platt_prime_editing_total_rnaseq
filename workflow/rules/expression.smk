@@ -79,6 +79,7 @@ rule edger_dge:
         theme="workflow/report/theme.R",
         condition_names="workflow/report/conditions.R",
         distances="workflow/report/distances.R",
+        outliers="workflow/report/outliers.R",
         rmd="workflow/report/edger_dge.Rmd",
     output:
         html=op.join(RESULTS, "reports", "edger_dge.html"),
@@ -169,6 +170,9 @@ rule integration_report:
         palette=config["palette"],
         theme="workflow/report/theme.R",
         condition_names="workflow/report/conditions.R",
+        distance_helpers="workflow/report/distances.R",
+        outliers="workflow/report/outliers.R",
+        rmats_helpers="workflow/report/rmats.R",
         rmd="workflow/report/integration.Rmd",
     output:
         html=op.join(RESULTS, "reports", "integration.html"),
@@ -179,6 +183,7 @@ rule integration_report:
         gene=config["sf3b1"]["symbol"],
         fdr=EXPRESSION["fdr"],
         min_delta_psi=RMATS["min_delta_psi"],
+        min_reads=RMATS["min_reads_per_replicate"],
         commit=report_version("workflow/report/integration.Rmd"),
     threads: 1
     resources:
@@ -209,6 +214,7 @@ rule integration_report:
                 palette = '{input.palette}',
                 fdr = {params.fdr},
                 min_delta_psi = {params.min_delta_psi},
+                min_reads_per_replicate = {params.min_reads},
                 commit = '{params.commit}'))"
         """
 

@@ -58,6 +58,7 @@ The plugin's example profile also sets `default-storage-provider: fs` with a `sh
 
 - `profiles/euler/config.yaml` names the shareholder account `es_platt` and expands `$USER` in the conda prefix, so no username is written into a shared file.
 - Environments must be created before the first submission, and re-created after any change to a file under `workflow/envs/`.
+- The snakemake environment is a prefix on Euler, not a name, so a make target run by hand needs `conda activate <prefix>` or `SNAKEMAKE_ENV=<prefix>`. Sourcing miniforge's base alone leaves `CONDA_PREFIX` at the base and the Makefile falls back to the name `snakemake`, which does not exist there.
 - The `.snakemake` directory and the SLURM logs are themselves many small files. They stay on project or home storage, never `/cluster/work`.
 
 ## Checked on the cluster

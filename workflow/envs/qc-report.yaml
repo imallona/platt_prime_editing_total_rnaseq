@@ -17,6 +17,7 @@ dependencies:
   - r-scales=1.3
   - r-forcats=1.0
   - r-patchwork=1.3
+  - r-ggrepel=0.9
   - r-dt=0.33
   - r-pheatmap=1.0
   - r-rcolorbrewer=1.1

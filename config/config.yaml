@@ -18,6 +18,9 @@ datasets: config/datasets.tsv
 # One colour per category, shared by every report and by the track hub, so a
 # consequence class or an event type keeps its colour across figures.
 palette: config/palette.tsv
+# Sample naming for the MultiQC page. The tools that lose the library name are
+# named there.
+multiqc_config: config/multiqc_config.yaml
 
 # Restrict every rule to the libraries marked priority in samples.tsv: the four
 # variants the lab picked for the first pass, plus all controls. Override on the
@@ -143,6 +146,40 @@ splicing:
     novel_splice_sites: true
     fdr: 0.05
     min_delta_psi: 0.1
+    # The null hypothesis rMATS tests. Its default, 0.0001, asks whether the two
+    # groups differ at all, and the min_delta_psi cutoff above is then applied to
+    # the point estimate afterwards, which is not the same thing: a low coverage
+    # event reaches 0.3 by chance and carries an FDR computed against zero.
+    # ADR 0007.
+    cstat: 0.1
+    # Informative reads, inclusion plus skipping, required in every replicate of
+    # both groups for an event to count. rMATS reports events resting on one or
+    # two reads. Applied in collect_rmats.py and in the reports, not by rMATS.
+    #
+    # 20 rather than 10: at 10 the control against control contrast still calls
+    # 364 events and the 99th percentile of its |dPSI| is 0.144, above the 0.1
+    # threshold; at 20 those are 182 and 0.109. ADR 0007 carries the grid.
+    min_reads_per_replicate: 20
+    # The grid rmats_calibration.tsv counts, so the thresholds above can be
+    # chosen against the control against control contrast rather than by hand.
+    # It is computed from tables rMATS has already written, so exploring it
+    # needs no rerun.
+    calibration:
+      fdr: [0.05]
+      min_delta_psi: [0.05, 0.1, 0.15, 0.2, 0.25]
+      min_reads_per_replicate: [0, 5, 10, 20, 40]
+    # cstat is the null the rMATS test uses, so unlike the three above it cannot
+    # be swept after the fact: each value is another rMATS run. It runs only the
+    # contrasts named here, one job per value each, which is 9 jobs rather than
+    # the 34 a full rerun costs. Turn it off once a value is chosen.
+    cstat_sweep:
+      enabled: true
+      values: [0.05, 0.1, 0.2]
+      read_set: all_reads
+      contrasts:
+        - chr10_vs_chr6a
+        - K700E_vs_intergenic
+        - L544P_vs_intergenic
     # How library distances are measured in the report. mean_abs_dpsi is the
     # mean |PSI difference| per gene, so it reads in PSI points; spearman is
     # 1 minus the rank correlation and ignores a library-wide offset. Euclidean

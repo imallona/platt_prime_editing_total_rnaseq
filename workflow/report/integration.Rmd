@@ -7,7 +7,7 @@ output:
   html_document:
     toc: true
     toc_float: true
-    toc_depth: 2
+    toc_depth: 3
     code_folding: hide
     df_print: paged
 params:
@@ -24,6 +24,7 @@ params:
   palette: "config/palette.tsv"
   fdr: 0.05
   min_delta_psi: 0.1
+  min_reads_per_replicate: 10
   commit: "unknown"
 ---
 
@@ -36,13 +37,28 @@ library(tidyr)
 library(readr)
 library(ggplot2)
 library(patchwork)
+library(ggrepel)
 
 source("workflow/report/palette.R")
 source("workflow/report/theme.R")
 source("workflow/report/distances.R")
 source("workflow/report/conditions.R")
+source("workflow/report/outliers.R")
+# informative_reads and rmats_event_key, shared with the other rMATS reports.
+source("workflow/report/rmats.R")
 palette_table <- read_palette(params$palette)
 theme_set(markdown_theme)
+
+square <- theme(aspect.ratio = 1)
+
+# coord_polar draws every segment as an arc, which on a radar turns the outline
+# into overlapping curves and makes two different profiles look alike. Declaring
+# the coordinate linear keeps the edges straight, which is what a radar is.
+coord_radar <- function(...) {
+  coord <- ggplot2::coord_polar(...)
+  coord$is_linear <- function() TRUE
+  coord
+}
 
 event_levels <- c("SE", "A5SS", "A3SS", "MXE", "RI")
 ```
@@ -51,8 +67,10 @@ event_levels <- c("SE", "A5SS", "A3SS", "MXE", "RI")
 libraries. This report compares them: which edits move which readout, and
 whether the two agree per gene.
 
-Read set `r params$read_set`, FDR `r params$fdr`, and |dPSI| >=
-`r params$min_delta_psi` on the splicing side.
+Read set `r params$read_set`, FDR `r params$fdr`, |dPSI| >=
+`r params$min_delta_psi`, and at least `r params$min_reads_per_replicate`
+informative reads per replicate on the splicing side, the thresholds ADR 0007
+sets.
 
 # Load
 
@@ -79,22 +97,18 @@ dge <- bind_rows(lapply(dge_files, function(path) {
     mutate(contrast = sub("^edger_dge_results_(.*)\\.tsv$", "\\1", basename(path)))
 }))
 
-# rMATS renumbers events in every run, so coordinates are the event identity.
-coordinate_pattern <- "(Start_0base|End|ES|EE)$"
-
 read_event_table <- function(path) {
   table <- read_tsv(path, show_col_types = FALSE, progress = FALSE,
                     name_repair = "minimal",
                     col_types = cols(.default = col_character()))
   # rMATS writes ID twice, once from the event and once from the counts.
   table <- table[, !duplicated(names(table))]
-  coordinates <- sort(grep(coordinate_pattern, names(table), value = TRUE))
   tibble(
     contrast = basename(dirname(path)),
     event = sub("\\.MATS\\.JC\\.txt$", "", basename(path)),
     gene_name = table$geneSymbol,
-    key = do.call(paste, c(list(table$chr, table$strand),
-                           table[coordinates], list(sep = ":"))),
+    key = rmats_event_key(table),
+    informative = informative_reads(table),
     fdr = as.numeric(table$FDR),
     delta_psi = as.numeric(table$IncLevelDifference))
 }
@@ -106,9 +120,12 @@ stopifnot(length(rmats_files) > 0)
 
 splicing <- bind_rows(lapply(rmats_files, read_event_table)) %>%
   mutate(event = factor(event, levels = event_levels),
+         # Read support in every replicate of both groups, as in the splicing
+         # reports. ADR 0007.
          significant = !is.na(fdr) & !is.na(delta_psi) &
                        fdr <= params$fdr &
-                       abs(delta_psi) >= params$min_delta_psi)
+                       abs(delta_psi) >= params$min_delta_psi &
+                       informative >= params$min_reads_per_replicate)
 
 # Both sides build their contrast names from condition_contrasts(), so a
 # mismatch here means the two configs have drifted apart.
@@ -154,6 +171,9 @@ if (length(shared_genes) == 0) {
 # Every derived table the report draws from, computed once so the figures
 # below can be ordered for a reader rather than for the dependencies between
 # them.
+literature <- read_tsv(params$literature, show_col_types = FALSE)
+literature_genes <- unique(literature$gencode_symbol)
+
 per_contrast <- dge %>%
   group_by(contrast) %>%
   summarise(dge_genes = sum(FDR <= params$fdr),
@@ -172,6 +192,9 @@ per_contrast <- dge %>%
                                   fitness_day19, protein_change),
             by = "condition_id") %>%
   arrange(desc(splicing_events))
+
+# One radar panel per edit, four to a row.
+profile_fig_height <- 3.6 * ceiling(length(edited) / 3)
 
 background <- per_contrast %>% filter(!condition_id %in% edited)
 background_dge <- if (nrow(background) > 0) max(background$dge_genes) else 0
@@ -237,7 +260,9 @@ enrichment <- universe %>%
   arrange(p_value)
 ```
 
-# Summary
+# Main
+
+## Summary
 
 Three panels, for a talk or a first figure. The rest of the report is the
 working detail behind them.
@@ -257,12 +282,13 @@ panel_a <- edits %>%
              colour = "grey30") +
   annotate("text", x = 1, y = background_splicing, vjust = -0.6, hjust = 0,
            size = 3, colour = "grey30", label = "control vs control") +
+  # The consequence key is drawn once, under panels B and C.
   scale_fill_manual(values = consequence_colours,
-                    na.value = palette_fallback(palette_table), name = NULL) +
+                    na.value = palette_fallback(palette_table),
+                    guide = "none") +
   coord_flip() +
-  labs(x = NULL, y = "significant splicing events",
-       title = "A. Significant splicing events per edit") +
-  theme(legend.position = "bottom")
+  labs(x = NULL, y = "significant splicing events (count)",
+       title = "A. Significant splicing events per edit")
 
 # Panel B. The A3SS share, which is the SF3B1 signature, against the total.
 # Position carries the phenotype and size carries how much of the population
@@ -287,16 +313,17 @@ panel_b <- ggplot(a3ss_share, aes(total, a3ss)) +
   geom_hline(yintercept = background_a3ss, linetype = "dashed",
              colour = "grey30") +
   geom_point(aes(colour = consequence, size = editing_eff), alpha = 0.85) +
-  geom_text(aes(label = condition_id), vjust = -1.1, size = 2.8) +
+  repel_label(a3ss_share, aes(label = condition_id), size = 2.8) +
   scale_colour_manual(values = consequence_colours,
                       na.value = palette_fallback(palette_table), name = NULL) +
   scale_size_continuous(range = c(2, 7), name = "editing",
                         labels = scales::percent) +
   scale_y_continuous(labels = scales::percent) +
   scale_x_continuous(trans = "log1p", breaks = c(0, 100, 1000, 10000)) +
-  labs(x = "significant splicing events", y = "A3SS share of those events",
-       title = "B. A3SS share, the SF3B1 signature") +
-  theme(legend.position = "bottom")
+  square +
+  labs(x = "significant splicing events (count, log1p)",
+       y = "A3SS share of those events (percent)",
+       title = "B. A3SS share, the SF3B1 signature")
 
 # Panel C. Expression against splicing, the one plot that says whether the two
 # readouts agree about which edits do something.
@@ -306,18 +333,26 @@ panel_c <- ggplot(edits, aes(dge_genes, splicing_events)) +
   geom_vline(xintercept = background_dge, linetype = "dashed",
              colour = "grey30") +
   geom_point(aes(colour = consequence, size = editing_eff), alpha = 0.85) +
-  geom_text(aes(label = condition_id), vjust = -1.1, size = 2.8) +
+  repel_label(edits, aes(label = condition_id), size = 2.8) +
   scale_colour_manual(values = consequence_colours,
                       na.value = palette_fallback(palette_table), name = NULL) +
   scale_size_continuous(range = c(2, 7), name = "editing",
                         labels = scales::percent) +
   scale_x_continuous(trans = "log1p", breaks = c(0, 10, 100, 1000, 10000)) +
   scale_y_continuous(trans = "log1p", breaks = c(0, 10, 100, 1000, 10000)) +
-  labs(x = "differentially expressed genes", y = "significant splicing events",
-       title = "C. Expression against splicing") +
-  theme(legend.position = "bottom")
+  square +
+  labs(x = "differentially expressed genes (count, log1p)",
+       y = "significant splicing events (count, log1p)",
+       title = "C. Expression against splicing")
 
-panel_a + panel_b + panel_c + plot_layout(widths = c(1, 1, 1))
+# One legend for the three panels. Each panel drawing its own put two keys under
+# a four inch panel and they ran into each other.
+panel_a + panel_b + panel_c +
+  plot_layout(widths = c(1, 1, 1), guides = "collect") &
+  guides(colour = guide_legend(nrow = 2, order = 1),
+         fill = guide_legend(nrow = 2, order = 1),
+         size = guide_legend(nrow = 2, order = 2)) &
+  theme(legend.position = "bottom", legend.box = "horizontal")
 ```
 
 Dashed lines mark the chr10 against chr6a contrast: in A and C the number of
@@ -332,26 +367,17 @@ Point size in B and C is editing efficiency, the fraction of cells carrying the
 edit. At 20 percent editing, a change that is complete in the edited cells is
 measured here at a fifth of its size.
 
-# Genes by edit
+## Genes by edit
 
-One mark per gene and edit, carrying four things. Shape is the direction of the
-splicing change, up for more inclusion and down for less. Size is its size.
-Fill is the expression log fold change, blue down and red up. A black outline
-means the gene is significant in both readouts.
+Bubbles over the same gene rows, split by readout and by direction: more inclusion, less inclusion, up, down. Size is the size of the change, colour is whether it passed the thresholds in that readout.
 
-A large blue up-triangle is more inclusion with less expression, the pattern
-decay of a poison isoform produces. A small strongly coloured circle is a gene
-that moves in expression with no splicing event behind it. A large pale triangle
-is the reverse, an isoform switch at constant gene output.
+Reading across a row, a gene with a dark bubble under `less inclusion` and another under `up` loses inclusion and gains expression. A gene with bubbles in one half only moves in one readout.
 
 `r params$gene` is drawn first whether or not it moves, because it autoregulates
 through a poison exon and its own expression and splicing report on the edit
 directly.
 
-```{r gene-grid, fig.width = 12, fig.height = 14}
-literature <- read_tsv(params$literature, show_col_types = FALSE)
-literature_genes <- unique(literature$gencode_symbol)
-
+```{r gene-grid, fig.width = 13, fig.height = 12}
 # One value per gene and edit on each side. On the splicing side the event with
 # the largest |dPSI| stands for its gene.
 splicing_all <- splicing %>%
@@ -374,15 +400,18 @@ hits_per_gene <- cells %>%
   filter(dge_hit | splicing_hit) %>%
   count(gene_name, name = "edits_hit")
 
-# Every literature gene that was measured, whether or not it moves. A classical
-# gene blank across all edits is a finding, and filtering on significance would
-# remove it from the panel.
+# The literature genes that move in at least one edit. The silent ones are
+# counted in the table below rather than drawn as blank rows.
 literature_rows <- cells %>%
   filter(gene_name %in% literature_genes, gene_name != params$gene) %>%
   distinct(gene_name) %>%
-  left_join(hits_per_gene, by = "gene_name") %>%
-  mutate(edits_hit = tidyr::replace_na(edits_hit, 0)) %>%
+  inner_join(hits_per_gene, by = "gene_name") %>%
   arrange(desc(edits_hit), gene_name) %>%
+  pull(gene_name)
+
+literature_present <- cells %>%
+  filter(gene_name %in% literature_genes, gene_name != params$gene) %>%
+  distinct(gene_name) %>%
   pull(gene_name)
 
 # The rest of the transcriptome is too large to draw, so it enters by how often
@@ -417,46 +446,75 @@ grid_data <- cells %>%
                                        "no event")))
 
 ramp <- palette_scope(palette_table, "ramp")
+significance_colours <- palette_scope(palette_table, "significance")
 
-ggplot(grid_data, aes(condition_id, gene_name)) +
-  geom_point(aes(size = abs(delta_psi), fill = logFC, colour = both_hit,
-                 shape = direction), stroke = 0.7) +
-  # 24 and 25 are the fillable triangles, 21 the fillable circle.
-  scale_shape_manual(values = c(`more inclusion` = 24, `less inclusion` = 25,
-                                `no event` = 21),
-                     name = "splicing") +
-  scale_size_continuous(range = c(0.6, 8), name = "|dPSI|") +
-  scale_fill_gradient2(low = unname(ramp["viridis_25"]), mid = "white",
-                       high = unname(ramp["events_high"]), midpoint = 0,
-                       name = "expression\nlog2 fold change") +
-  scale_colour_manual(values = c(`TRUE` = "black", `FALSE` = "grey85"),
-                      name = "significant in both") +
-  facet_grid(group ~ ., scales = "free_y", space = "free_y", switch = "y") +
-  labs(x = NULL, y = NULL) +
-  theme(axis.text.x = element_text(angle = 45, hjust = 1),
-        strip.placement = "outside",
-        legend.position = "right")
+# Direction rides in the facet rather than in a shape, so nothing has to be
+# read off a triangle pointing one way or the other, and the two readouts keep
+# their own size scale: dPSI runs to 1 and log2 fold change runs past 5.
+bubble_data <- grid_data %>%
+  transmute(condition_id, gene_name, group,
+            splicing_up = ifelse(delta_psi > 0, delta_psi, NA_real_),
+            splicing_down = ifelse(delta_psi < 0, -delta_psi, NA_real_),
+            expression_up = ifelse(logFC > 0, logFC, NA_real_),
+            expression_down = ifelse(logFC < 0, -logFC, NA_real_),
+            splicing_hit, dge_hit) %>%
+  tidyr::pivot_longer(c(splicing_up, splicing_down,
+                        expression_up, expression_down),
+                      names_to = "panel", values_to = "size") %>%
+  filter(!is.na(size), size > 0) %>%
+  mutate(readout = ifelse(startsWith(panel, "splicing"), "splicing", "expression"),
+         called = ifelse(readout == "splicing", splicing_hit, dge_hit),
+         called = ifelse(called, "significant", "not significant"),
+         panel = factor(panel,
+                        levels = c("splicing_up", "splicing_down",
+                                   "expression_up", "expression_down"),
+                        labels = c("more inclusion", "less inclusion",
+                                   "up", "down")))
+
+bubble_panel <- function(which_readout, size_name) {
+  ggplot(filter(bubble_data, readout == which_readout),
+         aes(condition_id, gene_name, size = size, colour = called)) +
+    geom_point(alpha = 0.9) +
+    facet_grid(group ~ panel, scales = "free_y", space = "free_y", switch = "y") +
+    scale_size_area(max_size = 5, name = size_name) +
+    scale_colour_manual(values = significance_colours, name = NULL) +
+    labs(x = NULL, y = NULL, title = which_readout) +
+    theme(axis.text.x = element_text(angle = 90, hjust = 1, vjust = 0.5),
+          strip.placement = "outside",
+          # A one row facet is narrower than its own name when the label is
+          # rotated, so the group names read horizontally.
+          strip.text.y.left = element_text(angle = 0),
+          panel.grid.major = element_line(colour = "grey94"),
+          legend.position = "bottom", legend.box = "vertical")
+}
+
+splicing_panel <- bubble_panel("splicing", "|dPSI| (PSI points)")
+expression_panel <- bubble_panel("expression", "|fold change| (log2)") +
+  theme(axis.text.y = element_blank(), axis.ticks.y = element_blank(),
+        strip.text.y.left = element_blank())
+
+splicing_panel + expression_panel
 ```
 
 `r length(rows)` genes: `r params$gene`, the `r length(literature_rows)`
-literature genes measured in both readouts, and the `r length(other_rows)` other
-genes moving in the most edits. The literature block is the whole resolved list
-rather than the significant part of it. A blank row is a gene reported as
-mis-spliced in SF3B1 mutants that does not move here.
+literature genes that move in at least one edit, and the `r length(other_rows)`
+other genes moving in the most edits. A pale bubble is a change that did not
+pass the thresholds, drawn so a gene that moves a little everywhere is
+distinguishable from one that does not move at all.
 
 ```{r literature-silence}
 tibble(
-  literature_genes_measured = length(literature_rows),
-  moving_in_no_edit = sum(!literature_rows %in% hits_per_gene$gene_name),
-  moving_in_one = sum(literature_rows %in%
+  literature_genes_measured = length(literature_present),
+  moving_in_no_edit = sum(!literature_present %in% hits_per_gene$gene_name),
+  moving_in_one = sum(literature_present %in%
                         hits_per_gene$gene_name[hits_per_gene$edits_hit == 1]),
-  moving_in_five_or_more = sum(literature_rows %in%
+  moving_in_five_or_more = sum(literature_present %in%
                                  hits_per_gene$gene_name[hits_per_gene$edits_hit >= 5]))
 ```
 
-Only the `most recurrent` block is capped at 20. The other two are complete.
+The `most recurrent` block is capped at 20. A literature gene that moves in no edit is counted in the table above rather than drawn as an empty row.
 
-# SF3B1 itself
+## SF3B1 itself
 
 ```{r sf3b1, fig.width = 11, fig.height = 4.5}
 own <- cells %>%
@@ -496,7 +554,344 @@ transcript. An edit that lowers SF3B1 activity is expected to raise inclusion of
 that exon and lower total SF3B1. Both panels are flat for an edit that does
 neither.
 
-# One row per edit
+## Edit profiles
+
+Ten readouts per edit on one set of axes. Each axis is scaled to its own largest
+value across the edits, so the shape is a profile and the area is not a quantity:
+a spike on one axis means that edit leads the others on that readout, not that
+the readout is large in absolute terms.
+
+```{r profile-radar, fig.width = 13, fig.height = profile_fig_height}
+own_gene <- params$gene
+
+sf3b1_splicing <- splicing %>%
+  filter(gene_name == own_gene, significant) %>%
+  group_by(contrast) %>%
+  summarise(sf3b1_splicing = max(abs(delta_psi)), .groups = "drop")
+
+sf3b1_expression <- dge %>%
+  filter(gene_name == own_gene) %>%
+  group_by(contrast) %>%
+  summarise(sf3b1_expression = max(abs(logFC)), .groups = "drop")
+
+literature_splicing <- splicing_gene %>%
+  filter(gene_name %in% literature_genes) %>%
+  group_by(contrast) %>%
+  summarise(literature_splicing = n_distinct(gene_name), .groups = "drop")
+
+literature_expression <- dge %>%
+  filter(FDR <= params$fdr, gene_name %in% literature_genes) %>%
+  group_by(contrast) %>%
+  summarise(literature_expression = n_distinct(gene_name), .groups = "drop")
+
+class_counts <- splicing %>%
+  filter(significant) %>%
+  count(contrast, event) %>%
+  tidyr::pivot_wider(names_from = event, values_from = n, values_fill = 0,
+                     names_prefix = "events_")
+
+profile <- edits %>%
+  select(contrast, condition_id, consequence, fitness_day19, editing_eff,
+         dge_genes, splicing_events) %>%
+  left_join(sf3b1_splicing, by = "contrast") %>%
+  left_join(sf3b1_expression, by = "contrast") %>%
+  left_join(literature_splicing, by = "contrast") %>%
+  left_join(literature_expression, by = "contrast") %>%
+  left_join(class_counts, by = "contrast") %>%
+  mutate(fitness_cost = as.integer(fitness_day19 == "detrimental")) %>%
+  mutate(across(where(is.numeric), ~ tidyr::replace_na(.x, 0)))
+
+# Ten axis labels around a small panel, so they are one or two words each and
+# their units are in the paragraph below the figure.
+axis_labels <- c(
+  sf3b1_splicing = "SF3B1\nsplicing",
+  sf3b1_expression = "SF3B1\nexpression",
+  literature_splicing = "literature\nsplicing",
+  literature_expression = "literature\nexpression",
+  editing_eff = "editing\nefficiency",
+  fitness_cost = "fitness\ncost",
+  dge_genes = "DE genes",
+  splicing_events = "all events",
+  events_A3SS = "A3SS",
+  events_RI = "retained\nintrons")
+
+axis_levels <- names(axis_labels)[names(axis_labels) %in% names(profile)]
+
+radar <- profile %>%
+  select(condition_id, consequence, all_of(axis_levels)) %>%
+  tidyr::pivot_longer(all_of(axis_levels), names_to = "axis",
+                      values_to = "raw") %>%
+  group_by(axis) %>%
+  # Scaled to the largest value on that axis, so ten different units share one
+  # radius. An axis where nothing moves stays at zero rather than dividing by 0.
+  mutate(value = ifelse(max(raw, na.rm = TRUE) > 0,
+                        raw / max(raw, na.rm = TRUE), 0)) %>%
+  ungroup() %>%
+  mutate(axis = factor(axis, levels = axis_levels,
+                       labels = axis_labels[axis_levels]),
+         condition_id = factor(condition_id, levels = order_by))
+
+ggplot(radar, aes(axis, value, group = condition_id, colour = consequence)) +
+  geom_polygon(fill = NA, linewidth = 0.6) +
+  geom_point(size = 1.2) +
+  facet_wrap(~ condition_id, ncol = 3) +
+  scale_colour_manual(values = palette_scope(palette_table, "consequence"),
+                      na.value = palette_fallback(palette_table), name = NULL) +
+  scale_y_continuous(limits = c(0, 1), breaks = c(0, 0.5, 1)) +
+  coord_radar() +
+  labs(x = NULL, y = "share of the largest value on that axis") +
+  theme(axis.text.x = element_text(size = 6.5),
+        axis.text.y = element_blank(),
+        panel.grid.major = element_line(colour = "grey90"),
+        panel.spacing = unit(1.2, "lines"),
+        plot.margin = margin(10, 20, 10, 20),
+        legend.position = "bottom")
+```
+
+The axes, with their units: SF3B1 splicing is the largest |dPSI| at SF3B1
+itself, in PSI points, and SF3B1 expression its |log2 fold change|, both on the
+gene that autoregulates through a poison exon. The two literature axes are counts
+of genes from the misspliced list that move in each readout. Editing efficiency is
+the fraction of cells carrying the edit. Fitness cost is 1 for an edit detrimental
+at day 19 and 0 otherwise, so it is a marker rather than a measurement. DE genes,
+all events, A3SS and retained introns are counts.
+
+## Per-gene direction
+
+```{r concordance-table}
+concordance
+```
+
+Nonsense mediated decay of a poison isoform produces more inclusion with less
+expression, and it is the mechanism SF3B1 mutants are described to act through. A negative `rho` is that direction. Below five shared genes the
+correlation is left blank.
+
+```{r concordance-plot, fig.width = 11, fig.height = 8}
+top_contrasts <- concordance %>% filter(genes >= 5) %>% head(9) %>% pull(contrast)
+
+if (length(top_contrasts) == 0) {
+  cat("\n\nNo contrast has five genes significant on both sides.\n\n")
+} else {
+  joint %>%
+    filter(contrast %in% top_contrasts) %>%
+    ggplot(aes(delta_psi, logFC)) +
+    geom_hline(yintercept = 0, colour = "grey70") +
+    geom_vline(xintercept = 0, colour = "grey70") +
+    geom_point(aes(colour = event), size = 1.6, alpha = 0.8) +
+    facet_wrap(~ contrast, scales = "free") +
+    scale_colour_manual(values = palette_scope(palette_table, "event"),
+                        name = NULL) +
+    square +
+    labs(x = "dPSI of the strongest event (PSI points)",
+         y = "fold change (log2)") +
+    theme(legend.position = "bottom")
+}
+```
+
+Splicing volcanoes, the same view on the other readout. dPSI on the x axis and
+the rMATS FDR on the y, one panel per edit.
+
+The same events appear in `splicing_rmats.html`, from the same rMATS tables and
+the same two thresholds. Two things differ. There the panels are the whole set of
+edited contrasts, here only the contrasts that also have an expression result.
+And the FDR on this side comes from `expression.fdr` in the config while the
+splicing report reads `splicing.rmats.fdr`; both are `r params$fdr` now, so the
+calls match, but they are two keys and can drift apart.
+
+```{r splicing-volcano, fig.width = 12, fig.height = 9}
+# rMATS reports an FDR of exactly 0 for its strongest events. Left alone
+# -log10 gives infinity and ggplot drops those points without saying so, which
+# takes the most significant events out of the panel.
+fdr_floor <- min(c(splicing$fdr[splicing$fdr > 0], 1e-10), na.rm = TRUE)
+
+splicing %>%
+  filter(condition_of(contrast) %in% edited, !is.na(fdr), !is.na(delta_psi)) %>%
+  mutate(condition_id = factor(condition_of(contrast), levels = order_by),
+         called = significant) %>%
+  ggplot(aes(delta_psi, -log10(pmax(fdr, fdr_floor)))) +
+  geom_vline(xintercept = c(-params$min_delta_psi, params$min_delta_psi),
+             linetype = "dashed", colour = "grey70") +
+  geom_hline(yintercept = -log10(params$fdr), linetype = "dashed",
+             colour = "grey70") +
+  geom_point(aes(colour = ifelse(called, as.character(event),
+                                 "not significant")),
+             size = 0.5, alpha = 0.8) +
+  facet_wrap(~ condition_id, scales = "free_y") +
+  scale_colour_manual(
+    values = c(palette_scope(palette_table, "event"),
+               `not significant` = palette_scope(palette_table, "significance")[["not significant"]]),
+    breaks = names(palette_scope(palette_table, "event")), name = NULL) +
+  guides(colour = guide_legend(override.aes = list(size = 2.5, alpha = 1))) +
+  square +
+  labs(x = "dPSI (PSI points)", y = "FDR (-log10)") +
+  theme(legend.position = "bottom")
+```
+
+Dashed lines are the two cutoffs, `r params$min_delta_psi` dPSI and
+`r params$fdr` FDR. Faded points fall outside them.
+
+```{r overlap-enrichment}
+enrichment %>%
+  select(contrast, tested, dge_genes, spliced_genes, both, expected, p_value)
+```
+
+```{r overlap-plot, fig.width = 9, fig.height = 5}
+overlap <- enrichment %>%
+  mutate(condition_id = factor(condition_of(contrast), levels = order_by),
+         ratio = ifelse(expected > 0, both / expected, NA_real_),
+         call = ifelse(p_value <= params$fdr, "significant", "not significant")) %>%
+  filter(!is.na(condition_id))
+
+ggplot(overlap, aes(condition_id, ratio, fill = call)) +
+  geom_hline(yintercept = 1, linetype = "dashed", colour = "grey40") +
+  geom_col() +
+  geom_text(aes(label = sprintf("%d / %.1f", both, expected)),
+            angle = 90, hjust = -0.1, size = 2.6) +
+  scale_fill_manual(values = palette_scope(palette_table, "significance"),
+                    name = NULL) +
+  scale_y_continuous(expand = expansion(mult = c(0, 0.25))) +
+  labs(x = NULL,
+       y = "genes in both readouts, over the number expected by chance") +
+  theme(axis.text.x = element_text(angle = 90, hjust = 1, vjust = 0.5),
+        legend.position = "bottom")
+```
+
+The dashed line is chance. Each bar is labelled with the genes called in both
+readouts over the number the hypergeometric expects from the two list sizes. An
+overlap at chance means the two readouts are hitting different genes, and the
+expression changes are then downstream or unrelated rather than a consequence of
+the mis-splicing.
+
+## Ternary
+
+```{r ternary, fig.width = 9, fig.height = 8}
+# The three are in different units, so each is scaled to its own maximum across
+# the edits before being divided by their sum. The result is the mix, not the
+# size: an edit that changes nothing and an edit that changes everything in
+# equal proportion both sit in the middle. Magnitude is the scatter above.
+scale01 <- function(x) {
+  top <- max(x, na.rm = TRUE)
+  if (!is.finite(top) || top == 0) return(rep(0, length(x)))
+  x / top
+}
+
+simplex <- edits %>%
+  mutate(a = scale01(editing_eff),
+         b = scale01(dge_genes),
+         c = scale01(splicing_events),
+         total = a + b + c) %>%
+  filter(total > 0) %>%
+  mutate(a = a / total, b = b / total, c = c / total,
+         # Barycentric, corner a top, b bottom left, c bottom right:
+         # a*(0.5, sqrt(3)/2) + b*(0, 0) + c*(1, 0).
+         x = 0.5 * a + c,
+         y = (sqrt(3) / 2) * a)
+
+corners <- tibble(x = c(0.5, 0, 1), y = c(sqrt(3) / 2, 0, 0),
+                  label = c("editing efficiency\n(% of cells edited)",
+                            "expression\n(DE genes)",
+                            "splicing\n(significant events)"),
+                  vjust = c(-0.8, 1.9, 1.9))
+
+# Lines of constant a, b and c at each fifth, drawn between the two edges each
+# one meets.
+gridlines <- bind_rows(lapply(seq(0.2, 0.8, by = 0.2), function(f) {
+  bind_rows(
+    tibble(g = paste0("a", f),
+           x = c(0.5 * f, 1 - 0.5 * f), y = c(sqrt(3) / 2 * f, sqrt(3) / 2 * f)),
+    tibble(g = paste0("b", f),
+           x = c(0.5 * (1 - f), 1 - f), y = c(sqrt(3) / 2 * (1 - f), 0)),
+    tibble(g = paste0("c", f),
+           x = c(f, 0.5 * (1 + f)), y = c(0, sqrt(3) / 2 * (1 - f))))
+}))
+
+ggplot() +
+  geom_polygon(data = corners, aes(x, y), fill = NA, colour = "grey30") +
+  geom_line(data = gridlines, aes(x, y, group = g), colour = "grey85",
+            linewidth = 0.3) +
+  geom_point(data = simplex, aes(x, y, colour = consequence,
+                                 shape = fitness_day19), size = 3.5) +
+  geom_text(data = simplex, aes(x, y, label = condition_id), size = 3,
+            vjust = -1.2) +
+  geom_text(data = corners, aes(x, y, label = label, vjust = vjust), size = 4) +
+  scale_colour_manual(values = palette_scope(palette_table, "consequence"),
+                      na.value = palette_fallback(palette_table), name = NULL) +
+  scale_shape_manual(values = c(neutral = 1, detrimental = 16),
+                     name = "day 19") +
+  coord_equal(clip = "off") +
+  theme_void() +
+  theme(legend.position = "bottom", plot.margin = margin(20, 20, 20, 20))
+```
+
+An edit near the splicing corner changed splicing with little change in
+expression, the expected behaviour for an SF3B1 variant. An edit near the
+expression corner changed expression without a splicing signature; for a
+splicing factor variant, check the library QC before reading that as biology.
+
+
+## Expression against splicing
+
+```{r scatter, fig.width = 10, fig.height = 7}
+
+ggplot(edits, aes(dge_genes, splicing_events)) +
+  geom_hline(yintercept = background_splicing, linetype = "dashed",
+             colour = "grey50") +
+  geom_vline(xintercept = background_dge, linetype = "dashed",
+             colour = "grey50") +
+  geom_point(aes(colour = consequence, size = editing_eff), alpha = 0.85) +
+  geom_text(aes(label = condition_id), vjust = -1.2, size = 3) +
+  scale_colour_manual(values = palette_scope(palette_table, "consequence"),
+                      na.value = palette_fallback(palette_table)) +
+  scale_size_continuous(range = c(2, 8), name = "editing",
+                        labels = scales::percent) +
+  scale_x_continuous(trans = "log1p", breaks = c(0, 10, 100, 1000, 10000)) +
+  scale_y_continuous(trans = "log1p", breaks = c(0, 10, 100, 1000, 10000)) +
+  labs(x = "differentially expressed genes (count, log1p)",
+       y = "significant splicing events (count, log1p)")
+```
+
+Dashed lines are the background contrast, so the bottom left quadrant is
+indistinguishable from two controls. Both axes are log1p, which keeps zero as a
+real position. Point size is editing efficiency, the ceiling on any effect an
+edit can show.
+
+## Ranking
+
+```{r ranking, fig.width = 10, fig.height = 6}
+ranking <- edits %>%
+  mutate(condition_id = factor(condition_id, levels = order_by))
+
+readout_colours <- palette_scope(palette_table, "readout")
+
+ranking %>%
+  select(condition_id, expression = dge_genes, splicing = splicing_events) %>%
+  pivot_longer(c(expression, splicing), names_to = "readout",
+               values_to = "n") %>%
+  mutate(readout = factor(readout, levels = names(readout_colours)),
+         # This is the one panel ordered by the result rather than by residue,
+         # since it is the ranking.
+         condition_id = forcats::fct_reorder(condition_id, n, .fun = max,
+                                             .desc = TRUE)) %>%
+  ggplot(aes(condition_id, n, fill = readout)) +
+  geom_col(position = position_dodge(width = 0.9)) +
+  geom_text(aes(label = n), position = position_dodge(width = 0.9),
+            angle = 90, hjust = -0.15, size = 2.6) +
+  scale_fill_manual(values = readout_colours, labels = names(readout_colours),
+                    name = NULL) +
+  scale_y_continuous(trans = "log1p", breaks = c(0, 10, 100, 1000, 10000),
+                     expand = expansion(mult = c(0, 0.25))) +
+  labs(x = NULL, y = "DE genes, or significant splicing events (count, log1p)") +
+  theme(axis.text.x = element_text(angle = 90, hjust = 1, vjust = 0.5),
+        legend.position = "bottom")
+```
+
+Both readouts on one axis, log1p scaled because they are on different scales, and
+the edits ordered by the larger of the two counts. The number above each bar is
+the count, since neighbouring bars are hard to separate on a log axis.
+
+# Accessory
+
+## One row per edit
 
 Each tile is one measure for one edit. The printed number is the raw value. The
 colour is that value divided by the same measure for the chr10 against chr6a
@@ -592,7 +987,7 @@ The editing efficiency bars are on their own scale, since the controls carry no
 intended substitution and there is nothing to divide by. Whether the tiles track
 those bars is tested in the dose section below.
 
-# Dose and effect size
+## Dose and effect size
 
 ```{r profile-dose}
 dose_fit <- profile %>%
@@ -664,7 +1059,7 @@ and a design with both terms is rank deficient.
 
 What the design supports is a single dose-response shared across the 16
 variants, with each variant's residual read as its effect per allele.
-# Per contrast
+## Per contrast
 
 ```{r per-contrast}
 per_contrast %>%
@@ -678,96 +1073,7 @@ expressed genes and `r background_splicing` splicing events. Two independently
 edited populations with no SF3B1 change between them differ by that much. An
 edit below either number on that axis has not been shown to move it.
 
-# Expression against splicing
-
-```{r scatter, fig.width = 10, fig.height = 7}
-
-ggplot(edits, aes(dge_genes, splicing_events)) +
-  geom_hline(yintercept = background_splicing, linetype = "dashed",
-             colour = "grey50") +
-  geom_vline(xintercept = background_dge, linetype = "dashed",
-             colour = "grey50") +
-  geom_point(aes(colour = consequence, size = editing_eff), alpha = 0.85) +
-  geom_text(aes(label = condition_id), vjust = -1.2, size = 3) +
-  scale_colour_manual(values = palette_scope(palette_table, "consequence"),
-                      na.value = palette_fallback(palette_table)) +
-  scale_size_continuous(range = c(2, 8), name = "editing",
-                        labels = scales::percent) +
-  scale_x_continuous(trans = "log1p", breaks = c(0, 10, 100, 1000, 10000)) +
-  scale_y_continuous(trans = "log1p", breaks = c(0, 10, 100, 1000, 10000)) +
-  labs(x = "differentially expressed genes", y = "significant splicing events")
-```
-
-Dashed lines are the background contrast, so the bottom left quadrant is
-indistinguishable from two controls. Both axes are log1p, which keeps zero as a
-real position. Point size is editing efficiency, the ceiling on any effect an
-edit can show.
-
-# Ternary
-
-```{r ternary, fig.width = 9, fig.height = 8}
-# The three are in different units, so each is scaled to its own maximum across
-# the edits before being divided by their sum. The result is the mix, not the
-# size: an edit that changes nothing and an edit that changes everything in
-# equal proportion both sit in the middle. Magnitude is the scatter above.
-scale01 <- function(x) {
-  top <- max(x, na.rm = TRUE)
-  if (!is.finite(top) || top == 0) return(rep(0, length(x)))
-  x / top
-}
-
-simplex <- edits %>%
-  mutate(a = scale01(editing_eff),
-         b = scale01(dge_genes),
-         c = scale01(splicing_events),
-         total = a + b + c) %>%
-  filter(total > 0) %>%
-  mutate(a = a / total, b = b / total, c = c / total,
-         # Barycentric, corner a top, b bottom left, c bottom right:
-         # a*(0.5, sqrt(3)/2) + b*(0, 0) + c*(1, 0).
-         x = 0.5 * a + c,
-         y = (sqrt(3) / 2) * a)
-
-corners <- tibble(x = c(0.5, 0, 1), y = c(sqrt(3) / 2, 0, 0),
-                  label = c("editing efficiency\n(% of cells edited)",
-                            "expression\n(DE genes)",
-                            "splicing\n(significant events)"),
-                  vjust = c(-0.8, 1.9, 1.9))
-
-# Lines of constant a, b and c at each fifth, drawn between the two edges each
-# one meets.
-gridlines <- bind_rows(lapply(seq(0.2, 0.8, by = 0.2), function(f) {
-  bind_rows(
-    tibble(g = paste0("a", f),
-           x = c(0.5 * f, 1 - 0.5 * f), y = c(sqrt(3) / 2 * f, sqrt(3) / 2 * f)),
-    tibble(g = paste0("b", f),
-           x = c(0.5 * (1 - f), 1 - f), y = c(sqrt(3) / 2 * (1 - f), 0)),
-    tibble(g = paste0("c", f),
-           x = c(f, 0.5 * (1 + f)), y = c(0, sqrt(3) / 2 * (1 - f))))
-}))
-
-ggplot() +
-  geom_polygon(data = corners, aes(x, y), fill = NA, colour = "grey30") +
-  geom_line(data = gridlines, aes(x, y, group = g), colour = "grey85",
-            linewidth = 0.3) +
-  geom_point(data = simplex, aes(x, y, colour = consequence,
-                                 shape = fitness_day19), size = 3.5) +
-  geom_text(data = simplex, aes(x, y, label = condition_id), size = 3,
-            vjust = -1.2) +
-  geom_text(data = corners, aes(x, y, label = label, vjust = vjust), size = 4) +
-  scale_colour_manual(values = palette_scope(palette_table, "consequence"),
-                      na.value = palette_fallback(palette_table)) +
-  coord_equal(clip = "off") +
-  theme_void() +
-  theme(legend.position = "bottom", plot.margin = margin(20, 20, 20, 20))
-```
-
-An edit near the splicing corner changed splicing with little change in
-expression, the expected behaviour for an SF3B1 variant. An edit near the
-expression corner changed expression without a splicing signature; for a
-splicing factor variant, check the library QC before reading that as biology.
-
-# Event class composition
+## Event class composition
 
 ```{r class-profile, fig.width = 11, fig.height = 5}
 class_profile <- splicing %>%
@@ -795,97 +1101,7 @@ SF3B1 K700E is reported to cause use of cryptic 3' splice sites, so the A3SS
 band carries the comparison across edits. The number above each bar is the event
 count the shares are computed from.
 
-# Per-gene direction
-
-```{r concordance-table}
-concordance
-```
-
-Nonsense mediated decay of a poison isoform produces more inclusion with less
-expression, and it is the mechanism SF3B1 mutants are described to act through. A negative `rho` is that direction. Below five shared genes the
-correlation is left blank.
-
-```{r concordance-plot, fig.width = 11, fig.height = 8}
-top_contrasts <- concordance %>% filter(genes >= 5) %>% head(9) %>% pull(contrast)
-
-if (length(top_contrasts) == 0) {
-  cat("\n\nNo contrast has five genes significant on both sides.\n\n")
-} else {
-  joint %>%
-    filter(contrast %in% top_contrasts) %>%
-    ggplot(aes(delta_psi, logFC)) +
-    geom_hline(yintercept = 0, colour = "grey70") +
-    geom_vline(xintercept = 0, colour = "grey70") +
-    geom_point(aes(colour = event), size = 1.6, alpha = 0.8) +
-    facet_wrap(~ contrast, scales = "free") +
-    scale_colour_manual(values = palette_scope(palette_table, "event"),
-                        name = NULL) +
-    labs(x = "dPSI of the strongest event", y = "log2 fold change") +
-    theme(legend.position = "bottom")
-}
-```
-
-Splicing volcanoes, the same view on the other readout. dPSI on the x axis and
-the rMATS FDR on the y, one panel per edit.
-
-```{r splicing-volcano, fig.width = 12, fig.height = 9}
-splicing %>%
-  filter(condition_of(contrast) %in% edited, !is.na(fdr), !is.na(delta_psi)) %>%
-  mutate(condition_id = factor(condition_of(contrast), levels = order_by),
-         called = significant) %>%
-  ggplot(aes(delta_psi, -log10(fdr))) +
-  geom_vline(xintercept = c(-params$min_delta_psi, params$min_delta_psi),
-             linetype = "dashed", colour = "grey70") +
-  geom_hline(yintercept = -log10(params$fdr), linetype = "dashed",
-             colour = "grey70") +
-  geom_point(aes(colour = event, alpha = called), size = 0.5) +
-  facet_wrap(~ condition_id, scales = "free_y") +
-  scale_colour_manual(values = palette_scope(palette_table, "event"),
-                      name = NULL) +
-  scale_alpha_manual(values = c(`TRUE` = 0.9, `FALSE` = 0.15), guide = "none") +
-  labs(x = "dPSI", y = "-log10 FDR") +
-  theme(legend.position = "bottom")
-```
-
-Dashed lines are the two cutoffs, `r params$min_delta_psi` dPSI and
-`r params$fdr` FDR. Faded points fall outside them.
-
-```{r overlap-enrichment}
-enrichment %>%
-  select(contrast, tested, dge_genes, spliced_genes, both, expected, p_value)
-```
-
-An overlap at chance means the two readouts are hitting different genes, and the
-expression changes are then downstream or unrelated rather than a consequence of
-the mis-splicing.
-
-# Ranking
-
-```{r ranking, fig.width = 10, fig.height = 6}
-ranking <- edits %>%
-  mutate(condition_id = factor(condition_id, levels = order_by))
-
-readout_colours <- palette_scope(palette_table, "readout")
-
-ranking %>%
-  select(condition_id, expression = dge_genes, splicing = splicing_events) %>%
-  pivot_longer(c(expression, splicing), names_to = "readout",
-               values_to = "n") %>%
-  mutate(readout = factor(readout, levels = names(readout_colours))) %>%
-  ggplot(aes(condition_id, n, fill = readout)) +
-  geom_col(position = "dodge") +
-  scale_fill_manual(values = readout_colours, labels = names(readout_colours),
-                    name = NULL) +
-  scale_y_continuous(trans = "log1p", breaks = c(0, 10, 100, 1000, 10000)) +
-  labs(x = NULL, y = "DE genes, or significant splicing events") +
-  theme(axis.text.x = element_text(angle = 45, hjust = 1),
-        legend.position = "bottom")
-```
-
-Both readouts on one axis, log1p scaled because they are on different scales.
-Edits are in residue order, as everywhere else.
-
-# Limits
+## Limits
 
 Editing efficiency runs from 10 to 62 percent and every condition is a bulk
 population, not a clone. Each effect size here is a floor: at 20 percent editing
@@ -900,7 +1116,7 @@ annotation-free readout.
 STAR gene counts have no transcript length offsets, so a gene that switches
 isoform without changing its total output is invisible to the expression axis.
 
-# Session info
+## Session info
 
 ```{r session-info}
 sessionInfo()

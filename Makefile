@@ -56,9 +56,15 @@ DRY_FLAG := $(if $(DRY),-n,)
 CONDA_EXE_PATH := $(shell command -v conda 2>/dev/null)
 CONDA_BASE ?= $(if $(CONDA_EXE_PATH),$(patsubst %/condabin/conda,%,$(patsubst %/bin/conda,%,$(CONDA_EXE_PATH))),$(HOME)/miniconda3)
 
-# Default to the environment already active, unless that is base. Activating a
-# named env would be wrong on Euler, where the env is created at a prefix.
-CONDA_ENV ?= $(if $(filter-out $(CONDA_BASE),$(CONDA_PREFIX)),$(CONDA_PREFIX),snakemake)
+# The environment already active, unless that is base. Activating a named env
+# would be wrong on Euler, where the env is created at a prefix.
+#
+# SNAKEMAKE_ENV overrides both and is the same variable slurm/02_full_run.sh
+# takes, so a target run by hand on a login node needs no more setup than the
+# batch script does. Without it, sourcing miniforge's base and calling a make
+# target leaves CONDA_PREFIX at the base, and the fallback name does not exist
+# on the cluster.
+CONDA_ENV ?= $(if $(SNAKEMAKE_ENV),$(SNAKEMAKE_ENV),$(if $(filter-out $(CONDA_BASE),$(CONDA_PREFIX)),$(CONDA_PREFIX),snakemake))
 
 ACTIVATE := source $(CONDA_BASE)/etc/profile.d/conda.sh && conda activate $(CONDA_ENV)
 SMK := snakemake --software-deployment-method conda -s workflow/Snakefile
@@ -141,6 +147,8 @@ help:
 	@echo "  make euler          submit through the Euler slurm profile"
 	@echo "  make euler-dry      dry run against the Euler profile"
 	@echo "  make euler-unlock   clear the lock a killed run left behind"
+	@echo "                      needs the env: conda activate <prefix>, or"
+	@echo "                      SNAKEMAKE_ENV=<prefix> make euler-unlock"
 	@echo "  make euler-envs     build the conda environments on a login node, before submitting"
 	@echo "  make euler-probe    submit one trivial job and report its partition, cores, memory"
 	@echo "  make dag            job counts for all"

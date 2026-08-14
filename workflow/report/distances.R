@@ -1,16 +1,21 @@
 # Library distance heatmaps, shared by the splicing and the expression reports
 # so a distance figure reads the same way in both. Sourced after palette.R.
 
-# Annotation bars on the distance heatmaps. Kept apart from the event and
-# condition palettes so a colour never means two things in the same figure.
-annotation_colours <- list(
-  group = c(edited = "#882255", control = "#88CCEE"),
-  consequence = c(missense = "#CC6677", nonsense = "#AA4499",
-                  synonymous = "#44AA99", intergenic = "#DDDDDD"),
-  fitness_day19 = c(neutral = "#EEEEEE", detrimental = "#332288"),
-  read_length = c(`125 nt` = "#EEEEEE", `125 + 150 nt` = "#332288"),
-  editing = c(none = "#F7F7F7", low = "#C7E9C0", mid = "#74C476",
-              high = "#238B45"))
+# Annotation bars on the distance heatmaps, in the pheatmap shape: one named
+# vector per bar, names matching the levels distance_bars() writes. The four
+# editing bins have no categorical scope of their own and interpolate between
+# the two ends of the editing ramp.
+annotation_colours <- function(palette_table) {
+  ramp <- palette_scope(palette_table, "ramp")
+  list(
+    group = palette_scope(palette_table, "group"),
+    consequence = palette_scope(palette_table, "consequence"),
+    fitness_day19 = palette_scope(palette_table, "fitness"),
+    read_length = palette_scope(palette_table, "read_length"),
+    editing = setNames(
+      colorRampPalette(c(ramp[["editing_low"]], ramp[["editing_high"]]))(4),
+      c("none", "low", "mid", "high")))
+}
 
 viridis_ramp <- function(palette_table, n) {
   stops <- palette_scope(palette_table, "ramp")
@@ -19,31 +24,36 @@ viridis_ramp <- function(palette_table, n) {
   colorRampPalette(unname(stops))(n)
 }
 
-# Distances pile up in the middle: on this data 41 percent of pairs fall in the
-# lowest fifth of the range, so an evenly spaced ramp spends a fifth of its
-# colours on them and the replicate blocks wash out. One break per quantile
-# gives every colour the same number of cells, which is what makes close and
-# far separable by eye.
-quantile_breaks <- function(distances, n) {
+# Evenly spaced colour breaks from the closest pair to the 99th percentile of
+# the pairwise distances. Even spacing keeps the colour a linear function of the
+# distance, which a quantile scale does not. The top break is raised to the
+# maximum so the few far pairs are drawn in the end colour rather than left
+# outside the scale, where pheatmap draws them as blank cells.
+distance_breaks <- function(distances, n) {
   off <- distances[upper.tri(distances)]
-  edges <- unique(quantile(off, probs = seq(0, 1, length.out = n + 1),
-                           na.rm = TRUE))
-  # Heavy ties can collapse the edges; fall back to even spacing.
-  if (length(edges) < 3) {
-    edges <- seq(min(off, na.rm = TRUE), max(off, na.rm = TRUE),
-                 length.out = n + 1)
+  low <- min(off, na.rm = TRUE)
+  high <- quantile(off, probs = 0.99, na.rm = TRUE)
+  if (!is.finite(high) || high <= low) {
+    high <- max(off, na.rm = TRUE)
   }
+  edges <- seq(low, high, length.out = n + 1)
+  edges[length(edges)] <- max(max(off, na.rm = TRUE), high)
   edges
 }
 
-# Quartile ticks for the colour scale. pheatmap has no legend title and draws
-# the labels inside the panel, so a unit appended here is clipped when it runs
-# to two lines. The unit goes in the panel title instead; `unit` is kept for a
-# short one and is empty by default.
-quantile_legend <- function(distances, unit = "") {
+# Five evenly spaced ticks over the same range. pheatmap has no legend title and
+# draws the labels inside the panel, so a unit appended here is clipped when it
+# runs to two lines. The unit goes in the panel title instead; `unit` is kept
+# for a short one and is empty by default. The top tick carries a plus, since
+# everything above the 99th percentile is drawn in that colour.
+distance_legend <- function(distances, unit = "") {
   off <- distances[upper.tri(distances)]
-  at <- quantile(off, probs = c(0, 0.25, 0.5, 0.75, 1), na.rm = TRUE)
+  edges <- distance_breaks(distances, 50)
+  at <- seq(edges[1], edges[length(edges) - 1], length.out = 5)
   labels <- sprintf("%.3g", at)
+  if (max(off, na.rm = TRUE) > at[length(at)]) {
+    labels[length(labels)] <- paste0(labels[length(labels)], "+")
+  }
   if (nzchar(unit)) {
     labels[length(labels)] <- paste0(labels[length(labels)], "\n\n", unit)
   }

@@ -85,10 +85,29 @@ def test_mds_shares_are_finite():
     assert out == "50 TRUE TRUE", out
 
 
-def test_quantile_breaks_are_increasing():
+def test_distance_breaks_cover_every_pair():
+    """Evenly spaced up to the 99th percentile, with the top break at the maximum.
+
+    A break vector that stops below the largest distance leaves those cells
+    outside the scale, and pheatmap draws them blank.
+    """
     out = run_r("""
         d <- as.matrix(common_logfc_distance(m, 200))
-        b <- quantile_breaks(d, 50)
-        cat(length(b) > 2, !is.unsorted(b), !any(duplicated(b)))
+        b <- distance_breaks(d, 50)
+        off <- d[upper.tri(d)]
+        steps <- diff(b[-length(b)])
+        cat(length(b) > 2, !is.unsorted(b), !any(duplicated(b)),
+            b[1] <= min(off), b[length(b)] >= max(off),
+            max(steps) - min(steps) < 1e-9)
     """)
-    assert out == "TRUE TRUE TRUE", out
+    assert out == "TRUE TRUE TRUE TRUE TRUE TRUE", out
+
+
+def test_distance_legend_is_evenly_spaced():
+    out = run_r("""
+        d <- as.matrix(common_logfc_distance(m, 200))
+        ticks <- distance_legend(d)
+        steps <- diff(unname(ticks))
+        cat(length(ticks) == 5, max(steps) - min(steps) < 1e-9)
+    """)
+    assert out == "TRUE TRUE", out

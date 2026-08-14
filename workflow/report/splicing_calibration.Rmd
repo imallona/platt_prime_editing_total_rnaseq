@@ -91,7 +91,7 @@ ggplot(null_counts,
        title = "Calls between the two intergenic controls")
 ```
 
-The read floor moves this count more than the effect size threshold does. The calls it removes carry a handful of reads.
+The read threshold moves this count more than the effect size threshold does. The calls it removes carry a handful of reads.
 
 ## Edits against the control comparison
 

@@ -152,8 +152,8 @@ splicing:
     # event reaches 0.3 by chance and carries an FDR computed against zero.
     #
     # 0.05 rather than 0.1, from the 2026-08-14 sweep. Read against the control
-    # against control contrast, the read floor below separates better than the
-    # test's own null: at one control call, 0.05 with 20 reads gives K700E 146
+    # against control contrast, min_reads_per_replicate below separates better
+    # than the test's own null: at one control call, 0.05 with 20 reads gives 146
     # events where 0.1 with 10 reads gives 91, and at no control call, 0.05 with
     # 40 reads gives 87 where 0.1 with 20 gives 67. ADR 0007.
     cstat: 0.05

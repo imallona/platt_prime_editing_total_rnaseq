@@ -149,6 +149,18 @@ The two control types are not interchangeable. Intergenic controls carry an uned
 
 That argument assumed the synonymous edits are splicing neutral, and it assumed it rather than testing it. A synonymous substitution still changes exonic sequence and can hit a splicing enhancer or silencer. The first rMATS run measured it and P363P is not neutral, so as of 2026-08-08 the synonymous conditions are tested rather than used as a baseline; see the rMATS section. The comparison against them is still available from the deltaPSI columns whenever the amino-acid-specific reading is wanted.
 
+### The splicing thresholds, next round
+
+`chr10_vs_chr6a` is a comparison whose answer is known to be zero, so its call count is an empirical false discovery estimate and the thresholds are chosen by spending it rather than by driving it to zero. Measured on the 2026-08-14 sweep, at FDR 0.05 and |dPSI| 0.1: cstat 0.05 with a 40 read threshold gives 0 control calls and 87 for K700E; with 20 reads, 1 and 146; with 10 reads, 7 and 201, which is 3.5 percent of the K700E calls. All three sit under the 5 percent used elsewhere, so the 10 read threshold is defensible and the 20 currently configured is stricter than the question needs. The control is the better powered comparison of the two, 3 against 3 with replicate-only variance against 3 against 6 for the edits, so it should overstate the false rate rather than understate it.
+
+Settle it on the run that recomputes the grid at cstat 0.05 for all 17 contrasts: take the loosest setting whose control count stays under about 5 percent of the K700E count, and check that P363P, the synonymous edit, stays near zero there. If cstat 0.02 continues to gain calls at a fixed control count, that is one more rMATS rerun to place. ADR 0007 carries the decision and the tables.
+
+### Expression against the single cell figures
+
+Bulk total RNA-seq calls 4642 genes for K700E at FDR 0.05, 18.5 percent of the 25105 tested, where the paper's scRNA-seq shows little change. The two are measuring the same thing at different detection floors rather than disagreeing: the median |log2 fold change| among those 4642 genes is 0.23, about a 17 percent shift, and only 570 pass 1.5-fold and 173 pass 2-fold. G241ter is the same shape, median 0.25 with 898 above 1.5-fold. A clonal HAP1 line at n=3 has low enough dispersion for a 20 percent shift to reach FDR 0.05, and a 3' droplet assay cannot see one. Counting is not the cause: STAR `--quantMode GeneCounts` assigns reads to exons, so retained introns do not inflate a gene's count.
+
+Report the bulk side with `glmTreat` at log2 0.585 so the number in the text is the one a reader arriving from the single cell figure expects: K700E 570, G241ter 898, T358A 343, K666R 0. The plain FDR count stays as the secondary figure, with the effect size distribution beside it.
+
 ## Genotype QC
 
 Every edit is confirmed from the RNA reads themselves rather than trusted from the metadata. The alleles in `gDNA_change` are written on the SF3B1 coding strand, which is the genomic minus strand; `build_sample_tables.py` records both readings. The derived genomic allele for K700E, chr2:197402110 T>C, matches the ClinVar representation, which is one independent confirmation.
@@ -303,6 +315,9 @@ A ticked item means the code is written and its tests pass. Items that need the 
 - [ ] Try rMATS `--paired-stats`, now that the replicate index pairs the two groups by plate, and compare against the unpaired run
 - [ ] Ask the lab for the delivery vector sequence, add it as a contig, and carry per library editor and pegRNA expression as a covariate
 - [ ] Compare the deltaPSI distribution of the control-control events against K700E's, and set the threshold from it
+- [ ] Pick the read threshold from the control count as an empirical FDR, once the cstat 0.05 run has recomputed the grid for all 17 contrasts; 10 reads gives 7 control calls against K700E's 201, and 20 gives 1 against 146
+- [ ] Read the cstat 0.02 sweep against 0.05; another rerun if it still gains calls at a fixed control count
+- [ ] Report the expression side with `glmTreat` at log2 0.585, so the counts are comparable with the single cell figures rather than with the plain FDR cut
 - [ ] One `--statoff` run over all 54 libraries, so the per library inclusion and skipping counts feed a beta-binomial model carrying pool, allele fraction and condition
 - [ ] Dose response on the RNA allele fraction, which is testable within K666R alone: 3.0 to 15.4 percent in one population
 - [x] Competing acceptor usage, the readout that sees an annotated cryptic site

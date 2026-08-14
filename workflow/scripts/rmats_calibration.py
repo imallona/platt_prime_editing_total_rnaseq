@@ -42,7 +42,7 @@ def informative_reads(table):
     return pd.Series([min(a, b) for a, b in zip(group_1, group_2)], index=table.index)
 
 
-def count_grid(path, fdrs, deltas, read_floors):
+def count_grid(path, fdrs, deltas, min_reads):
     """Every threshold combination, counted in one pass over the table."""
     table = pd.read_table(path)
     missing = (set(REQUIRED_COLUMNS) | set(COUNT_COLUMNS)) - set(table.columns)
@@ -55,7 +55,7 @@ def count_grid(path, fdrs, deltas, read_floors):
     reads = informative_reads(tested).to_numpy()
 
     rows = []
-    for one_fdr, one_delta, floor in itertools.product(fdrs, deltas, read_floors):
+    for one_fdr, one_delta, floor in itertools.product(fdrs, deltas, min_reads):
         hit = (fdr <= one_fdr) & (delta >= one_delta) & (reads >= floor)
         rows.append({
             "fdr": one_fdr,

@@ -32,17 +32,17 @@ The filter removes more from the weak contrasts than from the strong ones, which
 
 The same tables also say where `--cstat` should sit, without a rerun. `cstat` is the null the test uses, so the |dPSI| two identical populations produce is the quantity it has to exceed. In `chr10_vs_chr6a`:
 
-| read floor | median | 90th | 95th | 99th | 99.9th |
+| min reads | median | 90th | 95th | 99th | 99.9th |
 |---|---|---|---|---|---|
 | none | 0.022 | 0.251 | 0.467 | 1.000 | 1.000 |
 | 10 per replicate | 0.010 | 0.053 | 0.078 | 0.144 | 0.241 |
 | 20 per replicate | 0.008 | 0.040 | 0.060 | 0.109 | 0.182 |
 
-Without a read floor the null reaches the largest effect the measure allows. With 10 reads required, 0.1 sits at about the 97th percentile of the null; with 20 it sits at the 99th.
+With no read threshold the null reaches the largest effect the measure allows. With 10 reads required, 0.1 sits at about the 97th percentile of the null; with 20 it sits at the 99th.
 
 The threshold grid, all reads, FDR 0.05:
 
-| read floor | dPSI cut | G241ter | K700E | W658C | L544P | control | K700E over control |
+| min reads | dPSI cut | G241ter | K700E | W658C | L544P | control | K700E over control |
 |---|---|---|---|---|---|---|---|
 | 10 | 0.10 | 2580 | 923 | 500 | 326 | 364 | 2.5 |
 | 10 | 0.15 | 1322 | 470 | 276 | 159 | 219 | 2.1 |
@@ -52,7 +52,7 @@ The threshold grid, all reads, FDR 0.05:
 | 20 | 0.20 | 335 | 115 | 129 | 51 | 20 | 5.8 |
 | 20 | 0.25 | 167 | 71 | 73 | 15 | 6 | 11.8 |
 
-The read floor gives more separation than the effect size threshold does, and 10 is not enough: it leaves 364 control calls where 20 leaves 182 at the same deltaPSI. Raising the post hoc cut is not the same as raising `cstat`, since `cstat` also fixes what the FDR is computed against, so these counts are an upper bound on what a `cstat` run will call.
+The read threshold gives more separation than the effect size threshold does, and 10 is not enough: it leaves 364 control calls where 20 leaves 182 at the same deltaPSI. Raising the post hoc cut is not the same as raising `cstat`, since `cstat` also fixes what the FDR is computed against, so these counts are an upper bound on what a `cstat` run will call.
 
 ## Decision
 
@@ -68,7 +68,7 @@ The control side stays the six pooled intergenic libraries, three chr10 and thre
 
 Two pieces of automation.
 
-`rmats_calibration.tsv` counts every combination of FDR, deltaPSI and read floor in `splicing.rmats.calibration` over the tables rMATS has already written. It needs no rerun, so the grid above can be recomputed whenever the data changes.
+`rmats_calibration.tsv` counts every combination of FDR, deltaPSI and minimum reads in `splicing.rmats.calibration` over the tables rMATS has already written. It needs no rerun, so the grid above can be recomputed whenever the data changes.
 
 `splicing.rmats.cstat_sweep` reruns rMATS at several `cstat` values over the control contrast and two edits, 12 jobs rather than the 34 a full rerun costs, and `rmats_cstat_calibration.tsv` collects them. It stays on: the sweep is what moved `cstat` from 0.1 to 0.05, and 0.02 is in the list to find where that stops.
 
@@ -78,7 +78,7 @@ Two pieces of automation.
 
 The run of 2026-08-14 applied the decision above and swept `cstat` over `chr10_vs_chr6a`, K700E and L544P. Events called at FDR 0.05 and |dPSI| >= 0.1, summed over the five event classes:
 
-| cstat | read floor | control | K700E | L544P |
+| cstat | min reads | control | K700E | L544P |
 |---|---|---|---|---|
 | 0.05 | 10 | 7 | 201 | 8 |
 | 0.05 | 20 | 1 | 146 | 3 |
@@ -89,9 +89,9 @@ The run of 2026-08-14 applied the decision above and swept `cstat` over `chr10_v
 | 0.20 | 5 | 1 | 47 | 0 |
 | 0.20 | 10 | 0 | 35 | 0 |
 
-Read across rows with the same control count, the read floor separates better than the test's own null. At one control call, cstat 0.05 with 20 reads calls 146 K700E events against 91 for cstat 0.1 with 10 reads. At no control call, 87 against 67. The same ordering holds at 7 control calls. `cstat` is therefore lowered to 0.05 and the read floor stays at 20, which reverses the read floor argument in the Context section: that argument was measured before any `cstat` was set, and with a `cstat` in place 10 reads no longer leaves 364 control calls but 7.
+Read across rows with the same control count, the read threshold separates better than the test's own null. At one control call, cstat 0.05 with 20 reads calls 146 K700E events against 91 for cstat 0.1 with 10 reads. At no control call, 87 against 67. The same ordering holds at 7 control calls. `cstat` is therefore lowered to 0.05 and the read threshold stays at 20, which reverses the read threshold argument in the Context section: that argument was measured before any `cstat` was set, and with a `cstat` in place 10 reads no longer leaves 364 control calls but 7.
 
-L544P is the cost. It calls 3 events at cstat 0.05 where cstat 0.1 calls none, and those 3 survive the 40 read floor, so they are either small real effects in a missense edit or a null the single control contrast does not capture. The synonymous P363P and the three edits with no calls are the other contrasts to read this against once the full rerun is in.
+L544P is the cost. It calls 3 events at cstat 0.05 where cstat 0.1 calls none, and those 3 survive the 40 read threshold, so they are either small real effects in a missense edit or a null the single control contrast does not capture. The synonymous P363P and the three edits with no calls are the other contrasts to read this against once the full rerun is in.
 
 The post hoc |dPSI| cut is inert at or below `cstat`, since the test already rejects against that quantity. At cstat 0.1 the control contrast called 7 events at every cut from 0.05 to 0.25, and K700E 67 at 0.05, 0.1 and 0.15. At cstat 0.05 the 0.1 cut is stricter than the test's null and does filter again.
 
@@ -109,7 +109,7 @@ The post hoc |dPSI| cut is inert at or below `cstat`, since the test already rej
 
 ## Consequences
 
-- Counts drop across every contrast, and the drop is largest where the evidence was thinnest. Numbers in reports rendered before this ADR are not comparable with numbers after it, and the move from cstat 0.1 to 0.05 breaks comparability again: K700E goes from 67 events to about 146 at the same read floor.
+- Counts drop across every contrast, and the drop is largest where the evidence was thinnest. Numbers in reports rendered before this ADR are not comparable with numbers after it, and the move from cstat 0.1 to 0.05 breaks comparability again: K700E goes from 67 events to about 146 at the same read threshold.
 - `splicing.rmats.cstat` changes the rMATS command line, so Snakemake reruns all 34 rMATS jobs. `min_reads_per_replicate` does not.
 - The coverage rule lives in `workflow/report/rmats.R`, `collect_rmats.py` and `rmats_calibration.py`. `tests/test_rmats_summary.py` asserts the Python and R sides agree; a change to one without the others is a defect.
 - If the control contrast stays far from zero after both changes, the next thing to look at is the plate structure inside the control group rather than the thresholds.

@@ -56,7 +56,11 @@ module load eth_proxy
 CONDA_BASE="${CONDA_BASE:-/cluster/project/platt/$USER/miniforge3}"
 SNAKEMAKE_ENV="${SNAKEMAKE_ENV:-/cluster/project/platt/$USER/envs/snakemake}"
 
-source "$CONDA_BASE/bin/activate"
+# profile.d/conda.sh, not bin/activate: sourcing a script with no arguments
+# passes it the caller's positional parameters, so `sbatch 02_full_run.sh
+# FORCE=rmats_run` reached conda as the name of an environment to activate and
+# the job died in 12 seconds.
+source "$CONDA_BASE/etc/profile.d/conda.sh"
 conda activate "$SNAKEMAKE_ENV"
 
 cd "${SLURM_SUBMIT_DIR:-$PWD}"

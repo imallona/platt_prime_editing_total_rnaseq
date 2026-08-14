@@ -150,15 +150,20 @@ splicing:
     # groups differ at all, and the min_delta_psi cutoff above is then applied to
     # the point estimate afterwards, which is not the same thing: a low coverage
     # event reaches 0.3 by chance and carries an FDR computed against zero.
-    # ADR 0007.
-    cstat: 0.1
+    #
+    # 0.05 rather than 0.1, from the 2026-08-14 sweep. Read against the control
+    # against control contrast, the read floor below separates better than the
+    # test's own null: at one control call, 0.05 with 20 reads gives K700E 146
+    # events where 0.1 with 10 reads gives 91, and at no control call, 0.05 with
+    # 40 reads gives 87 where 0.1 with 20 gives 67. ADR 0007.
+    cstat: 0.05
     # Informative reads, inclusion plus skipping, required in every replicate of
     # both groups for an event to count. rMATS reports events resting on one or
     # two reads. Applied in collect_rmats.py and in the reports, not by rMATS.
     #
-    # 20 rather than 10: at 10 the control against control contrast still calls
-    # 364 events and the 99th percentile of its |dPSI| is 0.144, above the 0.1
-    # threshold; at 20 those are 182 and 0.109. ADR 0007 carries the grid.
+    # 20 is where the control against control contrast reaches 1 call at
+    # cstat 0.05. It is the threshold that does the work here, so the sweep in
+    # calibration below spans it on both sides. ADR 0007.
     min_reads_per_replicate: 20
     # The grid rmats_calibration.tsv counts, so the thresholds above can be
     # chosen against the control against control contrast rather than by hand.
@@ -170,11 +175,14 @@ splicing:
       min_reads_per_replicate: [0, 5, 10, 20, 40]
     # cstat is the null the rMATS test uses, so unlike the three above it cannot
     # be swept after the fact: each value is another rMATS run. It runs only the
-    # contrasts named here, one job per value each, which is 9 jobs rather than
-    # the 34 a full rerun costs. Turn it off once a value is chosen.
+    # contrasts named here, one job per value each, which is 12 jobs rather than
+    # the 34 a full rerun costs.
+    #
+    # 0.02 is in the list to see whether the gain continues below 0.05. Each
+    # step down so far has given more calls at a fixed control count.
     cstat_sweep:
       enabled: true
-      values: [0.05, 0.1, 0.2]
+      values: [0.02, 0.05, 0.1, 0.2]
       read_set: all_reads
       contrasts:
         - chr10_vs_chr6a

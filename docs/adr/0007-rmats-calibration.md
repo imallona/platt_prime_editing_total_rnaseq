@@ -1,6 +1,6 @@
 # ADR 0007: Calibrating the rMATS calls
 
-Status: accepted
+Status: accepted, amended by the sweep section below
 Date: 2026-08-14
 
 ## Context
@@ -58,7 +58,7 @@ The read floor gives more separation than the effect size threshold does, and 10
 
 Three changes, in the order they act.
 
-`--cstat 0.1` on the rMATS call, from `splicing.rmats.cstat`. The test's null becomes |dPSI| > 0.1, which is the quantity the report has been thresholding on afterwards. This is the intended way to ask rMATS for an effect size, and it needs a rerun of the 34 rMATS jobs.
+`--cstat` on the rMATS call, from `splicing.rmats.cstat`, at 0.1 and then at 0.05 after the sweep below. The test's null becomes |dPSI| greater than that value rather than approximately zero. This is the intended way to ask rMATS for an effect size, and each value needs a rerun of the 34 rMATS jobs.
 
 A read support requirement, `splicing.rmats.min_reads_per_replicate`, at 20. An event counts only where every replicate of both groups carries at least that many informative reads, inclusion plus skipping junction counts. It is applied in `collect_rmats.py` and in the three reports that read the MATS tables, through one shared helper so the rule cannot drift between them, and it needs no rerun.
 
@@ -70,9 +70,30 @@ Two pieces of automation.
 
 `rmats_calibration.tsv` counts every combination of FDR, deltaPSI and read floor in `splicing.rmats.calibration` over the tables rMATS has already written. It needs no rerun, so the grid above can be recomputed whenever the data changes.
 
-`splicing.rmats.cstat_sweep` reruns rMATS at several `cstat` values over the control contrast and two edits, 9 jobs rather than the 34 a full rerun costs, and `rmats_cstat_calibration.tsv` collects them. It is on by default until a value is settled.
+`splicing.rmats.cstat_sweep` reruns rMATS at several `cstat` values over the control contrast and two edits, 12 jobs rather than the 34 a full rerun costs, and `rmats_cstat_calibration.tsv` collects them. It stays on: the sweep is what moved `cstat` from 0.1 to 0.05, and 0.02 is in the list to find where that stops.
 
-`splicing_calibration.html` draws both: what the thresholds let through when there is nothing to find, each edit's separation from that, the counts at the configured thresholds, and the sweep.
+`splicing_calibration.html` draws both: the calls between the two controls, each edit's separation from that, the counts at the configured thresholds, and the sweep.
+
+## The sweep, 2026-08-14
+
+The run of 2026-08-14 applied the decision above and swept `cstat` over `chr10_vs_chr6a`, K700E and L544P. Events called at FDR 0.05 and |dPSI| >= 0.1, summed over the five event classes:
+
+| cstat | read floor | control | K700E | L544P |
+|---|---|---|---|---|
+| 0.05 | 10 | 7 | 201 | 8 |
+| 0.05 | 20 | 1 | 146 | 3 |
+| 0.05 | 40 | 0 | 87 | 3 |
+| 0.10 | 5 | 7 | 122 | 4 |
+| 0.10 | 10 | 1 | 91 | 0 |
+| 0.10 | 20 | 0 | 67 | 0 |
+| 0.20 | 5 | 1 | 47 | 0 |
+| 0.20 | 10 | 0 | 35 | 0 |
+
+Read across rows with the same control count, the read floor separates better than the test's own null. At one control call, cstat 0.05 with 20 reads calls 146 K700E events against 91 for cstat 0.1 with 10 reads. At no control call, 87 against 67. The same ordering holds at 7 control calls. `cstat` is therefore lowered to 0.05 and the read floor stays at 20, which reverses the read floor argument in the Context section: that argument was measured before any `cstat` was set, and with a `cstat` in place 10 reads no longer leaves 364 control calls but 7.
+
+L544P is the cost. It calls 3 events at cstat 0.05 where cstat 0.1 calls none, and those 3 survive the 40 read floor, so they are either small real effects in a missense edit or a null the single control contrast does not capture. The synonymous P363P and the three edits with no calls are the other contrasts to read this against once the full rerun is in.
+
+The post hoc |dPSI| cut is inert at or below `cstat`, since the test already rejects against that quantity. At cstat 0.1 the control contrast called 7 events at every cut from 0.05 to 0.25, and K700E 67 at 0.05, 0.1 and 0.15. At cstat 0.05 the 0.1 cut is stricter than the test's null and does filter again.
 
 ## Alternatives
 
@@ -88,7 +109,7 @@ Two pieces of automation.
 
 ## Consequences
 
-- Counts drop across every contrast, and the drop is largest where the evidence was thinnest. Numbers in reports rendered before this ADR are not comparable with numbers after it.
+- Counts drop across every contrast, and the drop is largest where the evidence was thinnest. Numbers in reports rendered before this ADR are not comparable with numbers after it, and the move from cstat 0.1 to 0.05 breaks comparability again: K700E goes from 67 events to about 146 at the same read floor.
 - `splicing.rmats.cstat` changes the rMATS command line, so Snakemake reruns all 34 rMATS jobs. `min_reads_per_replicate` does not.
 - The coverage rule lives in `workflow/report/rmats.R`, `collect_rmats.py` and `rmats_calibration.py`. `tests/test_rmats_summary.py` asserts the Python and R sides agree; a change to one without the others is a defect.
 - If the control contrast stays far from zero after both changes, the next thing to look at is the plate structure inside the control group rather than the thresholds.

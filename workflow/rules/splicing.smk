@@ -65,7 +65,10 @@ RMATS_CONTRASTS = condition_contrasts(RMATS["control_consequences"])
 
 CALIBRATION = RMATS["calibration"]
 CSTAT_SWEEP = RMATS["cstat_sweep"]
-CSTAT_DIR = op.join(RESULTS, "splicing", "rmats_cstat")
+# The sweep is intermediate: only the calibration table it feeds is kept. It
+# lives on scratch and its outputs are temp(), so nine more rMATS runs cost
+# nothing lasting on a filesystem with a fixed quota.
+CSTAT_DIR = op.join(SCRATCH, "splicing", "rmats_cstat")
 
 
 def cstat_values():
@@ -302,11 +305,11 @@ rule rmats_cstat_run:
         bams=lambda w: rmats_input_bams(w),
         gtf=ANNOTATION_GTF,
     output:
-        events=expand(
+        events=temp(expand(
             op.join(CSTAT_DIR, "{{cstat}}", "{{read_set}}", "{{contrast}}",
                     "{event}.MATS.JC.txt"),
             event=RMATS_EVENTS,
-        ),
+        )),
     params:
         outdir=op.join(CSTAT_DIR, "{cstat}", "{read_set}", "{contrast}"),
         b1=lambda w: rmats_group_paths(w, "b1"),
@@ -347,6 +350,11 @@ rule rmats_cstat_run:
             --nthread {threads} \
             --od {params.outdir} \
             --tmp "$tmp"
+        # Only the JC tables are read. rMATS writes about 400 MB more per
+        # contrast in JCEC, raw input and fromGTF files, which on a fixed quota
+        # is 3.6 GB across the sweep for nothing.
+        find {params.outdir} -type f \
+            ! -name '*.MATS.JC.txt' ! -name 'b1.txt' ! -name 'b2.txt' -delete
         """
 
 
@@ -368,6 +376,9 @@ rule rmats_cstat_calibration:
         min_delta_psi=" ".join(str(v) for v in CALIBRATION["min_delta_psi"]),
         min_reads=" ".join(str(v) for v in CALIBRATION["min_reads_per_replicate"]),
         cstat_dir=CSTAT_DIR,
+        # The values this run swept, rather than whatever directories are on
+        # disk: a value dropped from the config would otherwise stay in the table.
+        values=" ".join(cstat_values()),
     threads: 1
     resources:
         mem_mb_per_cpu=8000,
@@ -380,7 +391,7 @@ rule rmats_cstat_calibration:
         """
         exec > {log} 2>&1
         rm -f {output.table}.part
-        for value in $(ls {params.cstat_dir}); do
+        for value in {params.values}; do
             python workflow/scripts/rmats_calibration.py \
                 --mats {params.cstat_dir}/$value/*/*/*.MATS.JC.txt \
                 --output {output.table}.$value \

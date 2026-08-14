@@ -19,7 +19,7 @@ params:
   read_set: "all_reads"
   fdr: 0.05
   min_delta_psi: 0.1
-  min_reads_per_replicate: 10
+  min_reads_per_replicate: 20
   commit: "unknown"
 ---
 

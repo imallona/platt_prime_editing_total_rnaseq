@@ -70,11 +70,12 @@ representative <- samples %>%
   slice_max(pf_clusters, n = 1, with_ties = FALSE) %>%
   ungroup()
 
-# Shared by the three plotTracks panels below. At the earlier title width of
-# 2.6 the first letter of a condition label fell off the left edge, and an axis
-# track sharing the height of a coverage row had its coordinate labels cut in
-# half where they met the row beneath.
-title_width <- 3.6
+# Shared by the three plotTracks panels below. The title column holds the label
+# and the track's y axis, and the label is right aligned against that axis, so
+# it needs 5 to keep the first letter of the longest condition on the device.
+# An axis track sharing the height of a coverage row has its coordinate labels
+# cut where they meet the row beneath, hence its own size.
+title_width <- 5
 axis_size <- 2.5
 
 # A condition with no readable BAM is skipped rather than drawn empty.

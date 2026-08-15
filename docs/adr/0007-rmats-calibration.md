@@ -70,7 +70,7 @@ Two pieces of automation.
 
 `rmats_calibration.tsv` counts every combination of FDR, deltaPSI and minimum reads in `splicing.rmats.calibration` over the tables rMATS has already written. It needs no rerun, so the grid above can be recomputed whenever the data changes.
 
-`splicing.rmats.cstat_sweep` reruns rMATS at several `cstat` values over the control contrast and two edits, 12 jobs rather than the 34 a full rerun costs, and `rmats_cstat_calibration.tsv` collects them. It stays on: the sweep is what moved `cstat` from 0.1 to 0.05, and 0.02 is in the list to find where that stops.
+`splicing.rmats.cstat_sweep` reruns rMATS at several `cstat` values over the control contrast and two edits, one job per value and contrast against the 34 a full rerun costs, and `rmats_cstat_calibration.tsv` collects them. It stays on: the sweep is what moved `cstat` from 0.1 to 0.05. The list carries 0.0001, the rMATS default, so the setting a run that never passes `--cstat` would use is measured on the same libraries as the rest.
 
 `splicing_calibration.html` draws both: the calls between the two controls, each edit's separation from that, the counts at the configured thresholds, and the sweep.
 

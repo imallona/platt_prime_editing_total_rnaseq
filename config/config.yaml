@@ -175,14 +175,15 @@ splicing:
       min_reads_per_replicate: [0, 5, 10, 20, 40]
     # cstat is the null the rMATS test uses, so unlike the three above it cannot
     # be swept after the fact: each value is another rMATS run. It runs only the
-    # contrasts named here, one job per value each, which is 12 jobs rather than
-    # the 34 a full rerun costs.
+    # contrasts named here, one job per value and contrast, against the 34 jobs
+    # a full rerun costs.
     #
-    # 0.02 is in the list to see whether the gain continues below 0.05. Each
-    # step down so far has given more calls at a fixed control count.
+    # 0.0001 is the rMATS default, so the sweep carries the setting a run that
+    # never passes --cstat would use, on the same libraries as the rest. 0.01
+    # and 0.02 cover the range below the configured value.
     cstat_sweep:
       enabled: true
-      values: [0.02, 0.05, 0.1, 0.2]
+      values: [0.0001, 0.01, 0.02, 0.05, 0.1, 0.2]
       read_set: all_reads
       contrasts:
         - chr10_vs_chr6a

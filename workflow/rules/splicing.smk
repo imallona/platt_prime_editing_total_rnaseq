@@ -66,7 +66,7 @@ RMATS_CONTRASTS = condition_contrasts(RMATS["control_consequences"])
 CALIBRATION = RMATS["calibration"]
 CSTAT_SWEEP = RMATS["cstat_sweep"]
 # The sweep is intermediate: only the calibration table it feeds is kept. It
-# lives on scratch and its outputs are temp(), so nine more rMATS runs cost
+# lives on scratch and its outputs are temp(), so the extra rMATS runs cost
 # nothing lasting on a filesystem with a fixed quota.
 CSTAT_DIR = op.join(SCRATCH, "splicing", "rmats_cstat")
 

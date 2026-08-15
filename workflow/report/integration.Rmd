@@ -193,7 +193,7 @@ per_contrast <- dge %>%
             by = "condition_id") %>%
   arrange(desc(splicing_events))
 
-# One radar panel per edit, four to a row.
+# One radar panel per edit, three to a row.
 profile_fig_height <- 3.6 * ceiling(length(edited) / 3)
 
 background <- per_contrast %>% filter(!condition_id %in% edited)
@@ -561,7 +561,7 @@ value across the edits, so the shape is a profile and the area is not a quantity
 a spike on one axis means that edit leads the others on that readout, not that
 the readout is large in absolute terms.
 
-```{r profile-radar, fig.width = 13, fig.height = profile_fig_height}
+```{r profile-radar, fig.width = 11, fig.height = profile_fig_height}
 own_gene <- params$gene
 
 sf3b1_splicing <- splicing %>%
@@ -640,13 +640,15 @@ ggplot(radar, aes(axis, value, group = condition_id, colour = consequence)) +
   scale_colour_manual(values = palette_scope(palette_table, "consequence"),
                       na.value = palette_fallback(palette_table), name = NULL) +
   scale_y_continuous(limits = c(0, 1), breaks = c(0, 0.5, 1)) +
-  coord_radar() +
+  # clip off, or the labels at the left and right of the circle are cut where
+  # they meet the panel edge: coord_polar leaves them no room there.
+  coord_radar(clip = "off") +
   labs(x = NULL, y = "share of the largest value on that axis") +
-  theme(axis.text.x = element_text(size = 6.5),
+  theme(axis.text.x = element_text(size = 9, lineheight = 0.9),
         axis.text.y = element_blank(),
         panel.grid.major = element_line(colour = "grey90"),
-        panel.spacing = unit(1.2, "lines"),
-        plot.margin = margin(10, 20, 10, 20),
+        panel.spacing = unit(2.2, "lines"),
+        plot.margin = margin(10, 34, 10, 34),
         legend.position = "bottom")
 ```
 
@@ -752,8 +754,9 @@ ggplot(overlap, aes(condition_id, ratio, fill = call)) +
   scale_fill_manual(values = palette_scope(palette_table, "significance"),
                     name = NULL) +
   scale_y_continuous(expand = expansion(mult = c(0, 0.25))) +
+  # Two lines: on one it runs past the height of the panel and is cut.
   labs(x = NULL,
-       y = "genes in both readouts, over the number expected by chance") +
+       y = "genes in both readouts, over the\nnumber expected by chance (ratio)") +
   theme(axis.text.x = element_text(angle = 90, hjust = 1, vjust = 0.5),
         legend.position = "bottom")
 ```

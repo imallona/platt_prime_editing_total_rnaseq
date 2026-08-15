@@ -946,18 +946,19 @@ camera_hits <- camera_table %>% dplyr::filter(FDR <= params$fdr)
 `r if (!is.null(genesets)) sprintf("%d set and contrast pairs reach FDR %s, over %d sets and %d contrasts.", nrow(camera_hits), params$fdr, dplyr::n_distinct(camera_table$gene_set), dplyr::n_distinct(camera_table$contrast))`
 
 ```{r camera-shape, eval = !is.null(genesets), include = FALSE}
-# MSigDB set names run past 60 characters and are unreadable on an axis. The
-# collection prefix becomes a two letter tag and the rest is truncated.
-short_set_name <- function(x, width = 46) {
+# MSigDB set names run past 100 characters. The collection prefix becomes a two
+# letter tag and the rest is wrapped rather than truncated: two of the strongest
+# sets here differ only in their tail, and cutting it made them the same label.
+short_set_name <- function(x, width = 66) {
     tag <- dplyr::case_when(startsWith(x, "HALLMARK_") ~ "H",
                             startsWith(x, "REACTOME_") ~ "RE",
                             startsWith(x, "GOBP_") ~ "GO",
                             startsWith(x, "SF3B1_LITERATURE") ~ "LIT",
                             TRUE ~ "MS")
     body <- tolower(gsub("_", " ", sub("^(HALLMARK|REACTOME|GOBP|GOCC|GOMF)_", "", x)))
-    body <- ifelse(nchar(body) > width,
-                   paste0(substr(body, 1, width - 3), "..."), body)
-    paste0(tag, ": ", body)
+    vapply(paste0(tag, ": ", body),
+           function(one) paste(strwrap(one, width = width), collapse = "\n"),
+           character(1), USE.NAMES = FALSE)
 }
 
 # The union of the strongest sets per edit, so a set that recurs across edits
@@ -978,10 +979,13 @@ camera_grid <- camera_table %>%
         label = short_set_name(gene_set),
         condition = factor(condition, levels = by_residue(condition)))
 
-camera_fig_height <- max(4, 1.5 + 0.22 * length(top_sets))
+# Every row is as tall as the longest wrapped label, so a name running to two
+# lines does not overlap its neighbours.
+label_lines <- max(vapply(strsplit(camera_grid$label, "\n"), length, integer(1)))
+camera_fig_height <- max(4, 1.5 + 0.21 * label_lines * length(top_sets))
 ```
 
-```{r camera-plot, eval = !is.null(genesets), fig.width = 12, fig.height = camera_fig_height}
+```{r camera-plot, eval = !is.null(genesets), fig.width = 11, fig.height = camera_fig_height}
 if (length(top_sets) == 0) {
     knitr::asis_output("No gene set reaches the FDR threshold in any contrast.")
 } else {
@@ -995,7 +999,7 @@ if (length(top_sets) == 0) {
             high = palette_scope(palette_table, "significance")[["significant"]],
             midpoint = 0, name = "FDR (-log10)\nsigned by direction") +
         labs(x = NULL, y = NULL, title = "Strongest gene sets per edit") +
-        theme(axis.text.y = element_text(size = 7),
+        theme(axis.text.y = element_text(size = 10, lineheight = 0.9),
               axis.text.x = element_text(angle = 90, hjust = 1, vjust = 0.5))
 }
 ```

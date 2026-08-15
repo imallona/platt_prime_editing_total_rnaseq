@@ -70,6 +70,13 @@ representative <- samples %>%
   slice_max(pf_clusters, n = 1, with_ties = FALSE) %>%
   ungroup()
 
+# Shared by the three plotTracks panels below. At the earlier title width of
+# 2.6 the first letter of a condition label fell off the left edge, and an axis
+# track sharing the height of a coverage row had its coordinate labels cut in
+# half where they met the row beneath.
+title_width <- 3.6
+axis_size <- 2.5
+
 # A condition with no readable BAM is skipped rather than drawn empty.
 condition_alignment_tracks <- function(colours) {
   tracks <- list()
@@ -181,7 +188,7 @@ group_of <- setNames(conditions_table$group, conditions_table$condition_id)
 events_ok <- locus_ok && nrow(windows) > 0
 ```
 
-```{r event-tracks, fig.width = 11, fig.height = 8, results = "asis"}
+```{r event-tracks, fig.width = 11, fig.height = 16, results = "asis"}
 if (!events_ok) {
   cat("No competing acceptor event passed the ranking filters, or the track",
       "libraries are unavailable.\n")
@@ -309,7 +316,7 @@ if (!events_ok) {
                list(sites), if (is.null(isoform_track)) NULL else list(isoform_track),
                list(gene_track))
     # Explicit, for the same reason as the SF3B1 panel above.
-    panel_sizes <- c(1, rep(3, length(alignment_tracks)), 0.8,
+    panel_sizes <- c(axis_size, rep(3, length(alignment_tracks)), 0.8,
                      if (is.null(isoform_track)) NULL else 1.6, 2)
 
     # Boxes across every track: the bases between the two acceptors, which are
@@ -336,8 +343,8 @@ if (!events_ok) {
           highlighted, from = left, to = right, chromosome = event$chrom,
           sizes = panel_sizes,
           background.title = "white", col.title = "black", col.axis = "black",
-          rotation.title = 0, cex.title = 1, title.width = 2.6, cex.axis = 0.8,
-          main = title, cex.main = 0.9),
+          rotation.title = 0, cex.title = 1, title.width = title_width,
+          cex.axis = 0.9, main = title, cex.main = 0.9),
         error = function(e) {
           cat(sprintf("\n\nPanel not drawn for %s: %s\n\n",
                       event$label, conditionMessage(e)))
@@ -391,7 +398,7 @@ SF3B1 autoregulates, so its own terminal exon is read directly rather than infer
 
 Measured in this run the locus is flat. Every strong junction across SF3B1 is canonical and the last intron is spliced efficiently in all conditions. The competing acceptor prescreen puts 1, 1, 1 and 5 reads on the four candidate cryptic acceptors, against 11051, 26364, 14540 and 11067 on their canonical partners, summed over all 24 libraries. `cryptic_acceptor_candidates.tsv` contains no SF3B1 row.
 
-```{r sf3b1-terminal-exon, fig.width = 11, fig.height = 9, results = "asis"}
+```{r sf3b1-terminal-exon, fig.width = 11, fig.height = 18, results = "asis"}
 sf3b1_ok <- locus_ok && "SF3B1" %in% exons$symbol
 
 if (!sf3b1_ok) {
@@ -433,9 +440,10 @@ if (!sf3b1_ok) {
         list(gene_track)),
       from = from, to = to,
       chromosome = as.character(GenomicRanges::seqnames(span))[1],
-      sizes = c(1, rep(3, length(alignment_tracks)), 2),
+      sizes = c(axis_size, rep(3, length(alignment_tracks)), 2),
       background.title = "white", col.title = "black", col.axis = "black",
-      rotation.title = 0, cex.title = 1, title.width = 2.6, cex.axis = 0.8,
+      rotation.title = 0, cex.title = 1, title.width = title_width,
+      cex.axis = 0.9,
       main = sprintf("SF3B1 terminal exon and last intron, %s:%d-%d",
                      as.character(GenomicRanges::seqnames(span))[1], from, to),
       cex.main = 0.9)
@@ -459,7 +467,7 @@ coverage reads against the exons rather than against a bare span.
 Coverage only. Splicing is quantified elsewhere, in `competing_acceptors.tsv`
 and in the SF3B1 signature section of the alignment QC report.
 
-```{r literature-loci, fig.width = 10, fig.height = 8, results = "asis"}
+```{r literature-loci, fig.width = 10, fig.height = 16, results = "asis"}
 if (!locus_ok) {
   cat("Locus views skipped: they need rtracklayer, Gviz, the resolved",
       "literature table, and at least one gene naming a variant in this run.\n")
@@ -525,8 +533,10 @@ if (!locus_ok) {
     Gviz::plotTracks(
       c(list(Gviz::GenomeAxisTrack()), coverage_tracks, list(gene_track)),
       from = from, to = to, chromosome = gene$chrom,
+      sizes = c(axis_size, rep(3, length(coverage_tracks)), 3),
       background.title = "white", col.title = "black", col.axis = "black",
-      rotation.title = 0, cex.title = 1, title.width = 2.6, cex.axis = 0.8,
+      rotation.title = 0, cex.title = 1, title.width = title_width,
+      cex.axis = 0.9,
       main = sprintf("%s  %s:%d-%d  %s strand, RPM", gene$gencode_symbol,
                      gene$chrom, from, to, gene$strand),
       cex.main = 0.9)

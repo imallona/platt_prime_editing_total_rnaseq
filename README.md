@@ -173,6 +173,27 @@ The priority subset is K700E, T358A, L747W and A1076V, the two synonymous condit
 - `results/splicing/rmats/` event tables per contrast and read set
 - `results/reports/` `alignment_qc.html`, `multiqc.html`, `genome_tracks.html`, `splicing_rmats.html`, `splicing_sharing.html`, `edger_dge.html`, `integration.html`
 
+### IGV slices
+
+`results/igv/` is the only output meant to be copied whole to a laptop, about 8 GB against tens of GB per merged BAM.
+
+```
+rsync -a --info=progress2 euler:/cluster/scratch/$USER/sf3b1/results/igv/ results/igv/
+python workflow/scripts/build_igv_session.py
+igv results/igv/session.xml
+```
+
+Tracks are coloured by condition and ordered along the protein. The attribute panel carries variant, consequence, fitness and editing efficiency. The literature loci and the 18 edit sites are regions of interest.
+
+The default session covers all 54 libraries with the reads hidden, since three read tracks fill a screen. `snpThreshold` is 0.02, so an edit still reads off the coverage bar. For the reads:
+
+```
+python workflow/scripts/build_igv_session.py --alignments \
+    --only K700E,G241ter,chr10,chr6a --session results/igv/session_reads.xml
+```
+
+Track ids are absolute paths, so moving `results/igv/` needs the script run again.
+
 Each report splits into a `Main` section, the readouts worth reading first, and an `Accessory` one, the per library diagnostics behind them. In `edger_dge.html` the accessory section comes first, because the ARMOR pipeline it wraps runs in order and each step feeds the next.
 
 ## Caveats

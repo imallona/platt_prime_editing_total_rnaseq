@@ -295,3 +295,20 @@ def test_clip_does_not_cut_a_word_in_half():
     assert bth.clip("chr10 intergenic control", 18) == "chr10 intergenic"
     # No space to break on, so the hard cut stands rather than emptying the label.
     assert bth.clip("aaaaaaaaaa", 4) == "aaaa"
+
+
+def test_the_hub_names_a_description_page(tmp_path, samples):
+    """hubCheck calls a hub without one a problem and exits non-zero."""
+    hub_dir, _ = build_hub(tmp_path, samples)
+    assert f"descriptionUrl {bth.DESCRIPTION_FILE}" in \
+        (hub_dir / "hub.txt").read_text()
+    assert (hub_dir / bth.DESCRIPTION_FILE).exists()
+
+
+def test_the_description_says_what_the_tracks_are(tmp_path, samples):
+    hub_dir, _ = build_hub(tmp_path, samples)
+    text = (hub_dir / bth.DESCRIPTION_FILE).read_text()
+    assert "18 libraries in 6 conditions" in text
+    assert "a@b.org" in text
+    # The heights are not comparable between libraries and the page says so.
+    assert "not comparable" in text

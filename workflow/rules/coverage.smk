@@ -165,6 +165,7 @@ rule ucsc_track_hub:
     output:
         hub=op.join(RESULTS, "hub", "hub.txt"),
         genomes=op.join(RESULTS, "hub", "genomes.txt"),
+        description=op.join(RESULTS, "hub", "description.html"),
         trackdb=op.join(RESULTS, "hub", REFERENCE["ucsc_db"], "trackDb.txt"),
     params:
         directory=lambda w, output: op.dirname(output.hub),
@@ -220,11 +221,15 @@ rule hub_check:
         exec > {log} 2>&1
         cache=$(mktemp -d "${{TMPDIR:-$HOME/tmp}}/udc_XXXXXX")
         trap 'rm -rf "$cache"' EXIT
-        hubCheck -udcDir="$cache" {input.hub} > {output.report} 2>&1 || {{
-            cat {output.report}
-            exit 1
-        }}
+        hubCheck -udcDir="$cache" {input.hub} > {output.report} 2>&1 || true
         cat {output.report}
+        # hubCheck exits non-zero on warnings as well as on errors, so the exit
+        # code cannot be used on its own. Anything that is not a warning or the
+        # count line that precedes them is a fault.
+        if grep -vE '^[[:space:]]*(warning:|Found [0-9]+ problems?:)' \
+               {output.report} | grep -q '[^[:space:]]'; then
+            exit 1
+        fi
         """
 
 

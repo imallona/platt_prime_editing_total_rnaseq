@@ -82,6 +82,10 @@ def condition_color(palette, condition, consequence):
                                       palette["unknown"]["fallback"])
 
 
+# hubCheck reports a hub without one as a problem and exits non-zero.
+DESCRIPTION_FILE = "description.html"
+
+
 def write_hub(path, name, email, short_label, long_label):
     path.write_text(
         f"hub {name}\n"
@@ -89,7 +93,24 @@ def write_hub(path, name, email, short_label, long_label):
         f"longLabel {long_label}\n"
         f"genomesFile genomes.txt\n"
         f"email {email}\n"
+        f"descriptionUrl {DESCRIPTION_FILE}\n"
         f"useOneFile off\n"
+    )
+
+
+def write_description(path, long_label, email, samples, normalization):
+    """The overview page UCSC shows when a reader opens the hub."""
+    conditions = samples["condition_id"].nunique()
+    path.write_text(
+        "<h2>SF3B1 prime editing</h2>\n"
+        f"<p>{long_label}.</p>\n"
+        f"<p>{len(samples)} libraries in {conditions} conditions, one composite "
+        "per condition. Within a condition each library is an overlay with "
+        "forward coverage above the baseline and reverse below it.</p>\n"
+        f"<p>Coverage is {normalization}, so track heights are not comparable "
+        "between libraries: one with more residual rRNA sits lower for that "
+        "reason alone.</p>\n"
+        f"<p>Contact: {email}</p>\n"
     )
 
 
@@ -248,6 +269,9 @@ def main():
         "SF3B1 prime edited HAP1, day 6, stranded total RNA-seq coverage",
     )
     write_genomes(hub_dir / "genomes.txt", args.ucsc_db, args.default_pos)
+    write_description(hub_dir / DESCRIPTION_FILE,
+                      "SF3B1 prime edited HAP1, day 6, stranded total RNA-seq",
+                      args.email, samples, NORMALIZATION)
 
     # Controls first, so the browser opens with the baseline at the top.
     order = sorted(

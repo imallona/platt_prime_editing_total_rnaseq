@@ -213,7 +213,7 @@ A ticked item means the code is written and its tests pass. Items that need the 
 - [x] ADR recording the deployment decision
 - [ ] Fill in the shareholder account from `my_share_info` and the group name in the conda prefix
 - [x] Check whether `sinfo -o %P` reports a starred default partition. It reports `ultramem.bulk*`, and it does not matter: Slurm routes by requirements and every job of two probe runs landed on `normal.4h`
-- [x] Turn array submission back on. The released Slurm plugin runs every task of a chunk with the chunk's first job's command; `workflow/envs/snakemake-euler.yaml` installs a fork with it fixed, pinned by commit, and `make array-check` refuses to submit without it. ADR 0001 and https://github.com/imallona/platt_arrayjobs
+- [x] Turn array submission back on. The released Slurm plugin runs every task of a chunk with the chunk's first job's command; `workflow/envs/snakemake-euler.yaml` records the fork that fixes it, and `make array-check` refuses to submit against a plugin that does not. ADR 0001 and https://github.com/imallona/platt_arrayjobs
 - [ ] Check what variables `module show eth_proxy` sets
 - [x] `slurm/01_prototype.sh`, one sbatch entry point that downloads and analyses in the same job: 96 hours, 4 cpus, `TMPDIR` unset, `--signal=B:TERM@300` forwarded to snakemake
 - [x] `sbatch slurm/00_probe.sh` before the first real run: it plans from inside a batch job, submits one child, and reports whether the driver's `TMPDIR` reached it. Run 2026-08-11 and again 2026-08-12 after the `--tmp` change; driver and child each get their own node local `$TMPDIR` on xfs, so the `unset TMPDIR` guard is a no-op that stays

@@ -59,12 +59,12 @@ set-resources:
   # Picard spills to --TMP_DIR when the record buffer overflows.
   rnaseq_metrics:
     slurm_extra: "'--tmp=10000'"
-  # The prep step writes its splicing graph to shared scratch, so node local
-  # holds only the unused --od directory rMATS insists on.
+  # The graph goes to shared scratch; node local holds only the unused --od
+  # directory rMATS insists on.
   rmats_prep:
     slurm_extra: "'--tmp=5000'"
-  # The post steps assemble a directory of symlinks to the prep files under
-  # --tmp and rMATS writes its intermediates beside them.
+  # A directory of symlinks to the prep files, with rMATS' intermediates beside
+  # them.
   rmats_event_set:
     slurm_extra: "'--tmp=20000'"
   rmats_run:
@@ -72,8 +72,7 @@ set-resources:
   # The cstat sweep is the same call with a different null, so the same scratch.
   rmats_cstat_run:
     slurm_extra: "'--tmp=20000'"
-  # hubCheck opens each bigwig through its udc cache, which holds sparse copies
-  # of the blocks it reads, not whole files.
+  # The udc cache holds the blocks hubCheck reads, not whole bigwigs.
   hub_check:
     slurm_extra: "'--tmp=5000'"
   # The probe writes nothing; it reports the MinTmpDiskNode this request sets.
@@ -117,7 +116,7 @@ set-resources:
   qc_report:
     mem_mb_per_cpu: 24000
     runtime: 120
-  # Reads every chosen.tsv and embeds the figures.
+  # Embeds every sashimi figure.
   sashimi_report:
     mem_mb_per_cpu: 16000
     runtime: 120
@@ -125,27 +124,22 @@ set-resources:
     mem_mb_per_cpu: 16000
     runtime: 120
 
-# Array submission, for the rules that produce one job per library, per contrast
-# or per event class. A full run plans about 450 downloads, 61 rMATS prep jobs
-# and 85 sashimi jobs, each of which is otherwise an sbatch call, a queue entry
-# and a node allocation of its own.
+# A full run plans about 450 downloads, 61 rMATS prep jobs and 85 sashimi jobs,
+# each otherwise an sbatch call of its own.
 #
-# The released plugin runs every task of an array chunk with the chunk's first
-# job's command, which fails on timing rather than with a message. This needs
-# the fixed plugin, which workflow/envs/snakemake-euler.yaml installs, and
-# `make array-check` refuses to submit without it. ADR 0001.
+# Needs a Slurm plugin that dispatches array tasks correctly; `make array-check`
+# refuses to submit without one. ADR 0001.
 #
 # Named rules rather than `all`: a rule whose jobs never become ready together
-# gains nothing from an array and pays the synchronisation for it.
+# pays the synchronisation for nothing.
 slurm-array-jobs: >-
   download_dataset, fastq_lists, star_pass1, star_pass2, merge_bam, index_bam,
   star_signal, bigwig, igv_bam, fastqc, rnaseq_metrics, infer_strandedness,
   allele_fraction, rmats_125nt_bam, rmats_prep, rmats_run, rmats_cstat_run,
   sashimi_events, sashimi_plots
 
-# Tasks per sbatch call. Euler reports MaxArraySize 15000 and MaxJobCount
-# 200000, measured 2026-08-21, so this is well inside the limit; it bounds the
-# batch script, which carries one encoded command per task.
+# Tasks per sbatch call, bounding the batch script, which carries one encoded
+# command per task. Euler's MaxArraySize is 15000, measured 2026-08-21.
 slurm-array-limit: 200
 
 # Euler asks that Slurm not be flooded with submissions. The default is 10 per

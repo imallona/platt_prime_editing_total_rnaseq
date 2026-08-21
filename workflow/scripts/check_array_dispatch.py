@@ -1,43 +1,40 @@
 """Refuse array submission on a Slurm plugin that dispatches the wrong command.
 
-In snakemake-executor-plugin-slurm 2.7.1 and 2.8.0 every task of an array chunk
-runs the wrapper of the chunk's first job, so each task builds its own output
-and then waits for another task's. The run does not fail loudly: it fails when a
-task checks for a file that another task has not written yet, which depends on
-timing. The reproducer, the measurements and the fix are in
-https://github.com/imallona/platt_arrayjobs.
+In snakemake-executor-plugin-slurm 2.7.1 and 2.8.0 every task of a chunk runs
+the wrapper of the chunk's first job, so a task waits on output another task
+owns and the run fails on timing rather than with a message.
+https://github.com/imallona/platt_arrayjobs has the reproducer and the fixes.
 
-Called by `make euler` before submission, because the failure is silent and
-whichever environment snakemake starts from decides it.
+`make euler` depends on this.
 """
 
 import argparse
 import inspect
 import sys
 
-# The line the defect lives on. The chunk's first job supplies the wrapper for
-# every task of the chunk.
-FIRST_JOB_DISPATCH = "format_job_exec(jobs[start_index - 1])"
+# The fix: the batch script decodes the command for its own task.
+PER_TASK_DISPATCH = "_array_dispatch_script"
 
-# What the fix leaves behind: the batch script reads its own task id.
-PER_TASK_DISPATCH = ("_array_dispatch_script", "SLURM_ARRAY_TASK_ID")
+# The defect: the payload starts at the second task, the first being carried by
+# the wrapper. Not the wrapper assignment, which the in-place patch leaves in
+# the file as dead code.
+FIRST_TASK_EXCLUDED = "range(start_index + 1, end_index + 1)"
 
 
 def verdict(source):
     """One of patched, unpatched, unknown, from the run_array_jobs source."""
-    if FIRST_JOB_DISPATCH in source:
-        return "unpatched"
-    if any(marker in source for marker in PER_TASK_DISPATCH):
+    if PER_TASK_DISPATCH in source:
         return "patched"
+    if FIRST_TASK_EXCLUDED in source:
+        return "unpatched"
     return "unknown"
 
 
 def plugin_source():
+    """The plugin and run_array_jobs alone, so nothing elsewhere decides it."""
     import snakemake_executor_plugin_slurm as plugin
 
-    module = inspect.getsource(plugin)
-    array_jobs = inspect.getsource(plugin.Executor.run_array_jobs)
-    return plugin, array_jobs + module
+    return plugin, inspect.getsource(plugin.Executor.run_array_jobs)
 
 
 def main():
@@ -66,14 +63,14 @@ def main():
 
     if state == "unknown":
         raise SystemExit(
-            f"cannot tell how {where} dispatches array tasks. Neither the known "
-            "defect nor the known fix is in run_array_jobs, so the plugin has "
-            "changed. Recheck it against https://github.com/imallona/platt_arrayjobs "
-            "before turning array submission on."
+            f"cannot tell how {where} dispatches array tasks; run_array_jobs "
+            "carries neither the defect nor a known fix. Recheck it against "
+            "https://github.com/imallona/platt_arrayjobs."
         )
 
     raise SystemExit(
-        f"{where} runs every array task with the first job's command.\n"
+        f"{where} builds its array payload from the second task on, so every "
+        "task runs the chunk's first job's command.\n"
         "Install the fixed plugin into the snakemake environment:\n"
         '  pip install "snakemake-executor-plugin-slurm @ '
         'git+https://github.com/imallona/snakemake-executor-plugin-slurm'

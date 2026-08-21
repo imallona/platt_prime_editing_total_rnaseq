@@ -19,16 +19,49 @@ sys.path.insert(0, str(ROOT / "workflow" / "scripts"))
 
 import check_array_dispatch as cad  # noqa: E402
 
+# snakemake-executor-plugin-slurm 2.7.1, the released form. The payload starts
+# at the second task because the wrapper carries the first.
 UNPATCHED = '''
             for start_index in range(1, len(jobs) + 1, array_limit):
                 end_index = min(start_index + array_limit - 1, len(jobs))
                 exec_job = self.format_job_exec(jobs[start_index - 1])
+                sub_array_execs = {
+                    str(i): array_execs[i]
+                    for i in range(start_index + 1, end_index + 1)
+                }
+                call_with_array += f' --wrap="{exec_job}"'
 '''
 
-PATCHED = '''
+# The in-place patch from platt_arrayjobs, applied to 2.7.1. It leaves the
+# wrapper assignment in the file as dead code and says so, so a check keyed on
+# that line calls a correctly patched plugin broken. Copied from the file
+# installed on Euler on 2026-08-21.
+PATCHED_IN_PLACE = '''
             for start_index in range(1, len(jobs) + 1, array_limit):
+                end_index = min(start_index + array_limit - 1, len(jobs))
+                # The first task of each chunk runs via the plain base command.
+                exec_job = self.format_job_exec(jobs[start_index - 1])
+                sub_array_execs = {
+                    str(i): array_execs[i]
+                    for i in range(start_index, end_index + 1)
+                }
+                    # platt_arrayjobs: per task array dispatch
+                    # use_script_submission and exec_job are left in
+                    # place but no longer decide anything here.
+                    subprocess_stdin = _array_dispatch_script(
+                        self.get_python_executable(), array_execs_payload
+                    )
+'''
+
+# The fork, which deletes the assignment as well.
+PATCHED_FORK = '''
+            for start_index in range(1, len(jobs) + 1, array_limit):
+                sub_array_execs = {
+                    str(i): array_execs[i] for i in range(start_index, end_index + 1)
+                }
                 subprocess_stdin = _array_dispatch_script(
-                    self.get_python_executable(), array_execs_payload)
+                    self.get_python_executable(), array_execs_payload
+                )
 '''
 
 REWRITTEN = '''
@@ -41,8 +74,18 @@ def test_the_defect_is_recognised():
     assert cad.verdict(UNPATCHED) == "unpatched"
 
 
-def test_the_fix_is_recognised():
-    assert cad.verdict(PATCHED) == "patched"
+def test_the_fork_is_recognised():
+    assert cad.verdict(PATCHED_FORK) == "patched"
+
+
+def test_the_in_place_patch_is_recognised():
+    """It keeps the wrapper assignment as dead code; the dispatch is what counts.
+
+    Getting this wrong failed job 11410916 on 2026-08-21 against a plugin that
+    was correctly patched.
+    """
+    assert "format_job_exec(jobs[start_index - 1])" in PATCHED_IN_PLACE
+    assert cad.verdict(PATCHED_IN_PLACE) == "patched"
 
 
 def test_a_rewritten_plugin_is_not_waved_through():

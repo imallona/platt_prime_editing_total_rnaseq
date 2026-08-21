@@ -93,6 +93,7 @@ def test_no_threshold_keeps_every_call(tmp_path):
     assert row["n_significant_rmats_order"] == 3
 
 
+@pytest.mark.skipif(shutil.which("Rscript") is None, reason="Rscript not on PATH")
 def test_benjamini_hochberg_matches_r(tmp_path):
     values = [0.001, 0.008, 0.02, 0.04, 0.2, 0.2, 0.9]
     mine = rt.benjamini_hochberg(values)

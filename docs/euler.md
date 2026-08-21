@@ -155,23 +155,19 @@ The jobstep pin is load bearing. The bioconda recipe for the plugin requests job
 
 ### Array submission
 
-A full run plans about 450 downloads, 61 rMATS prep jobs and 85 sashimi jobs. Submitted one at a time each is an sbatch call, a queue entry and a node allocation; as array tasks they are one submission per chunk. Euler reports `MaxArraySize` 15000 and `MaxJobCount` 200000, measured 2026-08-21, with no per user submit limit on `es_platt`.
+A full run plans about 450 downloads, 61 rMATS prep jobs and 85 sashimi jobs. As array tasks they are one submission per chunk instead of one per job. Euler reports `MaxArraySize` 15000 and `MaxJobCount` 200000, measured 2026-08-21, with no per user submit limit on `es_platt`.
 
-`profiles/euler/config.yaml` names the rules rather than passing `all`, because a rule whose jobs never become ready at the same time gains nothing and pays the synchronisation for it. `slurm-array-limit` is 200, the tasks per sbatch call; the encoded commands travel inside the batch script.
+`slurm-array-jobs` in the profile names the rules; `all` would also array rules whose jobs never become ready together, which pays the synchronisation for nothing. `slurm-array-limit` is 200 tasks per sbatch call.
 
-The released plugin cannot be used for this. In 2.7.1 and 2.8.0 every task of an array chunk runs the wrapper of the chunk's first job, so each task builds its own output and then waits for another task's. It does not fail with a message: it fails when a task checks for a file the task owning it has not written within `latency-wait`, which depends on timing and on how long the rule takes. Sixty tasks of twenty seconds passed with 59 of 60 wrappers targeting the wrong job; 54 libraries of hours failed. The reproducer, the measurements and the upstream report are in https://github.com/imallona/platt_arrayjobs.
-
-The fork above is 2.8.0 with `run_array_jobs` rewritten so the batch script decodes the command for its own `SLURM_ARRAY_TASK_ID`. It is pinned by commit and not by branch, so recreating the environment gives the same plugin.
-
-Because the failure is silent, `make euler` depends on `make array-check`, and `slurm/03_splicing_rerun.sh` calls it before it plans anything:
+The released plugin cannot be used for this. In 2.7.1 and 2.8.0 every task of a chunk runs the wrapper of the chunk's first job, so a task waits on output another task owns and the run fails on timing rather than with a message. https://github.com/imallona/platt_arrayjobs has the reproducer, the measurements and both fixes: an in-place patch, and the fork pinned above.
 
 ```
 make array-check
 ```
 
-It reads `Executor.run_array_jobs` out of the installed plugin and reports one of three things. Per task dispatch passes. The known defect refuses and prints the pip line. Neither pattern present also refuses, as `unknown`, because that means the plugin was rewritten and the question has to be asked again rather than assumed.
+Reads `Executor.run_array_jobs` and reports patched, unpatched or unknown, refusing on the last two. `make euler` depends on it. It tests the dispatch, not the presence of the old wrapper assignment, which the in-place patch leaves behind as dead code.
 
-To go back to one job per rule instance, drop `slurm-array-jobs` from `profiles/euler/config.yaml`. Nothing else depends on it, and `array-check` then only gates a submission that no longer uses arrays.
+To go back to one job per rule instance, drop `slurm-array-jobs` from `profiles/euler/config.yaml`.
 
 ### Default partition
 

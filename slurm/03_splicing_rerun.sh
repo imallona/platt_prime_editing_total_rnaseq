@@ -4,32 +4,16 @@
 #
 #   sbatch slurm/03_splicing_rerun.sh
 #
-# Nothing is passed on the command line. FULL=1 and the target list are fixed
-# here, because both have to match the last run: a subset would change the
-# inputs of filter_pass1_junctions, invalidate the pass two index and realign
-# all 54 libraries to produce the same BAMs.
+# No arguments. FULL=1 and the target list are fixed here because both have to
+# match the last run: a subset would change the inputs of
+# filter_pass1_junctions, invalidate the pass two index and realign all 54.
 #
-# What it rebuilds and why, ADR 0007 and ADR 0008:
+# It rebuilds rMATS from the prep step up, the splicing and expression reports,
+# the sashimi figures, questions.html and the track hub. ADR 0007 and ADR 0008.
+# It leaves the alignments, the coverage tracks, the IGV slices and the QC
+# reports alone, and refuses if the plan contains alignment jobs.
 #
-#   rmats_prep        one splicing graph per library, read once instead of once
-#                     per contrast
-#   rmats_event_set   one discovery pass over all libraries, so every contrast
-#                     is quantified against the same events
-#   rmats_run         every contrast again, with --fixed-event-set and
-#                     --allow-clipping
-#   the reports       the FDR is recomputed after the coverage filter, so every
-#                     count changes
-#   sashimi           new, rmats2sashimiplot over the literature genes and the
-#                     strongest events
-#   questions.html    the answers of 2026-08-19 and the summary figure
-#   hub_check         hubCheck over the track hub, whose bigDataUrl were wrong
-#
-# It refuses if the plan contains alignment jobs. That means the merged BAMs are
-# gone from scratch and this is a full run rather than a rerun; use
-# slurm/02_full_run.sh instead, which is sized for it.
-#
-# Four cores and 24 hours: this submits and waits, and the work is a few hundred
-# short jobs rather than 54 alignments.
+# Four cores and 24 hours: it submits and waits over a few hundred short jobs.
 #
 #SBATCH --job-name=sf3b1-splicing
 #SBATCH --time=24:00:00
@@ -40,12 +24,11 @@
 
 set -euo pipefail
 
-# Slurm points TMPDIR at this node's local disk. The executor plugin submits
-# every child job with --export=ALL, so an inherited value would send them to a
-# path belonging to another node.
+# Child jobs are submitted with --export=ALL, so an inherited TMPDIR would point
+# them at another node's local disk.
 unset TMPDIR
 
-# The sashimi environment installs rmats2sashimiplot from bioconda on first use.
+# The sashimi environment is built from bioconda on first use.
 module load eth_proxy
 
 CONDA_BASE="${CONDA_BASE:-/cluster/project/platt/$USER/miniforge3}"
@@ -58,16 +41,18 @@ cd "${SLURM_SUBMIT_DIR:-$PWD}"
 
 targets="splicing_all sashimi_all results/reports/questions.html"
 targets="$targets results/reports/integration.html results/hub/hubCheck.txt"
-args=(FULL=1 EULER_CORES=128 "TARGETS=$targets")
+
+# The profile reruns on mtime and a script is not a declared input, so an edited
+# script requeues nothing. Every rule here reruns because its inputs are rebuilt,
+# except the hub, whose inputs are the unchanged bigwigs.
+args=(FULL=1 EULER_CORES=128 FORCE=ucsc_track_hub "TARGETS=$targets")
 
 echo "host $(hostname), job ${SLURM_JOB_ID:-none}, $(date -Is)"
 echo "make euler ${args[*]}"
 
 echo
 echo "=================== array dispatch ==================="
-# The released Slurm plugin runs every task of an array chunk with the chunk's
-# first job's command, and fails on timing rather than with a message. `make
-# euler` checks this too; here it is first, so a wrong environment costs seconds.
+# `make euler` checks this too. First here, so a wrong environment costs seconds.
 make array-check
 
 echo

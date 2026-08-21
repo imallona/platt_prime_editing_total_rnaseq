@@ -34,11 +34,11 @@ This is a convenience rather than a requirement. Snakemake creates the environme
 
 Snakemake 9.25.1 and plugin 2.7.1 come from conda; jobstep 0.6.0 comes from pip. That split is forced. The bioconda recipe for the plugin declares `jobstep >=0.4.0,<0.5.0` while the plugin's own metadata requires `>=0.6.0,<1`, so asking conda for both is unsatisfiable and letting conda choose installs 0.4.0. Installing jobstep with pip after conda satisfies the plugin.
 
-Array job submission is on since 2026-08-21, against a fork of the plugin. In 2.7.1 and 2.8.0 every array task is launched with the chunk's first job's command; the jobstep executor swaps in the command for that task's own index, but the outer wrapper still checks the first job's output files, so a task fails with a MissingOutputException naming another sample whenever the task owning that output has not finished within `latency-wait`. Seen in `star_pass1` and `fastqc` on 2026-08-06, which is why it was off for two weeks.
+Array job submission is on since 2026-08-21. In plugin 2.7.1 and 2.8.0 every array task is launched with the chunk's first job's command, so a task fails with a MissingOutputException naming another sample whenever the task owning that output has not finished within `latency-wait`. Seen in `star_pass1` and `fastqc` on 2026-08-06, which is why it was off for two weeks.
 
-The fork carries `run_array_jobs` rewritten so the batch script decodes the command for its own `SLURM_ARRAY_TASK_ID`. `workflow/envs/snakemake-euler.yaml` installs it by commit rather than by branch, so rebuilding the environment gives the same plugin. The reproducer, the measurements on 60 tasks and the upstream report are in https://github.com/imallona/platt_arrayjobs and are not repeated here.
+Two fixes exist, an in-place patch and a fork, both in https://github.com/imallona/platt_arrayjobs. `workflow/envs/snakemake-euler.yaml` records the fork, pinned by commit.
 
-The failure mode is silent, so `make euler` depends on `make array-check`, which reads `Executor.run_array_jobs` out of the installed plugin and refuses to submit if the defect is back. A plugin update that rewrites the function makes the check report `unknown` and refuse as well, rather than assume.
+The failure is silent, so `make euler` depends on `make array-check`, which reads `Executor.run_array_jobs` and refuses on the defect and on anything it does not recognise.
 
 Snakemake 9 rather than 8 because the 8 to 9 migration has a single breaking change, in how custom loggers are supplied, which this workflow does not use, and because the plugin's tested line is the 9.x one.
 

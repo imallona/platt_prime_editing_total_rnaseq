@@ -104,7 +104,7 @@ joined <- per_condition_events %>%
   mutate(residue = residue_of(condition_id))
 ```
 
-Recomputed from the tables of the current run. Figures that exist elsewhere are linked, not redrawn: [alignment_qc.html](alignment_qc.html) per library quality, [integration.html](integration.html) expression against splicing, [splicing_rmats.html](splicing_rmats.html) event counts and the hotspot map, [splicing_sashimi.html](splicing_sashimi.html) the events themselves, [multiqc.html](multiqc.html) raw metrics.
+Recomputed from the tables of the current run. Figures that exist elsewhere are linked, not redrawn: [alignment_qc.html](alignment_qc.html), [integration.html](integration.html), [splicing_rmats.html](splicing_rmats.html), [splicing_sashimi.html](splicing_sashimi.html), [multiqc.html](multiqc.html).
 
 # Main
 
@@ -342,19 +342,19 @@ rMATS tests annotated events and SE is the commonest annotated class, so an abso
 
 ## Summary figure
 
-A draft of the one main figure, from the panels that already exist. Every colour is `config/palette.tsv` and the panels use the print theme, so this is the same object as a manuscript panel rather than a screen version of one. It is written to `summary_figure.pdf` beside this page.
+Written to `summary_figure.pdf` beside this page, at the print theme and the palette every other figure uses.
 
-A, the design: each edit at its residue along SF3B1, significant events on y, point size the editing efficiency, HEAT 4-8 shaded.
+A, edits at their residue along SF3B1, significant events on y, size the editing efficiency, HEAT 4-8 shaded.
 
-B, the phenotype: event class composition per edit, ordered N terminus first. The A3SS block falls out of the ordering rather than being imposed on it.
+B, event class composition per edit, N terminus first. The A3SS block falls out of the ordering rather than being imposed on it.
 
-C, the positive control: the literature misspliced genes against the edits, filled by the signed deltaPSI of the strongest called event and left blank where nothing was called.
+C, the literature misspliced genes against the edits, filled by the signed deltaPSI of the strongest called event, blank where nothing was called.
 
-D, the two readouts: DE genes against splicing events, size the editing efficiency.
+D, DE genes against splicing events, size the editing efficiency.
 
-E, the two readouts per gene: edgeR log fold change against the deltaPSI of the strongest called event in the same gene, one facet per edit, ordered N terminus first. A gene enters only where both sides called it, so the panel is about direction rather than about overlap. Same sign means inclusion rises where expression rises. The missense edits sit at chance; G241ter does not, and more inclusion with less expression is what nonsense mediated decay looks like.
+E, per gene, log fold change against the deltaPSI of the strongest called event in the same gene, one facet per edit. A gene enters only where both sides called it. Same sign means inclusion rises where expression rises: the missense edits sit at chance, G241ter does not, and more inclusion with less expression is nonsense mediated decay.
 
-F, one molecular example: a sashimi of the strongest A3SS event in a literature gene, edited against the pooled control. It comes out of [splicing_sashimi.html](splicing_sashimi.html) after the rerun and is drawn here once that file exists.
+F, a sashimi of the strongest A3SS event in a literature gene, from [splicing_sashimi.html](splicing_sashimi.html), drawn once the rerun has produced it.
 
 ```{r summary-data}
 # Signed deltaPSI per literature gene and edit, from the same call rule the rest
@@ -610,7 +610,7 @@ ggsave(file.path(params$figure_dir, "summary_figure.pdf"), figure,
 figure
 ```
 
-The pdf is A4 wide and three quarters of A4 tall, with the 8 pt print theme, so nothing has to be rescaled afterwards.
+A4 wide and three quarters of A4 tall, so nothing has to be rescaled.
 
 # Accessory
 
@@ -628,8 +628,8 @@ if (nchar(params$report_commits) == 0) {
 }
 ```
 
-[splicing_sashimi.html](splicing_sashimi.html) replaces `genome_tracks.html`, with rmats2sashimiplot rather than Gviz, over the events rMATS called in the literature gene set plus the strongest few per contrast.
+[splicing_sashimi.html](splicing_sashimi.html) replaces `genome_tracks.html`, with rmats2sashimiplot rather than Gviz.
 
-Every rMATS number moved, in [splicing_rmats.html](splicing_rmats.html), [splicing_sharing.html](splicing_sharing.html), [splicing_calibration.html](splicing_calibration.html) and [integration.html](integration.html). Events are discovered once over all libraries and quantified against that fixed set, so a zero in a contrast means tested and not called. The FDR is recomputed after the coverage filter rather than taken from the column rMATS writes. ADR 0008. ADR 0007 records that its thresholds were chosen against the old FDR and have to be re-swept.
+Every rMATS number moved, in [splicing_rmats.html](splicing_rmats.html), [splicing_sharing.html](splicing_sharing.html), [splicing_calibration.html](splicing_calibration.html) and [integration.html](integration.html). Events are discovered once over all libraries and quantified against that fixed set, so a zero means tested and not called, and the FDR is recomputed after the coverage filter. ADR 0008, and ADR 0007 on the thresholds that now have to be re-swept.
 
-The UCSC hub `bigDataUrl` entries resolved one directory short of the bigwigs, so every track was a dead link. `docs/track_hub.md` covers serving it.
+The UCSC hub `bigDataUrl` were one directory short of the bigwigs. `docs/track_hub.md` covers serving it.

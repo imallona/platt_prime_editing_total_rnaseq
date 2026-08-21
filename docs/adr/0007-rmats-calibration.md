@@ -109,17 +109,15 @@ The post hoc |dPSI| cut is inert at or below `cstat`, since the test already rej
 
 ## The numbers here were read off the wrong FDR
 
-Added 2026-08-21. Every table above counts events by selecting on the FDR column rMATS writes and then applying the read threshold. Those two operations are in the wrong order, and ADR 0008 sets out why and what changes. The direction is not small: on the cstat 0.0001 tables the control against control contrast falls from 182 calls to 49 when Benjamini-Hochberg is recomputed over the events that pass the coverage filter, while K700E falls from 523 to 444, so the control goes from 35 percent of K700E to 11 percent.
+Added 2026-08-21. Every table above selects on the FDR column rMATS writes and then applies the read threshold, which is the wrong order; ADR 0008 has the argument. On the cstat 0.0001 tables the control against control contrast falls from 182 calls to 49 when Benjamini-Hochberg is recomputed over the covered events, and K700E from 523 to 444.
 
-Two things follow. The cstat and read threshold chosen above were chosen against a control count that was inflated, and the sweep has to be repeated on top of the corrected FDR before the values in `config/config.yaml` are settled. And the correction removes much of what cstat 0.05 was hired to remove, so the optimum may move toward a looser cstat.
+So the cstat and read threshold above were chosen against an inflated control count and the sweep has to be repeated. The correction also removes much of what cstat 0.05 was hired to remove, so the optimum may move looser.
 
-The sweep now covers all 17 contrasts rather than three. Since ADR 0008 split the prep step out, a sweep value costs a post step rather than a re-read of nine BAMs, which is what makes the wider sweep affordable.
-
-`psi_floor` enters the grid at the same time. It is off by default; ADR 0008 has the measurement.
+The sweep now covers all 17 contrasts rather than three: since the prep step was split out, a value costs a post step rather than a re-read of nine BAMs.
 
 ## Consequences
 
 - Counts drop across every contrast, and the drop is largest where the evidence was thinnest. Numbers in reports rendered before this ADR are not comparable with numbers after it, and the move from cstat 0.1 to 0.05 breaks comparability again: K700E goes from 67 events to about 146 at the same read threshold.
 - `splicing.rmats.cstat` changes the rMATS command line, so Snakemake reruns all 34 rMATS jobs. `min_reads_per_replicate` does not.
-- The coverage rule lives in `workflow/report/rmats.R` and, on the Python side, in `workflow/scripts/rmats_tables.py`, which `collect_rmats.py` and `rmats_calibration.py` both import. `tests/test_rmats_summary.py` asserts the Python and R sides agree; a change to one without the other is a defect. The two disagreed by 26 events out of 91603 on one real table before the group mean was rounded, because a mean of exactly 0.05 comes out below the floor from a running sum and on it from R's two-pass mean.
+- The coverage rule lives in `workflow/report/rmats.R` and in `workflow/scripts/rmats_tables.py`, which `collect_rmats.py` and `rmats_calibration.py` import. `tests/test_rmats_summary.py` asserts the two agree; changing one without the other is a defect.
 - If the control contrast stays far from zero after both changes, the next thing to look at is the plate structure inside the control group rather than the thresholds.

@@ -39,13 +39,15 @@ conda activate "$SNAKEMAKE_ENV"
 
 cd "${SLURM_SUBMIT_DIR:-$PWD}"
 
-targets="splicing_all sashimi_all results/reports/questions.html"
-targets="$targets results/reports/integration.html results/hub/hubCheck.txt"
+# Rule names, not paths. config.euler.yaml moves results/ to scratch, so a
+# literal results/... target matches no rule. tests/test_slurm_scripts.py plans
+# this list.
+TARGETS="splicing_all sashimi_all expression_all coverage_all"
 
 # The profile reruns on mtime and a script is not a declared input, so an edited
 # script requeues nothing. Every rule here reruns because its inputs are rebuilt,
 # except the hub, whose inputs are the unchanged bigwigs.
-args=(FULL=1 EULER_CORES=128 FORCE=ucsc_track_hub "TARGETS=$targets")
+args=(FULL=1 EULER_CORES=128 FORCE=ucsc_track_hub "TARGETS=$TARGETS")
 
 echo "host $(hostname), job ${SLURM_JOB_ID:-none}, $(date -Is)"
 echo "make euler ${args[*]}"
@@ -57,7 +59,11 @@ make array-check
 
 echo
 echo "=================== the plan ==================="
-plan=$(make euler-dry "${args[@]}")
+if ! plan=$(make euler-dry "${args[@]}" 2>&1); then
+    printf '%s\n' "$plan" | tail -30
+    echo "the plan could not be built"
+    exit 1
+fi
 printf '%s\n' "$plan" | tail -40
 
 for rule in star_pass1 star_pass2 merge_bam download_dataset; do

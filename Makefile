@@ -116,11 +116,12 @@ POOL_1507 := /BSSE_PLATT/POOL-1507
 POOL_1532 := /BSSE_PLATT/POOL-1532
 
 .PHONY: help samples openbis-env openbis-login openbis-check datasets download \
-        reference align coverage igv multiqc qc report expression \
+        reference align coverage igv serve-hub deploy-hub multiqc qc report expression \
+        splicing sashimi \
         prototype euler-prototype \
         euler-download euler-download-prototype euler-download-verify \
         publish all dry euler test-integration \
-        euler-dry euler-unlock euler-envs euler-probe dag test clean
+        euler-dry euler-unlock euler-envs euler-probe array-check dag test clean
 
 help:
 	@echo "targets"
@@ -133,6 +134,8 @@ help:
 	@echo "  make align          STAR two pass alignment, pooled junctions between passes"
 	@echo "  make coverage       stranded bigwigs and the UCSC track hub"
 	@echo "  make igv            BAMs sliced to the literature loci, for browsing"
+	@echo "  make serve-hub      serve results/ over http for a local track hub check"
+	@echo "  make deploy-hub     rsync the hub and its bigwigs to the web host in config.yaml"
 	@echo "  make multiqc        FastQC and MultiQC over the current library subset"
 	@echo "  make qc             alignment and junction QC report"
 	@echo "  make prototype      one variant against one control, 6 libraries, locally"
@@ -144,7 +147,10 @@ help:
 	@echo "  make all            everything above"
 	@echo "  make dry            dry run of all"
 	@echo "  make expression     edgeR differential expression and the integration report"
+	@echo "  make splicing       rMATS and its reports"
+	@echo "  make sashimi        sashimi figures of the rMATS calls"
 	@echo "  make euler          submit through the Euler slurm profile"
+	@echo "  make array-check    verify the slurm plugin dispatches array tasks correctly"
 	@echo "  make euler-dry      dry run against the Euler profile"
 	@echo "  make euler-unlock   clear the lock a killed run left behind"
 	@echo "                      needs the env: conda activate <prefix>, or"
@@ -157,6 +163,7 @@ help:
 	@echo "  make clean          remove results and logs, keep resources"
 	@echo ""
 	@echo "  FULL=1 runs all 54 libraries instead of the 24 library first pass"
+	@echo "  TARGETS=\"a b\" builds those targets instead of everything"
 	@echo "  RMATS=0 turns off rMATS differential splicing, on by default"
 	@echo "  EULER_CORES=N budget for the cores_used resource (default 156, share is 208)"
 	@echo "  JOBS=N caps concurrently queued jobs (default 64)"
@@ -236,11 +243,39 @@ coverage:
 igv:
 	$(ACTIVATE) && $(SMK) --cores $(CORES) igv_all $(EXTRA)
 
+# The web root is results/, not results/hub/: bigDataUrl walks out of the hub
+# directory into its sibling coverage/. UCSC needs a URL it can reach itself, so
+# this is for reading the hub with a local browser or a mirror, not for
+# genome.ucsc.edu. HUB_PORT overrides the port.
+HUB_PORT ?= 8000
+serve-hub:
+	@test -f results/hub/hub.txt || { echo "no results/hub/hub.txt; run make coverage"; exit 1; }
+	@echo "hub at http://localhost:$(HUB_PORT)/hub/hub.txt"
+	cd results && python -m http.server $(HUB_PORT)
+
+# hub/ and coverage/ go together and keep their relative position, because the
+# bigDataUrl entries walk from one into the other. docs/track_hub.md has the
+# server settings the bigwigs need.
+deploy-hub:
+	$(ACTIVATE) && python -c "import yaml;c=yaml.safe_load(open('config/config.yaml'))['hub'];print(c['rsync_target']);print(c['base_url'])" \
+	  | { read TARGET; read URL; \
+	      test -n "$$TARGET" || { echo "set hub.rsync_target in config/config.yaml"; exit 1; }; \
+	      test -f results/hub/hub.txt || { echo "no results/hub/hub.txt; run make coverage"; exit 1; }; \
+	      rsync -a --info=progress2 results/hub/ $$TARGET/hub/; \
+	      rsync -a --info=progress2 results/coverage/ $$TARGET/coverage/; \
+	      echo "give UCSC: $$URL/hub/hub.txt"; }
+
 multiqc:
 	$(ACTIVATE) && $(SMK) --cores $(CORES) $(EXTRA) results/reports/multiqc.html
 
 qc report:
 	$(ACTIVATE) && $(SMK) --cores $(CORES) $(EXTRA) qc_all
+
+splicing:
+	$(ACTIVATE) && $(SMK) --cores $(CORES) $(EXTRA) splicing_all
+
+sashimi:
+	$(ACTIVATE) && $(SMK) --cores $(CORES) $(EXTRA) sashimi_all
 
 expression:
 	$(ACTIVATE) && $(SMK) --cores $(CORES) $(EXTRA) expression_all
@@ -300,15 +335,29 @@ all:
 dry:
 	$(ACTIVATE) && $(SMK) -n --cores $(CORES) $(EXTRA)
 
-euler:
+# The profile asks for array submission, and the released plugin misdispatches
+# array tasks without saying so, so this runs before every submission.
+array-check:
+	$(ACTIVATE) && python workflow/scripts/check_array_dispatch.py
+
+# TARGETS names what to build, empty for everything. EXTRA is not the place for
+# it: EXTRA carries the --config that FULL and RMATS build, and assigning it on
+# the command line would replace that and plan the wrong library set.
+#
+# It expands before --config and --resources. Those take one or more values and
+# read any following token that does not start with a dash as another value, so
+# a target after them is swallowed; tests/test_makefile_commands.py checks it.
+TARGETS ?=
+
+euler: array-check
 	$(ACTIVATE) && $(SMK) --profile profiles/euler $(EULER_CFG) \
 	    --jobs $(JOBS) --cores $(EULER_CORES) --local-cores $(LOCAL_DL) \
-	    $(TRIGGERS) $(FORCE_FLAG) $(EXTRA) $(RES_FLAG) $(CLUSTER_RES)
+	    $(TARGETS) $(TRIGGERS) $(FORCE_FLAG) $(EXTRA) $(RES_FLAG) $(CLUSTER_RES)
 
 euler-dry:
 	$(ACTIVATE) && $(SMK) --profile profiles/euler $(EULER_CFG) \
 	    --jobs $(JOBS) --cores $(EULER_CORES) --local-cores $(LOCAL_DL) \
-	    $(TRIGGERS) $(FORCE_FLAG) $(EXTRA) $(RES_FLAG) $(CLUSTER_RES) -n
+	    $(TARGETS) $(TRIGGERS) $(FORCE_FLAG) $(EXTRA) $(RES_FLAG) $(CLUSTER_RES) -n
 
 # A run killed rather than stopped leaves its lock, and the next one refuses to
 # start. Only run this when nothing of yours is in squeue. No profile, so the

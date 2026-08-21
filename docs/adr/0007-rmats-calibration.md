@@ -1,7 +1,7 @@
 # ADR 0007: Calibrating the rMATS calls
 
-Status: accepted, amended by the sweep section below
-Date: 2026-08-14
+Status: accepted, amended by the sweep section below, and superseded on the numbers by ADR 0008
+Date: 2026-08-14, amended 2026-08-21
 
 ## Context
 
@@ -99,7 +99,7 @@ The post hoc |dPSI| cut is inert at or below `cstat`, since the test already rej
 
 **Post hoc |dPSI| filtering alone.** What the run does now. It filters the estimate rather than testing against it, and the table above counts what it leaves.
 
-**`--paired-stats`.** The replicates are paired, r1 of every condition on one plate and so on, and edgeR carries that as `+ replicate` in the design. rMATS accepts the paired model only when the two groups are the same size, and pooling the controls makes every edit contrast 3 against 6. ADR 0006 records this and the reason the flag is not wired.
+**`--paired-stats`.** The replicates are paired, r1 of every condition on one plate and so on, and edgeR carries that as `+ replicate` in the design. rMATS accepts the paired model only when the two groups are the same size, and pooling the controls makes every edit contrast 3 against 6. ADR 0006 records this and the reason the flag is not wired. ADR 0008 keeps it out of the primary test for the same reason and puts it on the 3 against 3 sub-contrasts as a diagnostic.
 
 **One contrast per control, 3 against 3, paired.** This would allow `--paired-stats`, and it throws away what the pooled control is for: an edit would be tested against one clone at a time, so the clone to clone difference would move from the residual into the result.
 
@@ -107,9 +107,19 @@ The post hoc |dPSI| cut is inert at or below `cstat`, since the test already rej
 
 **LeafCutter as the primary caller.** Its Dirichlet-multinomial models replicate overdispersion better than a likelihood ratio at n = 3. It remains the planned cross-check rather than a replacement, since it reports no intron retention and no event classes.
 
+## The numbers here were read off the wrong FDR
+
+Added 2026-08-21. Every table above counts events by selecting on the FDR column rMATS writes and then applying the read threshold. Those two operations are in the wrong order, and ADR 0008 sets out why and what changes. The direction is not small: on the cstat 0.0001 tables the control against control contrast falls from 182 calls to 49 when Benjamini-Hochberg is recomputed over the events that pass the coverage filter, while K700E falls from 523 to 444, so the control goes from 35 percent of K700E to 11 percent.
+
+Two things follow. The cstat and read threshold chosen above were chosen against a control count that was inflated, and the sweep has to be repeated on top of the corrected FDR before the values in `config/config.yaml` are settled. And the correction removes much of what cstat 0.05 was hired to remove, so the optimum may move toward a looser cstat.
+
+The sweep now covers all 17 contrasts rather than three. Since ADR 0008 split the prep step out, a sweep value costs a post step rather than a re-read of nine BAMs, which is what makes the wider sweep affordable.
+
+`psi_floor` enters the grid at the same time. It is off by default; ADR 0008 has the measurement.
+
 ## Consequences
 
 - Counts drop across every contrast, and the drop is largest where the evidence was thinnest. Numbers in reports rendered before this ADR are not comparable with numbers after it, and the move from cstat 0.1 to 0.05 breaks comparability again: K700E goes from 67 events to about 146 at the same read threshold.
 - `splicing.rmats.cstat` changes the rMATS command line, so Snakemake reruns all 34 rMATS jobs. `min_reads_per_replicate` does not.
-- The coverage rule lives in `workflow/report/rmats.R`, `collect_rmats.py` and `rmats_calibration.py`. `tests/test_rmats_summary.py` asserts the Python and R sides agree; a change to one without the others is a defect.
+- The coverage rule lives in `workflow/report/rmats.R` and, on the Python side, in `workflow/scripts/rmats_tables.py`, which `collect_rmats.py` and `rmats_calibration.py` both import. `tests/test_rmats_summary.py` asserts the Python and R sides agree; a change to one without the other is a defect. The two disagreed by 26 events out of 91603 on one real table before the group mean was rounded, because a mean of exactly 0.05 comes out below the floor from a running sum and on it from R's two-pass mean.
 - If the control contrast stays far from zero after both changes, the next thing to look at is the plate structure inside the control group rather than the thresholds.

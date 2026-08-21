@@ -213,6 +213,7 @@ A ticked item means the code is written and its tests pass. Items that need the 
 - [x] ADR recording the deployment decision
 - [ ] Fill in the shareholder account from `my_share_info` and the group name in the conda prefix
 - [x] Check whether `sinfo -o %P` reports a starred default partition. It reports `ultramem.bulk*`, and it does not matter: Slurm routes by requirements and every job of two probe runs landed on `normal.4h`
+- [x] Turn array submission back on. The released Slurm plugin runs every task of a chunk with the chunk's first job's command; `workflow/envs/snakemake-euler.yaml` installs a fork with it fixed, pinned by commit, and `make array-check` refuses to submit without it. ADR 0001 and https://github.com/imallona/platt_arrayjobs
 - [ ] Check what variables `module show eth_proxy` sets
 - [x] `slurm/01_prototype.sh`, one sbatch entry point that downloads and analyses in the same job: 96 hours, 4 cpus, `TMPDIR` unset, `--signal=B:TERM@300` forwarded to snakemake
 - [x] `sbatch slurm/00_probe.sh` before the first real run: it plans from inside a batch job, submits one child, and reports whether the driver's `TMPDIR` reached it. Run 2026-08-11 and again 2026-08-12 after the `--tmp` change; driver and child each get their own node local `$TMPDIR` on xfs, so the `unset TMPDIR` guard is a no-op that stays
@@ -221,7 +222,7 @@ A ticked item means the code is written and its tests pass. Items that need the 
 - [ ] Decide what survives a run: the merged BAM with its unmapped reads, or the tables and bigwigs alone
 - [ ] Keep the 24 priority libraries and the other 30 separable when publishing, so the second set can be dropped later
 - [x] Ask cluster support whether personal scratch can be extended for the full run. It cannot; the quota is fixed for every user. Support checked the transfer side, agreed the dataset suits Lustre, and cleared the full run to go ahead. See "All 54 within 2.7 TB" in docs/euler.md for the sequence that fits
-- [ ] `config/datasets.tsv` covers the 24 priority libraries only. Regenerate with `make datasets FULL=1` and commit before the full run
+- [x] `config/datasets.tsv` covers all 54 libraries, 448 datasets
 - [ ] Publish and delete the 24-library merged BAMs before starting the full run. The pass two index is rebuilt from junctions pooled across all 54, so they are regenerated anyway, and keeping them costs 582 GB of the headroom the run needs
 
 ### Download
@@ -242,7 +243,7 @@ A ticked item means the code is written and its tests pass. Items that need the 
 - [x] Resolve `config/datasets.tsv`: 200 datasets, 24 libraries, all read counts matching
 - [ ] Decide where the fastq lands, from the byte total
 - [ ] Run the download
-- [ ] Resolve datasets for all 54 libraries and commit `config/datasets.tsv`
+- [x] Resolve datasets for all 54 libraries and commit `config/datasets.tsv`
 - [x] Feed STAR the per-run fastq as a comma separated list and drop `pool_fastq`, which duplicated 1370 GB at 54 libraries
 
 ### Alignment and coverage
@@ -254,7 +255,8 @@ A ticked item means the code is written and its tests pass. Items that need the 
 - [x] Stranded, CPM normalised bigwigs at one base resolution
 - [x] UCSC track hub, composites per condition with both strands overlaid
 - [x] Run the alignment on the priority subset
-- [ ] Serve the hub and inspect K700E against controls at SF3B1 and at a known sensitive intron
+- [x] Fix the hub. Its `bigDataUrl` entries resolved one directory short of the bigwigs, so every track was a dead link, and nothing validated it. `hubCheck` is a rule now and `docs/track_hub.md` covers serving it
+- [ ] Serve the hub at platt-bioinfo.ethz.ch and inspect K700E against controls at SF3B1 and at a known sensitive intron
 - [x] `--outSAMunmapped Within`, so the merged BAM holds every read its fastq held
 - [ ] Check the merged BAM record count against the fastq read count before any fastq is deleted
 - [ ] Point the uniform read set at the merged BAM for the 46 single-pool libraries, where the two are identical; only the 8 topped up ones need a filtered copy
@@ -303,6 +305,14 @@ A ticked item means the code is written and its tests pass. Items that need the 
 - [x] Decide on rMATS-turbo: yes, alongside LeafCutter, on by default through `splicing.rmats.enabled`
 - [x] Implement the rMATS-turbo rules (Wang et al. 2024, Nature Protocols, https://www.nature.com/articles/s41596-023-00944-2), reporting the five event classes per variant
 - [x] Run every rMATS contrast on the merged BAMs and on the uniform 125 bp subset, as the read length check
+- [x] Split rMATS into prep and post, as the protocol does. 61 prep jobs instead of 306 BAM reads, and the read outcome files survive the run. ADR 0008
+- [x] One discovery pass over every library, and `--fixed-event-set` for the contrasts, so a zero in a contrast means tested and not called
+- [x] `--allow-clipping`, since STAR clips by default and rMATS drops clipped reads without it
+- [x] Recompute the FDR after the coverage filter instead of selecting on the one rMATS writes. ADR 0008
+- [x] Decide the near-constitutive PSI filter once over all libraries rather than inside each comparison
+- [ ] Re-sweep cstat and the read threshold on top of the corrected FDR, over all 17 contrasts, and amend ADR 0007 with the result
+- [ ] Read the `--allow-clipping` gain out of `read_outcomes.txt`, which is the first measurement of what was being discarded
+- [ ] Run rMATS `--paired-stats` on the 3 against 3 sub-contrasts as a plate diagnostic, keeping the pooled test as the primary
 - [ ] State the rMATS annotation bias wherever its numbers appear in the report
 - [ ] Report the intersection of the chr10 and chr6a hit sets as the headline
 - [x] Hotspot map: each edit at its residue along SF3B1, UniProt O75533, 1304 aa, significant events and median |dPSI|, coloured by consequence
@@ -324,9 +334,8 @@ A ticked item means the code is written and its tests pass. Items that need the 
 - [x] Plot the competing acceptor usage, which was computed but never drawn
 - [x] Decide novelty against the GTF rather than against the annotated flag in `SJ.out.tab`
 - [x] Per library junction summary, with the pools merged before any junction is counted
-- [x] Genome tracks report: literature gene coverage, then the acceptor events zoomed with sashimi from the BAMs
+- [x] Sashimi figures with rmats2sashimiplot, the companion the rMATS-turbo protocol names, over the literature genes rMATS called plus the strongest few events per contrast. Replaces the Gviz genome tracks report
 - [x] Render date and the last commit touching each Rmd in its header
-- [ ] Render the genome tracks event section on the cluster; it has never run on real data
 - [ ] Candidate cryptic junction enumeration, with decoys
 - [ ] LeafCutter clustering and differential test, `--min_samples_per_intron 2`
 - [ ] LeafCutter2 NMD annotation

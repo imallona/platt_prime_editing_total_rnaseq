@@ -187,7 +187,8 @@ REPORTS = [
     ("rmats_report", "workflow/report/splicing_rmats.Rmd"),
     ("rmats_sharing_report", "workflow/report/splicing_sharing.Rmd"),
     ("qc_report", "workflow/report/alignment_qc.Rmd"),
-    ("genome_tracks_report", "workflow/report/genome_tracks.Rmd"),
+    ("sashimi_report", "workflow/report/splicing_sashimi.Rmd"),
+    ("questions_report", "workflow/report/questions.Rmd"),
 ]
 
 

@@ -1,0 +1,174 @@
+---
+title: "Splicing figures"
+subtitle: "SF3B1 prime editing, HAP1 day 6, sashimi plots of the rMATS calls"
+author: "Izaskun Mallona"
+date: "`r paste(format(Sys.time(), '%Y-%m-%d %H:%M %Z'), '| report commit', params$commit)`"
+output:
+  html_document:
+    toc: true
+    toc_float: true
+    toc_depth: 3
+    code_folding: hide
+params:
+  sashimi_dir: "results/splicing/sashimi"
+  manifest: "results/splicing/rmats/contrasts.tsv"
+  competing: "results/qc/competing_acceptors.tsv"
+  windows: "results/qc/event_windows.tsv"
+  samples: "config/samples.tsv"
+  conditions: "config/conditions.tsv"
+  palette: "config/palette.tsv"
+  read_set: "all_reads"
+  fdr: 0.05
+  min_delta_psi: 0.1
+  min_reads_per_replicate: 20
+  commit: "unknown"
+---
+
+```{r setup, include = FALSE}
+knitr::opts_chunk$set(echo = TRUE, warning = FALSE, message = FALSE,
+                      fig.width = 10, fig.height = 6, dpi = 110)
+
+library(dplyr)
+library(readr)
+library(ggplot2)
+
+source("workflow/report/palette.R")
+source("workflow/report/theme.R")
+source("workflow/report/conditions.R")
+palette_table <- read_palette(params$palette)
+theme_set(markdown_theme)
+```
+
+```{r load}
+manifest <- read_tsv(params$manifest, show_col_types = FALSE)
+contrasts_here <- sort(unique(manifest$contrast))
+
+samples <- read_tsv(params$samples, show_col_types = FALSE)
+conditions_table <- read_tsv(params$conditions, show_col_types = FALSE)
+group_of <- setNames(conditions_table$group, conditions_table$condition_id)
+
+chosen <- bind_rows(lapply(contrasts_here, function(contrast) {
+  path <- file.path(params$sashimi_dir, contrast, "chosen.tsv")
+  if (!file.exists(path)) return(NULL)
+  read_tsv(path, show_col_types = FALSE) %>% mutate(contrast = contrast)
+}))
+
+# rmats2sashimiplot names each file after the event coordinates, so the figures
+# are found by listing rather than by rebuilding the name here.
+figures <- bind_rows(lapply(contrasts_here, function(contrast) {
+  directories <- list.dirs(file.path(params$sashimi_dir, contrast),
+                           recursive = FALSE)
+  paths <- unlist(lapply(directories, function(d)
+    list.files(file.path(d, "Sashimi_plot"), pattern = "\\.png$",
+               full.names = TRUE)))
+  if (length(paths) == 0) return(NULL)
+  tibble(contrast = contrast, path = paths,
+         event = sub("_plots$", "", basename(dirname(dirname(paths)))))
+}))
+```
+
+Coverage and junction counts at the events rMATS called, drawn by
+rmats2sashimiplot, the companion the rMATS-turbo protocol names for its own
+output. Each figure is two tracks, the edited condition and the pooled
+intergenic control, with the arcs labelled by junction read count and the PSI
+of each group above.
+
+Two kinds of event get a figure. Every called event in a gene the literature
+reports as misspliced in SF3B1 mutants, which is the positive control set. And
+the strongest few remaining events per contrast by absolute deltaPSI, across all
+five classes rather than within each.
+
+The tracks are pooled over the three or six libraries of a group, so a figure
+shows the group difference and not the spread behind it. That spread is a number
+per library and it is in the table under each contrast.
+
+# Main
+
+```{r counts}
+if (nrow(chosen) == 0) {
+  cat("No event was chosen for any contrast.\n")
+} else {
+  chosen %>%
+    count(contrast, reason) %>%
+    tidyr::pivot_wider(names_from = reason, values_from = n, values_fill = 0) %>%
+    arrange(desc(rowSums(across(where(is.numeric))))) %>%
+    knitr::kable(caption = "Events drawn per contrast")
+}
+```
+
+```{r figures, results = "asis"}
+if (nrow(figures) == 0) {
+  cat("No figure was produced. rmats2sashimiplot writes nothing when no event",
+      "was chosen, which is the case when a contrast calls nothing.\n")
+} else {
+  for (contrast in contrasts_here) {
+    rows <- chosen %>% filter(contrast == !!contrast)
+    if (nrow(rows) == 0) next
+    cat(sprintf("\n\n## %s\n\n", contrast))
+
+    print(knitr::kable(
+      rows %>%
+        select(event, gene = geneSymbol, chr, dPSI = IncLevelDifference,
+               FDR = refiltered_fdr, reads = informative, reason) %>%
+        arrange(desc(abs(dPSI))),
+      digits = 3,
+      caption = sprintf("%s: the events below", contrast)))
+
+    for (path in figures$path[figures$contrast == contrast]) {
+      cat(sprintf("\n\n![](%s)\n\n", path))
+    }
+  }
+}
+```
+
+# Accessory
+
+## Competing acceptor usage
+
+The annotation-free readout, from the STAR junctions rather than from rMATS. It
+measures the ratio between two acceptors sharing one donor, whether or not
+either is in a transcript model, which is the object mutant SF3B1 moves. rMATS
+tests annotated events and cannot see a shift to an acceptor no transcript
+contains.
+
+One point per library, so the replicate spread the pooled figures above hide is
+visible here.
+
+```{r competing, fig.width = 10, fig.height = 7}
+windows <- read_tsv(params$windows, show_col_types = FALSE)
+competing_events <- read_tsv(params$competing, show_col_types = FALSE)
+
+condition_levels <- by_residue(samples$condition_id)
+
+event_psi <- competing_events %>%
+  mutate(label = paste(chrom, donor, acceptor_minor, sep = ":")) %>%
+  filter(label %in% windows$label) %>%
+  left_join(samples %>% select(sample_id, condition_id), by = "sample_id") %>%
+  filter(!is.na(condition_id)) %>%
+  mutate(condition_id = factor(condition_id, levels = condition_levels),
+         group = group_of[as.character(condition_id)],
+         label = factor(label, levels = windows$label))
+
+if (nrow(event_psi) == 0) {
+  cat("No competing acceptor pair passed the ranking filters.\n")
+} else {
+  ggplot(event_psi, aes(psi_minor, condition_id, colour = group)) +
+    geom_point(size = 2, alpha = 0.85) +
+    facet_wrap(~ label, ncol = 3, scales = "free_x") +
+    scale_colour_manual(values = palette_scope(palette_table, "group")) +
+    labs(x = "reads on the upstream acceptor (fraction)", y = NULL,
+         title = "Upstream acceptor usage per library",
+         subtitle = "the controls sit together near zero where the event is real")
+}
+```
+
+## What is drawn and what is not
+
+`reads` is the lowest inclusion plus skipping count over the replicates of both
+groups, so it is the coverage behind the weakest library rather than the total.
+`FDR` is recomputed over the events that pass the filters, not the column rMATS
+writes; ADR 0008 has the reason.
+
+Only the `all_reads` set is plotted. `reads_125nt` exists to check that the
+eight topped up libraries are not driving the calls, which is a question about
+counts and is answered in `splicing_rmats.html`.

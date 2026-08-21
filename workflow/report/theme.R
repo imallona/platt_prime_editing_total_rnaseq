@@ -13,10 +13,13 @@ size_labels <- 8
 size_lines <- 0.2
 size_ticks <- 0.2
 
+# The axis elements are set through their parents, not through the .x and .y
+# forms. A specific element wins over its parent, so a figure that later sets
+# axis.line or axis.ticks would have had no effect and the setting would be
+# dropped without a warning.
 custom_theme <- theme_classic() +
   theme(
-    axis.text.x = element_text(size = size_labels, family = font),
-    axis.text.y = element_text(size = size_labels, family = font),
+    axis.text = element_text(size = size_labels, family = font),
     axis.title = element_text(size = size_title, family = font),
     plot.title = element_text(
       size = size_title, family = font, hjust = 0.5,
@@ -33,12 +36,9 @@ custom_theme <- theme_classic() +
     legend.margin = margin(t = -5, r = 0, b = 0, l = -5, unit = "pt"),
     legend.spacing = unit(0.2, "lines")
   ) + theme(
-    axis.text.x = element_text(color = "black"),
-    axis.text.y = element_text(color = "black"),
-    axis.ticks.x = element_line(color = "black", linewidth = size_ticks),
-    axis.ticks.y = element_line(color = "black", linewidth = size_ticks),
-    axis.line.x = element_line(color = "black", linewidth = size_lines),
-    axis.line.y = element_line(color = "black", linewidth = size_lines)
+    axis.text = element_text(color = "black"),
+    axis.ticks = element_line(color = "black", linewidth = size_ticks),
+    axis.line = element_line(color = "black", linewidth = size_lines)
   )
 
 custom_theme_bottom <- custom_theme + theme(legend.position = "bottom")

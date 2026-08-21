@@ -7,6 +7,9 @@ are read against it. ADR 0007.
 The three thresholds here are applied to tables rMATS has already written, so
 they need no rerun. The fourth, --cstat, changes what rMATS computes and needs
 one run per value; rmats_cstat_run does that for a subset.
+
+The FDR is recomputed for every coverage and PSI threshold in the grid, because
+each one leaves a different set of events to correct across. ADR 0008.
 """
 
 import argparse
@@ -14,57 +17,31 @@ import itertools
 from pathlib import Path
 
 import pandas as pd
-
-REQUIRED_COLUMNS = ["FDR", "IncLevelDifference"]
-COUNT_COLUMNS = ["IJC_SAMPLE_1", "SJC_SAMPLE_1", "IJC_SAMPLE_2", "SJC_SAMPLE_2"]
+import rmats_tables as rt
 
 
-def parse_path(path, cstat):
-    parts = Path(path).parts
-    row = {"read_set": parts[-3], "contrast": parts[-2],
-           "event": Path(path).name.split(".")[0]}
-    if cstat is not None:
-        row["cstat"] = cstat
-    return row
-
-
-def informative_reads(table):
-    """Lowest inclusion plus skipping count over the replicates of both groups."""
-    def per_group(inclusion, skipping):
-        pairs = zip(table[inclusion].astype(str), table[skipping].astype(str))
-        return [
-            min(int(i) + int(s) for i, s in zip(a.split(","), b.split(",")))
-            for a, b in pairs
-        ]
-
-    group_1 = per_group("IJC_SAMPLE_1", "SJC_SAMPLE_1")
-    group_2 = per_group("IJC_SAMPLE_2", "SJC_SAMPLE_2")
-    return pd.Series([min(a, b) for a, b in zip(group_1, group_2)], index=table.index)
-
-
-def count_grid(path, fdrs, deltas, min_reads):
-    """Every threshold combination, counted in one pass over the table."""
-    table = pd.read_table(path)
-    missing = (set(REQUIRED_COLUMNS) | set(COUNT_COLUMNS)) - set(table.columns)
-    if missing:
-        raise SystemExit(f"{path} lacks {sorted(missing)}; is it an rMATS MATS file?")
-
-    tested = table.dropna(subset=REQUIRED_COLUMNS)
-    fdr = tested["FDR"].to_numpy()
-    delta = tested["IncLevelDifference"].abs().to_numpy()
-    reads = informative_reads(tested).to_numpy()
+def count_grid(path, fdrs, deltas, min_reads, psi_floors, key_sets):
+    """Every threshold combination, one Benjamini-Hochberg pass per filtered set."""
+    table = rt.read_mats(path)
+    tested = table.dropna(subset=rt.REQUIRED_COLUMNS)
 
     rows = []
-    for one_fdr, one_delta, floor in itertools.product(fdrs, deltas, min_reads):
-        hit = (fdr <= one_fdr) & (delta >= one_delta) & (reads >= floor)
-        rows.append({
-            "fdr": one_fdr,
-            "min_delta_psi": one_delta,
-            "min_reads_per_replicate": floor,
-            "n_tested": len(tested),
-            "n_supported": int((reads >= floor).sum()),
-            "n_significant": int(hit.sum()),
-        })
+    for floor, psi_floor in itertools.product(min_reads, psi_floors):
+        kept = rt.interpretable(table, floor, key_sets[psi_floor])
+        adjusted = rt.benjamini_hochberg(kept["PValue"])
+        delta = kept["IncLevelDifference"].abs().to_numpy()
+        for one_fdr, one_delta in itertools.product(fdrs, deltas):
+            rows.append({
+                "fdr": one_fdr,
+                "min_delta_psi": one_delta,
+                "min_reads_per_replicate": floor,
+                "psi_floor": psi_floor,
+                "n_tested": len(tested),
+                "n_supported": int((tested["informative"] >= floor).sum()),
+                "n_interpretable": len(kept),
+                "n_significant": int(((adjusted <= one_fdr)
+                                      & (delta >= one_delta)).sum()),
+            })
     return rows
 
 
@@ -76,22 +53,38 @@ def main():
     parser.add_argument("--min-delta-psi", nargs="+", type=float, required=True)
     parser.add_argument("--min-reads-per-replicate", nargs="+", type=int,
                         required=True)
+    parser.add_argument("--event-stats",
+                        help="rmats_event_stats.py output, for the shared filter")
+    parser.add_argument("--psi-floor", nargs="+", type=float, default=[0.0])
+    parser.add_argument("--min-mean-reads", type=float, default=0.0)
     parser.add_argument("--cstat", type=float, default=None,
                         help="recorded in a column, for a sweep over rMATS runs")
     args = parser.parse_args()
 
-    rows = [
-        parse_path(path, args.cstat) | counts
-        for path in args.mats
-        for counts in count_grid(path, args.fdr, args.min_delta_psi,
-                                 args.min_reads_per_replicate)
-    ]
+    stats = rt.read_event_stats(args.event_stats)
+    key_sets = {
+        floor: None if stats is None else rt.variable_events(
+            stats, floor, args.min_mean_reads)
+        for floor in args.psi_floor
+    }
+
+    rows = []
+    for path in args.mats:
+        header = rt.parse_path(path)
+        if args.cstat is not None:
+            header["cstat"] = args.cstat
+        rows += [
+            header | counts
+            for counts in count_grid(path, args.fdr, args.min_delta_psi,
+                                     args.min_reads_per_replicate,
+                                     args.psi_floor, key_sets)
+        ]
     if not rows:
         raise SystemExit("no rMATS tables given")
 
     table = pd.DataFrame(rows).sort_values(
         [c for c in ["read_set", "cstat", "contrast", "event", "fdr",
-                     "min_delta_psi", "min_reads_per_replicate"]
+                     "min_delta_psi", "min_reads_per_replicate", "psi_floor"]
          if c in rows[0]])
     Path(args.output).parent.mkdir(parents=True, exist_ok=True)
     table.to_csv(args.output, sep="\t", index=False)

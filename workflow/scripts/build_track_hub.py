@@ -4,8 +4,11 @@ One composite per condition; within it each library is a two-track overlay with
 forward coverage up and reverse down from the same baseline, so sense and
 antisense intronic signal never land in the same pixel.
 
-bigDataUrl paths are relative. UCSC fetches a hub over http, so the directory
-has to be served and UCSC given the URL of hub.txt.
+bigDataUrl paths are relative to the directory holding trackDb.txt, which is
+<hub-dir>/<ucsc-db>, not to the hub root. They are derived from where the
+bigwigs actually sit, so the served root has to hold both the hub directory and
+the coverage directory. --bigwig-prefix overrides that with a literal prefix,
+which is what a deployment serving the bigwigs from another host needs.
 
 Labels carry the variant, replicate, clone and editing efficiency rather than the
 internal library id, which reads as nothing in a browser.
@@ -13,6 +16,7 @@ internal library id, which reads as nothing in a browser.
 
 import argparse
 import io
+import os
 from pathlib import Path
 
 import pandas as pd
@@ -46,7 +50,12 @@ NORMALIZATION = "RPM over all mapped reads, rRNA included"
 
 
 def clip(text, limit):
-    return text if len(text) <= limit else text[:limit]
+    """Cut at the last space before the limit, so no word is left half written."""
+    if len(text) <= limit:
+        return text
+    cut = text[:limit].rstrip()
+    space = cut.rfind(" ")
+    return cut[:space].rstrip(" ,") if space > limit // 2 else cut
 
 
 def library_label(sample):
@@ -84,13 +93,19 @@ def write_hub(path, name, email, short_label, long_label):
     )
 
 
-def write_genomes(path, ucsc_db):
+def write_genomes(path, ucsc_db, default_pos=None):
     """genomes.txt takes the UCSC database name, hg38, not the assembly GRCh38.
 
     An assembly name here is not recognised and the hub fails to load before any
     bigwig is read.
+
+    default_pos is where the browser opens. Without it UCSC lands wherever the
+    session was left, which for a first-time reader is chr1.
     """
-    path.write_text(f"genome {ucsc_db}\ntrackDb {ucsc_db}/trackDb.txt\n")
+    lines = [f"genome {ucsc_db}", f"trackDb {ucsc_db}/trackDb.txt"]
+    if default_pos:
+        lines.append(f"defaultPos {default_pos}")
+    path.write_text("\n".join(lines) + "\n")
 
 
 def composite_stanza(condition, rows, palette, bigwig_prefix, bin_size=1):
@@ -104,9 +119,8 @@ def composite_stanza(condition, rows, palette, bigwig_prefix, bin_size=1):
         f"track {condition}",
         "compositeTrack on",
         f"shortLabel {clip(condition, SHORT_LABEL_MAX)}",
-        "longLabel " + clip(f"{condition} ({consequence}, {group}), "
-                            f"{len(rows)} replicates, {NORMALIZATION}",
-                            LONG_LABEL_MAX),
+        "longLabel " + clip(f"{condition}, {consequence} {group}, "
+                            f"{len(rows)} replicates", LONG_LABEL_MAX),
         "type bigWig",
         "autoScale group",
         "maxHeightPixels 100:40:8",
@@ -155,6 +169,39 @@ def composite_stanza(condition, rows, palette, bigwig_prefix, bin_size=1):
     return "\n".join(lines)
 
 
+def bigwig_prefix(hub_dir, ucsc_db, bigwig_dir):
+    """Path a browser follows from trackDb.txt to the bigwigs.
+
+    trackDb.txt sits in <hub_dir>/<ucsc_db>, so the prefix is two levels away
+    from the hub root, not one. The served root has to contain both the hub
+    directory and whatever this path walks up into.
+    """
+    return os.path.relpath(Path(bigwig_dir).resolve(),
+                           (Path(hub_dir) / ucsc_db).resolve())
+
+
+def unresolved_urls(trackdb_path):
+    """bigDataUrl entries in trackDb.txt that name no file on disk.
+
+    Only relative entries are checked; an http or ftp prefix points at another
+    host and cannot be resolved here. UCSC reports a hub whose bigDataUrl are
+    all broken as an empty hub with no error, so this is checked before the hub
+    is served rather than in the browser.
+    """
+    base = Path(trackdb_path).parent
+    missing = []
+    for line in Path(trackdb_path).read_text().splitlines():
+        stripped = line.strip()
+        if not stripped.startswith("bigDataUrl "):
+            continue
+        url = stripped[len("bigDataUrl "):]
+        if "://" in url:
+            continue
+        if not (base / url).exists():
+            missing.append(url)
+    return missing
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--samples", required=True)
@@ -168,12 +215,17 @@ def main():
                         help="bases per bigwig value, named in the track labels")
     parser.add_argument("--palette", required=True,
                         help="config/palette.tsv, shared with the reports")
-    parser.add_argument("--bigwig-prefix", default="../coverage",
-                        help="path from trackDb.txt to the bigwigs, as UCSC "
-                             "will resolve it once the hub is served")
+    parser.add_argument("--bigwig-prefix", default=None,
+                        help="literal path or URL from trackDb.txt to the "
+                             "bigwigs. Derived from --bigwig-dir when omitted")
+    parser.add_argument("--default-pos",
+                        help="locus the browser opens at, for example "
+                             "chr2:197390000-197440000")
     args = parser.parse_args()
 
-    samples = pd.read_table(args.samples, dtype=str)
+    # An empty qc_flag reads back as NaN, which is truthy and would put "[nan]"
+    # on every unflagged track.
+    samples = pd.read_table(args.samples, dtype=str).fillna("")
     palette = read_palette(args.palette)
     present = {
         path.name.split(".")[0]
@@ -185,6 +237,8 @@ def main():
 
     hub_dir = Path(args.hub_dir)
     (hub_dir / args.ucsc_db).mkdir(parents=True, exist_ok=True)
+    prefix = args.bigwig_prefix or bigwig_prefix(
+        hub_dir, args.ucsc_db, args.bigwig_dir)
 
     write_hub(
         hub_dir / "hub.txt",
@@ -193,7 +247,7 @@ def main():
         "SF3B1 prime editing",
         "SF3B1 prime edited HAP1, day 6, stranded total RNA-seq coverage",
     )
-    write_genomes(hub_dir / "genomes.txt", args.ucsc_db)
+    write_genomes(hub_dir / "genomes.txt", args.ucsc_db, args.default_pos)
 
     # Controls first, so the browser opens with the baseline at the top.
     order = sorted(
@@ -204,14 +258,22 @@ def main():
         composite_stanza(condition,
                          samples[samples["condition_id"] == condition]
                          .sort_values("replicate"),
-                         palette, args.bigwig_prefix, args.bin_size)
+                         palette, prefix, args.bin_size)
         for condition in order
     ]
-    (hub_dir / args.ucsc_db / "trackDb.txt").write_text("\n".join(stanzas))
+    trackdb = hub_dir / args.ucsc_db / "trackDb.txt"
+    trackdb.write_text("\n".join(stanzas))
+
+    missing = unresolved_urls(trackdb)
+    if missing:
+        raise SystemExit(
+            f"{len(missing)} bigDataUrl entries resolve to nothing from "
+            f"{trackdb.parent}, first is {missing[0]}")
 
     print(f"hub for {len(samples)} libraries in {len(order)} conditions "
-          f"under {hub_dir}")
-    print("serve this directory over http and give UCSC the URL of hub.txt")
+          f"under {hub_dir}, bigwigs at {prefix}")
+    print("serve the directory the prefix walks up into, and give UCSC the URL "
+          f"of {hub_dir.name}/hub.txt")
 
 
 if __name__ == "__main__":

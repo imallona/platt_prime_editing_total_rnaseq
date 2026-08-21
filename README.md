@@ -8,11 +8,11 @@ Three questions, in order of how well the data can answer them:
 - do those introns tend to be last introns, which needs a 3 prime end readout rather than a junction one
 - how the event class breakdown compares with the published SF3B1 studies, which all used rMATS-turbo
 
-`docs/plan.md` holds the design and the to-do list. `docs/adr/` holds the decisions that are expensive to reverse. `docs/euler.md` is the cluster runbook.
+`docs/plan.md` holds the design and the to-do list. `docs/adr/` holds the decisions that are expensive to reverse. `docs/euler.md` is the cluster runbook. `docs/track_hub.md` covers serving the UCSC hub.
 
 ## Status
 
-Run end to end on all 54 libraries: download, two-pass alignment, coverage tracks, the UCSC hub, IGV slices, allele fractions, rMATS and its two reports, the gene count matrix, edgeR with camera, and the QC, genome track and integration reports.
+Run end to end on all 54 libraries: download, two-pass alignment, coverage tracks, the UCSC hub, IGV slices, allele fractions, rMATS and its reports, the gene count matrix, edgeR with camera, and the QC and integration reports.
 
 Not written: LeafCutter and LeafCutter2, PAPA, the intronic coverage ratio, and candidate junction enumeration with decoys. Those are the dashed boxes below.
 
@@ -75,9 +75,12 @@ flowchart TB
   merge_bam --> rnaseq_metrics
   merge_bam --> rmats_125nt_bam
 
-  merge_bam --> rmats_run
-  rmats_125nt_bam --> rmats_run
-  rmats_manifest --> rmats_run
+  merge_bam --> rmats_prep
+  rmats_125nt_bam --> rmats_prep
+  rmats_prep --> rmats_event_set --> rmats_event_stats
+  rmats_prep --> rmats_run
+  rmats_event_set --> rmats_run
+  rmats_event_stats --> collect_rmats
   rmats_run --> collect_rmats --> rmats_report
   rmats_manifest --> rmats_report
   rmats_run --> rmats_sharing_report
@@ -88,6 +91,8 @@ flowchart TB
   edger_dge --> integration_report
   rmats_run --> integration_report
   rmats_manifest --> integration_report
+  edger_dge --> questions_report
+  collect_rmats --> questions_report
 
   fastqc --> multiqc
   collect_star_stats --> multiqc
@@ -97,8 +102,9 @@ flowchart TB
   collect_junction_stats --> qc_report
   allele_fraction --> qc_report
   literature_gene_signal --> qc_report
-  event_windows --> genome_tracks_report
-  bigwig --> genome_tracks_report
+  rmats_run --> sashimi_events --> sashimi_plots --> sashimi_report
+  event_windows --> sashimi_report
+  merge_bam --> sashimi_plots
 ```
 
 The two manifests are written from `config/samples.tsv` and `config/conditions.tsv`, which are their declared inputs. They carry the contrast definition, so a report reading a manifest older than the definition sees contrast names that no longer exist; ADR 0002 records what that broke.
@@ -157,8 +163,10 @@ make test-integration  # end to end on a synthetic genome, needs STAR
 On Euler, one job for the whole run:
 
 ```
-sbatch slurm/00_probe.sh        # once per cluster: can a batch job submit, where is TMPDIR
-sbatch slurm/01_prototype.sh    # 24 library priority subset
+sbatch slurm/00_probe.sh          # once per cluster: can a batch job submit, where is TMPDIR
+sbatch slurm/01_prototype.sh      # 24 library priority subset
+sbatch slurm/02_full_run.sh       # all 54
+sbatch slurm/03_splicing_rerun.sh # the splicing stage again, over existing BAMs
 ```
 
 First time through, `docs/euler.md` covers the setup: `make openbis-login`, `make datasets`, `make euler-envs`. `make help` lists every target and knob, `make euler-dry` plans without submitting, `make publish` copies the outputs worth keeping to project storage.
@@ -168,10 +176,10 @@ The priority subset is K700E, T358A, L747W and A1076V, the two synonymous condit
 ## Outputs
 
 - `results/align/merged/<sample>.bam` one BAM per library, a read group per pool, unmapped reads included
-- `results/coverage/` stranded bigwigs, RPM, `coverage.bin_size` bp bins, and `results/hub/` the UCSC track hub
+- `results/coverage/` stranded bigwigs, RPM, `coverage.bin_size` bp bins, and `results/hub/` the UCSC track hub. `docs/track_hub.md` covers serving it
 - `results/igv/<sample>.bam` the merged BAM cut to the literature loci, for browsing without moving tens of GB
 - `results/splicing/rmats/` event tables per contrast and read set
-- `results/reports/` `alignment_qc.html`, `multiqc.html`, `genome_tracks.html`, `splicing_rmats.html`, `splicing_sharing.html`, `edger_dge.html`, `integration.html`
+- `results/reports/` `alignment_qc.html`, `multiqc.html`, `splicing_sashimi.html`, `splicing_rmats.html`, `splicing_sharing.html`, `splicing_calibration.html`, `edger_dge.html`, `integration.html`, `questions.html`
 
 ### IGV slices
 

@@ -11,6 +11,18 @@ paths:
 # Written into the UCSC track hub, which requires a contact address.
 contact_email: izaskun.mallona@example.org
 
+# Where the track hub is served from, once it is deployed. UCSC fetches the hub
+# itself, so this has to be reachable from outside ETH; a path on the cluster
+# does not work. The value is the directory that holds hub/ and coverage/ as
+# siblings, without a trailing slash. Empty means not deployed, and `make
+# deploy-hub` then says so rather than writing somewhere unintended.
+hub:
+  # Host and path rsync writes to, as user@host:/path.
+  rsync_target: ""
+  # Public URL of the same directory. `make deploy-hub` prints the hub URL a
+  # reader pastes into UCSC, which is this plus /hub/hub.txt.
+  base_url: ""
+
 metadata: config/metadata_total_rnaseq.csv
 samples: config/samples.tsv
 conditions: config/conditions.tsv
@@ -165,6 +177,26 @@ splicing:
     # cstat 0.05. It is the threshold that does the work here, so the sweep in
     # calibration below spans it on both sides. ADR 0007.
     min_reads_per_replicate: 20
+    # Which events are worth testing at all, decided once over all libraries by
+    # rmats_event_stats and applied identically to every contrast.
+    #
+    # psi_floor drops an event whose PSI stays below it in every library, or
+    # above 1 minus it in every library: an exon spliced in everywhere carries
+    # no difference to find, and a 3 read wobble at PSI 0.99 still moves
+    # deltaPSI past any threshold. 0.05 is the protocol's value.
+    #
+    # The protocol applies the same idea inside each comparison, which removes a
+    # different number of tests from each one and leaves the Benjamini-Hochberg
+    # threshold looser for some contrasts than for others. Measured on the
+    # cstat 0.0001 tables at 20 reads, that form took the control against
+    # control contrast from 6 A3SS calls to 33 while K700E went from 177 to 231.
+    # Deciding it once removes that asymmetry. ADR 0008.
+    #
+    # min_mean_reads is the same idea for coverage, over all libraries rather
+    # than per replicate. 0 leaves the work to min_reads_per_replicate above.
+    event_filter:
+      psi_floor: 0.05
+      min_mean_reads: 0
     # The grid rmats_calibration.tsv counts, so the thresholds above can be
     # chosen against the control against control contrast rather than by hand.
     # It is computed from tables rMATS has already written, so exploring it
@@ -173,6 +205,9 @@ splicing:
       fdr: [0.05]
       min_delta_psi: [0.05, 0.1, 0.15, 0.2, 0.25]
       min_reads_per_replicate: [0, 5, 10, 20, 40]
+      # The shared filter's floor, swept like the rest rather than taken from
+      # the protocol.
+      psi_floor: [0, 0.05]
     # cstat is the null the rMATS test uses, so unlike the three above it cannot
     # be swept after the fact: each value is another rMATS run. It runs only the
     # contrasts named here, one job per value and contrast, against the 34 jobs
@@ -181,14 +216,29 @@ splicing:
     # 0.0001 is the rMATS default, so the sweep carries the setting a run that
     # never passes --cstat would use, on the same libraries as the rest. 0.01
     # and 0.02 cover the range below the configured value.
+    #
+    # An empty contrast list means every contrast of the run, which is what the
+    # recalibration in ADR 0007 needs and what the prep and post split made
+    # affordable: a sweep value is now a post step, not a re-read of nine BAMs.
+    # 6 values by 17 contrasts is 102 jobs on the full set.
     cstat_sweep:
       enabled: true
       values: [0.0001, 0.01, 0.02, 0.05, 0.1, 0.2]
       read_set: all_reads
-      contrasts:
-        - chr10_vs_chr6a
-        - K700E_vs_intergenic
-        - L544P_vs_intergenic
+      contrasts: []
+    # Sashimi figures over the rMATS calls, with rmats2sashimiplot.
+    sashimi:
+      # Events drawn per contrast beyond the literature set, strongest |dPSI|
+      # first, across all five classes rather than within each. Every called
+      # event in a literature gene is drawn whatever its rank, which on the
+      # 2026-08-13 tables is 124 events over the 17 contrasts.
+      top_events: 2
+      # Horizontal scaling. Introns are compressed relative to exons so a
+      # 10 to 30 nt acceptor shift is not a single pixel next to a 7 kb intron.
+      exon_scale: 1
+      intron_scale: 5
+      # Raster resolution for the html. rmats2sashimiplot writes pdf.
+      dpi: 110
     # How library distances are measured in the report. mean_abs_dpsi is the
     # mean |PSI difference| per gene, so it reads in PSI points; spearman is
     # 1 minus the rank correlation and ignores a library-wide offset. Euclidean
@@ -226,6 +276,15 @@ expression:
   control_consequences:
     - intergenic
   fdr: 0.05
+  # The condition whose differentially expressed genes are the reference set the
+  # others are regressed against, in questions.html. It is the best powered edit
+  # and the one with published comparisons.
+  reference_condition: K700E
+  # The summary figure in questions.html. Its per gene panel needs both readouts
+  # to have called a gene, which most edits do for too few genes to plot.
+  questions:
+    overlap_facets: 4
+    min_overlap_genes: 20
   # Where the dispersion comes from. full estimates it from within-condition
   # variation, transduction to transduction within one edited population, and
   # gives a common BCV of 0.055. That is low, but the null behaves: chr10
@@ -365,3 +424,9 @@ sf3b1:
   # The symbol as GENCODE writes it. The integration report draws this gene's
   # own expression and splicing, since SF3B1 autoregulates through a poison exon.
   symbol: SF3B1
+  # Residue windows the event class breakdown is compared inside and outside of.
+  # Both are read from the literature and both are provisional; the report tests
+  # each and says whether the answer depends on the choice.
+  windows:
+    heat_4_8: [643, 840]
+    cancer_hotspot: [625, 742]

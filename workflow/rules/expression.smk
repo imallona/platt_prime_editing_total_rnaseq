@@ -1,6 +1,8 @@
 """Differential gene expression, from the STAR gene counts."""
 
 EXPRESSION = config["expression"]
+QUESTIONS_REFERENCE = EXPRESSION["reference_condition"]
+QUESTIONS = EXPRESSION["questions"]
 EXPRESSION_DIR = op.join(RESULTS, "expression")
 EXPRESSION_CONTRASTS = condition_contrasts(EXPRESSION["control_consequences"])
 
@@ -173,6 +175,7 @@ rule integration_report:
         distance_helpers="workflow/report/distances.R",
         outliers="workflow/report/outliers.R",
         rmats_helpers="workflow/report/rmats.R",
+        stats=op.join(RESULTS, "splicing", "rmats", "event_stats.tsv"),
         rmd="workflow/report/integration.Rmd",
     output:
         html=op.join(RESULTS, "reports", "integration.html"),
@@ -184,6 +187,8 @@ rule integration_report:
         fdr=EXPRESSION["fdr"],
         min_delta_psi=RMATS["min_delta_psi"],
         min_reads=RMATS["min_reads_per_replicate"],
+        psi_floor=RMATS["event_filter"]["psi_floor"],
+        min_mean_reads=RMATS["event_filter"]["min_mean_reads"],
         commit=report_version("workflow/report/integration.Rmd"),
     threads: 1
     resources:
@@ -215,6 +220,113 @@ rule integration_report:
                 fdr = {params.fdr},
                 min_delta_psi = {params.min_delta_psi},
                 min_reads_per_replicate = {params.min_reads},
+                psi_floor = {params.psi_floor},
+                min_mean_reads = {params.min_mean_reads},
+                event_stats = '{input.stats}',
+                commit = '{params.commit}'))"
+        """
+
+
+rule questions_report:
+    """Answers to the questions of 2026-08-19, recomputed from the tables.
+
+    It links to the other reports rather than redrawing their figures, so what
+    is here is only the part they do not carry: editing efficiency beside the
+    two counts, the attenuated expression response, and the event class share
+    along the protein.
+    """
+    input:
+        summary=op.join(RMATS_DIR, "rmats_summary.tsv"),
+        counts=op.join(EXPRESSION_DIR, "gene_counts.tsv"),
+        results=expand(
+            op.join(EXPRESSION_DIR, "edger_dge_results_{contrast}.tsv"),
+            contrast=sorted(RMATS_CONTRASTS)),
+        star_metrics=op.join(RESULTS, "qc", "star_metrics.wide.tsv"),
+        events=expand(
+            op.join(RMATS_DIR, "{read_set}", "{contrast}", "{event}.MATS.JC.txt"),
+            read_set=[EXPRESSION["integration_read_set"]],
+            contrast=sorted(RMATS_CONTRASTS),
+            event=RMATS_EVENTS,
+        ),
+        stats=op.join(RMATS_DIR, "event_stats.tsv"),
+        literature=op.join(REFERENCE_DIR, "literature_genes.tsv"),
+        samples=config["samples"],
+        conditions=config["conditions"],
+        palette=config["palette"],
+        theme="workflow/report/theme.R",
+        condition_names="workflow/report/conditions.R",
+        outliers="workflow/report/outliers.R",
+        rmats_helpers="workflow/report/rmats.R",
+        rmd="workflow/report/questions.Rmd",
+    output:
+        html=op.join(RESULTS, "reports", "questions.html"),
+        figure=op.join(RESULTS, "reports", "summary_figure.pdf"),
+    params:
+        expression_dir=EXPRESSION_DIR,
+        rnaseq_metrics=op.join(RESULTS, "qc", "rnaseq_metrics"),
+        read_set=EXPRESSION["integration_read_set"],
+        fdr=EXPRESSION["fdr"],
+        reference=QUESTIONS_REFERENCE,
+        protein_length=config["sf3b1"]["protein_length"],
+        rmats_dir=RMATS_DIR,
+        min_delta_psi=RMATS["min_delta_psi"],
+        min_reads=RMATS["min_reads_per_replicate"],
+        psi_floor=RMATS["event_filter"]["psi_floor"],
+        min_mean_reads=RMATS["event_filter"]["min_mean_reads"],
+        overlap_facets=QUESTIONS["overlap_facets"],
+        min_overlap_genes=QUESTIONS["min_overlap_genes"],
+        figure_dir=lambda w, output: op.dirname(output.html),
+        sashimi_dir=op.join(RESULTS, "splicing", "sashimi"),
+        windows=";".join(f"{name}={bounds[0]}-{bounds[1]}"
+                         for name, bounds in config["sf3b1"]["windows"].items()),
+        # Last commit touching each report, so the page says which version of
+        # the others it is describing.
+        report_commits=";".join(
+            f"{name}={report_version(op.join('workflow', 'report', name))}"
+            for name in sorted(n for n in os.listdir("workflow/report")
+                               if n.endswith(".Rmd"))),
+        commit=report_version("workflow/report/questions.Rmd"),
+    threads: 1
+    resources:
+        mem_mb_per_cpu=16000,
+        runtime=60,
+    conda:
+        "../envs/qc-report.yaml"
+    log:
+        op.join(LOGS, "expression", "questions_report.log"),
+    shell:
+        """
+        exec > {log} 2>&1
+        Rscript -e "rmarkdown::render(
+            input = normalizePath('{input.rmd}'),
+            output_file = normalizePath('{output.html}', mustWork = FALSE),
+            knit_root_dir = getwd(),
+            params = list(
+                summary = '{input.summary}',
+                expression_dir = '{params.expression_dir}',
+                counts = '{input.counts}',
+                star_metrics = '{input.star_metrics}',
+                rnaseq_metrics = '{params.rnaseq_metrics}',
+                samples = '{input.samples}',
+                conditions = '{input.conditions}',
+                palette = '{input.palette}',
+                read_set = '{params.read_set}',
+                fdr = {params.fdr},
+                windows = '{params.windows}',
+                reference_condition = '{params.reference}',
+                protein_length = {params.protein_length},
+                rmats_dir = '{params.rmats_dir}',
+                event_stats = '{input.stats}',
+                literature = '{input.literature}',
+                min_delta_psi = {params.min_delta_psi},
+                min_reads_per_replicate = {params.min_reads},
+                psi_floor = {params.psi_floor},
+                min_mean_reads = {params.min_mean_reads},
+                overlap_facets = {params.overlap_facets},
+                min_overlap_genes = {params.min_overlap_genes},
+                figure_dir = '{params.figure_dir}',
+                sashimi_dir = '{params.sashimi_dir}',
+                report_commits = '{params.report_commits}',
                 commit = '{params.commit}'))"
         """
 
@@ -226,6 +338,7 @@ def expression_targets():
     targets = [op.join(RESULTS, "reports", "edger_dge.html")]
     if as_bool(RMATS["enabled"], "splicing.rmats.enabled"):
         targets.append(op.join(RESULTS, "reports", "integration.html"))
+        targets.append(op.join(RESULTS, "reports", "questions.html"))
     return targets
 
 

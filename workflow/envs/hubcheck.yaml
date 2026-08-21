@@ -1,0 +1,8 @@
+# Separate from ucsc.yaml because software-env is a rerun trigger: adding a tool
+# to the environment that builds the bigwigs would rebuild all of them.
+name: hubcheck
+channels:
+  - conda-forge
+  - bioconda
+dependencies:
+  - ucsc-hubcheck=482

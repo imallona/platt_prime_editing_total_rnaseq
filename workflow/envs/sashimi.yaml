@@ -1,0 +1,18 @@
+# rmats2sashimiplot, the companion the rMATS-turbo protocol names for plotting
+# its output (Wang et al. 2024, procedure 1 step 5).
+#
+# 4.0.0 rather than the 2.0.4 the protocol pins. 2.0.4 is python 2 source and
+# needs its 2to3.sh run before it will import under python 3; 4.0.0 is python 3
+# and is on bioconda, which the protocol predates. The plots are the same.
+#
+# The recipe brings its own python, numpy, scipy, matplotlib, pysam, samtools
+# and bedtools, so they are not pinned again here.
+name: sashimi
+channels:
+  - conda-forge
+  - bioconda
+dependencies:
+  - rmats2sashimiplot=4.0.0
+  # pdftoppm, to turn the pdf rmats2sashimiplot writes into something an html
+  # report can embed.
+  - poppler=24.08

@@ -30,14 +30,22 @@ TARGETS = [
 ]
 
 
-def snakemake_argv(target):
+# The variable assignments a target is given on the make command line, for the
+# cases where the assignment is what changes the ordering.
+VARIANTS = {
+    "euler": ["TARGETS=splicing_all sashimi_all"],
+    "euler-dry": ["TARGETS=splicing_all sashimi_all", "FULL=1"],
+}
+
+
+def snakemake_argv(target, extra=()):
     """The snakemake command `make -n <target>` would run, as a token list.
 
     The recipe is a chain of shell commands joined by &&, and the conda activate
     step mentions snakemake too, so the last segment that starts with the
     snakemake binary is the one wanted.
     """
-    result = subprocess.run(["make", "-n", target], cwd=ROOT,
+    result = subprocess.run(["make", "-n", target, *extra], cwd=ROOT,
                             capture_output=True, text=True, timeout=120)
     text = result.stdout.replace("\\\n", " ")
     for line in text.splitlines():
@@ -100,3 +108,28 @@ def test_command_parses(target):
         assert marker not in combined, (
             f"{target}: argument parsing failed on {marker}\n"
             f"  {' '.join(argv)}\n{combined[-1200:]}")
+
+
+@pytest.mark.parametrize("target,assignment",
+                         [(t, a) for t, v in VARIANTS.items() for a in v])
+def test_a_variable_assignment_keeps_the_ordering(target, assignment):
+    """TARGETS is where a target goes; EXTRA carries --config and is not.
+
+    slurm/03_splicing_rerun.sh passes TARGETS, so a target placed after
+    --config or --resources would be read as one of their values.
+    """
+    argv = snakemake_argv(target, [assignment])
+    if argv is None:
+        pytest.skip(f"{target} runs no snakemake command")
+
+    seen_greedy = None
+    for token in argv[1:]:
+        if token.startswith("-"):
+            seen_greedy = token if token in GREEDY else None
+            continue
+        if seen_greedy is None:
+            continue
+        if "=" not in token and not token.endswith((".yaml", ".txt", ".tsv")):
+            pytest.fail(
+                f"{target} {assignment}: '{token}' follows {seen_greedy}.\n"
+                f"  {' '.join(argv)}")

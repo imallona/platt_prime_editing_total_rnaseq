@@ -21,6 +21,9 @@ params:
   fdr: 0.05
   min_delta_psi: 0.1
   min_reads_per_replicate: 20
+  psi_floor: 0.05
+  min_mean_reads: 0
+  event_stats: "results/splicing/rmats/event_stats.tsv"
   distance_metric: "mean_abs_dpsi"
   protein_length: 1304
   uniprot: "O75533"
@@ -44,8 +47,16 @@ library(ggrepel)
 source("workflow/report/palette.R")
 source("workflow/report/theme.R")
 source("workflow/report/outliers.R")
-# informative_reads and rmats_event_key, shared with the other rMATS reports.
+# The event filters and the FDR recomputation, shared with the other rMATS
+# reports and with workflow/scripts/rmats_tables.py.
 source("workflow/report/rmats.R")
+
+# Which events are worth testing, decided once over all libraries rather than
+# inside each contrast, so every contrast corrects across the same family.
+# ADR 0008.
+event_keys <- variable_events(
+  read_tsv(params$event_stats, show_col_types = FALSE),
+  params$psi_floor, params$min_mean_reads)
 # The distance heatmap and the MDS are shared with edger_dge.Rmd, so a distance
 # figure reads the same way in both reports.
 source("workflow/report/distances.R")
@@ -113,10 +124,14 @@ read_mats <- function(path) {
   }
   key <- rmats_event_key(table)
   informative <- informative_reads(table)
+  calls <- rmats_call_table(table, params$fdr, params$min_delta_psi,
+                            params$min_reads_per_replicate, event_keys)
   table %>%
     select(all_of(c(mats_columns, intersect(psi_columns, names(table))))) %>%
     mutate(key = key,
            informative = informative,
+           refiltered_fdr = calls$refiltered_fdr,
+           significant = calls$significant,
            across(c(PValue, FDR, IncLevelDifference), as.numeric),
            read_set = basename(dirname(dirname(path))),
            contrast = basename(dirname(path)),
@@ -152,13 +167,11 @@ events <- events %>%
          # edits. Conditions with no residue, the intergenic controls, follow.
          condition = factor(sub("_vs_.*$", "", contrast),
                             levels = by_residue(sub("_vs_.*$", "", contrast))),
-         control = sub("^.*_vs_", "", contrast),
-         # An event also needs read support in every replicate of both groups.
-         # ADR 0007.
-         significant = !is.na(FDR) & !is.na(IncLevelDifference) &
-                       FDR <= params$fdr &
-                       abs(IncLevelDifference) >= params$min_delta_psi &
-                       informative >= params$min_reads_per_replicate)
+         # significant and refiltered_fdr come from rmats_call_table: read
+         # support and the near-constitutive PSI filter first, then the FDR
+         # recomputed over what is left. ADR 0008. FDR is what rMATS wrote and
+         # is kept only for the panel that compares the two.
+         control = sub("^.*_vs_", "", contrast))
 
 stopifnot(
   all(events$FDR >= 0 & events$FDR <= 1, na.rm = TRUE),
@@ -246,7 +259,11 @@ Every contrast is one edited condition, three libraries, against all the interge
 - **125 + 150 nt reads** uses everything, so the eight topped up libraries contribute both their sequencing pools.
 - **125 nt reads** keeps just POOL-1507, the pool every library has, so read length is identical everywhere and cannot differ between the two conditions being compared. rMATS is a two group test with no covariate slot, which is why read length, depth and editing efficiency are shown against the results here rather than fitted.
 
-Significance throughout is FDR at or below `r params$fdr`, an absolute deltaPSI of at least `r params$min_delta_psi`, and at least `r params$min_reads_per_replicate` informative reads, inclusion plus skipping, in every replicate of both groups. The first two are the thresholds Uguen et al. 2026 used. The third is this project's, because rMATS reports events resting on one or two reads and they were most of what the control comparison called; ADR 0007 has the numbers. rMATS itself is run with `--cstat` at the same deltaPSI, so the test asks whether the difference exceeds it rather than whether it exists.
+An event is called when it carries at least `r params$min_reads_per_replicate` informative reads, inclusion plus skipping, in every replicate of both groups, is not near-constitutive in both, and then reaches an FDR of `r params$fdr` with an absolute deltaPSI of at least `r params$min_delta_psi`. The FDR and deltaPSI thresholds are the ones Uguen et al. 2026 used. The read support requirement is this project's, because rMATS reports events resting on one or two reads and they were most of what the control comparison called; ADR 0007 has the numbers.
+
+The order is the part that differs from the rMATS-turbo protocol. rMATS corrects across every event it could count, so its own FDR column is computed over a set most of which carries too few reads to read, and selecting on it before filtering does not control the false discovery rate of what is left. The filters run first here and Benjamini-Hochberg is recomputed over the survivors, within each event class of each contrast. ADR 0008.
+
+rMATS itself is run with `--cstat` at the same deltaPSI, so the test asks whether the difference exceeds it rather than whether it exists.
 
 ```{r retired-contrasts, echo = FALSE, results = "asis"}
 if (length(retired) > 0) {
@@ -524,21 +541,23 @@ Replicates of one genotype are expected next to each other. A library sitting ap
 
 ## Effect sizes
 
-One panel per edit, over every event rMATS tested. The same events are drawn again in `integration.html`, faceted the same way but restricted to the edits that also have an expression result, and coloured by event class throughout rather than only where an event passes. The counts here are the ones in the class heatmap above.
+One panel per edit, over the events that pass the read support and PSI filters, which are the ones the FDR is computed across. The same events are drawn again in `integration.html`, faceted the same way but restricted to the edits that also have an expression result, and coloured by event class throughout rather than only where an event passes. The counts here are the ones in the class heatmap above.
 
 ```{r volcano, fig.height = 13, fig.width = 14}
-# rMATS reports an FDR of exactly 0 for its most significant events. Taking
-# -log10 of that gives infinity, and clamping at something tiny like 1e-300
-# puts one point at y = 300 and flattens every other point onto the axis. The
-# floor is the smallest non-zero FDR actually seen, so the scale stays readable
-# and no point is drawn as more significant than the data supports.
-fdr_floor <- min(c(events$FDR[events$FDR > 0], 1e-10), na.rm = TRUE)
+# The recomputed FDR reaches exactly 0 for the strongest events. Taking -log10
+# of that gives infinity, and clamping at something tiny like 1e-300 puts one
+# point at y = 300 and flattens every other point onto the axis. The floor is
+# the smallest non-zero value actually seen, so the scale stays readable and no
+# point is drawn as more significant than the data supports.
+fdr_floor <- min(c(events$refiltered_fdr[events$refiltered_fdr > 0], 1e-10),
+                 na.rm = TRUE)
 
+# Filtered out events carry NA and are not on the plot, because they are not in
+# the family the FDR was computed over.
 volcano <- events %>%
   filter(read_set == "all_reads", kind == "edited vs control",
-         !is.na(FDR), !is.na(IncLevelDifference)) %>%
-  mutate(passes = FDR <= params$fdr &
-                  abs(IncLevelDifference) >= params$min_delta_psi)
+         !is.na(refiltered_fdr), !is.na(IncLevelDifference)) %>%
+  mutate(passes = significant)
 
 # One count per panel, drawn in the panel rather than left to the reader to
 # find in the heatmap above.
@@ -549,7 +568,7 @@ volcano_counts <- volcano %>%
   summarise(label = sprintf("%d of %d", sum(passes), n()),
             x = max(IncLevelDifference), y = 0, .groups = "drop")
 
-ggplot(volcano, aes(IncLevelDifference, -log10(pmax(FDR, fdr_floor)))) +
+ggplot(volcano, aes(IncLevelDifference, -log10(pmax(refiltered_fdr, fdr_floor)))) +
   geom_point(aes(colour = ifelse(passes, as.character(event), "not significant")),
              size = 1.1, alpha = 0.8) +
   geom_hline(yintercept = -log10(params$fdr), linetype = "dashed",

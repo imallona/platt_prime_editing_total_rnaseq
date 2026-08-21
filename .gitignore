@@ -15,5 +15,7 @@ code_eval.md
 .openbis-env.stamp
 # STAR writes this to the working directory, not under its output prefix.
 Log.out
+# An Rscript that plots without opening a device writes here.
+Rplots.pdf
 slurm/logs/*
 !slurm/logs/.gitkeep

@@ -69,10 +69,9 @@ star:
   pass1_min_samples: 1
 splicing:
   rmats:
-    # The sweep names real contrasts, and this run has only edit_vs_intergenic.
-    # cstat_contrasts refuses to build a plan when it recognises none of them,
-    # by design, and that check runs at parse time, so leaving the sweep on
-    # fails every target including align_all.
+    # Off to keep the run short. The sweep would now cover this run's one
+    # contrast rather than failing on names it does not recognise, but it is
+    # six more rMATS post steps for nothing the integration test checks.
     cstat_sweep:
       enabled: false
 """)

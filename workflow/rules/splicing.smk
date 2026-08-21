@@ -24,6 +24,16 @@ RMATS_LIBTYPE = {
 
 RMATS_DIR = op.join(RESULTS, "splicing", "rmats")
 
+# Splicing graphs, one directory per library and read set. The expensive part of
+# rMATS and the part the protocol separates out, so a contrast, a cstat value or
+# a new comparison costs a post step rather than a re-read of nine BAMs.
+PREP_DIR = op.join(SCRATCH, "splicing", "rmats_prep")
+
+# fromGTF.<event>.txt from one discovery pass over every library. Every contrast
+# is quantified against this set, so an event missing from a contrast's table
+# means it was tested and not called, not that it was never enumerated.
+EVENT_SET_DIR = op.join(RMATS_DIR, "event_set")
+
 # Both appear as path components, so without these the wildcards would also
 # match the separator and read_set could swallow the contrast directory.
 wildcard_constraints:
@@ -63,6 +73,8 @@ POOL_125NT = pool_125nt() if SAMPLES else None
 
 RMATS_CONTRASTS = condition_contrasts(RMATS["control_consequences"])
 
+EVENT_FILTER = RMATS["event_filter"]
+EVENT_STATS = op.join(RMATS_DIR, "event_stats.tsv")
 CALIBRATION = RMATS["calibration"]
 CSTAT_SWEEP = RMATS["cstat_sweep"]
 # The sweep is intermediate: only the calibration table it feeds is kept. It
@@ -81,13 +93,15 @@ def cstat_values():
 def cstat_contrasts():
     """The subset of contrasts the sweep runs, intersected with this run's.
 
-    A priority-only run has 7 of the 17 contrasts, so a name in the config that
-    is not in the run is dropped rather than fatal, and said out loud: a sweep
-    that quietly covers less than it was asked to is worse than a warning.
+    An empty list in the config means every contrast, which is what the
+    recalibration in ADR 0007 needs. A priority-only run has 7 of the 17, so a
+    name in the config that is not in the run is dropped rather than fatal, and
+    said out loud: a sweep that quietly covers less than it was asked to is
+    worse than a warning.
     """
     if not cstat_values():
         return []
-    named = list(CSTAT_SWEEP["contrasts"])
+    named = list(CSTAT_SWEEP["contrasts"]) or sorted(RMATS_CONTRASTS)
     present = [c for c in named if c in RMATS_CONTRASTS]
     dropped = [c for c in named if c not in RMATS_CONTRASTS]
     if dropped:
@@ -102,14 +116,26 @@ def cstat_contrasts():
     return present
 
 
-def read_set_bam(sample, read_set):
-    """A library with no 150 nt reads is its own 125 nt subset, so it is not cut.
+def prep_read_set(sample, read_set):
+    """Which prep file a library contributes to a contrast on this read set.
 
-    That is 46 of the 54 libraries, and cutting one copies the whole BAM.
+    A library with no 150 nt reads is its own 125 nt subset, so both read sets
+    point at the same BAM and share one prep. That is 46 of the 54 libraries.
     """
     if read_set == "all_reads" or len(sample_pools(sample)) == 1:
+        return "all_reads"
+    return "reads_125nt"
+
+
+def read_set_bam(sample, read_set):
+    """The BAM a library contributes on this read set."""
+    if prep_read_set(sample, read_set) == "all_reads":
         return op.join(RESULTS, "align", "merged", f"{sample}.bam")
     return op.join(SCRATCH, "splicing", "reads_125nt", f"{sample}.bam")
+
+
+def prep_dir(sample, read_set):
+    return op.join(PREP_DIR, prep_read_set(sample, read_set), sample)
 
 
 def condition_samples(conditions):
@@ -128,6 +154,21 @@ def rmats_input_bams(wildcards):
     test, control = contrast_groups(wildcards.contrast)
     bams = [read_set_bam(s, wildcards.read_set) for s in test + control]
     return bams + [b + ".bai" for b in bams]
+
+
+def rmats_prep_dirs(wildcards):
+    test, control = contrast_groups(wildcards.contrast)
+    return [prep_dir(s, wildcards.read_set) for s in test + control]
+
+
+def every_prep_dir():
+    """Every library's prep, for the discovery pass.
+
+    all_reads, so the event set does not depend on which libraries happen to
+    carry 150 nt reads, and the two read sets are quantified over the same
+    events.
+    """
+    return [prep_dir(s, "all_reads") for s in SAMPLES]
 
 
 def rmats_group_paths(wildcards, group):
@@ -163,10 +204,195 @@ rule rmats_125nt_bam:
         """
 
 
-rule rmats_run:
-    """One rMATS comparison. JCEC counts land in the same directory as the JC ones."""
+# Options every rMATS call shares. The prep and the post steps have to agree on
+# them or post cannot use what prep wrote.
+RMATS_COMMON = " ".join(filter(None, [
+    f"--readLength {RMATS['read_length']}",
+    "--variable-read-length",
+    f"--libType {RMATS_LIBTYPE}",
+    "-t paired",
+    # STAR runs with its default --alignEndsType Local, so alignments carry soft
+    # clips. Without this rMATS drops every clipped read. ADR 0008.
+    "--allow-clipping",
+    "--novelSS" if as_bool(RMATS["novel_splice_sites"],
+                           "splicing.rmats.novel_splice_sites") else "",
+]))
+
+
+rule rmats_prep:
+    """The splicing graph of one library, read once and reused by every contrast.
+
+    The protocol's prep step. It is the only part that reads a BAM, so running
+    it per contrast made the six control libraries cost 34 passes instead of 1.
+    ADR 0008.
+
+    The prep file carries a timestamp in its name, so the directory is the
+    output and the file inside it is whatever rMATS chose to call it.
+    read_outcomes_by_bam.txt lands there too, which is the record of how many
+    reads rMATS could not use.
+    """
     input:
-        bams=rmats_input_bams,
+        bam=lambda w: read_set_bam(w.sample, w.prep_set),
+        bai=lambda w: read_set_bam(w.sample, w.prep_set) + ".bai",
+        gtf=ANNOTATION_GTF,
+    output:
+        prep=directory(op.join(PREP_DIR, "{prep_set}", "{sample}")),
+    params:
+        bam=lambda w: read_set_bam(w.sample, w.prep_set),
+        common=RMATS_COMMON,
+    wildcard_constraints:
+        prep_set="|".join(RMATS_READ_SETS),
+    threads: 4
+    resources:
+        mem_mb_per_cpu=4000,
+        runtime=180,
+    conda:
+        "../envs/rmats.yaml"
+    log:
+        op.join(LOGS, "splicing", "rmats_prep_{prep_set}_{sample}.log"),
+    shell:
+        """
+        exec > {log} 2>&1
+        rm -rf {output.prep}
+        mkdir -p {output.prep} "${{TMPDIR:-$HOME/tmp}}"
+        # --od is required and unused here: the prep step writes its graph under
+        # --tmp and nothing else.
+        unused=$(mktemp -d "${{TMPDIR:-$HOME/tmp}}/rmats_od_XXXXXX")
+        trap 'rm -rf "$unused"' EXIT
+        echo "{params.bam}" > {output.prep}/b1.txt
+        rmats.py \
+            --b1 {output.prep}/b1.txt \
+            --gtf {input.gtf} \
+            {params.common} \
+            --task prep \
+            --nthread {threads} \
+            --od "$unused" \
+            --tmp {output.prep}
+        count=$(ls {output.prep}/*.rmats | wc -l)
+        test "$count" -eq 1 || {{ echo "expected 1 .rmats, found $count"; exit 1; }}
+        """
+
+
+rule rmats_event_set:
+    """One discovery pass over every library, fixing the events for all contrasts.
+
+    With --novelSS the event set depends on which libraries a run saw, so a per
+    contrast run gave each contrast its own universe and a missing event could
+    mean either not tested or not called. Every contrast now quantifies this
+    set. ADR 0008.
+
+    --statoff because all libraries are one group here; only fromGTF.<event>.txt
+    is used downstream.
+    """
+    input:
+        preps=every_prep_dir(),
+        gtf=ANNOTATION_GTF,
+    output:
+        from_gtf=expand(op.join(EVENT_SET_DIR, "fromGTF.{event}.txt"),
+                        event=RMATS_EVENTS),
+        events=expand(op.join(EVENT_SET_DIR, "{event}.MATS.JC.txt"),
+                      event=RMATS_EVENTS),
+        bams=op.join(EVENT_SET_DIR, "b1.txt"),
+    params:
+        outdir=EVENT_SET_DIR,
+        common=RMATS_COMMON,
+        bams=",".join(read_set_bam(s, "all_reads") for s in SAMPLES),
+    threads: 8
+    resources:
+        mem_mb_per_cpu=8000,
+        runtime=360,
+    conda:
+        "../envs/rmats.yaml"
+    log:
+        op.join(LOGS, "splicing", "rmats_event_set.log"),
+    shell:
+        """
+        exec > {log} 2>&1
+        mkdir -p {params.outdir} "${{TMPDIR:-$HOME/tmp}}"
+        linked=$(mktemp -d "${{TMPDIR:-$HOME/tmp}}/rmats_tmp_XXXXXX")
+        trap 'rm -rf "$linked"' EXIT
+        # Named after the prep directory. rMATS names its own file after a
+        # timestamp, and two of the 61 prep jobs can finish in the same second.
+        # The BAM path is recorded inside the file, so the name is free.
+        for prep in {input.preps}; do
+            ln -s "$(realpath "$prep")"/*.rmats \
+                "$linked/$(basename "$(dirname "$prep")")_$(basename "$prep").rmats"
+        done
+        echo "{params.bams}" > {output.bams}
+        rmats.py \
+            --b1 {output.bams} \
+            --gtf {input.gtf} \
+            {params.common} \
+            --task post \
+            --statoff \
+            --nthread {threads} \
+            --od {params.outdir} \
+            --tmp "$linked"
+        """
+
+
+rule rmats_event_stats:
+    """Coverage and PSI range per event, over every library at once.
+
+    The discovery run quantifies all libraries as one group, so its tables carry
+    a PSI and a read count per library for every event in the shared set. The
+    contrast filters read this rather than deciding inside each comparison, so
+    every contrast corrects across the same family. ADR 0008.
+    """
+    input:
+        events=expand(op.join(EVENT_SET_DIR, "{event}.MATS.JC.txt"),
+                      event=RMATS_EVENTS),
+    output:
+        table=EVENT_STATS,
+    threads: 1
+    resources:
+        mem_mb_per_cpu=8000,
+        runtime=60,
+    conda:
+        "../envs/utils.yaml"
+    log:
+        op.join(LOGS, "splicing", "rmats_event_stats.log"),
+    shell:
+        """
+        exec > {log} 2>&1
+        python workflow/scripts/rmats_event_stats.py \
+            --mats {input.events} \
+            --output {output.table}
+        """
+
+
+rule rmats_read_outcomes:
+    """What rMATS did with each library's reads, from the prep step.
+
+    Counts the reads it could not use and why. Soft clipping is the one to watch
+    here: STAR clips by default and --allow-clipping is what keeps those reads.
+    """
+    input:
+        preps=every_prep_dir(),
+    output:
+        table=op.join(RMATS_DIR, "read_outcomes.txt"),
+    threads: 1
+    resources:
+        runtime=15,
+    log:
+        op.join(LOGS, "splicing", "rmats_read_outcomes.log"),
+    shell:
+        """
+        exec > {log} 2>&1
+        for prep in {input.preps}; do
+            echo "## $(basename $prep)"
+            cat "$prep"/*read_outcomes_by_bam.txt
+        done > {output.table}
+        wc -l < {output.table}
+        """
+
+
+rule rmats_run:
+    """One rMATS comparison, over the shared event set. JCEC lands beside JC."""
+    input:
+        preps=rmats_prep_dirs,
+        event_set=expand(op.join(EVENT_SET_DIR, "fromGTF.{event}.txt"),
+                         event=RMATS_EVENTS),
         gtf=ANNOTATION_GTF,
     output:
         events=expand(
@@ -178,22 +404,14 @@ rule rmats_run:
         outdir=op.join(RMATS_DIR, "{read_set}", "{contrast}"),
         b1=lambda w: rmats_group_paths(w, "b1"),
         b2=lambda w: rmats_group_paths(w, "b2"),
-        # Nominal length for the effective length normalisation. rMATS takes one
-        # value, so it is the length every library has; --variable-read-length
-        # admits the 150 bp reads the eight topped up libraries also carry.
-        read_length=RMATS["read_length"],
-        libtype=RMATS_LIBTYPE,
+        common=RMATS_COMMON,
+        event_set=EVENT_SET_DIR,
         # The null the likelihood ratio test uses. ADR 0007.
         cstat=RMATS["cstat"],
-        novel=lambda w: (
-            "--novelSS"
-            if as_bool(RMATS["novel_splice_sites"], "splicing.rmats.novel_splice_sites")
-            else ""
-        ),
     threads: 8
     resources:
         mem_mb_per_cpu=4000,
-        runtime=240,
+        runtime=180,
     conda:
         "../envs/rmats.yaml"
     log:
@@ -202,28 +420,36 @@ rule rmats_run:
         """
         exec > {log} 2>&1
         mkdir -p {params.outdir} "${{TMPDIR:-$HOME/tmp}}"
-        tmp=$(mktemp -d "${{TMPDIR:-$HOME/tmp}}/rmats_XXXXXX")
-        trap 'rm -rf "$tmp"' EXIT
+        linked=$(mktemp -d "${{TMPDIR:-$HOME/tmp}}/rmats_tmp_XXXXXX")
+        trap 'rm -rf "$linked"' EXIT
+        # Named after the prep directory. rMATS names its own file after a
+        # timestamp, and two of the 61 prep jobs can finish in the same second.
+        # The BAM path is recorded inside the file, so the name is free.
+        for prep in {input.preps}; do
+            ln -s "$(realpath "$prep")"/*.rmats \
+                "$linked/$(basename "$(dirname "$prep")")_$(basename "$prep").rmats"
+        done
         echo "{params.b1}" > {params.outdir}/b1.txt
         echo "{params.b2}" > {params.outdir}/b2.txt
         rmats.py \
             --b1 {params.outdir}/b1.txt \
             --b2 {params.outdir}/b2.txt \
             --gtf {input.gtf} \
-            -t paired \
-            --readLength {params.read_length} \
-            --variable-read-length \
-            --libType {params.libtype} \
+            {params.common} \
+            --task post \
+            --fixed-event-set {params.event_set} \
             --cstat {params.cstat} \
-            {params.novel} \
             --nthread {threads} \
             --od {params.outdir} \
-            --tmp "$tmp"
+            --tmp "$linked"
         """
 
 
 rule collect_rmats:
-    """Event class by contrast, counted at the configured FDR and deltaPSI."""
+    """Event class by contrast, counted at the configured thresholds.
+
+    The filters run before the test is corrected, not after. ADR 0008.
+    """
     input:
         events=expand(
             op.join(RMATS_DIR, "{read_set}", "{contrast}", "{event}.MATS.JC.txt"),
@@ -231,12 +457,15 @@ rule collect_rmats:
             contrast=sorted(RMATS_CONTRASTS),
             event=RMATS_EVENTS,
         ),
+        stats=EVENT_STATS,
     output:
         table=op.join(RMATS_DIR, "rmats_summary.tsv"),
     params:
         fdr=RMATS["fdr"],
         min_delta_psi=RMATS["min_delta_psi"],
         min_reads=RMATS["min_reads_per_replicate"],
+        psi_floor=EVENT_FILTER["psi_floor"],
+        min_mean_reads=EVENT_FILTER["min_mean_reads"],
     threads: 1
     resources:
         runtime=30,
@@ -252,7 +481,10 @@ rule collect_rmats:
             --output {output.table} \
             --fdr {params.fdr} \
             --min-delta-psi {params.min_delta_psi} \
-            --min-reads-per-replicate {params.min_reads}
+            --min-reads-per-replicate {params.min_reads} \
+            --event-stats {input.stats} \
+            --psi-floor {params.psi_floor} \
+            --min-mean-reads {params.min_mean_reads}
         """
 
 
@@ -269,12 +501,15 @@ rule rmats_calibration:
             contrast=sorted(RMATS_CONTRASTS),
             event=RMATS_EVENTS,
         ),
+        stats=EVENT_STATS,
     output:
         table=op.join(RMATS_DIR, "rmats_calibration.tsv"),
     params:
         fdr=" ".join(str(v) for v in CALIBRATION["fdr"]),
         min_delta_psi=" ".join(str(v) for v in CALIBRATION["min_delta_psi"]),
         min_reads=" ".join(str(v) for v in CALIBRATION["min_reads_per_replicate"]),
+        psi_floor=" ".join(str(v) for v in CALIBRATION["psi_floor"]),
+        min_mean_reads=EVENT_FILTER["min_mean_reads"],
     threads: 1
     resources:
         mem_mb_per_cpu=8000,
@@ -291,18 +526,27 @@ rule rmats_calibration:
             --output {output.table} \
             --fdr {params.fdr} \
             --min-delta-psi {params.min_delta_psi} \
-            --min-reads-per-replicate {params.min_reads}
+            --min-reads-per-replicate {params.min_reads} \
+            --event-stats {input.stats} \
+            --psi-floor {params.psi_floor} \
+            --min-mean-reads {params.min_mean_reads}
         """
 
 
 rule rmats_cstat_run:
     """One rMATS comparison at one cstat, for the sweep.
 
-    Same call as rmats_run with the null moved. Separate rule and separate
-    output tree so the sweep cannot overwrite the run the reports read.
+    The same post step as rmats_run with the null moved, over the same prep
+    files and the same event set. Separate output tree so the sweep cannot
+    overwrite the run the reports read.
+
+    Since the split, a sweep value costs a post step rather than a re-read of
+    nine BAMs, which is what makes sweeping every contrast affordable.
     """
     input:
-        bams=lambda w: rmats_input_bams(w),
+        preps=rmats_prep_dirs,
+        event_set=expand(op.join(EVENT_SET_DIR, "fromGTF.{event}.txt"),
+                         event=RMATS_EVENTS),
         gtf=ANNOTATION_GTF,
     output:
         events=temp(expand(
@@ -314,17 +558,12 @@ rule rmats_cstat_run:
         outdir=op.join(CSTAT_DIR, "{cstat}", "{read_set}", "{contrast}"),
         b1=lambda w: rmats_group_paths(w, "b1"),
         b2=lambda w: rmats_group_paths(w, "b2"),
-        read_length=RMATS["read_length"],
-        libtype=RMATS_LIBTYPE,
-        novel=lambda w: (
-            "--novelSS"
-            if as_bool(RMATS["novel_splice_sites"], "splicing.rmats.novel_splice_sites")
-            else ""
-        ),
+        common=RMATS_COMMON,
+        event_set=EVENT_SET_DIR,
     threads: 8
     resources:
         mem_mb_per_cpu=4000,
-        runtime=240,
+        runtime=180,
     conda:
         "../envs/rmats.yaml"
     log:
@@ -333,23 +572,28 @@ rule rmats_cstat_run:
         """
         exec > {log} 2>&1
         mkdir -p {params.outdir} "${{TMPDIR:-$HOME/tmp}}"
-        tmp=$(mktemp -d "${{TMPDIR:-$HOME/tmp}}/rmats_XXXXXX")
-        trap 'rm -rf "$tmp"' EXIT
+        linked=$(mktemp -d "${{TMPDIR:-$HOME/tmp}}/rmats_tmp_XXXXXX")
+        trap 'rm -rf "$linked"' EXIT
+        # Named after the prep directory. rMATS names its own file after a
+        # timestamp, and two of the 61 prep jobs can finish in the same second.
+        # The BAM path is recorded inside the file, so the name is free.
+        for prep in {input.preps}; do
+            ln -s "$(realpath "$prep")"/*.rmats \
+                "$linked/$(basename "$(dirname "$prep")")_$(basename "$prep").rmats"
+        done
         echo "{params.b1}" > {params.outdir}/b1.txt
         echo "{params.b2}" > {params.outdir}/b2.txt
         rmats.py \
             --b1 {params.outdir}/b1.txt \
             --b2 {params.outdir}/b2.txt \
             --gtf {input.gtf} \
-            -t paired \
-            --readLength {params.read_length} \
-            --variable-read-length \
-            --libType {params.libtype} \
+            {params.common} \
+            --task post \
+            --fixed-event-set {params.event_set} \
             --cstat {wildcards.cstat} \
-            {params.novel} \
             --nthread {threads} \
             --od {params.outdir} \
-            --tmp "$tmp"
+            --tmp "$linked"
         # Only the JC tables are read. rMATS writes about 400 MB more per
         # contrast in JCEC, raw input and fromGTF files, which on a fixed quota
         # is 3.6 GB across the sweep for nothing.
@@ -369,12 +613,15 @@ rule rmats_cstat_calibration:
             contrast=cstat_contrasts() if cstat_values() else [],
             event=RMATS_EVENTS,
         ),
+        stats=EVENT_STATS,
     output:
         table=op.join(RMATS_DIR, "rmats_cstat_calibration.tsv"),
     params:
         fdr=" ".join(str(v) for v in CALIBRATION["fdr"]),
         min_delta_psi=" ".join(str(v) for v in CALIBRATION["min_delta_psi"]),
         min_reads=" ".join(str(v) for v in CALIBRATION["min_reads_per_replicate"]),
+        psi_floor=" ".join(str(v) for v in CALIBRATION["psi_floor"]),
+        min_mean_reads=EVENT_FILTER["min_mean_reads"],
         cstat_dir=CSTAT_DIR,
         # The values this run swept, rather than whatever directories are on
         # disk: a value dropped from the config would otherwise stay in the table.
@@ -398,7 +645,10 @@ rule rmats_cstat_calibration:
                 --cstat $value \
                 --fdr {params.fdr} \
                 --min-delta-psi {params.min_delta_psi} \
-                --min-reads-per-replicate {params.min_reads}
+                --min-reads-per-replicate {params.min_reads} \
+                --event-stats {input.stats} \
+                --psi-floor {params.psi_floor} \
+                --min-mean-reads {params.min_mean_reads}
             if [ -s {output.table}.part ]; then
                 tail -n +2 {output.table}.$value >> {output.table}.part
             else
@@ -459,6 +709,7 @@ rule rmats_report:
         distances="workflow/report/distances.R",
         outliers="workflow/report/outliers.R",
         rmats_helpers="workflow/report/rmats.R",
+        stats=EVENT_STATS,
         rmd="workflow/report/splicing_rmats.Rmd",
     output:
         html=op.join(RESULTS, "reports", "splicing_rmats.html"),
@@ -467,6 +718,8 @@ rule rmats_report:
         fdr=RMATS["fdr"],
         min_delta_psi=RMATS["min_delta_psi"],
         min_reads=RMATS["min_reads_per_replicate"],
+        psi_floor=EVENT_FILTER["psi_floor"],
+        min_mean_reads=EVENT_FILTER["min_mean_reads"],
         distance_metric=RMATS["distance_metric"],
         protein_length=config["sf3b1"]["protein_length"],
         uniprot=config["sf3b1"]["uniprot"],
@@ -497,6 +750,9 @@ rule rmats_report:
                 fdr = {params.fdr},
                 min_delta_psi = {params.min_delta_psi},
                 min_reads_per_replicate = {params.min_reads},
+                psi_floor = {params.psi_floor},
+                min_mean_reads = {params.min_mean_reads},
+                event_stats = '{input.stats}',
                 distance_metric = '{params.distance_metric}',
                 protein_length = {params.protein_length},
                 uniprot = '{params.uniprot}',
@@ -524,6 +780,7 @@ rule rmats_sharing_report:
         theme="workflow/report/theme.R",
         condition_names="workflow/report/conditions.R",
         rmats_helpers="workflow/report/rmats.R",
+        stats=EVENT_STATS,
         rmd="workflow/report/splicing_sharing.Rmd",
     output:
         html=op.join(RESULTS, "reports", "splicing_sharing.html"),
@@ -533,6 +790,8 @@ rule rmats_sharing_report:
         fdr=RMATS["fdr"],
         min_delta_psi=RMATS["min_delta_psi"],
         min_reads=RMATS["min_reads_per_replicate"],
+        psi_floor=EVENT_FILTER["psi_floor"],
+        min_mean_reads=EVENT_FILTER["min_mean_reads"],
         commit=report_version("workflow/report/splicing_sharing.Rmd"),
     threads: 1
     resources:
@@ -559,6 +818,9 @@ rule rmats_sharing_report:
                 fdr = {params.fdr},
                 min_delta_psi = {params.min_delta_psi},
                 min_reads_per_replicate = {params.min_reads},
+                psi_floor = {params.psi_floor},
+                min_mean_reads = {params.min_mean_reads},
+                event_stats = '{input.stats}',
                 commit = '{params.commit}'))"
         """
 
@@ -620,6 +882,7 @@ def splicing_targets():
         op.join(RESULTS, "reports", "splicing_rmats.html"),
         op.join(RESULTS, "reports", "splicing_sharing.html"),
         op.join(RESULTS, "reports", "splicing_calibration.html"),
+        op.join(RMATS_DIR, "read_outcomes.txt"),
     ]
 
 

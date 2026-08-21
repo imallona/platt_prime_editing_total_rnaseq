@@ -3,10 +3,15 @@
 A malformed trackDb loads as an empty hub with no error message from UCSC, so
 the structural checks here (every bigwig referenced, parents declared before
 children, reverse strand negated) are the only place the layout is verified.
+
+The prefix tests use a directory tree rather than a literal string. A hub whose
+bigDataUrl entries are syntactically fine and resolve to nothing passes every
+string comparison and shows an empty browser.
 """
 
 import sys
 from pathlib import Path
+from unittest import mock
 
 import pandas as pd
 import pytest
@@ -49,9 +54,13 @@ def palette():
         Path(__file__).resolve().parents[1] / "config" / "palette.tsv")
 
 
+# What bigwig_prefix returns for the results/hub and results/coverage layout.
+PREFIX = "../../coverage"
+
+
 def stanza(samples, palette, condition):
     rows = samples[samples["condition_id"] == condition].sort_values("replicate")
-    return bth.composite_stanza(condition, rows, palette, "../coverage")
+    return bth.composite_stanza(condition, rows, palette, PREFIX)
 
 
 def test_priority_conditions_are_visible(samples, palette):
@@ -95,8 +104,8 @@ def test_every_replicate_has_both_strands(samples, palette):
     text = stanza(samples, palette, "K700E")
     for replicate in ("r1", "r2", "r3"):
         sample_id = f"d6_K700E_{replicate}"
-        assert f"bigDataUrl ../coverage/{sample_id}.forward.bw" in text
-        assert f"bigDataUrl ../coverage/{sample_id}.reverse.bw" in text
+        assert f"bigDataUrl {PREFIX}/{sample_id}.forward.bw" in text
+        assert f"bigDataUrl {PREFIX}/{sample_id}.reverse.bw" in text
 
 
 def test_reverse_strand_is_drawn_below_the_baseline(samples, palette):
@@ -121,8 +130,7 @@ def test_qc_flag_reaches_the_track_label(samples, palette):
     flagged = samples.copy()
     flagged.loc[flagged["sample_id"] == "d6_chr10_r1", "qc_flag"] = "low_yield"
     text = bth.composite_stanza(
-        "chr10", flagged[flagged["condition_id"] == "chr10"], palette,
-        "../coverage")
+        "chr10", flagged[flagged["condition_id"] == "chr10"], palette, PREFIX)
     assert "[low_yield]" in text
 
 
@@ -138,6 +146,12 @@ def test_hub_and_genomes_files(tmp_path):
     genomes = (tmp_path / "genomes.txt").read_text()
     assert "genome hg38" in genomes
     assert "trackDb hg38/trackDb.txt" in genomes
+    assert "defaultPos" not in genomes
+
+
+def test_default_pos_reaches_genomes_txt(tmp_path):
+    bth.write_genomes(tmp_path / "genomes.txt", "hg38", "chr2:1-100")
+    assert "defaultPos chr2:1-100" in (tmp_path / "genomes.txt").read_text()
 
 
 def test_colour_falls_back_to_the_consequence_then_to_the_fallback(palette):
@@ -153,3 +167,131 @@ def test_the_palette_hex_survives_the_comment_lines(palette):
     # A comment character would truncate every value, since the hex starts with
     # one too.
     assert palette["condition"]["K700E"] == "204,0,0"
+
+
+def results_tree(tmp_path, samples):
+    """A results directory with the hub and the bigwigs as siblings.
+
+    The same layout the workflow writes and `make publish` copies.
+    """
+    coverage = tmp_path / "results" / "coverage"
+    coverage.mkdir(parents=True)
+    for sample_id in samples["sample_id"]:
+        for strand in ("forward", "reverse"):
+            (coverage / f"{sample_id}.{strand}.bw").write_bytes(b"")
+    return tmp_path / "results" / "hub", coverage
+
+
+def test_prefix_reaches_the_bigwigs_from_trackdb(tmp_path, samples):
+    hub_dir, coverage = results_tree(tmp_path, samples)
+    prefix = bth.bigwig_prefix(hub_dir, "hg38", coverage)
+
+    assert prefix == "../../coverage"
+    # trackDb.txt lives one level below the hub root, which is what makes the
+    # obvious ../coverage wrong.
+    resolved = (hub_dir / "hg38" / prefix / "d6_K700E_r1.forward.bw").resolve()
+    assert resolved == (coverage / "d6_K700E_r1.forward.bw").resolve()
+
+
+def test_prefix_survives_the_bigwigs_moving_out_of_results(tmp_path, samples):
+    hub_dir, _ = results_tree(tmp_path, samples)
+    elsewhere = tmp_path / "scratch" / "bw"
+    elsewhere.mkdir(parents=True)
+    assert bth.bigwig_prefix(hub_dir, "hg38", elsewhere) == "../../../scratch/bw"
+
+
+def test_unresolved_urls_reports_the_missing_bigwigs(tmp_path):
+    trackdb = tmp_path / "trackDb.txt"
+    (tmp_path / "present.bw").write_bytes(b"")
+    trackdb.write_text(
+        "        bigDataUrl present.bw\n"
+        "        bigDataUrl absent.bw\n"
+        "        bigDataUrl https://example.org/remote.bw\n"
+    )
+    assert bth.unresolved_urls(trackdb) == ["absent.bw"]
+
+
+def build_hub(tmp_path, samples, extra=()):
+    hub_dir, coverage = results_tree(tmp_path, samples)
+    table = tmp_path / "samples.tsv"
+    samples.to_csv(table, sep="\t", index=False)
+    palette = Path(__file__).resolve().parents[1] / "config" / "palette.tsv"
+    argv = ["build_track_hub.py",
+            "--samples", str(table),
+            "--bigwig-dir", str(coverage),
+            "--hub-dir", str(hub_dir),
+            "--ucsc-db", "hg38",
+            "--palette", str(palette),
+            "--email", "a@b.org",
+            *extra]
+    with mock.patch.object(sys, "argv", argv):
+        bth.main()
+    return hub_dir, coverage
+
+
+def test_every_url_in_the_written_hub_resolves(tmp_path, samples):
+    hub_dir, coverage = build_hub(
+        tmp_path, samples, ["--default-pos", "chr2:197388515-197435079"])
+
+    trackdb = hub_dir / "hg38" / "trackDb.txt"
+    assert bth.unresolved_urls(trackdb) == []
+    urls = [line.strip()[len("bigDataUrl "):]
+            for line in trackdb.read_text().splitlines()
+            if line.strip().startswith("bigDataUrl ")]
+    assert len(urls) == 2 * len(samples)
+    assert "defaultPos chr2:197388515-197435079" in \
+        (hub_dir / "genomes.txt").read_text()
+    assert (hub_dir / "hub.txt").exists()
+
+
+def test_a_bigwig_deleted_after_the_glob_fails_the_build(tmp_path, samples):
+    """The check has to run over the written file, not over the sample table."""
+    hub_dir, coverage = results_tree(tmp_path, samples)
+    table = tmp_path / "samples.tsv"
+    samples.to_csv(table, sep="\t", index=False)
+    palette = Path(__file__).resolve().parents[1] / "config" / "palette.tsv"
+    argv = ["build_track_hub.py",
+            "--samples", str(table), "--bigwig-dir", str(coverage),
+            "--hub-dir", str(hub_dir), "--ucsc-db", "hg38",
+            "--palette", str(palette), "--email", "a@b.org"]
+
+    real_stanza = bth.composite_stanza
+
+    def drop_one(*args, **kwargs):
+        text = real_stanza(*args, **kwargs)
+        (coverage / "d6_K700E_r1.forward.bw").unlink(missing_ok=True)
+        return text
+
+    with mock.patch.object(sys, "argv", argv), \
+         mock.patch.object(bth, "composite_stanza", drop_one), \
+         pytest.raises(SystemExit, match="resolve to nothing"):
+        bth.main()
+
+
+def test_an_explicit_prefix_overrides_the_derived_one(tmp_path, samples):
+    """A deployment serving the bigwigs from another host needs a literal URL."""
+    hub_dir, _ = build_hub(
+        tmp_path, samples, ["--bigwig-prefix", "https://example.org/bw"])
+    trackdb = hub_dir / "hg38" / "trackDb.txt"
+    assert "bigDataUrl https://example.org/bw/d6_K700E_r1.forward.bw" in \
+        trackdb.read_text()
+    # A remote prefix cannot be resolved on disk and must not be reported.
+    assert bth.unresolved_urls(trackdb) == []
+
+
+def test_an_empty_qc_flag_never_reaches_a_label(tmp_path, samples):
+    """samples.tsv leaves qc_flag empty, which pandas reads back as NaN."""
+    blank = samples.copy()
+    blank["qc_flag"] = None
+    hub_dir, _ = build_hub(tmp_path, blank)
+    text = (hub_dir / "hg38" / "trackDb.txt").read_text()
+    assert "[nan]" not in text
+    assert "[]" not in text
+
+
+def test_clip_does_not_cut_a_word_in_half():
+    assert bth.clip("chr10 intergenic control", 80) == \
+        "chr10 intergenic control"
+    assert bth.clip("chr10 intergenic control", 18) == "chr10 intergenic"
+    # No space to break on, so the hard cut stands rather than emptying the label.
+    assert bth.clip("aaaaaaaaaa", 4) == "aaaa"

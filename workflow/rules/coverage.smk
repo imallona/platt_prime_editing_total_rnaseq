@@ -5,6 +5,11 @@ the antisense strand is antisense transcription or mispriming, while the same
 signal on the sense strand is a retained or cryptic exon; an unstranded track
 cannot separate them.
 
+These feed the UCSC hub and the IGV slices. The figures of individual events are
+sashimi plots from the BAMs, in sashimi.smk, because a bigwig binned at
+coverage.bin_size cannot resolve a 10 to 30 nt acceptor shift and carries no
+junction counts.
+
 STAR writes the signal, because bedGraph is per base by construction and needs
 no second pass to compute a scale factor. It emits bedGraph or wiggle and never
 bigwig, so bedGraphToBigWig converts, and coverage.bin_size averages the per base
@@ -145,9 +150,10 @@ rule literature_gene_signal:
 rule ucsc_track_hub:
     """Assemble a UCSC track hub over the bigwigs.
 
-    The hub is written with relative bigDataUrl entries. It has to be served
-    over http before UCSC can load it, so the hub directory is copied to a web
-    accessible location and the URL of hub.txt is what UCSC is given.
+    bigDataUrl entries are relative to trackDb.txt and are derived from where
+    the bigwigs sit, which is a sibling of the hub directory. The web root is
+    therefore the directory holding both, not the hub directory alone. The
+    script fails if any entry resolves to nothing.
     """
     input:
         bigwigs=expand_samples(
@@ -166,6 +172,10 @@ rule ucsc_track_hub:
         bin_size=config["coverage"]["bin_size"],
         bigwig_dir=lambda w, input: op.dirname(input.bigwigs[0]),
         email=config["contact_email"],
+        # The browser opens on the edited gene. Same coordinates the reports use.
+        default_pos="{}:{}-{}".format(config["sf3b1"]["chrom"],
+                                      config["sf3b1"]["start"],
+                                      config["sf3b1"]["end"]),
     threads: 1
     conda:
         "../envs/utils.yaml"
@@ -182,7 +192,39 @@ rule ucsc_track_hub:
             --hub-name sf3b1_prime_editing \
             --bin-size {params.bin_size} \
             --palette {input.palette} \
+            --default-pos {params.default_pos} \
             --email {params.email}
+        """
+
+
+rule hub_check:
+    """hubCheck over the assembled hub.
+
+    hubCheck reads trackDb.txt and opens every bigwig it names, resolving the
+    relative bigDataUrl entries against the local directory. UCSC loads a
+    malformed hub as an empty one with no message, so this is where a layout
+    error is reported.
+    """
+    input:
+        hub=op.join(RESULTS, "hub", "hub.txt"),
+        trackdb=op.join(RESULTS, "hub", REFERENCE["ucsc_db"], "trackDb.txt"),
+    output:
+        report=op.join(RESULTS, "hub", "hubCheck.txt"),
+    threads: 1
+    conda:
+        "../envs/hubcheck.yaml"
+    log:
+        op.join(LOGS, "coverage", "hub_check.log"),
+    shell:
+        """
+        exec > {log} 2>&1
+        cache=$(mktemp -d "${{TMPDIR:-$HOME/tmp}}/udc_XXXXXX")
+        trap 'rm -rf "$cache"' EXIT
+        hubCheck -udcDir="$cache" {input.hub} > {output.report} 2>&1 || {{
+            cat {output.report}
+            exit 1
+        }}
+        cat {output.report}
         """
 
 
@@ -247,77 +289,13 @@ rule igv_bam:
         """
 
 
-rule genome_tracks_report:
-    """Coverage over the literature genes, and zoomed views of the acceptor events.
-
-    Its own report and its own environment: Gviz needs a newer r-base than the
-    QC report pins, and this reads the bigwigs directly rather than any
-    summarised table.
-    """
-    input:
-        literature_table=op.join(REFERENCE_DIR, "literature_genes.tsv"),
-        gtf=op.join(REFERENCE_DIR, "literature_genes.gtf"),
-        bigwigs=expand_samples(
-            op.join(RESULTS, "coverage", "{sample}.{strand}.bw"),
-            strand=["forward", "reverse"],
-        ),
-        samples=config["samples"],
-        conditions=config["conditions"],
-        palette=config["palette"],
-        theme="workflow/report/theme.R",
-        condition_names="workflow/report/conditions.R",
-        windows=op.join(RESULTS, "qc", "event_windows.tsv"),
-        event_gtf=op.join(RESULTS, "qc", "event_loci.gtf"),
-        competing=op.join(RESULTS, "qc", "competing_acceptors.tsv"),
-        bams=expand_samples(op.join(RESULTS, "align", "merged", "{sample}.bam")),
-        bais=expand_samples(op.join(RESULTS, "align", "merged",
-                                    "{sample}.bam.bai")),
-        rmd="workflow/report/genome_tracks.Rmd",
-    output:
-        html=op.join(RESULTS, "reports", "genome_tracks.html"),
-    params:
-        bigwig_dir=lambda w, input: op.dirname(input.bigwigs[0]),
-        bam_dir=lambda w, input: op.dirname(input.bams[0]),
-        max_literature_figures=config["coverage"]["max_literature_figures"],
-        commit=report_version("workflow/report/genome_tracks.Rmd"),
-    threads: 1
-    resources:
-        mem_mb_per_cpu=8000,
-        runtime=60,
-    conda:
-        "../envs/tracks-report.yaml"
-    log:
-        op.join(LOGS, "coverage", "genome_tracks_report.log"),
-    shell:
-        """
-        exec > {log} 2>&1
-        Rscript -e "rmarkdown::render(
-            input = normalizePath('{input.rmd}'),
-            output_file = normalizePath('{output.html}', mustWork = FALSE),
-            knit_root_dir = getwd(),
-            params = list(
-                literature_table = '{input.literature_table}',
-                gtf = '{input.gtf}',
-                bigwig_dir = '{params.bigwig_dir}',
-                bam_dir = '{params.bam_dir}',
-                samples = '{input.samples}',
-                conditions = '{input.conditions}',
-                palette = '{input.palette}',
-                windows = '{input.windows}',
-                event_gtf = '{input.event_gtf}',
-                competing = '{input.competing}',
-                max_literature_figures = {params.max_literature_figures},
-                commit = '{params.commit}'))"
-        """
-
-
 rule coverage_all:
     input:
         expand_samples(op.join(RESULTS, "coverage", "{sample}.{strand}.bw"),
                        strand=["forward", "reverse"]),
         op.join(RESULTS, "coverage", "literature_genes.signal.tsv"),
         op.join(RESULTS, "hub", "hub.txt"),
-        op.join(RESULTS, "reports", "genome_tracks.html"),
+        op.join(RESULTS, "hub", "hubCheck.txt"),
 
 
 # Named separately from coverage_all so the slices can be asked for on their

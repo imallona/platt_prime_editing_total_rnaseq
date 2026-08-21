@@ -80,6 +80,12 @@ ramp	viridis_75	#5ec962
 ramp	viridis_100	#fde725
 ramp	editing_low	#f7f7f7
 ramp	editing_high	#238b45
+# Diverging, for a signed quantity such as deltaPSI. The endpoints are the lab
+# blue and red, so more skipping and more inclusion read as opposite directions
+# rather than as more or less of one thing.
+ramp	dpsi_low	#467db8
+ramp	dpsi_mid	#ffffff
+ramp	dpsi_high	#e1475e
 # Two neutral accents, for a scale whose levels are not one of the named
 # categories: a muted one and the lab blue.
 accent	muted	#999999

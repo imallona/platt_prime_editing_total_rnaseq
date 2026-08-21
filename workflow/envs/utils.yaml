@@ -5,11 +5,16 @@
 # pandas is a real dependency: parse_star_logs.py, junction_stats.py and
 # build_track_hub.py all import it. Without this env those rules would run
 # against whatever python Snakemake itself was started from, which happens to
-# carry pandas today and is not something the workflow states anywhere.
+# carry pandas today and is not something the workflow states anywhere. numpy
+# arrives with pandas either way; collect_rmats.py names it because it imports
+# it directly, for the Benjamini-Hochberg recomputation.
 name: utils
 channels:
   - conda-forge
 dependencies:
   - python=3.12
   - pandas=2.2
+  # 1.26, not 2.x: pandas 2.2.0 was released before numpy 2 and fails to
+  # import against it, and the pin above is free to resolve to 2.2.0.
+  - numpy=1.26
   - curl=8.10

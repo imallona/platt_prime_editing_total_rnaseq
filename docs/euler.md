@@ -134,13 +134,16 @@ The lab cluster-tips page suggests `source /cluster/apps/local/env2lmod.sh`. Tha
 
 ## The SLURM executor plugin
 
-The workflow submits through `snakemake-executor-plugin-slurm`, selected by `executor: slurm` in `profiles/euler/config.yaml` and pinned in `workflow/envs/snakemake-euler.yaml`:
+The workflow submits through `snakemake-executor-plugin-slurm`, selected by `executor: slurm` in `profiles/euler/config.yaml`. `workflow/envs/snakemake-euler.yaml` records what the driver environment holds:
 
 ```
 snakemake=9.25.1
-snakemake-executor-plugin-slurm=2.7.1
-snakemake-executor-plugin-slurm-jobstep=0.6.1
+snakemake-executor-plugin-slurm @ git+https://github.com/imallona/snakemake-executor-plugin-slurm@c53f07bf86075ba172027175752600d81d9db394
+snakemake-executor-plugin-slurm-jobstep==0.6.0
+throttler>=1.2.3
 ```
+
+That environment is created and updated by hand on a login node, unlike the per rule ones, so editing the yaml changes nothing until someone acts on it. `make euler-envs` builds the per rule environments and does not touch this one.
 
 The plugin turns each rule's `threads`, `mem_mb_per_cpu` and `runtime` into `--cpus-per-task`, `--mem-per-cpu` and `--time`. Three Euler specifics:
 
@@ -149,6 +152,26 @@ Euler documents `--mem-per-cpu` and not `--mem`, and Slurm treats them as mutual
 `--tmp` requests node local scratch in MB per node, and the plugin has no resource that maps to it, so it goes through `slurm_extra` per rule in the profile: 80 GB for the second STAR pass, 60 GB for the first, 50 GB for the index builds, 20 GB for bigwigs and for rMATS, 10 GB for FastQC and Picard, 1 GB for the probe. Slurm reserves none by default, so a job writing large temporaries without asking shares whatever the node has left and dies partway when a co-tenant fills the disk.
 
 The jobstep pin is load bearing. The bioconda recipe for the plugin requests jobstep `>=0.4.0,<0.5.0` while the plugin's own code requires `>=0.6.0`. The ranges do not overlap, and conda resolves the broken pair without complaint.
+
+### Array submission
+
+A full run plans about 450 downloads, 61 rMATS prep jobs and 85 sashimi jobs. Submitted one at a time each is an sbatch call, a queue entry and a node allocation; as array tasks they are one submission per chunk. Euler reports `MaxArraySize` 15000 and `MaxJobCount` 200000, measured 2026-08-21, with no per user submit limit on `es_platt`.
+
+`profiles/euler/config.yaml` names the rules rather than passing `all`, because a rule whose jobs never become ready at the same time gains nothing and pays the synchronisation for it. `slurm-array-limit` is 200, the tasks per sbatch call; the encoded commands travel inside the batch script.
+
+The released plugin cannot be used for this. In 2.7.1 and 2.8.0 every task of an array chunk runs the wrapper of the chunk's first job, so each task builds its own output and then waits for another task's. It does not fail with a message: it fails when a task checks for a file the task owning it has not written within `latency-wait`, which depends on timing and on how long the rule takes. Sixty tasks of twenty seconds passed with 59 of 60 wrappers targeting the wrong job; 54 libraries of hours failed. The reproducer, the measurements and the upstream report are in https://github.com/imallona/platt_arrayjobs.
+
+The fork above is 2.8.0 with `run_array_jobs` rewritten so the batch script decodes the command for its own `SLURM_ARRAY_TASK_ID`. It is pinned by commit and not by branch, so recreating the environment gives the same plugin.
+
+Because the failure is silent, `make euler` depends on `make array-check`, and `slurm/03_splicing_rerun.sh` calls it before it plans anything:
+
+```
+make array-check
+```
+
+It reads `Executor.run_array_jobs` out of the installed plugin and reports one of three things. Per task dispatch passes. The known defect refuses and prints the pip line. Neither pattern present also refuses, as `unknown`, because that means the plugin was rewritten and the question has to be asked again rather than assumed.
+
+To go back to one job per rule instance, drop `slurm-array-jobs` from `profiles/euler/config.yaml`. Nothing else depends on it, and `array-check` then only gates a submission that no longer uses arrays.
 
 ### Default partition
 
@@ -200,6 +223,8 @@ source /cluster/project/platt/$USER/miniforge3/bin/activate
 mamba env create -p /cluster/project/platt/$USER/envs/snakemake \
   -f workflow/envs/snakemake-euler.yaml
 ```
+
+That environment is not managed by the workflow. When `workflow/envs/snakemake-euler.yaml` changes, apply it by hand on a login node: recreate the environment, or install the changed lines into it. `make array-check` says whether the Slurm plugin in it is the one the profile needs.
 
 The clone goes on the group share rather than in `$HOME` for a practical reason more than a philosophical one. Snakemake writes `.snakemake/` inside the working directory, holding one metadata file per output plus a Slurm log per job, which is thousands of small files and grows with every rerun. `$HOME` allows 500,000 files in total and it is the tightest quota on the cluster, whereas the group share has used 6.1M of 50M. Conda environments are already kept out of `.snakemake/` by `conda-prefix`, so they are not the issue; the metadata is.
 
@@ -314,6 +339,7 @@ Once the manifests exist Snakemake stops there, so rerunning a download target c
 sbatch slurm/01_prototype.sh                   # the 24 library priority subset
 sbatch slurm/01_prototype.sh EULER_CORES=12    # one alignment at a time
 sbatch slurm/02_full_run.sh                    # all 54
+sbatch slurm/03_splicing_rerun.sh              # the splicing stage over existing BAMs
 ```
 
 One job for the whole run. It unsets `TMPDIR`, loads `eth_proxy`, activates the snakemake environment and calls `make euler` at `EULER_CORES=128`, passing any argument through. It asks for 96 hours against a run that is 12 to 20 hours of work when the queue is empty; the margin is queueing, and the run resumes from where it stopped if the wall clock is reached anyway.

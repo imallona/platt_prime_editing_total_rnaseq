@@ -20,6 +20,9 @@ params:
   fdr: 0.05
   min_delta_psi: 0.1
   min_reads_per_replicate: 20
+  psi_floor: 0.05
+  min_mean_reads: 0
+  event_stats: "results/splicing/rmats/event_stats.tsv"
   commit: "unknown"
 ---
 
@@ -35,8 +38,16 @@ library(patchwork)
 source("workflow/report/palette.R")
 source("workflow/report/theme.R")
 source("workflow/report/conditions.R")
-# informative_reads and rmats_event_key, shared with the other rMATS reports.
+# The event filters and the FDR recomputation, shared with the other rMATS
+# reports and with workflow/scripts/rmats_tables.py.
 source("workflow/report/rmats.R")
+
+# Which events are worth testing, decided once over all libraries rather than
+# inside each contrast, so every contrast corrects across the same family.
+# ADR 0008.
+event_keys <- variable_events(
+  read_tsv(params$event_stats, show_col_types = FALSE),
+  params$psi_floor, params$min_mean_reads)
 palette_table <- read_palette(params$palette)
 
 theme_set(markdown_theme)
@@ -87,6 +98,8 @@ read_event_table <- function(path) {
   # rMATS writes ID twice, once from the event and once from the counts.
   table <- table[, !duplicated(names(table))]
   contrast <- basename(dirname(path))
+  calls <- rmats_call_table(table, params$fdr, params$min_delta_psi,
+                            params$min_reads_per_replicate, event_keys)
   tibble(
     read_set = basename(dirname(dirname(path))),
     contrast = contrast,
@@ -96,7 +109,8 @@ read_event_table <- function(path) {
     gene = table$geneSymbol,
     key = rmats_event_key(table),
     informative = informative_reads(table),
-    fdr = as.numeric(table$FDR),
+    fdr = calls$refiltered_fdr,
+    significant = calls$significant,
     delta_psi = as.numeric(table$IncLevelDifference))
 }
 
@@ -114,16 +128,12 @@ if (length(files) == 0) {
        ". In the manifest: ", paste(sort(unique(manifest$contrast)), collapse = ", "))
 }
 
+# significant comes from rmats_call_table, which filters on read support and on
+# near-constitutive PSI and then recomputes the FDR over what is left. ADR 0008.
 events <- bind_rows(lapply(files, read_event_table)) %>%
   # Edits along the protein, N terminus first, as in the other reports.
   mutate(condition = factor(condition, levels = by_residue(condition)),
-         event = factor(event, levels = event_levels),
-         # Read support in every replicate of both groups, as in the other
-         # rMATS reports. ADR 0007.
-         significant = !is.na(fdr) & !is.na(delta_psi) &
-                       fdr <= params$fdr &
-                       abs(delta_psi) >= params$min_delta_psi &
-                       informative >= params$min_reads_per_replicate)
+         event = factor(event, levels = event_levels))
 
 significant_events <- events %>%
   filter(significant) %>%

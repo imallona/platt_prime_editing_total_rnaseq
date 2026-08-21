@@ -22,6 +22,17 @@
 # repository is open and unfixed. 0.6.0 does not filter, and the plugin's own
 # requirement of >=0.6.0 is still met.
 #
+# The Slurm plugin itself comes from a fork, pinned to a commit. 2.7.1 and
+# 2.8.0 run every task of an array chunk with the chunk's first job's command,
+# so a task waits on output another task owns and the run fails on timing. The
+# fork is 2.8.0 with run_array_jobs dispatching per task; the reproducer, the
+# measurements and the upstream report are in
+# https://github.com/imallona/platt_arrayjobs.
+#
+# A commit rather than the branch name, so rebuilding the environment gives the
+# same plugin. `make array-check` reads the installed file and refuses to submit
+# if the defect is back.
+#
 # throttler is pip for a different reason: the plugin needs >=1.2.3 and
 # conda-forge stops at 1.2.2.
 name: snakemake-euler
@@ -31,10 +42,10 @@ channels:
 dependencies:
   - python=3.12
   - snakemake=9.25.1
-  - snakemake-executor-plugin-slurm=2.7.1
   - pandas
   - pyyaml
   - pip
   - pip:
+      - snakemake-executor-plugin-slurm @ git+https://github.com/imallona/snakemake-executor-plugin-slurm@c53f07bf86075ba172027175752600d81d9db394
       - snakemake-executor-plugin-slurm-jobstep==0.6.0
       - throttler>=1.2.3

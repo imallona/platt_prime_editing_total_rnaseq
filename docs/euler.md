@@ -157,7 +157,9 @@ The jobstep pin is load bearing. The bioconda recipe for the plugin requests job
 
 A full run plans about 450 downloads, 61 rMATS prep jobs and 85 sashimi jobs. As array tasks they are one submission per chunk instead of one per job. Euler reports `MaxArraySize` 15000 and `MaxJobCount` 200000, measured 2026-08-21, with no per user submit limit on `es_platt`.
 
-`slurm-array-jobs` in the profile names the rules; `all` would also array rules whose jobs never become ready together, which pays the synchronisation for nothing. `slurm-array-limit` is 200 tasks per sbatch call.
+Array submission is off as of 2026-08-22. Both `slurm-array-jobs` and `slurm-array-limit` are commented out in the profile, so every job is its own sbatch call. The plugin's `run_jobs` drops a batch when fewer jobs arrive than the DAG reports eligible and fewer than one full chunk; the scheduler has already counted them as running, so nothing resubmits them and the driver waits forever with no error in the log. Any arrayed rule can reach it, because `cores_used` throttles a rule below its eligible count: `rmats_run` hung there twice at 16 ready against 34 eligible, jobs 11418297 and 11488730. Turning arrays back on needs that deferral fixed to submit what is ready rather than discard it.
+
+When on, `slurm-array-jobs` names the rules; `all` would also array rules whose jobs never become ready together, which pays the synchronisation for nothing. `slurm-array-limit` is 200 tasks per sbatch call.
 
 The released plugin cannot be used for this. In 2.7.1 and 2.8.0 every task of a chunk runs the wrapper of the chunk's first job, so a task waits on output another task owns and the run fails on timing rather than with a message. https://github.com/imallona/platt_arrayjobs has the reproducer, the measurements and both fixes: an in-place patch, and the fork pinned above.
 
@@ -167,7 +169,7 @@ make array-check
 
 Reads `Executor.run_array_jobs` and reports patched, unpatched or unknown, refusing on the last two. `make euler` depends on it. It tests the dispatch, not the presence of the old wrapper assignment, which the in-place patch leaves behind as dead code.
 
-To go back to one job per rule instance, drop `slurm-array-jobs` from `profiles/euler/config.yaml`.
+One job per rule instance is what the commented out profile gives. To go back to arrays, uncomment both keys, and check `make array-check` first.
 
 ### Default partition
 

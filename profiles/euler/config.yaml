@@ -130,17 +130,26 @@ set-resources:
 # Needs a Slurm plugin that dispatches array tasks correctly; `make array-check`
 # refuses to submit without one. ADR 0001.
 #
+# Both keys are commented out, so array submission is off and every job is its
+# own sbatch call. The plugin's run_jobs drops a batch whenever fewer jobs
+# arrive than the DAG reports eligible and fewer than one full chunk. The
+# scheduler has already counted those jobs as running, so nothing resubmits
+# them and the run stalls without an error. cores_used throttles every rule
+# below its eligible count, so any arrayed rule can reach it: rmats_run hung
+# there twice, 16 ready against 34 eligible. Turning arrays back on needs that
+# deferral fixed to submit what is ready.
+#
 # Named rules rather than `all`: a rule whose jobs never become ready together
 # pays the synchronisation for nothing.
-slurm-array-jobs: >-
-  download_dataset, fastq_lists, star_pass1, star_pass2, merge_bam, index_bam,
-  star_signal, bigwig, igv_bam, fastqc, rnaseq_metrics, infer_strandedness,
-  allele_fraction, rmats_125nt_bam, rmats_prep, rmats_run, rmats_cstat_run,
-  sashimi_events, sashimi_plots
+# slurm-array-jobs: >-
+#   download_dataset, fastq_lists, star_pass1, star_pass2, merge_bam, index_bam,
+#   star_signal, bigwig, igv_bam, fastqc, rnaseq_metrics, infer_strandedness,
+#   allele_fraction, rmats_125nt_bam, rmats_prep, rmats_run, rmats_cstat_run,
+#   sashimi_events, sashimi_plots
 
 # Tasks per sbatch call, bounding the batch script, which carries one encoded
 # command per task. Euler's MaxArraySize is 15000, measured 2026-08-21.
-slurm-array-limit: 200
+# slurm-array-limit: 200
 
 # Euler asks that Slurm not be flooded with submissions. The default is 10 per
 # second, which is more than this workflow needs.

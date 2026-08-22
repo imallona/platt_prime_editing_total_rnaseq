@@ -115,6 +115,55 @@ def test_the_event_file_carries_the_rmats_columns_and_nothing_else(tmp_path):
     assert list(written.columns) == COLUMNS
 
 
+RI_COLUMNS = [
+    "ID", "GeneID", "geneSymbol", "chr", "strand",
+    "riExonStart_0base", "riExonEnd", "upstreamES", "upstreamEE",
+    "downstreamES", "downstreamEE",
+    "IJC_SAMPLE_1", "SJC_SAMPLE_1", "IJC_SAMPLE_2", "SJC_SAMPLE_2",
+    "PValue", "FDR", "IncLevel1", "IncLevel2", "IncLevelDifference",
+]
+
+
+def ri_row(event_id, symbol, start, delta):
+    """One retained intron row, with the column names rMATS gives that class."""
+    return [str(event_id), f"ENSG{event_id}", symbol, "chr17", "-",
+            str(start), str(start + 687), str(start), str(start + 142),
+            str(start + 553), str(start + 687),
+            *DEEP, "0.0001", "0.001", "0.8,0.8,0.8",
+            "0.4,0.4,0.4,0.4,0.4,0.4", str(delta)]
+
+
+def test_coordinates_are_written_as_integers(tmp_path):
+    """rmats2sashimiplot calls int() on the coordinate fields.
+
+    The classes name their coordinate columns differently. Rows of several
+    classes in one frame leave NaN in the columns a class does not have, which
+    turns the coordinates of the ones it does into floats, and the plot job
+    dies on "64503429.0".
+    """
+    se = tmp_path / "SE.MATS.JC.txt"
+    pd.DataFrame([row(1, "AAA", 1000, 0.9)], columns=COLUMNS).to_csv(
+        se, sep="\t", index=False)
+    ri = tmp_path / "RI.MATS.JC.txt"
+    pd.DataFrame([ri_row(2, "DDX5", 64503429, 0.8)], columns=RI_COLUMNS).to_csv(
+        ri, sep="\t", index=False)
+    literature = write_literature(tmp_path, ["AAA", "DDX5"])
+    outdir = tmp_path / "chosen"
+
+    subprocess.run(
+        [sys.executable, str(SCRIPT), "--mats", str(se), str(ri),
+         "--literature", str(literature), "--outdir", str(outdir),
+         "--top", "2", "--fdr", "0.05", "--min-delta-psi", "0.1",
+         "--min-reads-per-replicate", "0"],
+        check=True, capture_output=True, text=True, cwd=ROOT)
+
+    written = pd.read_table(outdir / "RI.txt", dtype=str)
+    assert list(written.columns) == RI_COLUMNS
+    coordinates = written.loc[0, "riExonStart_0base":"downstreamEE"]
+    assert list(coordinates) == ["64503429", "64504116", "64503429",
+                                 "64503571", "64503982", "64504116"]
+
+
 def test_an_event_below_the_thresholds_is_never_drawn(tmp_path):
     per_event = {"A3SS": [row(1, "LIT", 1000, 0.02)]}
     _, chosen = run_select(tmp_path, per_event, ["LIT"])

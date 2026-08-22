@@ -94,7 +94,13 @@ def main():
         columns = [c for c in table.columns
                    if c not in ("informative", "refiltered_fdr", "reason",
                                 "event")]
-        rows = picked[picked["event"] == event]
+        # The rows come from the class table rather than from picked. The
+        # classes name their coordinate columns differently, so concatenating
+        # them leaves NaN wherever a class lacks another's columns and turns
+        # the coordinates it does have into floats. rmats2sashimiplot calls
+        # int() on those fields and stops at "64503429.0".
+        chosen_ids = picked.loc[picked["event"] == event, "ID"]
+        rows = table.set_index("ID").reindex(chosen_ids).reset_index()
         rows[columns].to_csv(outdir / f"{event}.txt", sep="\t", index=False)
 
     picked[REPORTED_COLUMNS].to_csv(outdir / "chosen.tsv", sep="\t", index=False)

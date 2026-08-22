@@ -491,8 +491,14 @@ rule collect_rmats:
 rule rmats_calibration:
     """Counts over a grid of thresholds, for choosing them against the null.
 
-    Cheap: it re-counts tables rMATS has already written, so the grid can be
-    explored without a rerun. ADR 0007.
+    It re-counts tables rMATS has already written, so the grid needs no rerun.
+    ADR 0007. It is not quick any more: the shared event set holds about 2.3
+    million events, and the grid is 10 filtered sets per file over 5 classes,
+    34 contrasts and both read sets, one Benjamini-Hochberg pass each. The 60
+    minutes this asked for when the event sets were per contrast timed out on
+    2026-08-22 with no idea how far it had got, so the budget is a day rather
+    than a measured multiple. Splitting the rule per read set and contrast
+    would make it parallel and cheap to bound; until then it is one long job.
     """
     input:
         events=expand(
@@ -512,8 +518,8 @@ rule rmats_calibration:
         min_mean_reads=EVENT_FILTER["min_mean_reads"],
     threads: 1
     resources:
-        mem_mb_per_cpu=8000,
-        runtime=60,
+        mem_mb_per_cpu=16000,
+        runtime=1440,
     conda:
         "../envs/utils.yaml"
     log:
@@ -603,7 +609,12 @@ rule rmats_cstat_run:
 
 
 rule rmats_cstat_calibration:
-    """The sweep collapsed into one table, one row per cstat and threshold."""
+    """The sweep collapsed into one table, one row per cstat and threshold.
+
+    Same cost as rmats_calibration, over the cstat runs rather than the main
+    ones, and it timed out at 60 minutes on the same day. Same budget, for the
+    same reason.
+    """
     input:
         events=expand(
             op.join(CSTAT_DIR, "{cstat}", "{read_set}", "{contrast}",
@@ -628,8 +639,8 @@ rule rmats_cstat_calibration:
         values=" ".join(cstat_values()),
     threads: 1
     resources:
-        mem_mb_per_cpu=8000,
-        runtime=60,
+        mem_mb_per_cpu=16000,
+        runtime=1440,
     conda:
         "../envs/utils.yaml"
     log:

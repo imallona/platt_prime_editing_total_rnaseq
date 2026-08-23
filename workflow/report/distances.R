@@ -86,14 +86,23 @@ distance_labels <- function(samples, ids) {
   labels
 }
 
+# The `top` rows of a feature by library matrix with the widest spread across
+# libraries, the same rows for every pair. This is what plotMDS calls
+# gene.selection = "common", and both reports select on it: genes by logCPM in
+# the expression one, genes by PSI in the splicing one, so a distance figure
+# rests on the same kind of feature set in both.
+most_variable <- function(values, top) {
+  centred <- values - rowMeans(values)
+  chosen <- order(rowSums(centred^2), decreasing = TRUE)
+  values[head(chosen, min(top, nrow(values))), , drop = FALSE]
+}
+
 # Root mean square logCPM difference over the `top` most variable genes, the
 # same genes for every pair. Euclidean up to the constant, so classical MDS on
 # it concentrates variation in the leading dimensions and the percentages on the
 # axes mean what they usually mean.
 common_logfc_distance <- function(logcpm, top) {
-  centred <- logcpm - rowMeans(logcpm)
-  variable <- order(rowSums(centred^2), decreasing = TRUE)
-  chosen <- logcpm[head(variable, min(top, nrow(logcpm))), , drop = FALSE]
+  chosen <- most_variable(logcpm, top)
   # dist() takes the differences directly. Expanding the square as
   # colSums(x^2) + colSums(y^2) - 2 x'y is faster and loses the low bits to
   # cancellation: two identical libraries came out 3e-8 apart rather than 0,

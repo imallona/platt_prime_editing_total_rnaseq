@@ -33,7 +33,7 @@ The event set differed between contrasts. With `--novelSS` each run discovers ev
 
 `--tmp` pointed at `$TMPDIR`, so `read_outcomes_by_bam.txt` was deleted every run. It is kept.
 
-Soft-clipped alignments were discarded. STAR runs with its default `--alignEndsType Local` and rMATS drops clipped reads without `--allow-clipping`; the protocol avoids the question by aligning end to end. The flag is passed now. How much it recovers comes out of the read outcome files.
+Soft-clipped alignments were discarded. STAR runs with its default `--alignEndsType Local` and rMATS drops clipped reads without `--allow-clipping`; the protocol avoids the question by aligning end to end. The flag is passed now. How much it recovers is still unmeasured: `CLIPPED` in the read outcome files counts rejections, so the flag zeroes it by construction.
 
 ## A departure the protocol does not recommend
 

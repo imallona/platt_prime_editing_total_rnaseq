@@ -47,10 +47,18 @@ samples <- read_tsv(params$samples, show_col_types = FALSE)
 conditions_table <- read_tsv(params$conditions, show_col_types = FALSE)
 group_of <- setNames(conditions_table$group, conditions_table$condition_id)
 
+# A contrast with nothing chosen gets a header-only chosen.tsv. Guessing types
+# from no rows makes every column character, which then refuses to bind to the
+# contrasts that do have rows, so the types are stated here instead.
+chosen_columns <- cols(IncLevelDifference = col_double(),
+                       refiltered_fdr = col_double(),
+                       informative = col_double(),
+                       .default = col_character())
+
 chosen <- bind_rows(lapply(contrasts_here, function(contrast) {
   path <- file.path(params$sashimi_dir, contrast, "chosen.tsv")
   if (!file.exists(path)) return(NULL)
-  read_tsv(path, show_col_types = FALSE) %>% mutate(contrast = contrast)
+  read_tsv(path, col_types = chosen_columns) %>% mutate(contrast = contrast)
 }))
 
 # rmats2sashimiplot names each file after the event coordinates, so the figures
@@ -62,7 +70,9 @@ figures <- bind_rows(lapply(contrasts_here, function(contrast) {
     list.files(file.path(d, "Sashimi_plot"), pattern = "\\.png$",
                full.names = TRUE)))
   if (length(paths) == 0) return(NULL)
-  tibble(contrast = contrast, path = paths,
+  # pandoc resolves a relative figure path against its own working directory,
+  # not the knit root, and drops the figure when it misses.
+  tibble(contrast = contrast, path = normalizePath(paths),
          event = sub("_plots$", "", basename(dirname(dirname(paths)))))
 }))
 ```
@@ -101,6 +111,13 @@ if (nrow(figures) == 0) {
   cat("No figure was produced. rmats2sashimiplot writes nothing when no event",
       "was chosen, which is the case when a contrast calls nothing.\n")
 } else {
+  # A contrast with nothing chosen gets no section below, so it is named here
+  # rather than left to look like a contrast that went missing.
+  empty <- setdiff(contrasts_here, unique(chosen$contrast))
+  if (length(empty) > 0) {
+    cat(sprintf("\n\nNo event was chosen for %s.\n\n",
+                paste(empty, collapse = ", ")))
+  }
   for (contrast in contrasts_here) {
     rows <- chosen %>% filter(contrast == !!contrast)
     if (nrow(rows) == 0) next

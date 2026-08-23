@@ -732,6 +732,7 @@ rule rmats_report:
         psi_floor=EVENT_FILTER["psi_floor"],
         min_mean_reads=EVENT_FILTER["min_mean_reads"],
         distance_metric=RMATS["distance_metric"],
+        top_genes=RMATS["top_genes"],
         protein_length=config["sf3b1"]["protein_length"],
         uniprot=config["sf3b1"]["uniprot"],
         commit=report_version("workflow/report/splicing_rmats.Rmd"),
@@ -765,6 +766,7 @@ rule rmats_report:
                 min_mean_reads = {params.min_mean_reads},
                 event_stats = '{input.stats}',
                 distance_metric = '{params.distance_metric}',
+                top_genes = {params.top_genes},
                 protein_length = {params.protein_length},
                 uniprot = '{params.uniprot}',
                 commit = '{params.commit}'))"

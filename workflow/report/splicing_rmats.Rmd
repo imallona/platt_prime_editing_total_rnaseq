@@ -25,6 +25,7 @@ params:
   min_mean_reads: 0
   event_stats: "results/splicing/rmats/event_stats.tsv"
   distance_metric: "mean_abs_dpsi"
+  top_genes: 500
   protein_length: 1304
   uniprot: "O75533"
   commit: "unknown"
@@ -97,6 +98,12 @@ legend_ticks <- function(values, unit, n = 5) {
 mats_columns <- c("ID", "GeneID", "geneSymbol", "PValue", "FDR",
                   "IncLevelDifference")
 
+# What the events table keeps out of those. ID names a row inside one file and
+# GeneID says nothing geneSymbol does not; PValue is read once to recompute the
+# FDR and never again. Over 50 million rows each of them is a gigabyte spent on
+# a column no figure reads.
+event_columns <- c("geneSymbol", "FDR", "IncLevelDifference")
+
 # IncLevel1 and IncLevel2 hold one PSI per replicate, comma separated, in the
 # order rMATS was handed the BAMs. That order is what contrasts.tsv records, so
 # the two can be zipped back together into a PSI per library.
@@ -107,35 +114,80 @@ psi_columns <- c("IncLevel1", "IncLevel2")
 summary_table <- read_tsv(params$summary, show_col_types = FALSE) %>%
   mutate(event = factor(event, levels = event_levels))
 
+# One PSI per library out of the comma separated per replicate values of one
+# side of a contrast, summed per library and gene.
+#
+# The position of a value inside its row is the position of its library in the
+# order rMATS was handed the BAMs, which is the order contrasts.tsv records, so
+# sequence() gives the mapping key directly and no grouping is needed.
+#
+# The sum and the count are kept rather than the values themselves: the mean
+# per library and gene is what the distance figures use, and folding it here
+# lets the per replicate strings be freed with the file they came from instead
+# of being carried for every event of every contrast.
+psi_totals_of_side <- function(table, column, side, read_set, contrast) {
+  values <- strsplit(table[[column]], ",", fixed = TRUE)
+  per_row <- lengths(values)
+  tibble(read_set = read_set, contrast = contrast, role = side,
+         position = sequence(per_row),
+         geneSymbol = rep(table$geneSymbol, per_row),
+         psi = suppressWarnings(as.numeric(unlist(values, use.names = FALSE)))) %>%
+    filter(!is.na(psi)) %>%
+    group_by(read_set, contrast, role, position, geneSymbol) %>%
+    summarise(total = sum(psi), n_values = n(), .groups = "drop")
+}
+
 # IncLevel1 and IncLevel2 hold one comma separated PSI per replicate, so every
 # column is read as text and only the three that are scalar are converted.
+#
+# Two tables come back: the events, and the PSI folded to a sum and a count per
+# library and gene.
 read_mats <- function(path) {
   # rMATS writes ID twice, once from the event definition and once from the
   # counts it was joined to. Left to repair itself readr would rename both, so
   # mats_columns would find no ID at all and every file would be dropped here.
+  #
+  # Everything is text because IJC, SJC and IncLevel hold one comma separated
+  # value per replicate. The three columns that are one number per event are
+  # parsed as numbers here rather than converted afterwards, which keeps 150
+  # million strings from being built and thrown away.
   table <- read_tsv(path, show_col_types = FALSE, progress = FALSE,
                     name_repair = "minimal",
-                    col_types = cols(.default = col_character()))
+                    col_types = cols(.default = col_character(),
+                                     PValue = col_double(),
+                                     FDR = col_double(),
+                                     IncLevelDifference = col_double()))
   table <- table[, !duplicated(names(table))]
   absent <- setdiff(mats_columns, names(table))
   if (length(absent) > 0) {
     warning(sprintf("%s lacks %s", path, paste(absent, collapse = ", ")))
     return(NULL)
   }
+  # rMATS renumbers per run, so an ID is unique inside one file only, which is
+  # what the counts in this report key on. Checked here rather than over the
+  # bound table, which is 50 million rows and would be grouped for nothing.
+  if (anyDuplicated(table$ID)) stop(path, " repeats an rMATS ID")
   key <- rmats_event_key(table)
   informative <- informative_reads(table)
   calls <- rmats_call_table(table, params$fdr, params$min_delta_psi,
                             params$min_reads_per_replicate, event_keys)
-  table %>%
-    select(all_of(c(mats_columns, intersect(psi_columns, names(table))))) %>%
+  read_set <- basename(dirname(dirname(path)))
+  contrast <- basename(dirname(path))
+  psi <- bind_rows(lapply(
+    intersect(psi_columns, names(table)),
+    function(column) psi_totals_of_side(
+      table, column, if (column == "IncLevel1") "test" else "control",
+      read_set, contrast)))
+  events <- table %>%
+    select(all_of(event_columns)) %>%
     mutate(key = key,
            informative = informative,
            refiltered_fdr = calls$refiltered_fdr,
            significant = calls$significant,
-           across(c(PValue, FDR, IncLevelDifference), as.numeric),
-           read_set = basename(dirname(dirname(path))),
-           contrast = basename(dirname(path)),
+           read_set = read_set,
+           contrast = contrast,
            event = sub("\\.MATS\\.JC\\.txt$", "", basename(path)))
+  list(events = events, psi = psi)
 }
 
 mats_files <- list.files(params$rmats_dir, pattern = "\\.MATS\\.JC\\.txt$",
@@ -155,7 +207,13 @@ library_fig_height <- max(6, 2 + 0.16 * n_distinct(manifest$sample_id))
 retired <- setdiff(unique(basename(dirname(mats_files))), current_contrasts)
 mats_files <- mats_files[basename(dirname(mats_files)) %in% current_contrasts]
 
-events <- bind_rows(lapply(mats_files, read_mats))
+loaded <- lapply(mats_files, read_mats)
+events <- bind_rows(lapply(loaded, `[[`, "events"))
+# One row per library, gene, contrast and read set, over all five classes.
+psi_totals <- bind_rows(lapply(loaded, `[[`, "psi")) %>%
+  group_by(read_set, contrast, role, position, geneSymbol) %>%
+  summarise(total = sum(total), n_values = sum(n_values), .groups = "drop")
+rm(loaded)
 if (nrow(events) == 0) {
   stop("no rMATS table could be read under ", params$rmats_dir,
        "; the columns read_mats needs are the ones to check")
@@ -175,10 +233,7 @@ events <- events %>%
 
 stopifnot(
   all(events$FDR >= 0 & events$FDR <= 1, na.rm = TRUE),
-  all(abs(events$IncLevelDifference) <= 1, na.rm = TRUE),
-  # rMATS renumbers per run, so an ID has to be unique inside one contrast and
-  # class or the PSI to library mapping below has nothing to key on.
-  events %>% count(read_set, contrast, event, ID) %>% pull(n) %>% max() == 1)
+  all(abs(events$IncLevelDifference) <= 1, na.rm = TRUE))
 
 conditions <- read_tsv(params$conditions, show_col_types = FALSE)
 
@@ -369,6 +424,13 @@ Counts say how many events moved; this says how far and in which direction. For 
 
 ## Sample distances
 
+Both figures below rest on the `r params$top_genes` genes whose PSI varies most
+across libraries, the highly variable genes, and not on every gene measured.
+`edger_dge.html` selects the same way on logCPM, so the two reports are read the
+same way. Most genes hold one PSI in every library, and a distance over all of
+them counts how many genes sit still rather than measuring how far apart the
+libraries are.
+
 ```{r sample-distance, fig.width = 9, fig.height = library_fig_height}
 # Each contrast reports PSI per library in the order the BAMs were given, which
 # is the order contrasts.tsv holds, so the two can be zipped back together.
@@ -378,37 +440,24 @@ library_order <- members %>%
   ungroup() %>%
   select(contrast, role, position, sample_id)
 
+# psi_totals comes from the load chunk: the PSI of one library and gene summed
+# over the events of every class, with the count beside it.
 psi_matrix <- function(read_set_name) {
-  # ID has to be in the grouping. `event` is the class, SE or A3SS, so without
-  # the ID every event of one class in one gene lands in a single group,
-  # row_number() runs past the number of libraries, and the join below drops
-  # each event after the first instead of averaging over them.
-  gene_psi <- events %>%
-    filter(read_set == read_set_name) %>%
-    select(contrast, event, ID, geneSymbol, IncLevel1, IncLevel2) %>%
-    pivot_longer(c(IncLevel1, IncLevel2), names_to = "side", values_to = "psi") %>%
-    mutate(role = ifelse(side == "IncLevel1", "test", "control")) %>%
-    separate_longer_delim(psi, delim = ",") %>%
-    group_by(contrast, event, ID, geneSymbol, role) %>%
-    mutate(position = row_number()) %>%
-    ungroup() %>%
-    mutate(psi = suppressWarnings(as.numeric(psi)))
+  totals <- psi_totals %>% filter(read_set == read_set_name)
 
   # A position with no library is a PSI value that would be dropped silently.
-  unmatched <- gene_psi %>%
-    filter(!is.na(psi)) %>%
+  unmatched <- totals %>%
     anti_join(library_order, by = c("contrast", "role", "position"))
   if (nrow(unmatched) > 0) {
-    stop(nrow(unmatched), " PSI values have no library at their position; ",
-         "the manifest and the rMATS input order disagree for ",
+    stop(sum(unmatched$n_values), " PSI values have no library at their ",
+         "position; the manifest and the rMATS input order disagree for ",
          paste(head(unique(unmatched$contrast), 3), collapse = ", "))
   }
 
-  gene_psi <- gene_psi %>%
-    filter(!is.na(psi)) %>%
+  gene_psi <- totals %>%
     inner_join(library_order, by = c("contrast", "role", "position")) %>%
     group_by(sample_id, geneSymbol) %>%
-    summarise(psi = mean(psi), .groups = "drop")
+    summarise(psi = sum(total) / sum(n_values), .groups = "drop")
 
   wide <- gene_psi %>%
     pivot_wider(names_from = geneSymbol, values_from = psi) %>%
@@ -417,13 +466,20 @@ psi_matrix <- function(read_set_name) {
   wide <- as.matrix(wide[, -1, drop = FALSE])
   # Complete cases: genes measured in every library, so no distance rests on a
   # gene one library happens to be missing.
-  wide[, colSums(is.na(wide)) == 0, drop = FALSE]
+  wide <- wide[, colSums(is.na(wide)) == 0, drop = FALSE]
+
+  # Most of those genes hold the same PSI in every library, so a distance over
+  # all of them counts how many genes sit still more than it measures how far
+  # apart the libraries are. It is taken over the most variable genes instead,
+  # by the selector edger_dge.Rmd uses on logCPM, so the two reports rest on the
+  # same kind of feature set. top_genes 0 keeps every complete case gene.
+  if (params$top_genes > 0) t(most_variable(t(wide), params$top_genes)) else wide
 }
 
 # PSI is a proportion, so a euclidean distance over it weights a shift near 0.5
 # more than the same shift near 0 or 1, and its units mean nothing to a reader.
 #
-#   mean_abs_dpsi  the mean |PSI difference| over the complete case genes, so
+#   mean_abs_dpsi  the mean |PSI difference| over the genes psi_matrix kept, so
 #                  the number is in PSI points: 0.05 is five points apart on an
 #                  average gene
 #   spearman       1 minus the rank correlation, which ignores any offset
@@ -440,7 +496,8 @@ library_distance <- function(wide, method) {
 }
 
 distance_label <- c(
-  mean_abs_dpsi = "mean |dPSI| per gene",
+  mean_abs_dpsi = sprintf("mean |dPSI| over the %d\nmost variable genes",
+                          params$top_genes),
   spearman = "1 - Spearman rho\nover gene PSI")[[params$distance_metric]]
 
 # Reused by the MDS below, so the two views rest on the same numbers.
@@ -489,7 +546,7 @@ for (read_set_name in intersect(names(read_set_labels), unique(events$read_set))
 }
 ```
 
-**How the distance is built.** rMATS writes `IncLevel1` and `IncLevel2`, one PSI per replicate, comma separated, in the order it was handed the BAM files. `contrasts.tsv` records that same order, so the two are zipped back together into a PSI per library per event. Event identifiers are renumbered by every rMATS run and cannot be matched across contrasts, so the values are averaged within a gene symbol, which can. Genes are then reduced to the complete cases, those measured in every library.
+**How the distance is built.** rMATS writes `IncLevel1` and `IncLevel2`, one PSI per replicate, comma separated, in the order it was handed the BAM files. `contrasts.tsv` records that same order, so the two are zipped back together into a PSI per library per event. Event identifiers are renumbered by every rMATS run and cannot be matched across contrasts, so the values are averaged within a gene symbol, which can. Genes are then reduced to the complete cases, those measured in every library, and of those the `r params$top_genes` with the widest spread across libraries are kept, the selector `edger_dge.html` uses on logCPM. Most genes hold the same PSI everywhere, and a distance over all of them counts how many genes sit still rather than measuring how far apart the libraries are. Set `top_genes` to 0 in the config to use every complete case gene.
 
 The distance is `r params$distance_metric`. Mean |dPSI| reads directly: 0.05 means the two libraries differ by five PSI points on an average gene. Spearman is the alternative, and ignores an offset that moves a whole library. A plain euclidean distance was used before both and is worse than either, because PSI is a proportion and euclidean weights a shift near 0.5 more heavily than the same shift near 0 or 1. Rows and columns are ordered by hierarchical clustering of the same matrix. The colour breaks are evenly spaced from the closest pair to the 99th percentile of the distances, so a shade means the same distance anywhere on the scale; the few pairs beyond that percentile take the end colour, and the top tick carries a plus. Bright is close, dark is far.
 

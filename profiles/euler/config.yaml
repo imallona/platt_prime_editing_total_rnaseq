@@ -91,15 +91,19 @@ set-resources:
   # staying flat the way a per library rule does.
   #
   # rmats_report and rmats_sharing_report each read every MATS.JC.txt of both
-  # read sets, 170 files and some 4 GB of text, as character before narrowing to
-  # the columns they use. rmats_report was killed at 8.0 GB against 8 GB on the
-  # 54 library set.
+  # read sets, 180 files and 10.7 GB of text, as character before narrowing to
+  # the columns they use. The rMATS rerun of 2026-08-22 tripled the rows per
+  # file, which killed rmats_report at 32 GB. Rendered whole on a laptop against
+  # that same output it peaks at 25.2 GB and takes 28 minutes, so 64 GB and four
+  # hours leave room for the next growth rather than the last one.
   rmats_report:
-    mem_mb_per_cpu: 32000
-    runtime: 120
+    mem_mb_per_cpu: 64000
+    runtime: 240
+  # Same input as rmats_report and it last rendered at 32 GB, but on the same
+  # tables that killed rmats_report, so it is raised with it.
   rmats_sharing_report:
-    mem_mb_per_cpu: 32000
-    runtime: 120
+    mem_mb_per_cpu: 48000
+    runtime: 240
   # One read set rather than two, so half the input of the two above, plus the
   # 17 edgeR tables.
   integration_report:

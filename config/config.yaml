@@ -245,6 +245,12 @@ splicing:
     # is not offered: PSI is a proportion and it weights a shift near 0.5 more
     # than the same shift near 0 or 1.
     distance_metric: mean_abs_dpsi
+    # Genes the distance is taken over: the most variable by PSI across
+    # libraries, chosen the way expression.top_genes chooses them on logCPM, so
+    # the two distance figures rest on the same kind of feature set. Over every
+    # complete case gene the figure counts how many genes sit still instead.
+    # 0 keeps all of them.
+    top_genes: 500
     # Read set the sharing report intersects on. all_reads is the deeper one;
     # reads_125nt drops the 150 nt reads that only the eight topped up libraries
     # carry, so it cannot be confounded by the top up.

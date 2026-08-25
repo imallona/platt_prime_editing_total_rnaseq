@@ -60,7 +60,7 @@
 - New 04 script runs everything
 - Single cell paths in config.euler.yaml
 - Metadata fetched at a pinned commit
-- Commit fetched over ssh, no token
+- Metadata over https, ssh unreachable there
 - Pinned files land under their commit
 - Report headers link the exact commit
 - No lasting umbrella checkout on scratch

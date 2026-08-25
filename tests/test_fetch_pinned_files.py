@@ -128,7 +128,8 @@ def test_the_configured_route_is_complete():
 
     config = yaml.safe_load((ROOT / "config" / "config.yaml").read_text())
     pin = config["umbrella_metadata"]
-    assert pin["how"] in ("git", "api")
+    # api, because a compute node reaches GitHub over https and not over ssh.
+    assert pin["how"] == "api"
     assert pin["ssh_url"].endswith(".git")
 
 

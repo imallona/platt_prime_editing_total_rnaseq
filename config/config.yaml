@@ -476,15 +476,18 @@ single_cell_checksums: config/single_cell_checksums.tsv
 # the pin resolved to the file it names, so a run needs no manual step and no
 # clone on the cluster.
 #
-# `git` fetches that one commit over ssh into a temporary directory, reads the
-# blobs out without checking anything out, and deletes it. GitHub serves a bare
-# sha to a shallow fetch, so the commit is asked for by name and nothing depends
-# on a branch: merging, moving or deleting the branch changes nothing here.
-# `api` reads the GitHub contents API and needs a token while the repository is
-# private. Named here rather than inferred from the environment, so the same
-# command gives the same result.
+# `api` reads the GitHub contents API over https, which is the only route out of
+# a compute node: they reach the internet through eth_proxy and `ssh
+# github.com` is refused on port 22, measured on 2026-08-25 in job 11743346. It
+# needs a token while the repository is private, and none once it is public.
+#
+# `git` fetches the one commit over ssh and needs no token, but only works where
+# ssh reaches GitHub, which means a login node rather than a job.
+#
+# Named here rather than inferred from the environment, so the same command
+# gives the same result.
 umbrella_metadata:
-  how: git
+  how: api
   repo: imallona/platt_sf3b1_prime_editing
   ssh_url: git@github.com:imallona/platt_sf3b1_prime_editing.git
   # On data-fitness-and-editing-efficiency as of 2026-08-25, and not on main,

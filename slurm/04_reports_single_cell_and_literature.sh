@@ -11,12 +11,12 @@
 #
 # The two tables Ab reported live in the umbrella repository, which is private.
 # fetch_umbrella_metadata takes them at the commit pinned in config/config.yaml
-# and checks their sha256. With GH_TOKEN or GITHUB_TOKEN set it uses the
-# route named in that file. The default fetches the commit itself over ssh into
-# a temporary directory and reads the two blobs out of it, so the cluster's ssh
-# key is enough and nothing is checked out or left behind.
+# and checks their sha256. It reads them over https, because a compute node
+# reaches the internet through eth_proxy and ssh to github.com is refused there.
+# That needs a token until the repository is public:
 #
-# To take the token route instead, export it and submit with --export=ALL.
+#   export GH_TOKEN=...
+#   sbatch --export=ALL slurm/04_reports_single_cell_and_literature.sh
 #
 # The conda environments are built by snakemake before it executes anything, so
 # anndata.yaml, liftover.yaml and the ggseqlogo addition need no separate step.
@@ -63,11 +63,15 @@ echo "=================== single cell inputs ==================="
 # Named one by one rather than counted, so a missing file says which. The
 # workflow drops single_cell_all when a path is unset, which would leave the
 # cNMF report silently unbuilt after a run that looked clean.
-if [ -n "${GH_TOKEN:-}${GITHUB_TOKEN:-}" ]; then
-    echo "  ok      a GitHub token is set, unused unless how is api"
-else
-    echo "  ok      no token, the umbrella tables come from a git fetch"
+how=$(python3 -c "import yaml; print(yaml.safe_load(open('config/config.yaml'))['umbrella_metadata']['how'])" 2>/dev/null || echo unknown)
+if [ "$how" = "api" ] && [ -z "${GH_TOKEN:-}${GITHUB_TOKEN:-}" ]; then
+    echo "  MISSING GH_TOKEN or GITHUB_TOKEN, and umbrella_metadata.how is api"
+    echo
+    echo "The umbrella repository is private and a compute node can only reach"
+    echo "GitHub over https. Export a token and submit with --export=ALL."
+    exit 1
 fi
+echo "  ok      umbrella metadata over $how"
 missing=0
 for path in \
     /cluster/project/platt/rick_melanie/output_notebooks/cnmf_module_analysis_d4d6d9/cnmf/usage.k_15.dt_0_35.tsv \

@@ -4,14 +4,16 @@ The two metadata tables live in the umbrella repository, which is private until
 publication, so raw.githubusercontent.com returns 404 without credentials.
 
 Two ways in, both pinned to the same commit and chosen by --how rather than by
-whichever variables happen to be set, so one command gives one result. `git`
-fetches that one commit into a temporary directory over ssh and reads the blobs
-out of it without checking anything out, which needs no credential beyond the
-key already on the machine. `api` reads the contents API and needs a token until
-the repository is public.
+whichever variables happen to be set, so one command gives one result.
 
-The git route asks for the commit itself rather than a branch, so it is
-unaffected by the branch moving, being merged, or being deleted.
+`api` reads the contents API over https and needs a token until the repository
+is public. It is the route a cluster job can take: compute nodes reach the
+internet through a proxy and ssh to github.com is refused.
+
+`git` fetches the one commit over ssh and reads the blobs out of it without
+checking anything out, which needs no credential beyond the key already on the
+machine. It asks for the commit itself rather than a branch, so a branch moving
+or being merged changes nothing, but it only works where ssh reaches GitHub.
 
 A commit fixes its content, so a hash that does not match means the pin does not
 identify what it is supposed to. That fails rather than warning, unlike

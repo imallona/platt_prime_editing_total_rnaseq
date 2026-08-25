@@ -21,6 +21,8 @@ Treat cNMF programme usage as a diagnostic rather than as a third similarity mat
 
 Report both cell subsets and neither alone. All moi 1 cells include cells that carry a guide and were not edited, which dilutes the effect. Mixscape perturbed cells are selected on carrying a detectable perturbation signature, which is the quantity being measured. At day 6 K700E is edited in 35 percent of cells and called perturbed in 73, while A708V is edited in 54 percent and called perturbed in 12, so the perturbed subset is not the edited subset and the enrichment differs per variant.
 
+The two umbrella tables are fetched over https at a pinned commit, not cloned. ssh to github.com is refused from a compute node, measured on 2026-08-25 in job 11743346, so the ssh route works only from a login node and cannot be part of a submitted run. That costs a token until the repository is public.
+
 Record a baseline md5 for every file read out of that analysis, in `config/single_cell_checksums.tsv`, and warn rather than fail when one differs. None of those files is produced here or held under version control, so an upstream rerun replaces them with no other sign. The 10.8 GB object is compared on size instead, which catches a replacement and misses an edit of the same length.
 
 Read the parameters off the output filenames, not off the config that produced them: `conf/cnmf_rm_d4d6d9.yaml` carries `density_threshold: 2.0` and a null consensus k while the outputs carry k 15 at dt 0.35.

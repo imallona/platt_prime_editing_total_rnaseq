@@ -8,6 +8,8 @@
 - Early A3SS events selected by shift
 - Sequence logos against canonical and background
 - AG rate guards the window coordinates
+- getfasta -nameOnly, -name appends coordinates
+- An empty sequence join now fails
 - Full cstat sweep read on A3SS
 - cstat below 0.02 rejected, ADR 0009
 

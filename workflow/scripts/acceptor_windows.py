@@ -14,8 +14,18 @@ import pandas as pd
 ACCEPTOR_DINUCLEOTIDE = "AG"
 
 
+def record_name(header):
+    """The BED name out of a bedtools getfasta header.
+
+    -nameOnly writes `name(strand)`. -name writes `name::chrom:start-end(strand)`,
+    which is why the coordinate suffix is stripped as well: a parser that only
+    removed the strand silently matched nothing and wrote an empty table.
+    """
+    return header.split("::")[0].split("(")[0]
+
+
 def read_fasta(path):
-    """Sequence per record name, uppercased. bedtools writes name(strand)."""
+    """Sequence per record name, uppercased."""
     sequences = {}
     name = None
     parts = []
@@ -27,7 +37,7 @@ def read_fasta(path):
             if line.startswith(">"):
                 if name is not None:
                     sequences[name] = "".join(parts).upper()
-                name = line[1:].split("(")[0]
+                name = record_name(line[1:])
                 parts = []
             else:
                 parts.append(line)
@@ -87,6 +97,17 @@ def main(argv=None):
         rate = ag_rate(annotated, role)
         print(f"{role}: {rate:.3f} AG over "
               f"{(annotated['role'] == role).sum()} windows")
+
+    # An empty result passes every rate check, because there is nothing to
+    # check. Compare against the sites that went in instead.
+    for role, expected in sites["role"].value_counts().items():
+        found = int((annotated["role"] == role).sum())
+        if expected and not found:
+            raise SystemExit(
+                f"none of the {expected} {role} windows got a sequence. The "
+                "names in the fasta do not match the names in the bed, which "
+                "is what bedtools getfasta -name does: it appends the "
+                "coordinates. Use -nameOnly.")
 
     checked = ("cryptic", "canonical")
     for role in checked:

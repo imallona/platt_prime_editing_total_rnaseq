@@ -188,3 +188,43 @@ def test_gained_follows_the_sign_of_the_difference():
     by_event = dict(zip(out["event_id"], out["gained"], strict=True))
     assert by_event["1"] == ca.GAINED_LONG
     assert by_event["6"] == ca.GAINED_SHORT
+
+
+def test_record_name_handles_both_bedtools_headers():
+    """-nameOnly gives name(strand); -name appends ::chrom:start-end."""
+    assert aw.record_name("c|1|cryptic(-)") == "c|1|cryptic"
+    assert aw.record_name("c|1|cryptic::chr1:5-15(-)") == "c|1|cryptic"
+    assert aw.record_name("c|1|cryptic") == "c|1|cryptic"
+
+
+def test_the_name_suffix_used_to_match_nothing(tmp_path):
+    """The real failure: -name headers joined to no sites and wrote a header."""
+    path = tmp_path / "windows.fa"
+    path.write_text(f">c|1|cryptic::chr1:100-155(-)\n{acceptor_sequence()}\n")
+    sequences = aw.read_fasta(path)
+    assert "c|1|cryptic" in sequences
+
+
+def test_main_refuses_an_empty_join(tmp_path):
+    """Zero rows passes every rate check, so the count going in is the guard."""
+    sites = tmp_path / "sites.tsv"
+    sites_frame().to_csv(sites, sep="\t", index=False)
+    fasta = tmp_path / "windows.fa"
+    # Names as bedtools -name writes them, which is what broke the run.
+    fasta.write_text(
+        f">c|1|cryptic::chr1:1-56(+)\n{acceptor_sequence()}\n"
+        f">c|1|canonical::chr1:1-56(+)\n{acceptor_sequence()}\n")
+    output = tmp_path / "out.tsv"
+    # With the suffix stripped these now match, so the run succeeds.
+    aw.main(["--sites", str(sites), "--fasta", str(fasta),
+             "--output", str(output), "--upstream", str(UPSTREAM),
+             "--downstream", str(DOWNSTREAM)])
+    assert len(pd.read_table(output)) == 2
+
+    # A fasta whose names match nothing is the failure that has to be loud.
+    fasta.write_text(f">unrelated\n{acceptor_sequence()}\n")
+    with pytest.raises(SystemExit) as raised:
+        aw.main(["--sites", str(sites), "--fasta", str(fasta),
+                 "--output", str(output), "--upstream", str(UPSTREAM),
+                 "--downstream", str(DOWNSTREAM)])
+    assert "Use -nameOnly" in str(raised.value)

@@ -205,3 +205,17 @@ def test_main_writes_the_reasons(tmp_path):
     lp.main(["--pairs", str(pairs), "--lifted", str(sites),
              "--output", str(tmp_path / "out.tsv"), "--report", str(report)])
     assert lp.KEPT in report.read_text()
+
+
+def test_preserved_intron_lengths_already_fix_the_acceptor_order():
+    """Why there is no separate check that the minor acceptor stays upstream.
+
+    Swapping the two acceptors moves each one's offset from the donor, so the
+    intron length check rejects it first. A pair that clears both intron checks
+    cannot have changed order.
+    """
+    row, reason = lp.check(dict(HG19),
+                           lifted(major=("chr1", 5980, "+"),
+                                  minor=("chr1", 6000, "+")))
+    assert row is None
+    assert reason == lp.INTRON_CHANGED

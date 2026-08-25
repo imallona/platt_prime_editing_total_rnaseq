@@ -744,6 +744,8 @@ rule cryptic_acceptor_sequences:
 
     getfasta -s reverse complements the minus strand entries, so every sequence
     comes back in transcript orientation with the acceptor at a fixed offset.
+    -nameOnly rather than -name: the latter appends the coordinates to the
+    header, and the names then match nothing on the join.
     acceptor_windows.py fails the rule when the AG rate says that offset is
     wrong.
     """
@@ -768,7 +770,7 @@ rule cryptic_acceptor_sequences:
     shell:
         """
         exec > {log} 2>&1
-        bedtools getfasta -s -name \
+        bedtools getfasta -s -nameOnly \
             -fi {input.fasta} -bed {input.bed} -fo {output.fasta}
         python workflow/scripts/acceptor_windows.py \
             --sites {input.sites} \

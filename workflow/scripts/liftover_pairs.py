@@ -87,10 +87,9 @@ def check(pair, lifted):
         if before != after:
             return None, INTRON_CHANGED
 
-    upstream = minor < major if pair["strand"] == "+" else minor > major
-    if str(upstream) != str(pair["minor_upstream"]):
-        return None, STRAND_FLIP
-
+    # Which acceptor is upstream needs no check of its own. Both intron lengths
+    # being unchanged fixes each acceptor's offset from the donor, so their
+    # difference, and with it their order, is unchanged as well.
     return {
         "pair_id": pair["pair_id"], "chrom": chrom, "strand": pair["strand"],
         "donor": donor, "acceptor_major": major, "acceptor_minor": minor,

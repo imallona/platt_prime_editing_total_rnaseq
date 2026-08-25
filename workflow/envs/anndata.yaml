@@ -5,7 +5,7 @@ name: anndata
 channels:
   - conda-forge
 dependencies:
-  - python=3.12
-  - anndata=0.10
-  - pandas=2.2
-  - h5py=3.11
+  - conda-forge::python=3.12
+  - conda-forge::anndata=0.10
+  - conda-forge::pandas=2.2
+  - conda-forge::h5py=3.11

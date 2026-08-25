@@ -37,6 +37,18 @@
 - make dry prints every shell command
 - make slurm-dry replaces euler-dry, aliased
 
+### Environments
+
+- bedtools needs bioconda in utils.yaml
+- Every dependency names its own channel
+- Explicit pins for every rule env
+- Every env solves with its declared channels
+
+### Continuous integration
+
+- Integration tests named one by one
+- Slowest unit tests reported by duration
+
 ### Checks
 
 - Static check on rule shell placeholders

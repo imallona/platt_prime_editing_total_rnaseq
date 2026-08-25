@@ -8,8 +8,8 @@ channels:
   - conda-forge
   - bioconda
 dependencies:
-  - picard=3.5.0
-  - ucsc-gtftogenepred=482
-  - openjdk=21
+  - bioconda::picard=3.5.0
+  - bioconda::ucsc-gtftogenepred=482
+  - conda-forge::openjdk=21
   # Decompresses the BAM on several threads and feeds Picard, which has none.
-  - samtools=1.21
+  - bioconda::samtools=1.21

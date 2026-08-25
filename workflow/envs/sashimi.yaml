@@ -12,7 +12,7 @@ channels:
   - conda-forge
   - bioconda
 dependencies:
-  - rmats2sashimiplot=4.0.0
+  - bioconda::rmats2sashimiplot=4.0.0
   # pdftoppm, to turn the pdf rmats2sashimiplot writes into something an html
   # report can embed.
-  - poppler=24.08
+  - conda-forge::poppler=24.08

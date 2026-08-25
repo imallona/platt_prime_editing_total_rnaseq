@@ -40,13 +40,17 @@ jobs:
             echo "non-ASCII found, see above"; exit 1
           fi
 
+      # --durations names the slow tests. Most of the wall clock is a handful
+      # of subprocess DAG builds, and -q prints one character per test, so a
+      # six second test reads as a stall in the Actions log.
       - name: Unit tests
-        run: pytest tests/ -q -m "not integration"
+        run: pytest tests/ -m "not integration" -q --durations=10
 
       # Separate step, so a failure here is distinguishable from a unit
-      # failure in the run summary.
+      # failure in the run summary. -v because there are six tests and each
+      # one names a property of the alignment path worth seeing pass.
       - name: Integration test
-        run: pytest tests/ -q -m integration
+        run: pytest tests/ -m integration -v --durations=0
 
       - name: Sample tables match the metadata csv
         run: |

@@ -3,6 +3,6 @@ channels:
   - conda-forge
   - bioconda
 dependencies:
-  - rseqc=5.0.5
-  - ucsc-gtftogenepred=482
-  - ucsc-genepredtobed=482
+  - bioconda::rseqc=5.0.5
+  - bioconda::ucsc-gtftogenepred=482
+  - bioconda::ucsc-genepredtobed=482

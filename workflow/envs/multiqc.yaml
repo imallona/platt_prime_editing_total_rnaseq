@@ -3,5 +3,5 @@ channels:
   - conda-forge
   - bioconda
 dependencies:
-  - multiqc=1.35
-  - fastqc=0.12.1
+  - bioconda::multiqc=1.35
+  - bioconda::fastqc=0.12.1

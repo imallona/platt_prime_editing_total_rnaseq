@@ -5,4 +5,4 @@ channels:
   - conda-forge
   - bioconda
 dependencies:
-  - ucsc-bedgraphtobigwig=482
+  - bioconda::ucsc-bedgraphtobigwig=482

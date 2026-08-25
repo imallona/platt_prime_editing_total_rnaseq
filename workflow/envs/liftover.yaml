@@ -5,4 +5,4 @@ channels:
   - conda-forge
   - bioconda
 dependencies:
-  - ucsc-liftover=469
+  - bioconda::ucsc-liftover=469

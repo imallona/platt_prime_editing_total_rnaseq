@@ -3,5 +3,5 @@ channels:
   - conda-forge
   - bioconda
 dependencies:
-  - star=2.7.11b
-  - samtools=1.21
+  - bioconda::star=2.7.11b
+  - bioconda::samtools=1.21

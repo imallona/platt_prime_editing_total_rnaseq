@@ -105,8 +105,9 @@ rule fetch_umbrella_metadata:
         python workflow/scripts/fetch_pinned_files.py \
             --repo {params.repo} \
             --commit {params.commit} \
-            --file "{params.fitness}" \
-            --file "{params.mixscape}"
+            --how {params.how} \
+            --ssh-url "{params.ssh_url}" \
+            {params.files}
         """
 
 

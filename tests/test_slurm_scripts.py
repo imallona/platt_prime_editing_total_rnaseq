@@ -15,6 +15,9 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = sorted((ROOT / "slurm").glob("*.sh"))
 
+# make euler-dry loads the Euler profile, which names the slurm executor, so
+# those tests need the plugin. The arms test below plans without the profile and
+# needs nothing.
 HAS_SLURM_PLUGIN = importlib.util.find_spec(
     "snakemake_executor_plugin_slurm") is not None
 
@@ -77,3 +80,43 @@ def test_the_plan_builds(script, tmp_path):
     assert result.returncode == 0, (
         f"{script.name}: the plan does not build\n"
         + (result.stdout + result.stderr)[-2500:])
+
+
+def dummy_single_cell(tmp_path):
+    """Stand-ins for the screen outputs, which exist only on the cluster."""
+    directory = tmp_path / "sc"
+    directory.mkdir()
+    for name in ("usage", "top_genes", "assignments", "pegrna"):
+        (directory / f"{name}.tsv").write_text("")
+    return "\n".join([
+        "single_cell:",
+        "  enabled: true",
+        f"  cnmf_usage: {directory / 'usage.tsv'}",
+        f"  cnmf_top_genes: {directory / 'top_genes.tsv'}",
+        f"  guide_assignments: {directory / 'assignments.tsv'}",
+        f"  pegrna_names: {directory / 'pegrna.tsv'}",
+        "  h5ad: ''",
+    ]) + "\n"
+
+
+def test_the_optional_arms_plan_and_format_their_commands(tmp_path):
+    """The single cell arm is off by default, so nothing else plans its rules.
+
+    Its shell commands are therefore never formatted, and a params name that no
+    longer exists surfaces only on the cluster. That happened on 2026-08-25.
+    -p formats every command the way the Euler profile does, and no executor is
+    involved because a dry run submits nothing.
+    """
+    overlay = tmp_path / "overlay.yaml"
+    overlay.write_text(dummy_single_cell(tmp_path))
+
+    result = subprocess.run(
+        ["snakemake", "-n", "-p", "-s", "workflow/Snakefile",
+         "--configfile", "config/config.yaml", "--configfile", str(overlay),
+         "--", "single_cell_all"],
+        cwd=ROOT, capture_output=True, text=True, timeout=900)
+    output = result.stdout + result.stderr
+    assert result.returncode == 0, output[-2500:]
+    # The formatted command, not just the rule name in the job table.
+    assert "fetch_pinned_files.py" in output, output[-2000:]
+    assert "cnmf_programme_report" in output, output[-2000:]

@@ -31,6 +31,18 @@
 - GENCODE background separated from CLL rows
 - Literature comparison report, ADR 0013
 
+### Documentation
+
+- Rules and analysis mermaids cover new arms
+- make dry prints every shell command
+- make slurm-dry replaces euler-dry, aliased
+
+### Checks
+
+- Static check on rule shell placeholders
+- Catches a param renamed without its shell
+- Optional arms planned in the suite
+
 ### Euler
 
 - New 04 script runs everything

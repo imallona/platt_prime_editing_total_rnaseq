@@ -14,6 +14,8 @@ Three questions, in order of how well the data can answer them:
 
 Run end to end on all 54 libraries: download, two-pass alignment, coverage tracks, the UCSC hub, IGV slices, allele fractions, rMATS and its reports, the gene count matrix, edgeR with camera, and the QC and integration reports.
 
+Added on 2026-08-25, not yet run end to end: the cryptic acceptor sequence report, the single cell cNMF diagnostic, and the reanalysis of E-MTAB-4097 and the CLL supplement.
+
 Not written: LeafCutter and LeafCutter2, PAPA, the intronic coverage ratio, and candidate junction enumeration with decoys. Those are the dashed boxes below.
 
 ## Analysis
@@ -38,10 +40,17 @@ flowchart TB
   matrix --> integrated[expression against splicing<br/>per edit and per gene]
   contrast --> integrated
 
+  contrast --> cryptic[A3SS gaining the upstream acceptor<br/>10 to 30 nt, sequence and logo]
+  cryptic --> compare[same acceptors in the published data?]
+  pub[E-MTAB-4097 junction counts<br/>74 uveal melanomas, hg19] --> lifted[competing pairs, lifted to hg38] --> compare
+  cll[CLL supplement<br/>38 acceptor events, hg38] --> compare
+
   junctions --> q1{cryptic 3' acceptor?}
   contrast --> q1
   tracks --> q1
+  cryptic --> q1
   rmats --> q2{intron retention?}
+  cll --> q2
   matrix --> q3{SF3B1 level<br/>and poison exon}
   allele --> q3
 
@@ -53,6 +62,8 @@ flowchart TB
   classDef todo stroke-dasharray: 5 3
   class leaf,papa todo
 ```
+
+The cryptic branch is the one the thresholds were settled for. A3SS is 13.5 percent of the events tested and 38.3 percent of the K700E calls, and the control against control contrast returns none, so that class is where the signal is and where the call rule was tuned. ADR 0009.
 
 ## Rules
 
@@ -105,7 +116,22 @@ flowchart TB
   rmats_run --> sashimi_events --> sashimi_plots --> sashimi_report
   event_windows --> sashimi_report
   merge_bam --> sashimi_plots
+
+  rmats_run --> cryptic_acceptor_sites --> cryptic_acceptor_sequences
+  rmats_event_stats --> cryptic_acceptor_sites
+  genome_fasta --> cryptic_acceptor_sequences --> cryptic_acceptor_report
+
+  fetch_umbrella_metadata --> cnmf_programme_report
+  single_cell_checksums --> cnmf_programme_report
+  sc_cell_annotations --> cnmf_usage --> cnmf_programme_report
+
+  uveal_sdrf --> uveal_junctions --> uveal_acceptor_pairs --> uveal_liftover
+  liftover_chain --> uveal_liftover --> literature_report
+  cll_supplement --> cll_events --> literature_report
+  cryptic_acceptor_sites --> literature_report
 ```
+
+The three arms added on 2026-08-25 are the last three blocks. `cryptic_acceptor_sites` selects the A3SS events whose gained acceptor is upstream and writes a window around each; `cryptic_acceptor_sequences` extracts the sequence and fails on the AG rate, which is what catches a coordinate or strand error. The single cell rules read the screen's own outputs and produce nothing the workflow can regenerate. The literature rules reanalyse E-MTAB-4097 from its junction counts and read the CLL supplement, both pinned by accession rather than by a call set someone published.
 
 The two manifests are written from `config/samples.tsv` and `config/conditions.tsv`, which are their declared inputs. They carry the contrast definition, so a report reading a manifest older than the definition sees contrast names that no longer exist; ADR 0002 records what that broke.
 

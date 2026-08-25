@@ -121,7 +121,8 @@ POOL_1532 := /BSSE_PLATT/POOL-1532
         prototype euler-prototype \
         euler-download euler-download-prototype euler-download-verify \
         publish all dry euler test-integration \
-        euler-dry euler-unlock euler-envs euler-probe array-check dag test clean
+        slurm-dry euler-dry euler-unlock euler-envs euler-probe array-check dag \
+        test clean
 
 help:
 	@echo "targets"
@@ -145,13 +146,13 @@ help:
 	@echo "  make euler-download-verify  re-check downloaded sizes against openBIS"
 	@echo "  make publish        copy results from scratch to project storage (Euler)"
 	@echo "  make all            everything above"
-	@echo "  make dry            dry run of all"
+	@echo "  make dry            plan locally, printing every shell command"
 	@echo "  make expression     edgeR differential expression and the integration report"
 	@echo "  make splicing       rMATS and its reports"
 	@echo "  make sashimi        sashimi figures of the rMATS calls"
 	@echo "  make euler          submit through the Euler slurm profile"
 	@echo "  make array-check    verify the slurm plugin dispatches array tasks correctly"
-	@echo "  make euler-dry      dry run against the Euler profile"
+	@echo "  make slurm-dry      plan through the Euler profile, on the cluster"
 	@echo "  make euler-unlock   clear the lock a killed run left behind"
 	@echo "                      needs the env: conda activate <prefix>, or"
 	@echo "                      SNAKEMAKE_ENV=<prefix> make euler-unlock"
@@ -332,8 +333,11 @@ euler-prototype:
 all:
 	$(ACTIVATE) && $(SMK) --cores $(CORES) $(EXTRA)
 
+# Plan locally. No profile, so the slurm executor plugin is not needed, and -p
+# formats every shell command: a params entry renamed without its shell block
+# fails here rather than on the cluster.
 dry:
-	$(ACTIVATE) && $(SMK) -n --cores $(CORES) $(EXTRA)
+	$(ACTIVATE) && $(SMK) -n -p --cores $(CORES) $(TARGETS) $(EXTRA)
 
 # The profile asks for array submission, and the released plugin misdispatches
 # array tasks without saying so, so this runs before every submission.
@@ -354,10 +358,16 @@ euler: array-check
 	    --jobs $(JOBS) --cores $(EULER_CORES) --local-cores $(LOCAL_DL) \
 	    $(TARGETS) $(TRIGGERS) $(FORCE_FLAG) $(EXTRA) $(RES_FLAG) $(CLUSTER_RES)
 
-euler-dry:
+# Plan the way a submitted run would, through the Euler profile. Needs the slurm
+# executor plugin, since the profile names it, and a writable EULER_PREFIX,
+# since --conda-prefix is created eagerly. `make dry` needs neither.
+slurm-dry:
 	$(ACTIVATE) && $(SMK) --profile profiles/euler $(EULER_CFG) \
 	    --jobs $(JOBS) --cores $(EULER_CORES) --local-cores $(LOCAL_DL) \
 	    $(TARGETS) $(TRIGGERS) $(FORCE_FLAG) $(EXTRA) $(RES_FLAG) $(CLUSTER_RES) -n
+
+# The name the slurm scripts and docs used before slurm-dry existed.
+euler-dry: slurm-dry
 
 # A run killed rather than stopped leaves its lock, and the next one refuses to
 # start. Only run this when nothing of yours is in squeue. No profile, so the

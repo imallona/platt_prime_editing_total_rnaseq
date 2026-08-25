@@ -1,0 +1,188 @@
+"""Reading the single cell screen outputs, which are produced elsewhere.
+
+Nothing here runs cNMF or mixscape. The factorisation, the guide calls and the
+mixscape classification come from the lab's analysis on the cluster. These rules
+read the small tables out of it. The paths are config entries because the files
+sit outside this workflow's results tree.
+"""
+
+SINGLE_CELL = config.get("single_cell", {})
+SC_DIR = op.join(RESULTS, "single_cell")
+
+
+def single_cell_enabled():
+    """True when the feature is on and every required path is set.
+
+    The paths only resolve on the cluster, so a missing one turns the rules off
+    instead of failing the workflow at parse time.
+    """
+    if not as_bool(SINGLE_CELL.get("enabled", False), "single_cell.enabled"):
+        return False
+    required = ("cnmf_usage", "cnmf_top_genes", "guide_assignments",
+                "pegrna_names", "fitness", "mixscape_summary")
+    return all(SINGLE_CELL.get(key) for key in required)
+
+
+def h5ad_path():
+    return SINGLE_CELL.get("h5ad") or ""
+
+
+rule single_cell_checksums:
+    """The upstream files against the baseline recorded for them on 2026-08-25."""
+    input:
+        baseline=config["single_cell_checksums"],
+        usage=SINGLE_CELL.get("cnmf_usage", ""),
+        top_genes=SINGLE_CELL.get("cnmf_top_genes", ""),
+        assignments=SINGLE_CELL.get("guide_assignments", ""),
+        pegrna=SINGLE_CELL.get("pegrna_names", ""),
+    output:
+        table=op.join(SC_DIR, "input_checksums.tsv"),
+    params:
+        h5ad=lambda w: (f"--file combined_moi1_h5ad={h5ad_path()}"
+                        if h5ad_path() else ""),
+    threads: 1
+    resources:
+        mem_mb_per_cpu=4000,
+        runtime=60,
+    conda:
+        "../envs/utils.yaml"
+    log:
+        op.join(LOGS, "single_cell", "input_checksums.log"),
+    shell:
+        """
+        exec > {log} 2>&1
+        python workflow/scripts/check_checksums.py \
+            --baseline {input.baseline} \
+            --file cnmf_usage={input.usage} \
+            --file cnmf_top_genes={input.top_genes} \
+            --file guide_assignments_d6={input.assignments} \
+            --file pegrna_names={input.pegrna} \
+            {params.h5ad} \
+            --output {output.table}
+        """
+
+
+rule sc_cell_annotations:
+    """Variant and mixscape call per cell, out of the 11 GB object."""
+    input:
+        h5ad=h5ad_path(),
+    output:
+        table=op.join(SC_DIR, "cell_annotations.tsv"),
+    threads: 1
+    resources:
+        mem_mb_per_cpu=16000,
+        runtime=120,
+    conda:
+        "../envs/anndata.yaml"
+    log:
+        op.join(LOGS, "single_cell", "cell_annotations.log"),
+    shell:
+        """
+        exec > {log} 2>&1
+        python workflow/scripts/sc_cell_annotations.py \
+            --h5ad {input.h5ad} \
+            --output {output.table}
+        """
+
+
+rule cnmf_usage:
+    """Mean programme usage per variant, and the per-cell spread behind it."""
+    input:
+        usage=SINGLE_CELL.get("cnmf_usage", ""),
+        assignments=SINGLE_CELL.get("guide_assignments", ""),
+        pegrna=SINGLE_CELL.get("pegrna_names", ""),
+        annotations=(op.join(SC_DIR, "cell_annotations.tsv")
+                     if h5ad_path() else []),
+    output:
+        usage=op.join(SC_DIR, "cnmf_usage_by_variant.tsv"),
+        spread=op.join(SC_DIR, "cnmf_per_cell_spread.tsv"),
+    params:
+        day=lambda w: SINGLE_CELL.get("day", "d6"),
+        perturbed=lambda w: SINGLE_CELL.get("perturbed_level", "KO"),
+        annotations=lambda w, input: (f"--annotations {input.annotations}"
+                                      if input.annotations else ""),
+    threads: 1
+    resources:
+        mem_mb_per_cpu=16000,
+        runtime=60,
+    conda:
+        "../envs/utils.yaml"
+    log:
+        op.join(LOGS, "single_cell", "cnmf_usage.log"),
+    shell:
+        """
+        exec > {log} 2>&1
+        python workflow/scripts/cnmf_usage.py \
+            --usage {input.usage} \
+            --assignments {input.assignments} \
+            --pegrna-names {input.pegrna} \
+            --day {params.day} \
+            --perturbed-level {params.perturbed} \
+            {params.annotations} \
+            --usage-output {output.usage} \
+            --spread-output {output.spread}
+        """
+
+
+rule cnmf_programme_report:
+    """Whether the programmes separate variants, and whether that is fitness."""
+    input:
+        usage=op.join(SC_DIR, "cnmf_usage_by_variant.tsv"),
+        spread=op.join(SC_DIR, "cnmf_per_cell_spread.tsv"),
+        top_genes=SINGLE_CELL.get("cnmf_top_genes", ""),
+        fitness=SINGLE_CELL.get("fitness", ""),
+        mixscape=SINGLE_CELL.get("mixscape_summary", ""),
+        checksums=op.join(SC_DIR, "input_checksums.tsv"),
+        conditions=config["conditions"],
+        palette=config["palette"],
+        theme="workflow/report/theme.R",
+        rmd="workflow/report/cnmf_programs.Rmd",
+    output:
+        html=op.join(RESULTS, "reports", "cnmf_programs.html"),
+    params:
+        day=lambda w: SINGLE_CELL.get("day", "d6"),
+        mixscape_day=lambda w: SINGLE_CELL.get("day", "d6").lstrip("d"),
+        min_cells=lambda w: SINGLE_CELL.get("min_cells_per_variant", 100),
+        source=lambda w, input: metadata_provenance(input.fitness),
+        commit=report_version("workflow/report/cnmf_programs.Rmd"),
+    threads: 1
+    resources:
+        mem_mb_per_cpu=8000,
+        runtime=60,
+    conda:
+        "../envs/qc-report.yaml"
+    log:
+        op.join(LOGS, "single_cell", "cnmf_programme_report.log"),
+    shell:
+        """
+        exec > {log} 2>&1
+        Rscript -e "rmarkdown::render(
+            input = normalizePath('{input.rmd}'),
+            output_file = normalizePath('{output.html}', mustWork = FALSE),
+            knit_root_dir = getwd(),
+            params = list(
+                usage = '{input.usage}',
+                spread = '{input.spread}',
+                top_genes = '{input.top_genes}',
+                fitness = '{input.fitness}',
+                mixscape = '{input.mixscape}',
+                checksums = '{input.checksums}',
+                mixscape_day = {params.mixscape_day},
+                conditions = '{input.conditions}',
+                palette = '{input.palette}',
+                day = '{params.day}',
+                min_cells = {params.min_cells},
+                metadata_source = '{params.source}',
+                commit = '{params.commit}'))"
+        """
+
+
+def single_cell_targets():
+    if not single_cell_enabled():
+        return []
+    return [op.join(RESULTS, "reports", "cnmf_programs.html")]
+
+
+rule single_cell_all:
+    input:
+        single_cell_targets(),

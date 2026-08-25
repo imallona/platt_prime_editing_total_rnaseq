@@ -157,7 +157,9 @@ The jobstep pin is load bearing. The bioconda recipe for the plugin requests job
 
 A full run plans about 450 downloads, 61 rMATS prep jobs and 85 sashimi jobs. As array tasks they are one submission per chunk instead of one per job. Euler reports `MaxArraySize` 15000 and `MaxJobCount` 200000, measured 2026-08-21, with no per user submit limit on `es_platt`.
 
-Array submission is off as of 2026-08-22. Both `slurm-array-jobs` and `slurm-array-limit` are commented out in the profile, so every job is its own sbatch call. The plugin's `run_jobs` drops a batch when fewer jobs arrive than the DAG reports eligible and fewer than one full chunk; the scheduler has already counted them as running, so nothing resubmits them and the driver waits forever with no error in the log. Any arrayed rule can reach it, because `cores_used` throttles a rule below its eligible count: `rmats_run` hung there twice at 16 ready against 34 eligible, jobs 11418297 and 11488730. Turning arrays back on needs that deferral fixed to submit what is ready rather than discard it.
+Array submission is on again as of 2026-08-25. It was off from 2026-08-22 because the plugin's `run_jobs` dropped a batch when fewer jobs arrived than the DAG reported eligible and fewer than one full chunk; the scheduler had already counted them as running, so nothing resubmitted them and the driver waited forever with no error in the log. Any arrayed rule could reach it, because `cores_used` throttles a rule below its eligible count: `rmats_run` hung there twice at 16 ready against 34 eligible, jobs 11418297 and 11488730.
+
+Pull 2 on the fork removes the deferral and submits whatever arrived. It also groups jobs by rule and by the sbatch options they need rather than by rule alone, since one array submission carries the options of its first task; a job retried with more memory now goes in its own array instead of silently taking the original request. Both keys are uncommented again and the pin in `workflow/envs/snakemake-euler.yaml` names the merge commit, c3f5e584. The environment on the cluster has to be updated to it before a run uses array submission. ADR 0012.
 
 When on, `slurm-array-jobs` names the rules; `all` would also array rules whose jobs never become ready together, which pays the synchronisation for nothing. `slurm-array-limit` is 200 tasks per sbatch call.
 
@@ -167,9 +169,9 @@ The released plugin cannot be used for this. In 2.7.1 and 2.8.0 every task of a 
 make array-check
 ```
 
-Reads `Executor.run_array_jobs` and reports patched, unpatched or unknown, refusing on the last two. `make euler` depends on it. It tests the dispatch, not the presence of the old wrapper assignment, which the in-place patch leaves behind as dead code.
+Reads `Executor.run_array_jobs` and `Executor.run_jobs` and reports patched, unpatched or unknown for each, refusing on either. `make euler` depends on it. It tests the dispatch rather than the presence of the old wrapper assignment, which the in-place patch leaves behind as dead code, and it tests the collection rather than the plugin version.
 
-One job per rule instance is what the commented out profile gives. To go back to arrays, uncomment both keys, and check `make array-check` first.
+To go back to one sbatch call per job, comment both keys out again. `make array-check` refuses to submit while the installed plugin carries either defect, so an environment that has not been rebuilt fails at the gate rather than in the run.
 
 ### Default partition
 
@@ -223,6 +225,31 @@ mamba env create -p /cluster/project/platt/$USER/envs/snakemake \
 ```
 
 That environment is not managed by the workflow. When `workflow/envs/snakemake-euler.yaml` changes, apply it by hand on a login node: recreate the environment, or install the changed lines into it. `make array-check` says whether the Slurm plugin in it is the one the profile needs.
+
+### Moving the Slurm plugin pin
+
+After a change on the fork, put the merge commit in `workflow/envs/snakemake-euler.yaml` and install it into the existing environment on a login node:
+
+```
+ssh euler
+source /cluster/project/platt/$USER/miniforge3/bin/activate
+conda activate /cluster/project/platt/$USER/envs/snakemake
+pip install --force-reinstall --no-deps \
+  "snakemake-executor-plugin-slurm @ git+https://github.com/imallona/snakemake-executor-plugin-slurm@c3f5e5849cc5c72edfb9e279ac6551f427b81569"
+```
+
+`--no-deps` is the part that matters. The plugin's metadata requires jobstep `>=0.6.0` and this environment pins 0.6.0 exactly, because 0.6.1 deletes `SLURM_MEM_PER_CPU` from the step environment and the job then asks for memory it does not hold. Without `--no-deps`, pip resolves that requirement and upgrades.
+
+`--force-reinstall` is needed because pip sees the same version string for two different commits of the same git URL and would otherwise skip the install.
+
+Then confirm, from the repository clone:
+
+```
+make array-check
+```
+
+It reads the installed source rather than a version string, so it verifies the environment rather than the pin. Recreating the environment from the yaml works too and is slower.
+
 
 The clone goes on the group share rather than in `$HOME` for a practical reason more than a philosophical one. Snakemake writes `.snakemake/` inside the working directory, holding one metadata file per output plus a Slurm log per job, which is thousands of small files and grows with every rerun. `$HOME` allows 500,000 files in total and it is the tightest quota on the cluster, whereas the group share has used 6.1M of 50M. Conda environments are already kept out of `.snakemake/` by `conda-prefix`, so they are not the issue; the metadata is.
 

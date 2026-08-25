@@ -1,0 +1,27 @@
+# Baseline md5 of the single cell screen files this workflow reads, recorded
+# 2026-08-25 from /cluster/project/platt/rick_melanie on Euler. None of these
+# files is produced here and none is under version control, so a changed hash
+# means the upstream analysis was rerun and every number downstream of it is
+# from a different input.
+#
+# check_checksums.py compares against this and warns. It does not fail: an
+# upstream rerun is a normal event and the point is that it be visible in the
+# report rather than silent.
+#
+# combined_moi1_with_mixscape_annotations.h5ad is 10.8 GB and is checked on size
+# and modification time instead, since hashing it on every run costs more than
+# the check is worth.
+name	md5	size	recorded
+cnmf_usage	d00274e3c4e404b97aed420276d40cb1		2026-08-25
+cnmf_top_genes	615b8e3381e9ea5d795b82ba999fcfe8		2026-08-25
+cnmf_spectra_scores	40c82365565d0636e53f4d7aaeb041e4		2026-08-25
+cnmf_loadings	d98458828c4b756ca984b681b8f42072		2026-08-25
+cnmf_best_k	8c9eb686bf3eb5bd83d9373eadf6504b		2026-08-25
+guide_assignments_d6	f1a9dcd8044adbb8765b05c9826b43ba		2026-08-25
+pegrna_names	4a10399232cdc8596b574cc63ff0fdf2		2026-08-25
+guide_library	cb98e85605bed7fc1bb5ef584a560ed4		2026-08-25
+gene_probes_v1	b21c1b4ccc1296c43d324d45fed5fa56		2026-08-25
+gex_d6_features	7fbf03548d8512ac32d1a451702ffee5		2026-08-25
+de_d6_mixscape_ko_only_full	a62284ddc1c596175c306a68c7044c37		2026-08-25
+de_d6_all_moi1_cells_full	6f7394f69c1d03a4ed6953c326ab248e		2026-08-25
+combined_moi1_h5ad		10833852118	2026-08-25

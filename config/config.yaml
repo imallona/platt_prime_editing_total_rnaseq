@@ -226,6 +226,30 @@ splicing:
       values: [0.0001, 0.01, 0.02, 0.05, 0.1, 0.2]
       read_set: all_reads
       contrasts: []
+    # Cryptic 3' splice sites: A3SS events whose gained acceptor sits upstream
+    # of the canonical one. Alsafadi 2016 (Nat Commun 7:10615) placed them 10 to
+    # 30 nt into the intron and traced them to a different branch point, so the
+    # window below is that range and the sequence extracted covers the branch
+    # point and polypyrimidine tract rather than the exon.
+    cryptic:
+      enabled: true
+      # Shift between the two acceptors, in nucleotides. Outside this range the
+      # event is an alternative internal exon rather than a branch point shift.
+      min_shift_nt: 10
+      max_shift_nt: 30
+      # Window around the acceptor, in transcript orientation. 50 upstream
+      # reaches past the branch point, which sits 20 to 40 nt from the 3' splice
+      # site; 5 downstream carries enough exon to read the AG boundary.
+      upstream_nt: 50
+      downstream_nt: 5
+      # Tested but uncalled events in the same shift range, as the null the
+      # called logo is read against. Capped per contrast: the base frequencies
+      # converge long before a contrast's full tested set is used.
+      background_per_contrast: 2000
+      seed: 1
+      # An edit with fewer called events than this gets its counts reported and
+      # no logo. A position frequency matrix over 5 sequences is noise.
+      min_events_for_logo: 10
     # Sashimi figures over the rMATS calls, with rmats2sashimiplot.
     sashimi:
       # Events drawn per contrast beyond the literature set, strongest |dPSI|
@@ -436,3 +460,38 @@ sf3b1:
   windows:
     heat_4_8: [643, 840]
     cancer_hotspot: [625, 742]
+
+# The single cell prime editing screen, analysed elsewhere and read here. Nothing
+# in this workflow produces these files; they are inputs from the lab's own
+# analysis on the cluster, so the rules are off unless the paths resolve.
+#
+# The cNMF parameters are read off the filenames rather than off the config that
+# produced them: conf/cnmf_rm_d4d6d9.yaml carries density_threshold 2.0 and a
+# null consensus k, while the outputs are k 15 at dt 0.35.
+single_cell_checksums: config/single_cell_checksums.tsv
+
+single_cell:
+  enabled: false
+  # Day matched to the bulk harvest. The factorisation covers d4, d6 and d9.
+  day: d6
+  # Per cell programme usage, and the genes that define each programme.
+  cnmf_usage: ""
+  cnmf_top_genes: ""
+  # Barcode to guide, from the guide capture run for the same day.
+  guide_assignments: ""
+  # Guide id to amino acid name. One pegRNA per variant in this library, so the
+  # two are interchangeable here and would not be if a second guide were added.
+  pegrna_names: ""
+  # Optional. Without it only the all-cell subset is built, because the mixscape
+  # call is per cell and lives in the object.
+  h5ad: ""
+  # The value mixscape_class_global takes for a perturbed cell.
+  perturbed_level: KO
+  # Variants with fewer cells than this are dropped from the report rather than
+  # drawn with intervals wider than the differences being read.
+  min_cells_per_variant: 100
+  # The two tables from the umbrella repository, which carry no provenance
+  # beyond a Dropbox link and are expected to change. Their sha256 goes in the
+  # report header.
+  fitness: ""
+  mixscape_summary: ""

@@ -1,7 +1,9 @@
+import hashlib
 import os
 import os.path as op
 import subprocess
 import sys
+from pathlib import Path
 
 import pandas as pd
 import yaml
@@ -37,6 +39,7 @@ include: "rules/sashimi.smk"
 # After splicing.smk: the integration report reads the rMATS globals.
 include: "rules/expression.smk"
 include: "rules/probe.smk"
+include: "rules/single_cell.smk"
 
 
 rule all:

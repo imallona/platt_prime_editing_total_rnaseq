@@ -77,10 +77,17 @@ EVENT_FILTER = RMATS["event_filter"]
 EVENT_STATS = op.join(RMATS_DIR, "event_stats.tsv")
 CALIBRATION = RMATS["calibration"]
 CSTAT_SWEEP = RMATS["cstat_sweep"]
+CRYPTIC = RMATS["cryptic"]
 # The sweep is intermediate: only the calibration table it feeds is kept. It
 # lives on scratch and its outputs are temp(), so the extra rMATS runs cost
 # nothing lasting on a filesystem with a fixed quota.
 CSTAT_DIR = op.join(SCRATCH, "splicing", "rmats_cstat")
+# Cryptic acceptor tables are kept, unlike the sweep: they are small and the
+# report is read against them.
+CRYPTIC_DIR = op.join(RMATS_DIR, "cryptic")
+# All reads rather than the 125 nt subset. The acceptor pair is the same
+# either way and the deeper set calls more of them.
+CRYPTIC_READ_SET = "all_reads"
 
 
 def cstat_values():
@@ -671,6 +678,155 @@ rule rmats_cstat_calibration:
         """
 
 
+def cryptic_enabled():
+    return as_bool(CRYPTIC["enabled"], "splicing.rmats.cryptic.enabled")
+
+
+rule cryptic_acceptor_sites:
+    """A3SS events whose gained acceptor is upstream, and windows around both.
+
+    One pass over every contrast's A3SS table, so the shift window and the call
+    rule are applied once rather than per figure.
+    """
+    input:
+        mats=expand(
+            op.join(RMATS_DIR, CRYPTIC_READ_SET, "{contrast}", "A3SS.MATS.JC.txt"),
+            contrast=sorted(RMATS_CONTRASTS),
+        ),
+        stats=EVENT_STATS,
+    output:
+        sites=op.join(CRYPTIC_DIR, "acceptor_sites.tsv"),
+        bed=op.join(CRYPTIC_DIR, "acceptor_windows.bed"),
+    params:
+        fdr=RMATS["fdr"],
+        min_delta_psi=RMATS["min_delta_psi"],
+        min_reads=RMATS["min_reads_per_replicate"],
+        psi_floor=EVENT_FILTER["psi_floor"],
+        min_mean_reads=EVENT_FILTER["min_mean_reads"],
+        min_shift=CRYPTIC["min_shift_nt"],
+        max_shift=CRYPTIC["max_shift_nt"],
+        upstream=CRYPTIC["upstream_nt"],
+        downstream=CRYPTIC["downstream_nt"],
+        background=CRYPTIC["background_per_contrast"],
+        seed=CRYPTIC["seed"],
+    threads: 1
+    resources:
+        mem_mb_per_cpu=16000,
+        runtime=120,
+    conda:
+        "../envs/utils.yaml"
+    log:
+        op.join(LOGS, "splicing", "cryptic_acceptor_sites.log"),
+    shell:
+        """
+        exec > {log} 2>&1
+        python workflow/scripts/cryptic_acceptors.py \
+            --mats {input.mats} \
+            --event-stats {input.stats} \
+            --sites {output.sites} \
+            --bed {output.bed} \
+            --fdr {params.fdr} \
+            --min-delta-psi {params.min_delta_psi} \
+            --min-reads-per-replicate {params.min_reads} \
+            --psi-floor {params.psi_floor} \
+            --min-mean-reads {params.min_mean_reads} \
+            --min-shift {params.min_shift} \
+            --max-shift {params.max_shift} \
+            --upstream {params.upstream} \
+            --downstream {params.downstream} \
+            --background-per-contrast {params.background} \
+            --seed {params.seed}
+        """
+
+
+rule cryptic_acceptor_sequences:
+    """Sequence for each window, then the AG check on it.
+
+    getfasta -s reverse complements the minus strand entries, so every sequence
+    comes back in transcript orientation with the acceptor at a fixed offset.
+    acceptor_windows.py fails the rule when the AG rate says that offset is
+    wrong.
+    """
+    input:
+        bed=op.join(CRYPTIC_DIR, "acceptor_windows.bed"),
+        sites=op.join(CRYPTIC_DIR, "acceptor_sites.tsv"),
+        fasta=GENOME_FASTA,
+    output:
+        fasta=temp(op.join(CRYPTIC_DIR, "acceptor_windows.fa")),
+        windows=op.join(CRYPTIC_DIR, "acceptor_windows.tsv"),
+    params:
+        upstream=CRYPTIC["upstream_nt"],
+        downstream=CRYPTIC["downstream_nt"],
+    threads: 1
+    resources:
+        mem_mb_per_cpu=8000,
+        runtime=60,
+    conda:
+        "../envs/utils.yaml"
+    log:
+        op.join(LOGS, "splicing", "cryptic_acceptor_sequences.log"),
+    shell:
+        """
+        exec > {log} 2>&1
+        bedtools getfasta -s -name \
+            -fi {input.fasta} -bed {input.bed} -fo {output.fasta}
+        python workflow/scripts/acceptor_windows.py \
+            --sites {input.sites} \
+            --fasta {output.fasta} \
+            --output {output.windows} \
+            --upstream {params.upstream} \
+            --downstream {params.downstream}
+        """
+
+
+rule cryptic_acceptor_report:
+    """Logos and the edit clustering built on them."""
+    input:
+        windows=op.join(CRYPTIC_DIR, "acceptor_windows.tsv"),
+        sites=op.join(CRYPTIC_DIR, "acceptor_sites.tsv"),
+        conditions=config["conditions"],
+        palette=config["palette"],
+        theme="workflow/report/theme.R",
+        condition_names="workflow/report/conditions.R",
+        rmd="workflow/report/cryptic_acceptors.Rmd",
+    output:
+        html=op.join(RESULTS, "reports", "cryptic_acceptors.html"),
+    params:
+        upstream=CRYPTIC["upstream_nt"],
+        downstream=CRYPTIC["downstream_nt"],
+        min_shift=CRYPTIC["min_shift_nt"],
+        max_shift=CRYPTIC["max_shift_nt"],
+        min_events=CRYPTIC["min_events_for_logo"],
+        commit=report_version("workflow/report/cryptic_acceptors.Rmd"),
+    threads: 1
+    resources:
+        mem_mb_per_cpu=8000,
+        runtime=60,
+    conda:
+        "../envs/qc-report.yaml"
+    log:
+        op.join(LOGS, "splicing", "cryptic_acceptor_report.log"),
+    shell:
+        """
+        exec > {log} 2>&1
+        Rscript -e "rmarkdown::render(
+            input = normalizePath('{input.rmd}'),
+            output_file = normalizePath('{output.html}', mustWork = FALSE),
+            knit_root_dir = getwd(),
+            params = list(
+                windows = '{input.windows}',
+                sites = '{input.sites}',
+                conditions = '{input.conditions}',
+                palette = '{input.palette}',
+                upstream_nt = {params.upstream},
+                downstream_nt = {params.downstream},
+                min_shift_nt = {params.min_shift},
+                max_shift_nt = {params.max_shift},
+                min_events_for_logo = {params.min_events},
+                commit = '{params.commit}'))"
+        """
+
+
 rule rmats_manifest:
     """Which libraries went into which side of each contrast, so the report
     describes what ran rather than re-deriving it from the sample table.
@@ -891,12 +1047,15 @@ rule splicing_calibration_report:
 def splicing_targets():
     if not as_bool(RMATS["enabled"], "splicing.rmats.enabled"):
         return []
-    return [
+    targets = [
         op.join(RESULTS, "reports", "splicing_rmats.html"),
         op.join(RESULTS, "reports", "splicing_sharing.html"),
         op.join(RESULTS, "reports", "splicing_calibration.html"),
         op.join(RMATS_DIR, "read_outcomes.txt"),
     ]
+    if cryptic_enabled():
+        targets.append(op.join(RESULTS, "reports", "cryptic_acceptors.html"))
+    return targets
 
 
 rule splicing_all:

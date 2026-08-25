@@ -1,0 +1,254 @@
+---
+title: "cNMF programmes against variant and fitness"
+subtitle: "SF3B1 prime editing, single cell screen, whether the programmes separate variants at all"
+author: "Izaskun Mallona"
+date: "`r paste(format(Sys.time(), '%Y-%m-%d %H:%M %Z'), '| report commit', params$commit)`"
+output:
+  html_document:
+    toc: true
+    toc_float: true
+    toc_depth: 3
+    code_folding: hide
+    df_print: paged
+params:
+  usage: "results/single_cell/cnmf_usage_by_variant.tsv"
+  spread: "results/single_cell/cnmf_per_cell_spread.tsv"
+  top_genes: "results/single_cell/cnmf_top_genes.tsv"
+  fitness: "results/single_cell/paired_lfc_results.tsv"
+  mixscape: "results/single_cell/mixscape_fraction_and_editing_efficiency.tsv"
+  mixscape_day: 6
+  checksums: "results/single_cell/input_checksums.tsv"
+  conditions: "config/conditions.tsv"
+  palette: "config/palette.tsv"
+  day: "d6"
+  fitness_days: !r c("6", "19")
+  min_cells: 100
+  metadata_source: "unknown"
+  commit: "unknown"
+---
+
+```{r setup, include = FALSE}
+knitr::opts_chunk$set(echo = TRUE, warning = FALSE, message = FALSE,
+                      fig.width = 10, fig.height = 6, dpi = 110)
+
+library(dplyr)
+library(tidyr)
+library(readr)
+library(ggplot2)
+library(ggrepel)
+
+source("workflow/report/palette.R")
+source("workflow/report/theme.R")
+
+palette_table <- read_palette(params$palette)
+theme_set(markdown_theme)
+```
+
+The single cell analyses factorise the screen into cNMF programmes and read variant effects off how much each programme is used. Two questions come before that. Do the programmes separate the variants by more than the noise of drawing a few hundred cells, and where they do, is the separation something other than how fast the cells grow.
+
+The fitness values come from `paired_lfc_results.tsv`, whose provenance is `r params$metadata_source`.
+
+## Are the inputs the ones that were checked
+
+```{r checksums}
+checksums <- read_tsv(params$checksums, show_col_types = FALSE)
+checksums
+```
+
+```{r checksum-verdict, results = "asis"}
+changed <- dplyr::filter(checksums, status != "match")
+if (nrow(changed)) {
+  cat(sprintf(
+    "%d of %d inputs differ from the baseline recorded on 2026-08-25: %s. Read every number below against that.\n",
+    nrow(changed), nrow(checksums), paste(changed$name, collapse = ", ")))
+} else {
+  cat("Every input matches the baseline recorded on 2026-08-25.\n")
+}
+```
+
+None of these files is produced by this workflow or held under version control. A rerun upstream replaces them with no other sign, so the hashes are recorded in `config/single_cell_checksums.tsv` and compared on every run. The h5ad is compared on size, since hashing 10.8 GB on each run costs more than the check returns.
+
+# Main
+
+## What the programmes are
+
+```{r programmes}
+top_genes <- read_tsv(params$top_genes, show_col_types = FALSE)
+head(top_genes, 8)
+```
+
+Reading the top genes, one programme is S phase (UHRF1, E2F1, WDR76), one is G2/M (TOP2A, KIF23, CDK1), one is replication-dependent histones (H1-2, H4C3, H2AC12), one is the integrated stress response (PSAT1, TRIB3, MTHFD2), one is SREBP and cholesterol (SCD, HMGCS1), one is mitochondrial content and one is heat shock (HSPA1B, DNAJB1). Seven of the fifteen are general cell states. A variant that slows growth or stresses the cells moves those seven whatever it does to splicing, which is what the rest of this report measures.
+
+## Is the between-variant spread larger than sampling noise
+
+```{r spread}
+usage <- read_tsv(params$usage, show_col_types = FALSE) %>%
+  filter(n_cells >= params$min_cells)
+spread <- read_tsv(params$spread, show_col_types = FALSE)
+
+# If every variant drew its cells from one distribution, the means would still
+# scatter by the standard error of a mean of n cells. Averaging that over the
+# variants gives the scatter to beat.
+noise <- usage %>%
+  left_join(select(spread, subset, programme, sd_per_cell),
+            by = c("subset", "programme")) %>%
+  group_by(subset, programme) %>%
+  summarise(observed_sd = sd(mean_usage),
+            noise_sd = sqrt(mean(sd_per_cell^2 / n_cells)),
+            variants = n(),
+            .groups = "drop") %>%
+  mutate(ratio = observed_sd / noise_sd)
+noise %>% arrange(subset, desc(ratio))
+```
+
+```{r spread-figure, fig.height = 5}
+ggplot(noise, aes(reorder(programme, ratio), ratio, fill = subset)) +
+  geom_col(position = "dodge") +
+  geom_hline(yintercept = 1, linetype = "dashed", linewidth = 0.4) +
+  coord_flip() +
+  labs(x = NULL, y = "between-variant SD / sampling-noise SD (ratio)",
+       fill = NULL,
+       title = "How far the variants separate, against what noise alone gives")
+```
+
+A ratio of 1 is what identical variants would produce. For a programme near the dashed line, the differences between variants are within what the cell counts alone would give, however a usage heatmap of it looks.
+
+## Does it track fitness
+
+```{r fitness}
+fitness <- read_tsv(params$fitness, show_col_types = FALSE) %>%
+  filter(day %in% params$fitness_days) %>%
+  distinct(variant, day, lfc_mean) %>%
+  pivot_wider(names_from = day, values_from = lfc_mean,
+              names_prefix = "fitness_day")
+
+correlations <- usage %>%
+  inner_join(fitness, by = "variant") %>%
+  pivot_longer(starts_with("fitness_day"), names_to = "fitness_day",
+               values_to = "lfc") %>%
+  group_by(subset, programme, fitness_day) %>%
+  summarise(rho = cor(mean_usage, lfc, method = "spearman",
+                      use = "complete.obs"),
+            variants = n(), .groups = "drop")
+correlations %>% arrange(subset, fitness_day, rho)
+```
+
+```{r fitness-figure, fig.height = 5}
+ggplot(correlations, aes(programme, rho, fill = fitness_day)) +
+  geom_col(position = "dodge") +
+  geom_hline(yintercept = 0, linewidth = 0.3) +
+  facet_wrap(~ subset, ncol = 1) +
+  coord_flip() +
+  labs(x = NULL, y = "Spearman of mean usage against fitness log2 fold change",
+       fill = NULL,
+       title = "Programme usage against how much the variant depletes")
+```
+
+A programme that separates the variants and also tracks fitness is measuring depletion. That can be a real consequence of the variant while still saying little about mechanism, since two variants that look alike on it may share only a growth rate.
+
+## The two together
+
+```{r joint, fig.height = 5.5}
+joint <- noise %>%
+  inner_join(filter(correlations,
+                    fitness_day == paste0("fitness_day",
+                                          tail(params$fitness_days, 1))),
+             by = c("subset", "programme"))
+
+ggplot(joint, aes(ratio, abs(rho), label = programme)) +
+  geom_point(aes(colour = subset), size = 2.5) +
+  geom_text_repel(size = 2.6, max.overlaps = 20) +
+  geom_vline(xintercept = 1, linetype = "dashed", linewidth = 0.4) +
+  labs(x = "between-variant SD / sampling-noise SD (ratio)",
+       y = "|Spearman| against fitness", colour = NULL,
+       title = "Separation against fitness dependence, per programme")
+```
+
+A programme at high separation and low fitness dependence is one the variants differ on for some reason other than growth rate. A programme in the top right separates the variants in the order fitness already gives.
+
+## Perturbed cells against all cells
+
+```{r subsets}
+usage %>%
+  distinct(subset, variant, n_cells) %>%
+  group_by(subset) %>%
+  summarise(variants = n(), cells = sum(n_cells),
+            median_cells_per_variant = median(n_cells), .groups = "drop")
+```
+
+```{r subset-comparison, fig.height = 5}
+if (n_distinct(noise$subset) > 1) {
+  noise %>%
+    select(subset, programme, ratio) %>%
+    pivot_wider(names_from = subset, values_from = ratio) %>%
+    ggplot(aes(all_moi1, mixscape_perturbed, label = programme)) +
+    geom_abline(slope = 1, linetype = "dashed", linewidth = 0.4) +
+    geom_point(size = 2.5) +
+    geom_text_repel(size = 2.6, max.overlaps = 20) +
+    labs(x = "separation ratio, all moi 1 cells",
+         y = "separation ratio, mixscape perturbed cells",
+         title = "Does restricting to perturbed cells sharpen the separation")
+} else {
+  "Only one cell subset was built. See the limits below."
+}
+```
+
+Restricting to the cells mixscape called perturbed removes the cells that carry a guide and were not edited, which would sharpen a real variant effect. It also selects on the thing being measured, which is the section below.
+
+## What mixscape is selecting on
+
+```{r mixscape-fraction}
+mixscape <- read_tsv(params$mixscape, show_col_types = FALSE) %>%
+  filter(day == params$mixscape_day, !is.na(mixscape_fraction)) %>%
+  transmute(variant, editing, mixscape_percent,
+            mixscape_ko_cells, mixscape_np_cells)
+mixscape %>% arrange(desc(editing))
+```
+
+```{r mixscape-figure, fig.height = 5}
+ggplot(mixscape, aes(editing, mixscape_percent, label = variant)) +
+  geom_abline(slope = 1, linetype = "dashed", linewidth = 0.4) +
+  geom_point(size = 2.5) +
+  geom_text_repel(size = 2.8, max.overlaps = 20) +
+  labs(x = "cells carrying the edit (percent)",
+       y = "cells mixscape called perturbed (percent)",
+       title = "Edited fraction against the fraction called perturbed")
+```
+
+If mixscape recovered the edited cells the points would sit on the dashed line. On day 6 K700E is edited in 35 percent of cells and called perturbed in 73, while A708V is edited in 54 percent and called perturbed in 12. A1190E, L544P and R739G sit where A708V does.
+
+This follows from what mixscape does: it calls a cell perturbed when its expression carries a detectable perturbation signature. The perturbed subset is then enriched for cells with a large transcriptional effect, by an amount that differs per variant and is largest for the variants whose effect was already largest. Measuring a transcriptional quantity on that subset selects on the outcome.
+
+Each subset carries its own bias. All moi 1 cells dilute the effect with unedited cells, and mixscape perturbed cells inflate it by selecting on it. Where a conclusion holds in one subset and fails in the other, the selection is a candidate explanation. The same applies to the `mixscape_ko_only` differential expression tables wherever they are compared with bulk.
+
+# Accessory
+
+## Usage per variant
+
+```{r per-variant}
+usage %>%
+  select(subset, variant, programme, mean_usage, n_cells) %>%
+  arrange(subset, programme, desc(mean_usage))
+```
+
+## Limits
+
+The unit is the variant and the library carries one pegRNA per variant, so guide and variant are the same thing here. That is a property of this library rather than of the method, and it stops holding if a second guide per variant is ever added.
+
+The noise floor treats each cell's usage as an independent draw with the pooled per-cell standard deviation of that programme. It ignores batch structure inside a day and assumes the per-variant distributions differ in their mean and not in their shape, so it approximates the null rather than being it. A ratio slightly above 1 is not evidence of separation.
+
+The factorisation was fitted over d4, d6 and d9 together and only `r params$day` is used here, which is the day the bulk RNA-seq was harvested. A programme whose usage is mostly a day effect looks flat within one day without being flat across the experiment.
+
+The mixscape call is taken as given, and the figure above shows it is not a proxy for having been edited. Its thresholds were set elsewhere and it is only reported for 14 of the 22 variants on day 6, with a different 11 on day 4 and another 11 on day 9, so the perturbed subset covers a set of variants that changes between days.
+
+Variants with fewer than `r params$min_cells` cells are dropped rather than carried with wide intervals. That removes the variants that deplete hardest, and those are the ones with the largest fitness effects, so the fitness correlations here are computed on a set that excludes the extreme.
+
+The correlation with fitness is across variants, so the number of points is the number of variants and a single one can move it. The scatter is the thing to read.
+
+None of this bears on whether the factorisation is correct. It describes what the programmes are made of, and which explanations remain open for a difference in usage between two variants.
+
+## Session info
+
+```{r session}
+sessionInfo()
+```

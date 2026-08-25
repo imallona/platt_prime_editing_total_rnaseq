@@ -1,0 +1,243 @@
+---
+title: "Cryptic 3 prime splice sites"
+subtitle: "SF3B1 prime editing, HAP1 day 6, sequence around the acceptors each edit gains"
+author: "Izaskun Mallona"
+date: "`r paste(format(Sys.time(), '%Y-%m-%d %H:%M %Z'), '| report commit', params$commit)`"
+output:
+  html_document:
+    toc: true
+    toc_float: true
+    toc_depth: 3
+    code_folding: hide
+    df_print: paged
+params:
+  windows: "results/splicing/rmats/cryptic/acceptor_windows.tsv"
+  sites: "results/splicing/rmats/cryptic/acceptor_sites.tsv"
+  conditions: "config/conditions.tsv"
+  palette: "config/palette.tsv"
+  upstream_nt: 50
+  downstream_nt: 5
+  min_shift_nt: 10
+  max_shift_nt: 30
+  min_events_for_logo: 10
+  commit: "unknown"
+---
+
+```{r setup, include = FALSE}
+knitr::opts_chunk$set(echo = TRUE, warning = FALSE, message = FALSE,
+                      fig.width = 10, fig.height = 6, dpi = 110)
+
+library(dplyr)
+library(tidyr)
+library(readr)
+library(ggplot2)
+library(ggseqlogo)
+library(patchwork)
+
+source("workflow/report/palette.R")
+source("workflow/report/theme.R")
+source("workflow/report/conditions.R")
+
+palette_table <- read_palette(params$palette)
+theme_set(markdown_theme)
+
+BASES <- c("A", "C", "G", "T")
+```
+
+## Source
+
+Alsafadi S, Houy A, Battistella A, et al. Cancer-associated SF3B1 mutations affect alternative splicing by promoting alternative branchpoint usage. Nat Commun 7:10615 (2016). <https://www.nature.com/articles/ncomms10615>. Data: ArrayExpress E-MTAB-4097, <https://www.ebi.ac.uk/biostudies/arrayexpress/studies/E-MTAB-4097>.
+
+That paper placed the SF3B1 cryptic acceptor 10 to 30 nt upstream of the canonical one and traced it to a different branch point. This report asks the sequence question that follows: at the acceptors each edit gains, what does the region upstream of the AG look like, and do the edits sort into groups by it.
+
+The branch point sits 20 to 40 nt from a 3 prime splice site, with the polypyrimidine tract between it and the AG. The window is `r params$upstream_nt` nt upstream and `r params$downstream_nt` nt into the exon, which covers both.
+
+```{r load}
+windows <- read_tsv(params$windows, show_col_types = FALSE)
+sites <- read_tsv(params$sites, show_col_types = FALSE)
+conditions <- read_tsv(params$conditions, show_col_types = FALSE)
+
+# The contrast name carries the edit, and the control against control contrast
+# is not an edit. It is kept in the counts and excluded from the logos.
+windows <- windows %>%
+  mutate(condition_id = sub("_vs_.*$", "", contrast),
+         is_edit = contrast != "chr10_vs_chr6a")
+
+window_length <- params$upstream_nt + params$downstream_nt
+# Offsets relative to the first exonic base, so position -1 is the G of the AG
+# and position 1 is the first base of the exon. There is no position 0.
+offsets <- c(seq(-params$upstream_nt, -1), seq_len(params$downstream_nt))
+```
+
+# Main
+
+## What was selected
+
+```{r counts}
+counts <- windows %>%
+  filter(role == "cryptic") %>%
+  count(condition_id, name = "events") %>%
+  left_join(select(conditions, condition_id, consequence, fitness_day19,
+                   protein_change),
+            by = "condition_id") %>%
+  arrange(desc(events))
+counts
+```
+
+One row per edit, counting A3SS events called at the configured thresholds whose gained acceptor is the upstream one and whose shift falls between `r params$min_shift_nt` and `r params$max_shift_nt` nt. An edit with fewer than `r params$min_events_for_logo` gets no logo below; its count is still here.
+
+## Coordinate check
+
+```{r ag-check}
+windows %>%
+  group_by(role) %>%
+  summarise(windows = n(),
+            ends_in_AG = mean(acceptor_ag),
+            .groups = "drop") %>%
+  arrange(role)
+```
+
+Every 3 prime splice site ends in AG, so the rate above checks the coordinates. `acceptor_windows.py` fails the rule when the cryptic or canonical rate falls below 0.9. An off-by-one or a strand error shows up here.
+
+## Shift distances
+
+```{r shift, fig.height = 5}
+shift_data <- windows %>%
+  filter(role == "cryptic", is_edit) %>%
+  distinct(condition_id, event_id, shift_nt)
+
+ggplot(shift_data, aes(shift_nt)) +
+  geom_histogram(binwidth = 1, fill = palette_fallback(palette_table)) +
+  facet_wrap(~ condition_id, scales = "free_y") +
+  labs(x = "acceptor shift (nt)", y = "events (count)",
+       title = "Distance from the cryptic acceptor to the canonical one")
+```
+
+The selection window is `r params$min_shift_nt` to `r params$max_shift_nt` nt, so the range comes from the filter. The panel shows where inside it each edit sits.
+
+## Logos
+
+```{r pfm-helpers}
+# Position frequency matrix in the shape ggseqlogo takes: bases as rows,
+# positions as columns.
+position_frequencies <- function(sequences, length_nt) {
+  letters_matrix <- do.call(rbind, strsplit(sequences, "", fixed = TRUE))
+  counts <- vapply(
+    seq_len(length_nt),
+    function(i) table(factor(letters_matrix[, i], levels = BASES)),
+    numeric(length(BASES)))
+  rownames(counts) <- BASES
+  sweep(counts, 2, pmax(colSums(counts), 1), "/")
+}
+
+logo_for <- function(data, title) {
+  if (nrow(data) < params$min_events_for_logo) return(NULL)
+  matrix_pfm <- position_frequencies(data$sequence, window_length)
+  colnames(matrix_pfm) <- offsets
+  ggseqlogo(matrix_pfm, method = "bits") +
+    labs(title = sprintf("%s (n = %d)", title, nrow(data)),
+         x = "position relative to the first exonic base (nt)") +
+    theme(axis.text.x = element_text(size = 5))
+}
+```
+
+```{r logo-cryptic, fig.height = 7}
+usable <- counts %>%
+  filter(events >= params$min_events_for_logo) %>%
+  pull(condition_id)
+
+logos <- lapply(usable, function(edit) {
+  logo_for(filter(windows, role == "cryptic", condition_id == edit), edit)
+})
+logos <- Filter(Negate(is.null), logos)
+# A results tree where no edit clears the floor renders the message rather than
+# failing, since that is a real outcome of a stricter threshold.
+if (length(logos)) wrap_plots(logos, ncol = 2) else "No edit reached the floor."
+```
+
+The scale is bits, so a position where all four bases occur equally is flat.
+
+```{r logo-contrast, fig.height = 6}
+pooled <- function(role_name, title) {
+  data <- filter(windows, role == role_name, is_edit)
+  logo_for(data, title)
+}
+wrap_plots(
+  list(pooled("cryptic", "cryptic acceptors, all edits pooled"),
+       pooled("canonical", "canonical acceptors of the same events"),
+       pooled("background_cryptic",
+              "upstream acceptors of tested but uncalled events")),
+  ncol = 1)
+```
+
+A logo of 3 prime splice sites looks like a 3 prime splice site whatever the biology, which is why the three panels are together. Read the cryptic panel against the other two.
+
+## Pyrimidine content
+
+```{r pyrimidine, fig.height = 5}
+pyrimidine_profile <- function(data) {
+  letters_matrix <- do.call(rbind, strsplit(data$sequence, "", fixed = TRUE))
+  # %in% drops the dimensions and returns the values in column order, so the
+  # matrix is rebuilt around it rather than indexed.
+  is_pyrimidine <- matrix(letters_matrix %in% c("C", "T"),
+                          nrow = nrow(letters_matrix))
+  tibble(position = offsets, pyrimidine = colMeans(is_pyrimidine))
+}
+
+profiles <- windows %>%
+  filter(is_edit, role %in% c("cryptic", "canonical", "background_cryptic")) %>%
+  group_by(role) %>%
+  group_modify(~ pyrimidine_profile(.x)) %>%
+  ungroup()
+
+ggplot(profiles, aes(position, pyrimidine, colour = role)) +
+  geom_line(linewidth = 0.6) +
+  scale_y_continuous(labels = scales::percent) +
+  labs(x = "position relative to the first exonic base (nt)",
+       y = "C or T (percent of windows)", colour = NULL,
+       title = "Polypyrimidine tract, cryptic against canonical and background")
+```
+
+The polypyrimidine tract is the one feature of a 3 prime splice site that a single number can carry, so it is drawn as a profile rather than read off the logos.
+
+## Clustering the edits
+
+```{r cluster, fig.height = 6}
+edit_matrices <- lapply(usable, function(edit) {
+  data <- filter(windows, role == "cryptic", condition_id == edit)
+  as.vector(position_frequencies(data$sequence, window_length))
+})
+names(edit_matrices) <- usable
+
+profile_matrix <- do.call(rbind, edit_matrices)
+distances <- as.dist(1 - cor(t(profile_matrix), method = "pearson"))
+clustering <- hclust(distances, method = "average")
+plot(clustering, main = "Edits by the base composition of the acceptors gained",
+     xlab = "", sub = "", ylab = "1 - Pearson correlation")
+```
+
+Each edit is one position frequency matrix flattened to a vector, and the distance is 1 minus the correlation between two of them. The counts differ by an order of magnitude between edits, so an edit near the `r params$min_events_for_logo` event floor carries a noisy matrix and sits in the tree on much less evidence than one with a hundred events. Read the counts table beside this figure.
+
+# Accessory
+
+## Per edit and role
+
+```{r per-role}
+windows %>%
+  count(condition_id, role) %>%
+  pivot_wider(names_from = role, values_from = n, values_fill = 0)
+```
+
+## Limits
+
+The background is tested but uncalled events in the same shift window, so it differs from the called set in the test outcome and in nothing else. Both sets are alternative acceptors, so a difference between them says something narrower than a comparison against constitutive sites would.
+
+Events outside `r params$min_shift_nt` to `r params$max_shift_nt` nt are excluded by the filter as a different phenotype, without being tested. Nothing here bounds the SF3B1 signature to that range; `splicing_rmats.html` carries the full distribution.
+
+Nothing here predicts branch points. The upstream window covers where they sit and the logo shows base composition, which is weaker evidence than a branch point model run over the same sequences would give.
+
+## Session info
+
+```{r session}
+sessionInfo()
+```

@@ -1,0 +1,11 @@
+# Reading the single cell h5ad. Separate from utils.yaml because anndata pulls
+# scipy, h5py and their compiled dependencies, which utils does not need and
+# every rule using utils would otherwise wait for.
+name: anndata
+channels:
+  - conda-forge
+dependencies:
+  - python=3.12
+  - anndata=0.10
+  - pandas=2.2
+  - h5py=3.11

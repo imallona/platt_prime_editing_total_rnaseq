@@ -216,6 +216,27 @@ def condition_contrasts(control_consequences):
     return contrasts
 
 
+def metadata_provenance(path):
+    """Where a metadata table came from, for a report header.
+
+    The two tables from the umbrella repository arrive with no provenance beyond
+    a Dropbox link and are expected to change. A report quoting numbers from one
+    has to say which version it read: the hash identifies the file, the commit
+    the repository state it came from.
+    """
+    if not path or not op.exists(path):
+        return "unknown"
+    digest = hashlib.sha256(Path(path).read_bytes()).hexdigest()[:12]
+    try:
+        done = subprocess.run(
+            ("git", "-C", op.dirname(op.abspath(path)), "log", "-1", "--format=%h"),
+            capture_output=True, text=True, check=True)
+        commit = done.stdout.strip() or "no commit"
+    except (subprocess.CalledProcessError, FileNotFoundError, OSError):
+        commit = "no repository"
+    return f"{op.basename(path)} sha256:{digest} at {commit}"
+
+
 def report_version(rmd):
     """Short hash of the last commit touching an Rmd, so a rendered report says
     which version of its own code produced it.

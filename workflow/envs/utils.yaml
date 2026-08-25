@@ -18,3 +18,8 @@ dependencies:
   # import against it, and the pin above is free to resolve to 2.2.0.
   - numpy=1.26
   - curl=8.10
+  # cryptic_acceptors writes windows and bedtools getfasta -s turns them into
+  # sequence. Here rather than in its own file because the storage quota on
+  # Euler is sensitive to the number of environments, which is the same reason
+  # the two reference downloads share this one.
+  - bedtools=2.31

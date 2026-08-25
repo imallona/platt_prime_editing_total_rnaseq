@@ -63,6 +63,7 @@
 - Single cell paths in config.euler.yaml
 - Metadata fetched at a pinned commit
 - Metadata over https, ssh unreachable there
+- A token is asked only when needed
 - Pinned files land under their commit
 - Report headers link the exact commit
 - No lasting umbrella checkout on scratch

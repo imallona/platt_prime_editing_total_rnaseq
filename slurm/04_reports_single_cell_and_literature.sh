@@ -63,15 +63,22 @@ echo "=================== single cell inputs ==================="
 # Named one by one rather than counted, so a missing file says which. The
 # workflow drops single_cell_all when a path is unset, which would leave the
 # cNMF report silently unbuilt after a run that looked clean.
-how=$(python3 -c "import yaml; print(yaml.safe_load(open('config/config.yaml'))['umbrella_metadata']['how'])" 2>/dev/null || echo unknown)
-if [ "$how" = "api" ] && [ -z "${GH_TOKEN:-}${GITHUB_TOKEN:-}" ]; then
-    echo "  MISSING GH_TOKEN or GITHUB_TOKEN, and umbrella_metadata.how is api"
+# The umbrella tables are the fetch rule's outputs, so a copy already on
+# scratch means the rule never runs and no token is wanted. Only ask for one
+# when they are absent and the route is the https API.
+read -r how present < <(python3 workflow/scripts/umbrella_state.py)
+if [ "$present" = "yes" ]; then
+    echo "  ok      umbrella metadata already on scratch, no fetch"
+elif [ "$how" = "api" ] && [ -z "${GH_TOKEN:-}${GITHUB_TOKEN:-}" ]; then
+    echo "  MISSING the umbrella tables, and no GH_TOKEN to fetch them with"
     echo
-    echo "The umbrella repository is private and a compute node can only reach"
-    echo "GitHub over https. Export a token and submit with --export=ALL."
+    echo "Either export a token and submit with --export=ALL, or put the two"
+    echo "files where fetch_umbrella_metadata would write them. Their path and"
+    echo "sha256 are in config/config.yaml under umbrella_metadata."
     exit 1
+else
+    echo "  ok      umbrella metadata will be fetched over $how"
 fi
-echo "  ok      umbrella metadata over $how"
 missing=0
 for path in \
     /cluster/project/platt/rick_melanie/output_notebooks/cnmf_module_analysis_d4d6d9/cnmf/usage.k_15.dt_0_35.tsv \

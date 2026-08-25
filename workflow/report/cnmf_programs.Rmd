@@ -46,7 +46,7 @@ theme_set(markdown_theme)
 
 The single cell analyses factorise the screen into cNMF programmes and read variant effects off how much each programme is used. Two questions come before that. Do the programmes separate the variants by more than the noise of drawing a few hundred cells, and where they do, is the separation something other than how fast the cells grow.
 
-The fitness values come from `paired_lfc_results.tsv`, whose provenance is `r params$metadata_source`.
+The fitness values come from `r params$metadata_source`. The link names the commit, so it points at the bytes this report read rather than at whatever the branch holds now.
 
 ## Are the inputs the ones that were checked
 

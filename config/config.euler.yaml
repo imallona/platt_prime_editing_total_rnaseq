@@ -38,8 +38,3 @@ single_cell:
   guide_assignments: /cluster/project/platt/rick_melanie/output/crispr_d6/assignments/output.assignments.tsv
   pegrna_names: /cluster/project/platt/rick_melanie/metadata/pegRNA_names.csv
   h5ad: /cluster/project/platt/rick_melanie/output_notebooks/3_perturbation_effect_analysis/combined_moi1_with_mixscape_annotations.h5ad
-  # Both tables come from the umbrella repository rather than from Hugi's copy,
-  # so metadata_provenance can read a commit beside the hash. It has to be
-  # cloned on the cluster; 04 refuses when it is not.
-  fitness: /cluster/project/platt/$USER/src/platt_sf3b1_prime_editing/data/paired_lfc_results.tsv
-  mixscape_summary: /cluster/project/platt/$USER/src/platt_sf3b1_prime_editing/data/mixscape_fraction_and_editing_efficiency.tsv

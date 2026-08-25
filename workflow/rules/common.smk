@@ -216,25 +216,25 @@ def condition_contrasts(control_consequences):
     return contrasts
 
 
-def metadata_provenance(path):
-    """Where a metadata table came from, for a report header.
+def pinned_provenance(pin, name):
+    """Where a fetched metadata table came from, as a link for a report header.
 
-    The two tables from the umbrella repository arrive with no provenance beyond
-    a Dropbox link and are expected to change. A report quoting numbers from one
-    has to say which version it read: the hash identifies the file, the commit
-    the repository state it came from.
+    These tables arrive with no provenance beyond a Dropbox link and are
+    expected to change, so a report quoting numbers from one says which version
+    it read. Both halves are declared rather than discovered: the commit is the
+    pin the rule fetched at, and the hash is what the fetch verified against.
+
+    The link names the commit rather than a branch, so it keeps pointing at the
+    bytes that were read. It resolves for anyone with access to the repository,
+    which until publication is the lab.
     """
-    if not path or not op.exists(path):
+    entry = pin.get("files", {}).get(name, {})
+    repo, commit = pin.get("repo", ""), pin.get("commit", "")
+    if not entry or not repo or not commit:
         return "unknown"
-    digest = hashlib.sha256(Path(path).read_bytes()).hexdigest()[:12]
-    try:
-        done = subprocess.run(
-            ("git", "-C", op.dirname(op.abspath(path)), "log", "-1", "--format=%h"),
-            capture_output=True, text=True, check=True)
-        commit = done.stdout.strip() or "no commit"
-    except (subprocess.CalledProcessError, FileNotFoundError, OSError):
-        commit = "no repository"
-    return f"{op.basename(path)} sha256:{digest} at {commit}"
+    url = f"https://github.com/{repo}/blob/{commit}/{entry['path']}"
+    return (f"[{op.basename(entry['path'])}]({url}), "
+            f"{repo} at {commit[:8]}, sha256 {entry['sha256'][:12]}")
 
 
 def report_version(rmd):

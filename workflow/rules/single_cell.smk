@@ -12,7 +12,39 @@ SC_DIR = op.join(RESULTS, "single_cell")
 # Paths written with $USER, as config.euler.yaml does for everything else.
 SC_PATH_KEYS = ("cnmf_usage", "cnmf_top_genes", "guide_assignments",
                 "pegrna_names", "h5ad", "fitness", "mixscape_summary")
-SC_REQUIRED = tuple(k for k in SC_PATH_KEYS if k != "h5ad")
+SC_REQUIRED = tuple(k for k in SC_PATH_KEYS
+                    if k not in ("h5ad", "fitness", "mixscape_summary"))
+
+UMBRELLA = config.get("umbrella_metadata", {})
+METADATA_DIR = op.join(RESOURCES, "umbrella_metadata")
+
+
+def umbrella_file(name):
+    """Where the fetch rule writes one of the pinned tables.
+
+    The commit is part of the path because the Makefile runs snakemake with
+    --rerun-triggers mtime, so a changed params value refetches nothing. A new
+    pin is a new path, which does not exist and so is fetched, and the files
+    from the old pin stay where they are and say which commit they came from.
+    """
+    entry = UMBRELLA.get("files", {}).get(name, {})
+    commit = UMBRELLA.get("commit", "unpinned")[:8]
+    return op.join(METADATA_DIR, commit, op.basename(entry.get("path", name)))
+
+
+def umbrella_outputs():
+    """One output per entry in umbrella_metadata.files, keyed by its name.
+
+    Adding a table is a config entry rather than a rule edit.
+    """
+    return {name: umbrella_file(name) for name in UMBRELLA.get("files", {})}
+
+
+def umbrella_arguments(output):
+    """The --file arguments, one per configured table."""
+    return " ".join(
+        '--file "{}={}={}"'.format(entry["path"], entry["sha256"], output[name])
+        for name, entry in sorted(UMBRELLA.get("files", {}).items()))
 
 
 def sc_path(key):
@@ -23,10 +55,11 @@ def sc_path(key):
 def single_cell_enabled():
     """True when the feature is on and every required input is readable.
 
-    These files are produced outside this workflow and exist only on the
-    cluster, so an absent one drops the rules from the DAG rather than raising
-    MissingInputException at parse time. slurm/04_reports_rerun.sh names each
-    missing file before submitting, which is where the absence should be loud.
+    The screen outputs exist only on the cluster, so an absent one drops the
+    rules from the DAG rather than raising MissingInputException at parse time.
+    The two umbrella tables are not checked here because a rule produces them.
+    slurm/04_reports_single_cell_and_literature.sh names each missing file
+    before submitting, which is where the absence should be loud.
     """
     if not as_bool(SINGLE_CELL.get("enabled", False), "single_cell.enabled"):
         return False
@@ -40,6 +73,41 @@ def h5ad_path():
     """
     path = sc_path("h5ad")
     return path if path and op.exists(path) else ""
+
+
+rule fetch_umbrella_metadata:
+    """The tables Ab reported, from the umbrella repository at a pinned commit.
+
+    The repository is private and only these files are wanted, so a commit plus
+    a sha256 pins them without a lasting checkout. `umbrella_metadata.how` picks
+    the route: git fetches the commit over ssh and needs no token. Every entry
+    under `files` becomes an output, so a new table is a config entry.
+    """
+    output:
+        **umbrella_outputs(),
+    params:
+        repo=lambda w: UMBRELLA["repo"],
+        commit=lambda w: UMBRELLA["commit"],
+        how=lambda w: UMBRELLA.get("how", "git"),
+        ssh_url=lambda w: UMBRELLA.get("ssh_url", ""),
+        files=lambda w, output: umbrella_arguments(output),
+    threads: 1
+    resources:
+        mem_mb_per_cpu=2000,
+        runtime=30,
+    conda:
+        "../envs/utils.yaml"
+    log:
+        op.join(LOGS, "single_cell", "fetch_umbrella_metadata.log"),
+    shell:
+        """
+        exec > {log} 2>&1
+        python workflow/scripts/fetch_pinned_files.py \
+            --repo {params.repo} \
+            --commit {params.commit} \
+            --file "{params.fitness}" \
+            --file "{params.mixscape}"
+        """
 
 
 rule single_cell_checksums:
@@ -145,8 +213,8 @@ rule cnmf_programme_report:
         usage=op.join(SC_DIR, "cnmf_usage_by_variant.tsv"),
         spread=op.join(SC_DIR, "cnmf_per_cell_spread.tsv"),
         top_genes=sc_path("cnmf_top_genes"),
-        fitness=sc_path("fitness"),
-        mixscape=sc_path("mixscape_summary"),
+        fitness=umbrella_file("fitness"),
+        mixscape=umbrella_file("mixscape_summary"),
         checksums=op.join(SC_DIR, "input_checksums.tsv"),
         conditions=config["conditions"],
         palette=config["palette"],
@@ -158,7 +226,7 @@ rule cnmf_programme_report:
         day=lambda w: SINGLE_CELL.get("day", "d6"),
         mixscape_day=lambda w: SINGLE_CELL.get("day", "d6").lstrip("d"),
         min_cells=lambda w: SINGLE_CELL.get("min_cells_per_variant", 100),
-        source=lambda w, input: metadata_provenance(input.fitness),
+        source=lambda w: pinned_provenance(UMBRELLA, "fitness"),
         commit=report_version("workflow/report/cnmf_programs.Rmd"),
     threads: 1
     resources:

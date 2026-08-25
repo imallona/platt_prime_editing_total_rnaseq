@@ -22,10 +22,12 @@
 
 ### Published data
 
-- Uveal melanoma junctions reanalysed from E-MTAB-4097
-- Competing acceptor pairs from TopHat junctions
+- Uveal junctions, Alsafadi 2016 Nat Commun 7:10615
+- Reanalysed from ArrayExpress E-MTAB-4097, hg19
+- Competing acceptor pairs from TopHat output
 - Splice sites lifted singly, spacing verified
-- CLL supplement read without openpyxl
+- CLL events, Tang 2020 Nat Commun 11:1438
+- Read from Supplementary Data 10, hg38
 - GENCODE background separated from CLL rows
 - Literature comparison report, ADR 0013
 
@@ -33,6 +35,11 @@
 
 - New 04 script runs everything
 - Single cell paths in config.euler.yaml
+- Metadata fetched at a pinned commit
+- Commit fetched over ssh, no token
+- Pinned files land under their commit
+- Report headers link the exact commit
+- No lasting umbrella checkout on scratch
 - Rules drop when their inputs are absent
 - Array submission on again, ADR 0012
 - Slurm plugin pinned at c3f5e584

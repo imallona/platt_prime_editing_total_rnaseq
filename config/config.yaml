@@ -470,6 +470,39 @@ sf3b1:
 # null consensus k, while the outputs are k 15 at dt 0.35.
 single_cell_checksums: config/single_cell_checksums.tsv
 
+# The two tables Ab reported, held in the umbrella repository. It is private
+# until publication, so they are fetched through the GitHub contents API with a
+# token rather than cloned. The commit pins the content and the sha256 proves
+# the pin resolved to the file it names, so a run needs no manual step and no
+# clone on the cluster.
+#
+# `git` fetches that one commit over ssh into a temporary directory, reads the
+# blobs out without checking anything out, and deletes it. GitHub serves a bare
+# sha to a shallow fetch, so the commit is asked for by name and nothing depends
+# on a branch: merging, moving or deleting the branch changes nothing here.
+# `api` reads the GitHub contents API and needs a token while the repository is
+# private. Named here rather than inferred from the environment, so the same
+# command gives the same result.
+umbrella_metadata:
+  how: git
+  repo: imallona/platt_sf3b1_prime_editing
+  ssh_url: git@github.com:imallona/platt_sf3b1_prime_editing.git
+  # On data-fitness-and-editing-efficiency as of 2026-08-25, and not on main,
+  # which carries no data/ yet. The fetch names the commit, so that distinction
+  # only matters for finding it by hand.
+  commit: 47ac38c984a5812e4069a01510a273b1f951c186
+  # Every entry here becomes an output of fetch_umbrella_metadata, so adding a
+  # table is a config entry. The files land under the commit's short sha, since
+  # the workflow runs with --rerun-triggers mtime and a changed params value
+  # would otherwise refetch nothing.
+  files:
+    fitness:
+      path: data/paired_lfc_results.tsv
+      sha256: b13f625986a12bc783c0cbf6aee0a6dd3c6d72757524bafb4ebcccf2189d3661
+    mixscape_summary:
+      path: data/mixscape_fraction_and_editing_efficiency.tsv
+      sha256: 32c13d7814af98d863daf86a5530603e0d11e56c01d1c594be58b993bc21bb87
+
 single_cell:
   enabled: false
   # Day matched to the bulk harvest. The factorisation covers d4, d6 and d9.
@@ -490,11 +523,8 @@ single_cell:
   # Variants with fewer cells than this are dropped from the report rather than
   # drawn with intervals wider than the differences being read.
   min_cells_per_variant: 100
-  # The two tables from the umbrella repository, which carry no provenance
-  # beyond a Dropbox link and are expected to change. Their sha256 goes in the
-  # report header.
-  fitness: ""
-  mixscape_summary: ""
+  # Written by fetch_umbrella_metadata from the pinned commit above, so these
+  # are outputs of this workflow rather than paths to fill in.
 
 # Published SF3B1 splicing data, reanalysed here rather than compared against
 # the numbers in the papers. Two pipelines on two datasets cannot be told apart

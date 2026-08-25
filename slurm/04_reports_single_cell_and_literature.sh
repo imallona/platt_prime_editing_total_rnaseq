@@ -9,19 +9,17 @@
 # plus single_cell_all and literature_all. Use 02 when the alignments are not on
 # scratch.
 #
-# On a login node first, once:
+# The two tables Ab reported live in the umbrella repository, which is private.
+# fetch_umbrella_metadata takes them at the commit pinned in config/config.yaml
+# and checks their sha256. With GH_TOKEN or GITHUB_TOKEN set it uses the
+# route named in that file. The default fetches the commit itself over ssh into
+# a temporary directory and reads the two blobs out of it, so the cluster's ssh
+# key is enough and nothing is checked out or left behind.
 #
-#   git clone git@github.com:imallona/platt_sf3b1_prime_editing.git \
-#     /cluster/project/platt/$USER/src/platt_sf3b1_prime_editing
-#   make euler-envs
+# To take the token route instead, export it and submit with --export=ALL.
 #
-# The clone carries the fitness and mixscape tables. It is a clone rather than
-# two copied files because metadata_provenance reads a commit beside the sha256
-# and stamps both into the report headers. ADR 0011.
-#
-# make euler-envs builds anndata.yaml, which reads the 11 GB h5ad, liftover.yaml
-# for the hg19 to hg38 step, and the ggseqlogo addition to qc-report.yaml. None
-# of the three is in an environment that already exists on the cluster.
+# The conda environments are built by snakemake before it executes anything, so
+# anndata.yaml, liftover.yaml and the ggseqlogo addition need no separate step.
 #
 # literature_all downloads about 1.5 GB from EBI and Springer on first use, so
 # the compute nodes need eth_proxy, which is loaded below.
@@ -65,11 +63,13 @@ echo "=================== single cell inputs ==================="
 # Named one by one rather than counted, so a missing file says which. The
 # workflow drops single_cell_all when a path is unset, which would leave the
 # cNMF report silently unbuilt after a run that looked clean.
-UMBRELLA="/cluster/project/platt/$USER/src/platt_sf3b1_prime_editing"
+if [ -n "${GH_TOKEN:-}${GITHUB_TOKEN:-}" ]; then
+    echo "  ok      a GitHub token is set, unused unless how is api"
+else
+    echo "  ok      no token, the umbrella tables come from a git fetch"
+fi
 missing=0
 for path in \
-    "$UMBRELLA/data/paired_lfc_results.tsv" \
-    "$UMBRELLA/data/mixscape_fraction_and_editing_efficiency.tsv" \
     /cluster/project/platt/rick_melanie/output_notebooks/cnmf_module_analysis_d4d6d9/cnmf/usage.k_15.dt_0_35.tsv \
     /cluster/project/platt/rick_melanie/output_notebooks/cnmf_module_analysis_d4d6d9/cnmf/top_genes.k_15.dt_0_35.tsv \
     /cluster/project/platt/rick_melanie/output/crispr_d6/assignments/output.assignments.tsv \
@@ -85,8 +85,8 @@ do
 done
 if [ "$missing" != "0" ]; then
     echo
-    echo "$missing single cell inputs are unreadable. Clone the umbrella"
-    echo "repository, or drop single_cell_all from TARGETS and rerun."
+    echo "$missing single cell inputs are unreadable. Check the paths in"
+    echo "config/config.euler.yaml, or drop single_cell_all from TARGETS."
     exit 1
 fi
 

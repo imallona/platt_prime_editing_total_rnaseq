@@ -1,3 +1,5 @@
+import csv
+import glob
 import hashlib
 import os
 import os.path as op
@@ -40,6 +42,7 @@ include: "rules/sashimi.smk"
 include: "rules/expression.smk"
 include: "rules/probe.smk"
 include: "rules/single_cell.smk"
+include: "rules/literature.smk"
 
 
 rule all:

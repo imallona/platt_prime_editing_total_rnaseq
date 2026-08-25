@@ -22,3 +22,24 @@ paths:
 # Where `make publish` copies the outputs worth keeping: coverage, reports, QC
 # tables and the track hub. Backed up weekly, not purged.
 publish_dir: /cluster/project/platt/$USER/sf3b1/published
+
+# The single cell screen, analysed elsewhere on this cluster. Off in
+# config/config.yaml because none of these paths resolves on a laptop, and the
+# two configfiles merge key by key, so only what is named here is overridden.
+#
+# The cNMF parameters are in the filenames, not in the config that produced
+# them: conf/cnmf_rm_d4d6d9.yaml says density_threshold 2.0 and a null consensus
+# k, the outputs say k 15 at dt 0.35. ADR 0011.
+single_cell:
+  enabled: true
+  day: d6
+  cnmf_usage: /cluster/project/platt/rick_melanie/output_notebooks/cnmf_module_analysis_d4d6d9/cnmf/usage.k_15.dt_0_35.tsv
+  cnmf_top_genes: /cluster/project/platt/rick_melanie/output_notebooks/cnmf_module_analysis_d4d6d9/cnmf/top_genes.k_15.dt_0_35.tsv
+  guide_assignments: /cluster/project/platt/rick_melanie/output/crispr_d6/assignments/output.assignments.tsv
+  pegrna_names: /cluster/project/platt/rick_melanie/metadata/pegRNA_names.csv
+  h5ad: /cluster/project/platt/rick_melanie/output_notebooks/3_perturbation_effect_analysis/combined_moi1_with_mixscape_annotations.h5ad
+  # Both tables come from the umbrella repository rather than from Hugi's copy,
+  # so metadata_provenance can read a commit beside the hash. It has to be
+  # cloned on the cluster; 04 refuses when it is not.
+  fitness: /cluster/project/platt/$USER/src/platt_sf3b1_prime_editing/data/paired_lfc_results.tsv
+  mixscape_summary: /cluster/project/platt/$USER/src/platt_sf3b1_prime_editing/data/mixscape_fraction_and_editing_efficiency.tsv

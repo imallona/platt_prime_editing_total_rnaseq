@@ -495,3 +495,37 @@ single_cell:
   # report header.
   fitness: ""
   mixscape_summary: ""
+
+# Published SF3B1 splicing data, reanalysed here rather than compared against
+# the numbers in the papers. Two pipelines on two datasets cannot be told apart
+# from one pipeline on two datasets. ADR 0013.
+literature:
+  enabled: true
+  # Shift window that counts as a cryptic 3 prime splice site, matching
+  # splicing.rmats.cryptic so both sides are selected the same way.
+  min_shift_nt: 10
+  max_shift_nt: 30
+  # Alsafadi et al. 2016, Nat Commun 7:10615. 74 primary uveal melanomas,
+  # TopHat 2.0.6 on hg19, one junctions.bed per tumour. 58 wild type against 16
+  # SF3B1 mutants: 13 at R625 and 3 at K666. No K700E, and no R625 anywhere in
+  # this project, so the comparison is pooled rather than residue matched.
+  uveal:
+    accession: E-MTAB-4097
+    base_url: https://ftp.ebi.ac.uk/biostudies/fire/E-MTAB-/097/E-MTAB-4097/Files
+    sdrf: E-MTAB-4097.sdrf.txt
+    assembly: hg19
+    # Genotype values in the SDRF that are not a mutant.
+    wild_type: wild type genotype
+    chain_url: https://hgdownload.soe.ucsc.edu/goldenPath/hg19/liftOver/hg19ToHg38.over.chain.gz
+    # A liftover losing more than this is a wrong chain or wrong contig names.
+    min_kept_fraction: 0.8
+  # Tang et al. 2020, Nat Commun 11:1438. Nanopore cDNA from CLL, where the
+  # hotspot is K700E and the samples are heterozygous primary cells. GENCODE
+  # v24 is GRCh38, so no liftover. Supplementary Data 10 is Source Data, one
+  # sheet per panel: Fig3a is 38 acceptor events and Fig3b holds 13 CLL rows
+  # among 73882 of GENCODE background.
+  cll:
+    supplement_url: https://media.springernature.com/original/springer-static/esm/art%3A10.1038%2Fs41467-020-15171-6/MediaObjects/41467_2020_15171_MOESM10_ESM.xlsx
+    acceptor_sheet: Fig3a
+    distal_sheet: Fig3b
+    assembly: hg38

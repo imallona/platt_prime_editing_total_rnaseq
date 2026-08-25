@@ -9,32 +9,47 @@ sit outside this workflow's results tree.
 SINGLE_CELL = config.get("single_cell", {})
 SC_DIR = op.join(RESULTS, "single_cell")
 
+# Paths written with $USER, as config.euler.yaml does for everything else.
+SC_PATH_KEYS = ("cnmf_usage", "cnmf_top_genes", "guide_assignments",
+                "pegrna_names", "h5ad", "fitness", "mixscape_summary")
+SC_REQUIRED = tuple(k for k in SC_PATH_KEYS if k != "h5ad")
+
+
+def sc_path(key):
+    """One configured path, with environment variables expanded."""
+    return op.expandvars(SINGLE_CELL.get(key) or "")
+
 
 def single_cell_enabled():
-    """True when the feature is on and every required path is set.
+    """True when the feature is on and every required input is readable.
 
-    The paths only resolve on the cluster, so a missing one turns the rules off
-    instead of failing the workflow at parse time.
+    These files are produced outside this workflow and exist only on the
+    cluster, so an absent one drops the rules from the DAG rather than raising
+    MissingInputException at parse time. slurm/04_reports_rerun.sh names each
+    missing file before submitting, which is where the absence should be loud.
     """
     if not as_bool(SINGLE_CELL.get("enabled", False), "single_cell.enabled"):
         return False
-    required = ("cnmf_usage", "cnmf_top_genes", "guide_assignments",
-                "pegrna_names", "fitness", "mixscape_summary")
-    return all(SINGLE_CELL.get(key) for key in required)
+    return all(sc_path(key) and op.exists(sc_path(key)) for key in SC_REQUIRED)
 
 
 def h5ad_path():
-    return SINGLE_CELL.get("h5ad") or ""
+    """The object, or an empty string when it is unset or unreadable.
+
+    Without it only the all-cell subset is built, which the report says.
+    """
+    path = sc_path("h5ad")
+    return path if path and op.exists(path) else ""
 
 
 rule single_cell_checksums:
     """The upstream files against the baseline recorded for them on 2026-08-25."""
     input:
         baseline=config["single_cell_checksums"],
-        usage=SINGLE_CELL.get("cnmf_usage", ""),
-        top_genes=SINGLE_CELL.get("cnmf_top_genes", ""),
-        assignments=SINGLE_CELL.get("guide_assignments", ""),
-        pegrna=SINGLE_CELL.get("pegrna_names", ""),
+        usage=sc_path("cnmf_usage"),
+        top_genes=sc_path("cnmf_top_genes"),
+        assignments=sc_path("guide_assignments"),
+        pegrna=sc_path("pegrna_names"),
     output:
         table=op.join(SC_DIR, "input_checksums.tsv"),
     params:
@@ -88,9 +103,9 @@ rule sc_cell_annotations:
 rule cnmf_usage:
     """Mean programme usage per variant, and the per-cell spread behind it."""
     input:
-        usage=SINGLE_CELL.get("cnmf_usage", ""),
-        assignments=SINGLE_CELL.get("guide_assignments", ""),
-        pegrna=SINGLE_CELL.get("pegrna_names", ""),
+        usage=sc_path("cnmf_usage"),
+        assignments=sc_path("guide_assignments"),
+        pegrna=sc_path("pegrna_names"),
         annotations=(op.join(SC_DIR, "cell_annotations.tsv")
                      if h5ad_path() else []),
     output:
@@ -129,9 +144,9 @@ rule cnmf_programme_report:
     input:
         usage=op.join(SC_DIR, "cnmf_usage_by_variant.tsv"),
         spread=op.join(SC_DIR, "cnmf_per_cell_spread.tsv"),
-        top_genes=SINGLE_CELL.get("cnmf_top_genes", ""),
-        fitness=SINGLE_CELL.get("fitness", ""),
-        mixscape=SINGLE_CELL.get("mixscape_summary", ""),
+        top_genes=sc_path("cnmf_top_genes"),
+        fitness=sc_path("fitness"),
+        mixscape=sc_path("mixscape_summary"),
         checksums=op.join(SC_DIR, "input_checksums.tsv"),
         conditions=config["conditions"],
         palette=config["palette"],

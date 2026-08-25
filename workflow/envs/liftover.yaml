@@ -1,0 +1,8 @@
+# liftOver alone. Kept out of ucsc.yaml because a software environment is a
+# rerun trigger, so adding a tool there would rebuild every bigwig.
+name: liftover
+channels:
+  - conda-forge
+  - bioconda
+dependencies:
+  - ucsc-liftover=469

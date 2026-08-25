@@ -20,8 +20,20 @@
 - Baseline md5 for every external input
 - Warns on a changed upstream file
 
+### Published data
+
+- Uveal melanoma junctions reanalysed from E-MTAB-4097
+- Competing acceptor pairs from TopHat junctions
+- Splice sites lifted singly, spacing verified
+- CLL supplement read without openpyxl
+- GENCODE background separated from CLL rows
+- Literature comparison report, ADR 0013
+
 ### Euler
 
+- New 04 script runs everything
+- Single cell paths in config.euler.yaml
+- Rules drop when their inputs are absent
 - Array submission on again, ADR 0012
 - Slurm plugin pinned at c3f5e584
 - array-check now refuses on either defect

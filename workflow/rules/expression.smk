@@ -123,7 +123,8 @@ rule edger_dge:
         exec > {log} 2>&1
         Rscript -e "rmarkdown::render(
             input = normalizePath('{input.rmd}'),
-            output_file = normalizePath('{output.html}', mustWork = FALSE),
+            output_file = basename('{output.html}'),
+            output_dir = normalizePath(dirname('{output.html}')),
             knit_root_dir = getwd(),
             params = list(
                 matrix = '{input.matrix}',
@@ -203,7 +204,8 @@ rule integration_report:
         exec > {log} 2>&1
         Rscript -e "rmarkdown::render(
             input = normalizePath('{input.rmd}'),
-            output_file = normalizePath('{output.html}', mustWork = FALSE),
+            output_file = basename('{output.html}'),
+            output_dir = normalizePath(dirname('{output.html}')),
             knit_root_dir = getwd(),
             params = list(
                 expression_dir = '{params.expression_dir}',
@@ -299,7 +301,8 @@ rule questions_report:
         exec > {log} 2>&1
         Rscript -e "rmarkdown::render(
             input = normalizePath('{input.rmd}'),
-            output_file = normalizePath('{output.html}', mustWork = FALSE),
+            output_file = basename('{output.html}'),
+            output_dir = normalizePath(dirname('{output.html}')),
             knit_root_dir = getwd(),
             params = list(
                 summary = '{input.summary}',

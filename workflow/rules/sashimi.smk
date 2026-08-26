@@ -15,6 +15,7 @@ imbalance is not driving the calls, which is a question about counts.
 SASHIMI_DIR = op.join(RESULTS, "splicing", "sashimi")
 SASHIMI = RMATS["sashimi"]
 SASHIMI_READ_SET = "all_reads"
+HUB = config["hub"]
 
 
 def sashimi_contrast_bams(wildcards):
@@ -149,6 +150,46 @@ rule sashimi_plots:
         """
 
 
+rule sashimi_ucsc_links:
+    """A UCSC browser link per drawn event, over the coverage hub.
+
+    The hub carries stranded coverage and no splicing model, so the link is the
+    read pileup beside the sashimi figure rather than a second copy of it.
+    """
+    input:
+        events=expand(op.join(SASHIMI_DIR, "{contrast}", "{event}.txt"),
+                      contrast=sorted(RMATS_CONTRASTS), event=RMATS_EVENTS),
+        manifest=op.join(RMATS_DIR, "contrasts.tsv"),
+        samples=config["samples"],
+    output:
+        links=op.join(SASHIMI_DIR, "ucsc_links.tsv"),
+    params:
+        sashimi_dir=SASHIMI_DIR,
+        hub_url=HUB["ucsc_url"],
+        db=REFERENCE["ucsc_db"],
+        flank=HUB["link_flank"],
+    threads: 1
+    resources:
+        mem_mb_per_cpu=4000,
+        runtime=30,
+    conda:
+        "../envs/utils.yaml"
+    log:
+        op.join(LOGS, "splicing", "sashimi_ucsc_links.log"),
+    shell:
+        """
+        exec > {log} 2>&1
+        python workflow/scripts/ucsc_links.py \
+            --sashimi-dir {params.sashimi_dir} \
+            --manifest {input.manifest} \
+            --samples {input.samples} \
+            --hub-url "{params.hub_url}" \
+            --db {params.db} \
+            --flank {params.flank} \
+            --output {output.links}
+        """
+
+
 rule sashimi_report:
     """The figures, the events behind them, and the competing acceptor usage."""
     input:
@@ -159,6 +200,7 @@ rule sashimi_report:
         manifest=op.join(RMATS_DIR, "contrasts.tsv"),
         competing=op.join(RESULTS, "qc", "competing_acceptors.tsv"),
         windows=op.join(RESULTS, "qc", "event_windows.tsv"),
+        links=op.join(SASHIMI_DIR, "ucsc_links.tsv"),
         samples=config["samples"],
         conditions=config["conditions"],
         palette=config["palette"],
@@ -187,13 +229,15 @@ rule sashimi_report:
         exec > {log} 2>&1
         Rscript -e "rmarkdown::render(
             input = normalizePath('{input.rmd}'),
-            output_file = normalizePath('{output.html}', mustWork = FALSE),
+            output_file = basename('{output.html}'),
+            output_dir = normalizePath(dirname('{output.html}')),
             knit_root_dir = getwd(),
             params = list(
                 sashimi_dir = '{params.sashimi_dir}',
                 manifest = '{input.manifest}',
                 competing = '{input.competing}',
                 windows = '{input.windows}',
+                links = '{input.links}',
                 samples = '{input.samples}',
                 conditions = '{input.conditions}',
                 palette = '{input.palette}',

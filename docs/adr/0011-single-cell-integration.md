@@ -37,6 +37,9 @@ The Flex probe structure cuts both ways. A variant that changes splicing under a
 
 SF3B1 itself has one probe in the panel, so autoregulation is not measurable on the single cell side.
 
+The rest of that analysis, and who produced it, is in ADR 0018. The programme
+names and the bulk comparison built on these tables are in ADR 0016.
+
 ## Open
 
 Whether enough probes cross exon junctions near events we call. That is the first rule of the splicing arm and a go or no go for the rest of it.

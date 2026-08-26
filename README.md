@@ -119,16 +119,21 @@ flowchart TB
 
   rmats_run --> cryptic_acceptor_sites --> cryptic_acceptor_sequences
   rmats_event_stats --> cryptic_acceptor_sites
-  genome_fasta --> cryptic_acceptor_sequences --> cryptic_acceptor_report
+  genome_fasta --> cryptic_acceptor_sequences --> cryptic_acceptor_distances
+  cryptic_acceptor_sequences --> cryptic_acceptor_report
+  cryptic_acceptor_distances --> cryptic_acceptor_report
 
   fetch_umbrella_metadata --> cnmf_programme_report
   single_cell_checksums --> cnmf_programme_report
   sc_cell_annotations --> cnmf_usage --> cnmf_programme_report
+  cnmf_top_genes --> cnmf_programme_labels --> cnmf_programme_report
+  collect_gene_counts --> programme_bulk_scores --> cnmf_programme_report
+  gene_symbols --> programme_bulk_scores
 
   uveal_sdrf --> uveal_junctions --> uveal_acceptor_pairs --> uveal_liftover
-  liftover_chain --> uveal_liftover --> literature_report
-  cll_supplement --> cll_events --> literature_report
-  cryptic_acceptor_sites --> literature_report
+  liftover_chain --> uveal_liftover --> uv_cll_report
+  cll_supplement --> cll_events --> acceptor_overlap --> uv_cll_report
+  cryptic_acceptor_sites --> acceptor_overlap
 ```
 
 The three arms added on 2026-08-25 are the last three blocks. `cryptic_acceptor_sites` selects the A3SS events whose gained acceptor is upstream and writes a window around each; `cryptic_acceptor_sequences` extracts the sequence and fails on the AG rate, which is what catches a coordinate or strand error. The single cell rules read the screen's own outputs and produce nothing the workflow can regenerate. The literature rules reanalyse E-MTAB-4097 from its junction counts and read the CLL supplement, both pinned by accession rather than by a call set someone published.

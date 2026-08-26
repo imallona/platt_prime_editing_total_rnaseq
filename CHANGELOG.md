@@ -1,5 +1,59 @@
 # Changelog
 
+## 2026-08-26
+
+### Reports
+
+- rmarkdown output path built from an existing directory, tested
+- normalizePath left it relative until the first render
+- Uveal SDRF read past its duplicate column names
+- genome_tracks dropped, the sashimi report replaces it
+- UCSC coverage link per drawn event, over the deployed hub
+- Calibration headers are nouns, its cstat panels squared
+- Square panels through the cNMF report
+
+### Splicing
+
+- Acceptor logos on both scales, bits and percent
+- Real offsets back on the logo x axis
+- Jensen-Shannon distance between acceptor profiles, ADR 0015
+- Rarefied to a common window count, seed recorded
+- Composition corrected distance and the resampling floor beside it
+
+### Single cell
+
+- cNMF programmes named from marker sets, ADR 0016
+- Programme gene sets scored in the bulk libraries
+- Screen effect against bulk effect, and both against the cryptic count
+- Report split into screen quality and bulk recovery
+- Screen and bulk variant names joined through a table
+
+### Published data
+
+- literature_comparison renamed uv_cll_comparison, ADR 0017
+- UV and CLL named on every axis, genotypes as SF3B1(R625H)
+- Shared acceptors against a position-shifted null
+- Signed rank on the UV pairs, Mann-Whitney on the shared ones
+- 128 of 154 acceptors shared with UV, none with CLL
+
+### Figures
+
+- Figure heights computed from the panel count, not fixed
+- panel_height and row_height in theme.R, tested
+- Correlations return NA below four points
+- The screen against bulk join fails loudly when it is empty
+
+### Documentation
+
+- ADR 0018 records the screen's own analysis and who runs it
+- ADR 0014 records the report set after the sashimi figures
+
+### Environments
+
+- liftover carries python, liftover_pairs.py runs in it
+- liftover pin re-solved
+- tracks-report and its pin removed with the Gviz report
+
 ## 2026-08-25
 
 ### Splicing

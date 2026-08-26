@@ -73,3 +73,19 @@ markdown_theme <- theme_classic() +
     legend.key.size = unit(1.1, "lines"),
     legend.spacing = unit(0.4, "lines")
   )
+
+
+# Figure heights that grow with the data. A height fixed for the panel count of
+# one run squashes the panels of the next: the same report covers 7 edits today
+# and every edit that clears the floor after a deeper run.
+#
+# panel_height is for a grid of panels, row_height for one bar or point per row
+# on a flipped axis. `extra` is the space the title, the axis and the legend
+# take whatever the row count is.
+panel_height <- function(n, each = 2.4, ncol = 1, minimum = 3) {
+  max(minimum, ceiling(max(n, 1) / ncol) * each)
+}
+
+row_height <- function(n, each = 0.32, extra = 1.8, minimum = 3.5) {
+  max(minimum, max(n, 1) * each + extra)
+}

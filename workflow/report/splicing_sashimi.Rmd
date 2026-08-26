@@ -14,6 +14,7 @@ params:
   manifest: "results/splicing/rmats/contrasts.tsv"
   competing: "results/qc/competing_acceptors.tsv"
   windows: "results/qc/event_windows.tsv"
+  links: "results/splicing/sashimi/ucsc_links.tsv"
   samples: "config/samples.tsv"
   conditions: "config/conditions.tsv"
   palette: "config/palette.tsv"
@@ -61,6 +62,9 @@ chosen <- bind_rows(lapply(contrasts_here, function(contrast) {
   read_tsv(path, col_types = chosen_columns) %>% mutate(contrast = contrast)
 }))
 
+links <- read_tsv(params$links, show_col_types = FALSE)
+windows <- read_tsv(params$windows, show_col_types = FALSE)
+
 # rmats2sashimiplot names each file after the event coordinates, so the figures
 # are found by listing rather than by rebuilding the name here.
 figures <- bind_rows(lapply(contrasts_here, function(contrast) {
@@ -91,6 +95,11 @@ five classes rather than within each.
 The tracks are pooled over the three or six libraries of a group, so a figure
 shows the group difference and not the spread behind it. That spread is a number
 per library and it is in the table under each contrast.
+
+Each contrast also carries a table of UCSC browser links, one per drawn event,
+over the deployed coverage hub. The hub holds stranded coverage and no splicing
+model, so a link opens the read pileup of both sides of the contrast at that
+locus. The junction arcs stay in the figure above it.
 
 # Main
 
@@ -134,6 +143,17 @@ if (nrow(figures) == 0) {
     for (path in figures$path[figures$contrast == contrast]) {
       cat(sprintf("\n\n![](%s)\n\n", path))
     }
+
+    contrast_links <- links %>% filter(contrast == !!contrast)
+    if (nrow(contrast_links) > 0) {
+      print(knitr::kable(
+        contrast_links %>%
+          transmute(event = event_class, gene,
+                    locus = sprintf("%s:%d-%d", chrom, start, end),
+                    coverage = sprintf("[UCSC](%s)", url)) %>%
+          arrange(event, gene),
+        caption = sprintf("%s: coverage at each drawn event", contrast)))
+    }
   }
 }
 ```
@@ -151,8 +171,7 @@ contains.
 One point per library, so the replicate spread the pooled figures above hide is
 visible here.
 
-```{r competing, fig.width = 10, fig.height = 7}
-windows <- read_tsv(params$windows, show_col_types = FALSE)
+```{r competing, fig.width = 10, fig.height = panel_height(n_distinct(windows$label), each = 2.2, ncol = 3)}
 competing_events <- read_tsv(params$competing, show_col_types = FALSE)
 
 condition_levels <- by_residue(samples$condition_id)

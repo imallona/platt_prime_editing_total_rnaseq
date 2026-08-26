@@ -781,11 +781,51 @@ rule cryptic_acceptor_sequences:
         """
 
 
+rule cryptic_acceptor_distances:
+    """Distance between the acceptor profiles of two edits, with its floor.
+
+    The edits differ by an order of magnitude in how many events they carry, so
+    the profiles are rarefied to a common window count before the distance is
+    taken, and the distance between two resamples of one edit is reported beside
+    it. ADR 0015.
+    """
+    input:
+        windows=op.join(CRYPTIC_DIR, "acceptor_windows.tsv"),
+    output:
+        distances=op.join(CRYPTIC_DIR, "acceptor_distances.tsv"),
+        noise=op.join(CRYPTIC_DIR, "acceptor_distance_noise.tsv"),
+    params:
+        min_events=CRYPTIC["min_events_for_logo"],
+        draws=CRYPTIC["distance_draws"],
+        seed=CRYPTIC["distance_seed"],
+    threads: 1
+    resources:
+        mem_mb_per_cpu=8000,
+        runtime=30,
+    conda:
+        "../envs/utils.yaml"
+    log:
+        op.join(LOGS, "splicing", "cryptic_acceptor_distances.log"),
+    shell:
+        """
+        exec > {log} 2>&1
+        python workflow/scripts/acceptor_profile_distances.py \
+            --windows {input.windows} \
+            --distances {output.distances} \
+            --noise {output.noise} \
+            --min-events {params.min_events} \
+            --draws {params.draws} \
+            --seed {params.seed}
+        """
+
+
 rule cryptic_acceptor_report:
-    """Logos and the edit clustering built on them."""
+    """Logos on both scales, and the edits placed against the distance floor."""
     input:
         windows=op.join(CRYPTIC_DIR, "acceptor_windows.tsv"),
         sites=op.join(CRYPTIC_DIR, "acceptor_sites.tsv"),
+        distances=op.join(CRYPTIC_DIR, "acceptor_distances.tsv"),
+        distance_noise=op.join(CRYPTIC_DIR, "acceptor_distance_noise.tsv"),
         conditions=config["conditions"],
         palette=config["palette"],
         theme="workflow/report/theme.R",
@@ -799,6 +839,7 @@ rule cryptic_acceptor_report:
         min_shift=CRYPTIC["min_shift_nt"],
         max_shift=CRYPTIC["max_shift_nt"],
         min_events=CRYPTIC["min_events_for_logo"],
+        draws=CRYPTIC["distance_draws"],
         commit=report_version("workflow/report/cryptic_acceptors.Rmd"),
     threads: 1
     resources:
@@ -813,11 +854,15 @@ rule cryptic_acceptor_report:
         exec > {log} 2>&1
         Rscript -e "rmarkdown::render(
             input = normalizePath('{input.rmd}'),
-            output_file = normalizePath('{output.html}', mustWork = FALSE),
+            output_file = basename('{output.html}'),
+            output_dir = normalizePath(dirname('{output.html}')),
             knit_root_dir = getwd(),
             params = list(
                 windows = '{input.windows}',
                 sites = '{input.sites}',
+                distances = '{input.distances}',
+                distance_noise = '{input.distance_noise}',
+                distance_draws = {params.draws},
                 conditions = '{input.conditions}',
                 palette = '{input.palette}',
                 upstream_nt = {params.upstream},
@@ -907,7 +952,8 @@ rule rmats_report:
         exec > {log} 2>&1
         Rscript -e "rmarkdown::render(
             input = normalizePath('{input.rmd}'),
-            output_file = normalizePath('{output.html}', mustWork = FALSE),
+            output_file = basename('{output.html}'),
+            output_dir = normalizePath(dirname('{output.html}')),
             knit_root_dir = getwd(),
             params = list(
                 summary = '{input.summary}',
@@ -977,7 +1023,8 @@ rule rmats_sharing_report:
         exec > {log} 2>&1
         Rscript -e "rmarkdown::render(
             input = normalizePath('{input.rmd}'),
-            output_file = normalizePath('{output.html}', mustWork = FALSE),
+            output_file = basename('{output.html}'),
+            output_dir = normalizePath(dirname('{output.html}')),
             knit_root_dir = getwd(),
             params = list(
                 manifest = '{input.manifest}',
@@ -1030,7 +1077,8 @@ rule splicing_calibration_report:
         exec > {log} 2>&1
         Rscript -e "rmarkdown::render(
             input = normalizePath('{input.rmd}'),
-            output_file = normalizePath('{output.html}', mustWork = FALSE),
+            output_file = basename('{output.html}'),
+            output_dir = normalizePath(dirname('{output.html}')),
             knit_root_dir = getwd(),
             params = list(
                 calibration = '{input.calibration}',

@@ -208,12 +208,88 @@ rule cnmf_usage:
         """
 
 
+rule cnmf_programme_labels:
+    """Name each programme after the cell state its top genes belong to.
+
+    Derived from the marker sets rather than written down, so a refactorisation
+    at a different k renames itself. ADR 0016.
+    """
+    input:
+        top_genes=sc_path("cnmf_top_genes"),
+        usage=sc_path("cnmf_usage"),
+        markers=config["cnmf_programme_markers"],
+    output:
+        labels=op.join(SC_DIR, "cnmf_programme_labels.tsv"),
+    params:
+        depth=SINGLE_CELL.get("label_depth", 30),
+        min_hits=SINGLE_CELL.get("label_min_hits", 2),
+    threads: 1
+    resources:
+        mem_mb_per_cpu=4000,
+        runtime=30,
+    conda:
+        "../envs/utils.yaml"
+    log:
+        op.join(LOGS, "single_cell", "cnmf_programme_labels.log"),
+    shell:
+        """
+        exec > {log} 2>&1
+        python workflow/scripts/programme_labels.py \
+            --top-genes {input.top_genes} \
+            --markers {input.markers} \
+            --usage {input.usage} \
+            --depth {params.depth} \
+            --min-hits {params.min_hits} \
+            --output {output.labels}
+        """
+
+
+rule programme_bulk_scores:
+    """The programme gene sets scored in every bulk library.
+
+    A different measurement of the same edits rather than a second look at the
+    same cells, which is what makes the comparison worth making. ADR 0016.
+    """
+    input:
+        counts=op.join(EXPRESSION_DIR, "gene_counts.tsv"),
+        symbols=op.join(REFERENCE_DIR, "gene_symbols.tsv"),
+        top_genes=sc_path("cnmf_top_genes"),
+        samples=config["samples"],
+    output:
+        scores=op.join(SC_DIR, "programme_bulk_scores.tsv"),
+    params:
+        depth=SINGLE_CELL.get("label_depth", 30),
+    threads: 1
+    resources:
+        mem_mb_per_cpu=8000,
+        runtime=30,
+    conda:
+        "../envs/utils.yaml"
+    log:
+        op.join(LOGS, "single_cell", "programme_bulk_scores.log"),
+    shell:
+        """
+        exec > {log} 2>&1
+        python workflow/scripts/programme_bulk_scores.py \
+            --counts {input.counts} \
+            --symbols {input.symbols} \
+            --top-genes {input.top_genes} \
+            --samples {input.samples} \
+            --depth {params.depth} \
+            --output {output.scores}
+        """
+
+
 rule cnmf_programme_report:
     """Whether the programmes separate variants, and whether that is fitness."""
     input:
         usage=op.join(SC_DIR, "cnmf_usage_by_variant.tsv"),
         spread=op.join(SC_DIR, "cnmf_per_cell_spread.tsv"),
-        top_genes=sc_path("cnmf_top_genes"),
+        labels=op.join(SC_DIR, "cnmf_programme_labels.tsv"),
+        bulk_scores=op.join(SC_DIR, "programme_bulk_scores.tsv"),
+        cryptic=op.join(RESULTS, "splicing", "rmats", "cryptic",
+                        "acceptor_sites.tsv"),
+        screen_names=config["screen_variant_names"],
         fitness=umbrella_file("fitness"),
         mixscape=umbrella_file("mixscape_summary"),
         checksums=op.join(SC_DIR, "input_checksums.tsv"),
@@ -242,12 +318,16 @@ rule cnmf_programme_report:
         exec > {log} 2>&1
         Rscript -e "rmarkdown::render(
             input = normalizePath('{input.rmd}'),
-            output_file = normalizePath('{output.html}', mustWork = FALSE),
+            output_file = basename('{output.html}'),
+            output_dir = normalizePath(dirname('{output.html}')),
             knit_root_dir = getwd(),
             params = list(
                 usage = '{input.usage}',
                 spread = '{input.spread}',
-                top_genes = '{input.top_genes}',
+                labels = '{input.labels}',
+                bulk_scores = '{input.bulk_scores}',
+                cryptic = '{input.cryptic}',
+                screen_names = '{input.screen_names}',
                 fitness = '{input.fitness}',
                 mixscape = '{input.mixscape}',
                 checksums = '{input.checksums}',

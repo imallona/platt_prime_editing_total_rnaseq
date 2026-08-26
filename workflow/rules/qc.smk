@@ -108,7 +108,7 @@ rule event_windows:
     """The competing acceptor pairs worth a track figure, and the GTF around them.
 
     Whole gene coverage cannot resolve a 10 to 30 nt acceptor shift, so the
-    genome tracks report zooms to these few hundred base windows. Slicing the
+    sashimi report zooms to these few hundred base windows. Slicing the
     annotation here keeps a 1.6 GB GTF import out of R.
     """
     input:
@@ -384,7 +384,8 @@ rule qc_report:
         exec > {log} 2>&1
         Rscript -e "rmarkdown::render(
             input = normalizePath('{input.rmd}'),
-            output_file = normalizePath('{output.html}', mustWork = FALSE),
+            output_file = basename('{output.html}'),
+            output_dir = normalizePath(dirname('{output.html}')),
             knit_root_dir = getwd(),
             params = list(
                 star_long = '{input.star_long}',

@@ -244,7 +244,49 @@ rule cll_events:
         """
 
 
-rule literature_report:
+rule acceptor_overlap:
+    """Acceptors shared with each cohort, against a position-shifted null.
+
+    Cryptic acceptors are not spread evenly over the genome, so a raw count of
+    shared sites is not readable on its own. ADR 0017.
+    """
+    input:
+        sites=op.join(RESULTS, "splicing", "rmats", "cryptic",
+                      "acceptor_sites.tsv"),
+        uveal_pairs=op.join(UVEAL_DIR, "acceptor_pairs.hg38.tsv"),
+        cll_events=op.join(CLL_DIR, "acceptor_events.hg38.tsv"),
+    output:
+        overlap=op.join(RESULTS, "splicing", "rmats", "cryptic",
+                        "acceptor_overlap.tsv"),
+    params:
+        draws=lambda w: LITERATURE.get("overlap_draws", 2000),
+        seed=lambda w: LITERATURE.get("overlap_seed", 20260826),
+        min_shift=lambda w: LITERATURE.get("overlap_min_shift", 200),
+        max_shift=lambda w: LITERATURE.get("overlap_max_shift", 20000),
+    threads: 1
+    resources:
+        mem_mb_per_cpu=8000,
+        runtime=60,
+    conda:
+        "../envs/utils.yaml"
+    log:
+        op.join(LOGS, "literature", "acceptor_overlap.log"),
+    shell:
+        """
+        exec > {log} 2>&1
+        python workflow/scripts/acceptor_overlap.py \
+            --sites {input.sites} \
+            --uveal-pairs {input.uveal_pairs} \
+            --cll-events {input.cll_events} \
+            --draws {params.draws} \
+            --seed {params.seed} \
+            --min-shift {params.min_shift} \
+            --max-shift {params.max_shift} \
+            --output {output.overlap}
+        """
+
+
+rule uv_cll_report:
     """Our cryptic acceptors against the uveal melanoma and CLL ones."""
     input:
         uveal_pairs=op.join(UVEAL_DIR, "acceptor_pairs.hg38.tsv"),
@@ -254,18 +296,19 @@ rule literature_report:
         cll_acceptors=op.join(CLL_DIR, "acceptor_events.hg38.tsv"),
         cll_distal=op.join(CLL_DIR, "distal_acceptors.hg38.tsv"),
         sites=op.join(CRYPTIC_DIR, "acceptor_sites.tsv"),
+        overlap=op.join(CRYPTIC_DIR, "acceptor_overlap.tsv"),
         literature=op.join(REFERENCE_DIR, "literature_genes.tsv"),
         conditions=config["conditions"],
         palette=config["palette"],
         theme="workflow/report/theme.R",
-        rmd="workflow/report/literature_comparison.Rmd",
+        rmd="workflow/report/uv_cll_comparison.Rmd",
     output:
-        html=op.join(RESULTS, "reports", "literature_comparison.html"),
+        html=op.join(RESULTS, "reports", "uv_cll_comparison.html"),
     params:
         wild_type=lambda w: UVEAL["wild_type"],
         min_shift=lambda w: LITERATURE["min_shift_nt"],
         max_shift=lambda w: LITERATURE["max_shift_nt"],
-        commit=report_version("workflow/report/literature_comparison.Rmd"),
+        commit=report_version("workflow/report/uv_cll_comparison.Rmd"),
     threads: 1
     resources:
         mem_mb_per_cpu=16000,
@@ -273,13 +316,14 @@ rule literature_report:
     conda:
         "../envs/qc-report.yaml"
     log:
-        op.join(LOGS, "literature", "literature_report.log"),
+        op.join(LOGS, "literature", "uv_cll_report.log"),
     shell:
         """
         exec > {log} 2>&1
         Rscript -e "rmarkdown::render(
             input = normalizePath('{input.rmd}'),
-            output_file = normalizePath('{output.html}', mustWork = FALSE),
+            output_file = basename('{output.html}'),
+            output_dir = normalizePath(dirname('{output.html}')),
             knit_root_dir = getwd(),
             params = list(
                 uveal_pairs = '{input.uveal_pairs}',
@@ -289,6 +333,7 @@ rule literature_report:
                 cll_acceptors = '{input.cll_acceptors}',
                 cll_distal = '{input.cll_distal}',
                 sites = '{input.sites}',
+                overlap = '{input.overlap}',
                 literature = '{input.literature}',
                 conditions = '{input.conditions}',
                 palette = '{input.palette}',
@@ -302,7 +347,7 @@ rule literature_report:
 def literature_targets():
     if not literature_enabled():
         return []
-    return [op.join(RESULTS, "reports", "literature_comparison.html")]
+    return [op.join(RESULTS, "reports", "uv_cll_comparison.html")]
 
 
 rule literature_all:

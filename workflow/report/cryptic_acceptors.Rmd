@@ -13,6 +13,8 @@ output:
 params:
   windows: "results/splicing/rmats/cryptic/acceptor_windows.tsv"
   sites: "results/splicing/rmats/cryptic/acceptor_sites.tsv"
+  distances: "results/splicing/rmats/cryptic/acceptor_distances.tsv"
+  distance_noise: "results/splicing/rmats/cryptic/acceptor_distance_noise.tsv"
   conditions: "config/conditions.tsv"
   palette: "config/palette.tsv"
   upstream_nt: 50
@@ -20,6 +22,7 @@ params:
   min_shift_nt: 10
   max_shift_nt: 30
   min_events_for_logo: 10
+  distance_draws: 200
   commit: "unknown"
 ---
 
@@ -42,6 +45,14 @@ palette_table <- read_palette(params$palette)
 theme_set(markdown_theme)
 
 BASES <- c("A", "C", "G", "T")
+
+# A Spearman over three points is a coincidence with a decimal point. NA rather
+# than a number, and the count it rests on is reported beside it everywhere.
+spearman_or_na <- function(x, y, minimum = 4) {
+  if (sum(stats::complete.cases(x, y)) < minimum) return(NA_real_)
+  suppressWarnings(cor(x, y, method = "spearman", use = "complete.obs"))
+}
+
 ```
 
 ## Source
@@ -81,6 +92,8 @@ counts <- windows %>%
                    protein_change),
             by = "condition_id") %>%
   arrange(desc(events))
+
+n_edits <- nrow(counts)
 counts
 ```
 
@@ -101,14 +114,14 @@ Every 3 prime splice site ends in AG, so the rate above checks the coordinates. 
 
 ## Shift distances
 
-```{r shift, fig.height = 5}
+```{r shift, fig.height = panel_height(n_edits, each = 1.9, ncol = 3)}
 shift_data <- windows %>%
   filter(role == "cryptic", is_edit) %>%
   distinct(condition_id, event_id, shift_nt)
 
 ggplot(shift_data, aes(shift_nt)) +
   geom_histogram(binwidth = 1, fill = palette_fallback(palette_table)) +
-  facet_wrap(~ condition_id, scales = "free_y") +
+  facet_wrap(~ condition_id, scales = "free_y", ncol = 3) +
   labs(x = "acceptor shift (nt)", y = "events (count)",
        title = "Distance from the cryptic acceptor to the canonical one")
 ```
@@ -130,44 +143,90 @@ position_frequencies <- function(sequences, length_nt) {
   sweep(counts, 2, pmax(colSums(counts), 1), "/")
 }
 
-logo_for <- function(data, title) {
+# In bits the height of a position is its information content, so a position
+# with no preference is flat. In prob every position is stacked to the same
+# height, which keeps a weak preference readable and shows its direction against
+# the 25 percent an unselected base takes.
+logo_for <- function(data, title, method = "bits") {
   if (nrow(data) < params$min_events_for_logo) return(NULL)
   matrix_pfm <- position_frequencies(data$sequence, window_length)
   colnames(matrix_pfm) <- offsets
-  ggseqlogo(matrix_pfm, method = "bits") +
+  # ggseqlogo numbers the columns from 1 whatever the matrix is named, so the
+  # offsets are put back as labels on every fifth position. All 55 printed at
+  # this panel width run into each other and read as one number.
+  breaks <- seq(1, window_length, by = 5)
+  plot <- ggseqlogo(matrix_pfm, method = method) +
+    scale_x_continuous(breaks = breaks, labels = offsets[breaks],
+                       expand = expansion(mult = 0.01)) +
     labs(title = sprintf("%s (n = %d)", title, nrow(data)),
-         x = "position relative to the first exonic base (nt)") +
-    theme(axis.text.x = element_text(size = 5))
+         x = "position from the first exonic base (nt)") +
+    theme(axis.text.x = element_text(size = 7),
+          axis.title.y = element_text(size = 8))
+  if (method == "bits") {
+    return(plot + labs(y = "information (bits)"))
+  }
+  plot +
+    scale_y_continuous(labels = scales::percent, limits = c(0, 1)) +
+    geom_hline(yintercept = 0.25, linetype = "dashed", linewidth = 0.3,
+               colour = "grey40") +
+    labs(y = "base share (percent)")
 }
 ```
 
-```{r logo-cryptic, fig.height = 7}
+```{r usable}
 usable <- counts %>%
   filter(events >= params$min_events_for_logo) %>%
   pull(condition_id)
 
-logos <- lapply(usable, function(edit) {
-  logo_for(filter(windows, role == "cryptic", condition_id == edit), edit)
-})
-logos <- Filter(Negate(is.null), logos)
-# A results tree where no edit clears the floor renders the message rather than
-# failing, since that is a real outcome of a stricter threshold.
-if (length(logos)) wrap_plots(logos, ncol = 2) else "No edit reached the floor."
-```
-
-The scale is bits, so a position where all four bases occur equally is flat.
-
-```{r logo-contrast, fig.height = 6}
-pooled <- function(role_name, title) {
-  data <- filter(windows, role == role_name, is_edit)
-  logo_for(data, title)
+edit_logos <- function(method) {
+  logos <- lapply(usable, function(edit) {
+    logo_for(filter(windows, role == "cryptic", condition_id == edit), edit,
+             method)
+  })
+  Filter(Negate(is.null), logos)
 }
-wrap_plots(
+
+pooled_set <- function(method) {
+  pooled <- function(role_name, title) {
+    logo_for(filter(windows, role == role_name, is_edit), title, method)
+  }
   list(pooled("cryptic", "cryptic acceptors, all edits pooled"),
        pooled("canonical", "canonical acceptors of the same events"),
        pooled("background_cryptic",
-              "upstream acceptors of tested but uncalled events")),
-  ncol = 1)
+              "upstream acceptors of tested but uncalled events"))
+}
+```
+
+Every logo is drawn on both scales. Bits ranks the positions by how much they are selected. Percent makes a weak preference readable and shows which base it favours, against the dashed 25 percent line.
+
+### Per edit, bits
+
+```{r logo-cryptic-bits, fig.height = panel_height(length(usable), each = 2.3)}
+# A results tree where no edit clears the floor renders the message rather than
+# failing, since that is a real outcome of a stricter threshold.
+bits_logos <- edit_logos("bits")
+if (length(bits_logos)) wrap_plots(bits_logos, ncol = 1) else
+  "No edit reached the floor."
+```
+
+### Per edit, percent
+
+```{r logo-cryptic-prob, fig.height = panel_height(length(usable), each = 2.3)}
+prob_logos <- edit_logos("prob")
+if (length(prob_logos)) wrap_plots(prob_logos, ncol = 1) else
+  "No edit reached the floor."
+```
+
+### Pooled, bits
+
+```{r logo-contrast-bits, fig.height = 8}
+wrap_plots(pooled_set("bits"), ncol = 1)
+```
+
+### Pooled, percent
+
+```{r logo-contrast-prob, fig.height = 8}
+wrap_plots(pooled_set("prob"), ncol = 1)
 ```
 
 A logo of 3 prime splice sites looks like a 3 prime splice site whatever the biology, which is why the three panels are together. Read the cryptic panel against the other two.
@@ -200,23 +259,96 @@ ggplot(profiles, aes(position, pyrimidine, colour = role)) +
 
 The polypyrimidine tract is the one feature of a 3 prime splice site that a single number can carry, so it is drawn as a profile rather than read off the logos.
 
-## Clustering the edits
+## Distance between edits
 
-```{r cluster, fig.height = 6}
-edit_matrices <- lapply(usable, function(edit) {
-  data <- filter(windows, role == "cryptic", condition_id == edit)
-  as.vector(position_frequencies(data$sequence, window_length))
-})
-names(edit_matrices) <- usable
+The question is whether the edits sort into groups by the sequence of the acceptors they gain. Three things separate two position frequency matrices and only one of them is that question.
 
-profile_matrix <- do.call(rbind, edit_matrices)
-distances <- as.dist(1 - cor(t(profile_matrix), method = "pearson"))
-clustering <- hclust(distances, method = "average")
-plot(clustering, main = "Edits by the base composition of the acceptors gained",
-     xlab = "", sub = "", ylab = "1 - Pearson correlation")
+The **positional signal** is what is being asked about. The **base composition** of the windows is not: an edit whose acceptors sit in GC rich introns differs from one whose acceptors do not, on every position at once, without either favouring a base at a given offset. The **number of windows** is not either, and it differs by an order of magnitude here, from `r min(counts$events)` to `r max(counts$events)` events.
+
+`acceptor_profile_distances.py` handles the second and third and reports the first.
+
+The distance is the Jensen-Shannon divergence between two profiles, averaged over positions, in bits. It is symmetric, bounded by 1, and 0 for two identical profiles. Frequencies carry a pseudocount of one observation split between the bases in proportion to that edit's own composition, so a base that is rare in the windows keeps a small prior rather than an inflated one.
+
+Composition is handled by reporting the distance twice. `js_bits` is the raw profile. `js_bits_corrected` divides each position by that edit's own base composition and renormalises, which is the log-odds view a motif model takes, and it falls below the raw distance exactly when composition is what separated the pair. Neither is right on its own: the polypyrimidine tract is itself a compositional feature, so dividing composition out removes signal along with the artefact. The GC difference of the pair is reported beside both.
+
+Unequal counts are handled by rarefaction. Every edit is subsampled without replacement to `r params$min_events_for_logo` or more windows, the common depth being the smallest usable edit, and the draw is repeated `r params$distance_draws` times. The mean over draws is the distance and the spread over draws is beside it. Without this an edit with 12 windows is further from everything than an edit with 140 is, because a small sample estimates a flat profile badly.
+
+```{r distances}
+distances <- read_tsv(params$distances, show_col_types = FALSE)
+noise <- read_tsv(params$distance_noise, show_col_types = FALSE)
+depth <- unique(noise$depth)
+noise_floor <- mean(noise$js_self_bits)
+
+noise %>% arrange(desc(n_windows))
 ```
 
-Each edit is one position frequency matrix flattened to a vector, and the distance is 1 minus the correlation between two of them. The counts differ by an order of magnitude between edits, so an edit near the `r params$min_events_for_logo` event floor carries a noisy matrix and sits in the tree on much less evidence than one with a hundred events. Read the counts table beside this figure.
+A distance means nothing on its own. The noise floor above is what two independent resamples of the **same** edit give at the same depth, which is the distance a pair of identical edits would show. It is `r sprintf("%.3f", noise_floor)` bits at a depth of `r depth` windows.
+
+```{r distance-table}
+distances %>%
+  arrange(js_bits) %>%
+  mutate(across(where(is.numeric), ~ round(.x, 4)))
+```
+
+```{r distance-against-noise, fig.height = row_height(nrow(distances))}
+ggplot(distances, aes(reorder(paste(edit_a, edit_b, sep = " / "), js_bits),
+                      js_bits)) +
+  geom_hline(yintercept = noise_floor, linetype = "dashed", linewidth = 0.4,
+             colour = "grey40") +
+  geom_pointrange(aes(ymin = js_bits - js_sd, ymax = js_bits + js_sd),
+                  size = 0.3) +
+  coord_flip() +
+  labs(x = NULL, y = "Jensen-Shannon divergence (bits per position)",
+       title = "Distance between edits against the resampling floor",
+       subtitle = sprintf(
+         "dashed line: two resamples of one edit at %d windows", depth))
+```
+
+```{r distance-verdict, results = "asis"}
+above <- distances %>% filter(js_bits - js_sd > noise_floor)
+cat(sprintf(
+  "%d of the %d pairs sit more than one draw-to-draw standard deviation above the floor.\n",
+  nrow(above), nrow(distances)))
+```
+
+At `r depth` windows most pairs are no further apart than two resamples of one edit are, so the tree below groups mostly noise.
+
+```{r cluster, fig.height = row_height(nrow(noise), each = 0.45)}
+edits <- sort(unique(c(distances$edit_a, distances$edit_b)))
+matrix_js <- matrix(0, nrow = length(edits), ncol = length(edits),
+                    dimnames = list(edits, edits))
+matrix_js[cbind(distances$edit_a, distances$edit_b)] <- distances$js_bits
+matrix_js[cbind(distances$edit_b, distances$edit_a)] <- distances$js_bits
+
+clustering <- hclust(as.dist(matrix_js), method = "average")
+plot(clustering, main = "Edits by the sequence of the acceptors they gain",
+     xlab = "", sub = "", ylab = "Jensen-Shannon divergence (bits)")
+abline(h = noise_floor, lty = 2, col = "grey40")
+```
+
+Average linkage, on the rarefied distance. The dashed line is the resampling floor: a split below it is a split the same edit would produce against itself.
+
+```{r distance-against-gc, fig.height = 5}
+ggplot(distances, aes(gc_difference, js_bits)) +
+  geom_point(size = 2) +
+  geom_smooth(method = "lm", formula = y ~ x, se = FALSE, linewidth = 0.4,
+              colour = "grey40") +
+  theme(aspect.ratio = 1) +
+  labs(x = "difference in GC content between the two edits (fraction)",
+       y = "Jensen-Shannon divergence (bits per position)",
+       title = "Distance against the GC gap it could come from")
+```
+
+```{r distance-gc-correlation}
+tibble(
+  comparison = c("raw against GC gap", "composition corrected against GC gap"),
+  spearman = c(spearman_or_na(distances$gc_difference, distances$js_bits),
+               spearman_or_na(distances$gc_difference,
+                              distances$js_bits_corrected)),
+  pairs = nrow(distances))
+```
+
+If the raw distance tracked the GC gap and the corrected one did not, composition would be what the raw distance was measuring. Both correlations are computed over `r nrow(distances)` pairs, which is few enough that the coefficient carries a wide interval and is reported as a description rather than a test.
 
 # Accessory
 
@@ -235,6 +367,8 @@ The background is tested but uncalled events in the same shift window, so it dif
 Events outside `r params$min_shift_nt` to `r params$max_shift_nt` nt are excluded by the filter as a different phenotype, without being tested. Nothing here bounds the SF3B1 signature to that range; `splicing_rmats.html` carries the full distribution.
 
 Nothing here predicts branch points. The upstream window covers where they sit and the logo shows base composition, which is weaker evidence than a branch point model run over the same sequences would give.
+
+The distances are rarefied to the smallest usable edit, which is 12 windows on the current tables. That is what makes the pairs comparable and it is also why the floor is high: at 12 windows a profile is estimated badly. An edit that gains more events would separate at a depth this one cannot reach, and the way to find out is more events per edit rather than a different distance.
 
 ## Session info
 

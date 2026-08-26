@@ -1,6 +1,6 @@
 ---
-title: "cNMF programmes against variant and fitness"
-subtitle: "SF3B1 prime editing, single cell screen, whether the programmes separate variants at all"
+title: "cNMF programmes, in the screen and in the bulk"
+subtitle: "SF3B1 prime editing, single cell screen at day 6 against the matched total RNA-seq"
 author: "Izaskun Mallona"
 date: "`r paste(format(Sys.time(), '%Y-%m-%d %H:%M %Z'), '| report commit', params$commit)`"
 output:
@@ -13,7 +13,10 @@ output:
 params:
   usage: "results/single_cell/cnmf_usage_by_variant.tsv"
   spread: "results/single_cell/cnmf_per_cell_spread.tsv"
-  top_genes: "results/single_cell/cnmf_top_genes.tsv"
+  labels: "results/single_cell/cnmf_programme_labels.tsv"
+  bulk_scores: "results/single_cell/programme_bulk_scores.tsv"
+  cryptic: "results/splicing/rmats/cryptic/acceptor_sites.tsv"
+  screen_names: "config/screen_variant_names.tsv"
   fitness: "results/single_cell/paired_lfc_results.tsv"
   mixscape: "results/single_cell/mixscape_fraction_and_editing_efficiency.tsv"
   mixscape_day: 6
@@ -29,7 +32,7 @@ params:
 
 ```{r setup, include = FALSE}
 knitr::opts_chunk$set(echo = TRUE, warning = FALSE, message = FALSE,
-                      fig.width = 10, fig.height = 6, dpi = 110)
+                      fig.width = 9, fig.height = 9, dpi = 110)
 
 library(dplyr)
 library(tidyr)
@@ -42,13 +45,48 @@ source("workflow/report/theme.R")
 
 palette_table <- read_palette(params$palette)
 theme_set(markdown_theme)
+
+# Most panels here are one quantity against another, and a square panel keeps
+# the two axes on the same footing.
+square <- theme(aspect.ratio = 1)
+
+# Programme names are long enough to run off a facet strip and the effects are
+# small enough that three tick labels are all that fit under a small panel.
+strips <- list(labeller = ggplot2::label_wrap_gen(width = 24))
+panel_text <- theme(strip.text = element_text(size = 7, lineheight = 0.95),
+                    axis.text = element_text(size = 7))
+few_breaks <- scale_x_continuous(n.breaks = 3,
+                                 guide = guide_axis(check.overlap = TRUE))
+# A Spearman over three points is a coincidence with a decimal point. NA rather
+# than a number, and the count it rests on is reported beside it everywhere.
+spearman_or_na <- function(x, y, minimum = 4) {
+  if (sum(stats::complete.cases(x, y)) < minimum) return(NA_real_)
+  suppressWarnings(cor(x, y, method = "spearman", use = "complete.obs"))
+}
+
 ```
 
-The single cell analyses factorise the screen into cNMF programmes and read variant effects off how much each programme is used. Two questions come before that. Do the programmes separate the variants by more than the noise of drawing a few hundred cells, and where they do, is the separation something other than how fast the cells grow.
+```{r labels}
+labels <- read_tsv(params$labels, show_col_types = FALSE)
 
-The fitness values come from `r params$metadata_source`. The link names the commit, so it points at the bytes this report read rather than at whatever the branch holds now.
+# Every axis and legend carries the state, not just the number. The programme id
+# stays in the string because every upstream table is keyed on it.
+display_of <- setNames(labels$display, labels$programme)
+named <- function(programme) {
+  out <- unname(display_of[as.character(programme)])
+  ifelse(is.na(out), as.character(programme), out)
+}
+```
 
-## Are the inputs the ones that were checked
+The screen is factorised into cNMF programmes and variant effects are read off how much each programme is used. This report asks three things about that: whether the programmes separate the variants by more than the noise of drawing a few hundred cells, whether the separation is anything other than growth rate, and whether the same gene sets move in the total RNA-seq of the matched edits.
+
+The programmes are named after the cell state their top genes belong to, by `programme_labels.py` against the marker sets in `config/cnmf_programme_markers.tsv`. The name is derived on every run rather than written down, so a refactorisation at a different k renames itself.
+
+The fitness values come from `r params$metadata_source`. The link names the commit, so it points at the bytes this report read.
+
+# Single cell quality control
+
+## Inputs against their baseline
 
 ```{r checksums}
 checksums <- read_tsv(params$checksums, show_col_types = FALSE)
@@ -68,18 +106,17 @@ if (nrow(changed)) {
 
 None of these files is produced by this workflow or held under version control. A rerun upstream replaces them with no other sign, so the hashes are recorded in `config/single_cell_checksums.tsv` and compared on every run. The h5ad is compared on size, since hashing 10.8 GB on each run costs more than the check returns.
 
-# Main
-
-## What the programmes are
+## The programmes
 
 ```{r programmes}
-top_genes <- read_tsv(params$top_genes, show_col_types = FALSE)
-head(top_genes, 8)
+labels %>% select(programme, label, hits, score, top_genes)
 ```
 
-Reading the top genes, one programme is S phase (UHRF1, E2F1, WDR76), one is G2/M (TOP2A, KIF23, CDK1), one is replication-dependent histones (H1-2, H4C3, H2AC12), one is the integrated stress response (PSAT1, TRIB3, MTHFD2), one is SREBP and cholesterol (SCD, HMGCS1), one is mitochondrial content and one is heat shock (HSPA1B, DNAJB1). Seven of the fifteen are general cell states. A variant that slows growth or stresses the cells moves those seven whatever it does to splicing, which is what the rest of this report measures.
+`hits` is how many of the programme's top genes fall in the winning marker set and `score` weights those hits by rank. A programme matching fewer than two marker genes is left unnamed rather than given the best of a bad set.
 
-## Is the between-variant spread larger than sampling noise
+Seven of the fifteen are general cell states: two cell cycle phases, the replication-dependent histones, the integrated stress response, cholesterol synthesis, mitochondrial content and heat shock. A variant that slows growth or stresses the cells moves those whatever it does to splicing, which is what the rest of this report measures.
+
+## Between-variant spread against sampling noise
 
 ```{r spread}
 usage <- read_tsv(params$usage, show_col_types = FALSE) %>%
@@ -97,23 +134,23 @@ noise <- usage %>%
             noise_sd = sqrt(mean(sd_per_cell^2 / n_cells)),
             variants = n(),
             .groups = "drop") %>%
-  mutate(ratio = observed_sd / noise_sd)
+  mutate(ratio = observed_sd / noise_sd, display = named(programme))
 noise %>% arrange(subset, desc(ratio))
 ```
 
-```{r spread-figure, fig.height = 5}
-ggplot(noise, aes(reorder(programme, ratio), ratio, fill = subset)) +
+```{r spread-figure, fig.height = row_height(nrow(labels) * 2, each = 0.3)}
+ggplot(noise, aes(reorder(display, ratio), ratio, fill = subset)) +
   geom_col(position = "dodge") +
   geom_hline(yintercept = 1, linetype = "dashed", linewidth = 0.4) +
   coord_flip() +
   labs(x = NULL, y = "between-variant SD / sampling-noise SD (ratio)",
        fill = NULL,
-       title = "How far the variants separate, against what noise alone gives")
+       title = "How far the variants separate, against noise alone")
 ```
 
-A ratio of 1 is what identical variants would produce. For a programme near the dashed line, the differences between variants are within what the cell counts alone would give, however a usage heatmap of it looks.
+A ratio of 1 is what identical variants would produce. For a programme near the dashed line the differences between variants are within what the cell counts alone give, however a usage heatmap of it looks.
 
-## Does it track fitness
+## Programme usage against fitness
 
 ```{r fitness}
 fitness <- read_tsv(params$fitness, show_col_types = FALSE) %>%
@@ -127,14 +164,14 @@ correlations <- usage %>%
   pivot_longer(starts_with("fitness_day"), names_to = "fitness_day",
                values_to = "lfc") %>%
   group_by(subset, programme, fitness_day) %>%
-  summarise(rho = cor(mean_usage, lfc, method = "spearman",
-                      use = "complete.obs"),
-            variants = n(), .groups = "drop")
+  summarise(rho = spearman_or_na(mean_usage, lfc),
+            variants = n(), .groups = "drop") %>%
+  mutate(display = named(programme))
 correlations %>% arrange(subset, fitness_day, rho)
 ```
 
-```{r fitness-figure, fig.height = 5}
-ggplot(correlations, aes(programme, rho, fill = fitness_day)) +
+```{r fitness-figure, fig.height = row_height(nrow(labels) * 2, each = 0.34)}
+ggplot(correlations, aes(display, rho, fill = fitness_day)) +
   geom_col(position = "dodge") +
   geom_hline(yintercept = 0, linewidth = 0.3) +
   facet_wrap(~ subset, ncol = 1) +
@@ -144,27 +181,28 @@ ggplot(correlations, aes(programme, rho, fill = fitness_day)) +
        title = "Programme usage against how much the variant depletes")
 ```
 
-A programme that separates the variants and also tracks fitness is measuring depletion. That can be a real consequence of the variant while still saying little about mechanism, since two variants that look alike on it may share only a growth rate.
+A programme that separates the variants and also tracks fitness is measuring depletion. That can be a real consequence of the variant while saying little about mechanism, since two variants that look alike on it may share only a growth rate.
 
-## The two together
+## Separation against fitness dependence
 
-```{r joint, fig.height = 5.5}
+```{r joint, fig.height = 7}
 joint <- noise %>%
   inner_join(filter(correlations,
                     fitness_day == paste0("fitness_day",
                                           tail(params$fitness_days, 1))),
-             by = c("subset", "programme"))
+             by = c("subset", "programme", "display"))
 
-ggplot(joint, aes(ratio, abs(rho), label = programme)) +
+ggplot(joint, aes(ratio, abs(rho), label = display)) +
   geom_point(aes(colour = subset), size = 2.5) +
   geom_text_repel(size = 2.6, max.overlaps = 20) +
   geom_vline(xintercept = 1, linetype = "dashed", linewidth = 0.4) +
+  square +
   labs(x = "between-variant SD / sampling-noise SD (ratio)",
        y = "|Spearman| against fitness", colour = NULL,
        title = "Separation against fitness dependence, per programme")
 ```
 
-A programme at high separation and low fitness dependence is one the variants differ on for some reason other than growth rate. A programme in the top right separates the variants in the order fitness already gives.
+A programme at high separation and low fitness dependence is one the variants differ on for a reason other than growth rate. A programme in the top right separates the variants in the order fitness already gives.
 
 ## Perturbed cells against all cells
 
@@ -176,18 +214,19 @@ usage %>%
             median_cells_per_variant = median(n_cells), .groups = "drop")
 ```
 
-```{r subset-comparison, fig.height = 5}
+```{r subset-comparison, fig.height = 7}
 if (n_distinct(noise$subset) > 1) {
   noise %>%
-    select(subset, programme, ratio) %>%
+    select(subset, display, ratio) %>%
     pivot_wider(names_from = subset, values_from = ratio) %>%
-    ggplot(aes(all_moi1, mixscape_perturbed, label = programme)) +
+    ggplot(aes(all_moi1, mixscape_perturbed, label = display)) +
     geom_abline(slope = 1, linetype = "dashed", linewidth = 0.4) +
     geom_point(size = 2.5) +
     geom_text_repel(size = 2.6, max.overlaps = 20) +
+    square +
     labs(x = "separation ratio, all moi 1 cells",
          y = "separation ratio, mixscape perturbed cells",
-         title = "Does restricting to perturbed cells sharpen the separation")
+         title = "Separation on the perturbed subset against all cells")
 } else {
   "Only one cell subset was built. See the limits below."
 }
@@ -195,7 +234,7 @@ if (n_distinct(noise$subset) > 1) {
 
 Restricting to the cells mixscape called perturbed removes the cells that carry a guide and were not edited, which would sharpen a real variant effect. It also selects on the thing being measured, which is the section below.
 
-## What mixscape is selecting on
+## Mixscape selection
 
 ```{r mixscape-fraction}
 mixscape <- read_tsv(params$mixscape, show_col_types = FALSE) %>%
@@ -205,11 +244,12 @@ mixscape <- read_tsv(params$mixscape, show_col_types = FALSE) %>%
 mixscape %>% arrange(desc(editing))
 ```
 
-```{r mixscape-figure, fig.height = 5}
+```{r mixscape-figure, fig.height = 7}
 ggplot(mixscape, aes(editing, mixscape_percent, label = variant)) +
   geom_abline(slope = 1, linetype = "dashed", linewidth = 0.4) +
   geom_point(size = 2.5) +
   geom_text_repel(size = 2.8, max.overlaps = 20) +
+  square +
   labs(x = "cells carrying the edit (percent)",
        y = "cells mixscape called perturbed (percent)",
        title = "Edited fraction against the fraction called perturbed")
@@ -219,7 +259,191 @@ If mixscape recovered the edited cells the points would sit on the dashed line. 
 
 This follows from what mixscape does: it calls a cell perturbed when its expression carries a detectable perturbation signature. The perturbed subset is then enriched for cells with a large transcriptional effect, by an amount that differs per variant and is largest for the variants whose effect was already largest. Measuring a transcriptional quantity on that subset selects on the outcome.
 
-Each subset carries its own bias. All moi 1 cells dilute the effect with unedited cells, and mixscape perturbed cells inflate it by selecting on it. Where a conclusion holds in one subset and fails in the other, the selection is a candidate explanation. The same applies to the `mixscape_ko_only` differential expression tables wherever they are compared with bulk.
+Each subset carries its own bias. All moi 1 cells dilute the effect with unedited cells, and mixscape perturbed cells inflate it by selecting on it. Where a conclusion holds in one subset and fails in the other, the selection is a candidate explanation.
+
+# The programmes in the total RNA-seq
+
+The two datasets cover the same edits under different names, joined through `config/screen_variant_names.tsv`. The programmes were fitted on the single cell data alone, so scoring them in the bulk asks whether they describe anything outside the cells they came from.
+
+A programme's score in one library is the mean z-score of its top genes, the z-score taken per gene across the 53 libraries on log2 counts per million. Per gene, so a highly expressed gene does not dominate the mean; across libraries, so the score is a position relative to the other libraries rather than an absolute level. `programme_bulk_scores.py` writes it.
+
+```{r bulk-load}
+screen_names <- read_tsv(params$screen_names, comment = "#",
+                         show_col_types = FALSE)
+conditions <- read_tsv(params$conditions, show_col_types = FALSE)
+bulk <- read_tsv(params$bulk_scores, show_col_types = FALSE) %>%
+  left_join(select(conditions, condition_id, group), by = "condition_id")
+
+control_conditions <- conditions %>%
+  filter(group == "control") %>%
+  pull(condition_id)
+
+bulk_effect <- bulk %>%
+  group_by(programme) %>%
+  mutate(control_mean = mean(score[condition_id %in% control_conditions])) %>%
+  group_by(programme, condition_id) %>%
+  summarise(bulk_effect = mean(score) - first(control_mean),
+            libraries = n(), .groups = "drop") %>%
+  filter(!condition_id %in% control_conditions)
+
+bulk_effect %>%
+  mutate(display = named(programme)) %>%
+  arrange(desc(abs(bulk_effect))) %>%
+  head(15)
+```
+
+## Programme scores per library
+
+```{r bulk-figure, fig.height = panel_height(nrow(labels), each = 2.6, ncol = 3)}
+bulk %>%
+  mutate(display = named(programme)) %>%
+  ggplot(aes(score, reorder(condition_id, score), colour = group)) +
+  geom_vline(xintercept = 0, linewidth = 0.3, colour = "grey70") +
+  geom_point(size = 1.4, alpha = 0.85) +
+  facet_wrap(~ display, ncol = 3, labeller = strips$labeller) +
+  scale_colour_manual(values = palette_scope(palette_table, "group")) +
+  panel_text +
+  labs(x = "programme score (mean z-score of its top genes)", y = NULL,
+       colour = NULL, title = "Programme scores, one point per library")
+```
+
+One point per library, so the replicate spread is visible. A programme whose edited conditions sit apart from the controls is one the bulk carries.
+
+## Screen against bulk
+
+```{r sc-bulk}
+screen_effect <- usage %>%
+  inner_join(screen_names, by = c("variant" = "screen_variant")) %>%
+  group_by(subset, programme) %>%
+  mutate(control_mean = mean(mean_usage[condition_id %in% control_conditions])) %>%
+  ungroup() %>%
+  filter(!condition_id %in% control_conditions) %>%
+  transmute(subset, programme, condition_id,
+            screen_effect = mean_usage - control_mean)
+
+# An empty join here means the two datasets stopped sharing variant names,
+# which config/screen_variant_names.tsv is there to prevent. Loud rather than an
+# empty figure.
+shared <- screen_effect %>%
+  inner_join(bulk_effect, by = c("programme", "condition_id"))
+if (nrow(shared) == 0) {
+  stop("no variant is in both the screen and the bulk. Check ",
+       params$screen_names, " against the two tables.")
+}
+
+agreement <- shared %>%
+  group_by(subset, programme) %>%
+  summarise(rho = spearman_or_na(screen_effect, bulk_effect),
+            edits = n(), .groups = "drop") %>%
+  mutate(display = named(programme))
+agreement %>% arrange(desc(rho))
+```
+
+```{r sc-bulk-figure, fig.height = row_height(nrow(labels) * 2, each = 0.3)}
+stopifnot(nrow(agreement) > 0)
+
+ggplot(agreement, aes(reorder(display, rho), rho, fill = subset)) +
+  geom_col(position = "dodge") +
+  geom_hline(yintercept = 0, linewidth = 0.3) +
+  coord_flip() +
+  labs(x = NULL, y = "Spearman, screen effect against bulk effect", fill = NULL,
+       title = "Does the programme move the same way in the bulk",
+       subtitle = sprintf("across %d edits shared by the two datasets",
+                          max(agreement$edits)))
+```
+
+```{r sc-bulk-scatter, fig.height = panel_height(nrow(labels), each = 2.7, ncol = 3)}
+screen_effect %>%
+  inner_join(bulk_effect, by = c("programme", "condition_id")) %>%
+  filter(subset == "all_moi1") %>%
+  mutate(display = named(programme)) %>%
+  ggplot(aes(screen_effect, bulk_effect)) +
+  geom_hline(yintercept = 0, linewidth = 0.2, colour = "grey70") +
+  geom_vline(xintercept = 0, linewidth = 0.2, colour = "grey70") +
+  geom_point(size = 1.6) +
+  facet_wrap(~ display, ncol = 3, scales = "free",
+             labeller = strips$labeller) +
+  few_breaks +
+  square +
+  panel_text +
+  labs(x = "screen: mean usage minus the intergenic mean",
+       y = "bulk: programme score minus the control mean",
+       title = "Screen effect against bulk effect, one point per edit")
+```
+
+Each point is one edit. A programme on the diagonal moves the same way in both measurements, which is the claim the correlation above summarises. `r nrow(distinct(screen_effect, condition_id))` edits is few, so a single one can move a coefficient.
+
+The two measurements differ in more than their platform. The screen is one cell at a time at moi 1 with an unedited fraction inside every variant, and the bulk is a clonal population harvested at day 6. A programme that fails to reproduce here has that as one explanation among several.
+
+## Splicing against the programmes
+
+```{r splicing-link}
+cryptic <- read_tsv(params$cryptic, show_col_types = FALSE) %>%
+  filter(role == "cryptic") %>%
+  mutate(condition_id = sub("_vs_.*$", "", contrast)) %>%
+  group_by(condition_id) %>%
+  summarise(cryptic_events = n_distinct(event_id),
+            mean_abs_dpsi = mean(abs(delta_psi), na.rm = TRUE),
+            .groups = "drop")
+cryptic %>% arrange(desc(cryptic_events))
+```
+
+The cryptic acceptor count is the number of A3SS events called for that edit whose gained acceptor is 10 to 30 nt upstream, which is the SF3B1 phenotype `cryptic_acceptors.html` measures. If a programme were a transcriptional readout of that phenotype, its effect would track this count across the edits.
+
+```{r splicing-correlation}
+splicing_link <- bulk_effect %>%
+  inner_join(cryptic, by = "condition_id") %>%
+  group_by(programme) %>%
+  summarise(rho_bulk = spearman_or_na(bulk_effect, cryptic_events),
+            edits = n(), .groups = "drop") %>%
+  left_join(
+    screen_effect %>%
+      filter(subset == "all_moi1") %>%
+      inner_join(cryptic, by = "condition_id") %>%
+      group_by(programme) %>%
+      summarise(rho_screen = spearman_or_na(screen_effect, cryptic_events),
+                .groups = "drop"),
+    by = "programme") %>%
+  mutate(display = named(programme))
+splicing_link %>% arrange(desc(abs(rho_bulk)))
+```
+
+```{r splicing-figure, fig.height = row_height(nrow(labels) * 2, each = 0.3)}
+stopifnot(nrow(splicing_link) > 0)
+
+splicing_link %>%
+  pivot_longer(c(rho_bulk, rho_screen), names_to = "measurement",
+               values_to = "rho") %>%
+  ggplot(aes(reorder(display, rho), rho, fill = measurement)) +
+  geom_col(position = "dodge") +
+  geom_hline(yintercept = 0, linewidth = 0.3) +
+  coord_flip() +
+  scale_fill_discrete(labels = c(rho_bulk = "bulk score",
+                                 rho_screen = "screen usage")) +
+  labs(x = NULL, y = "Spearman against the cryptic acceptor count", fill = NULL,
+       title = "Programme effect against how much the edit missplices",
+       subtitle = sprintf("across %d edits", max(splicing_link$edits)))
+```
+
+```{r splicing-scatter, fig.height = panel_height(nrow(labels), each = 2.7, ncol = 3)}
+bulk_effect %>%
+  inner_join(cryptic, by = "condition_id") %>%
+  mutate(display = named(programme)) %>%
+  ggplot(aes(cryptic_events, bulk_effect, label = condition_id)) +
+  geom_hline(yintercept = 0, linewidth = 0.2, colour = "grey70") +
+  geom_point(size = 1.6) +
+  facet_wrap(~ display, ncol = 3, scales = "free_y",
+             labeller = strips$labeller) +
+  scale_x_continuous(trans = "log1p", breaks = c(0, 1, 10, 100),
+                     guide = guide_axis(check.overlap = TRUE)) +
+  square +
+  panel_text +
+  labs(x = "cryptic 3 prime acceptor events called (count, log1p)",
+       y = "bulk programme score minus the control mean",
+       title = "Programme score against the splicing phenotype of the same edit")
+```
+
+Both correlations are across `r max(splicing_link$edits)` edits and the cryptic count spans two orders of magnitude with most edits near zero, so a coefficient here rests on the few edits that misspliced at all. It separates a programme that tracks the phenotype from one that does not. Neither is shown to cause the other, and how strongly the variant disrupts SF3B1 is upstream of both.
 
 # Accessory
 
@@ -227,25 +451,32 @@ Each subset carries its own bias. All moi 1 cells dilute the effect with unedite
 
 ```{r per-variant}
 usage %>%
-  select(subset, variant, programme, mean_usage, n_cells) %>%
-  arrange(subset, programme, desc(mean_usage))
+  mutate(display = named(programme)) %>%
+  select(subset, variant, display, mean_usage, n_cells) %>%
+  arrange(subset, display, desc(mean_usage))
 ```
 
 ## Limits
 
-The unit is the variant and the library carries one pegRNA per variant, so guide and variant are the same thing here. That is a property of this library rather than of the method, and it stops holding if a second guide per variant is ever added.
+The unit is the variant and the library carries one pegRNA per variant, so guide and variant are the same thing here. That is a property of this library and it stops holding if a second guide per variant is added.
+
+The programme names come from marker sets, so they carry the confidence of a gene set overlap and no more. `hits` and `score` in the table above are what that confidence is; a programme named on the minimum two hits is named weakly. The name is a label for reading the figures and nothing downstream branches on it.
+
+Programme numbers are matched to the top gene columns by position, since the usage table numbers from 0 and the top gene table from 1. `programme_labels.py` refuses to run when the two disagree in count, which catches a mismatch in length but not one in order.
 
 The noise floor treats each cell's usage as an independent draw with the pooled per-cell standard deviation of that programme. It ignores batch structure inside a day and assumes the per-variant distributions differ in their mean and not in their shape, so it approximates the null rather than being it. A ratio slightly above 1 is not evidence of separation.
 
 The factorisation was fitted over d4, d6 and d9 together and only `r params$day` is used here, which is the day the bulk RNA-seq was harvested. A programme whose usage is mostly a day effect looks flat within one day without being flat across the experiment.
 
-The mixscape call is taken as given, and the figure above shows it is not a proxy for having been edited. Its thresholds were set elsewhere and it is only reported for 14 of the 22 variants on day 6, with a different 11 on day 4 and another 11 on day 9, so the perturbed subset covers a set of variants that changes between days.
+The mixscape call is taken as given, and the figure above shows it is not a proxy for having been edited. Its thresholds were set elsewhere and it is reported for 14 of the 22 variants on day 6, with a different 11 on day 4 and another 11 on day 9, so the perturbed subset covers a set of variants that changes between days.
 
-Variants with fewer than `r params$min_cells` cells are dropped rather than carried with wide intervals. That removes the variants that deplete hardest, and those are the ones with the largest fitness effects, so the fitness correlations here are computed on a set that excludes the extreme.
+Variants with fewer than `r params$min_cells` cells are dropped rather than carried with wide intervals. That removes the variants that deplete hardest, which are the ones with the largest fitness effects, so the fitness correlations are computed on a set that excludes the extreme.
 
-The correlation with fitness is across variants, so the number of points is the number of variants and a single one can move it. The scatter is the thing to read.
+The bulk score is a mean z-score over 30 genes and is not a test. Two programmes that share genes give correlated scores, and the cell cycle programmes share several. Nothing here corrects for that, so treat the programmes as fifteen overlapping views rather than fifteen independent ones.
 
-None of this bears on whether the factorisation is correct. It describes what the programmes are made of, and which explanations remain open for a difference in usage between two variants.
+The screen against bulk comparison uses the top genes of each programme rather than the full spectra, so it asks whether the marker end of a programme moves, not whether the factorisation transfers.
+
+None of this bears on whether the factorisation is correct. It describes what the programmes are made of and which explanations remain open for a difference in usage between two variants.
 
 ## Session info
 

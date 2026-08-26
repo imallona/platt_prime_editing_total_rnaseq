@@ -1,0 +1,28 @@
+# Bulk condition to the name the single cell screen uses for the same edit.
+#
+# The two datasets were named by different people: the screen writes a stop as
+# `*` and the intergenic controls with an `inter_` prefix. Kept as a table
+# rather than derived, because a rule that rewrote `ter` to `*` would also have
+# to know which names are controls, and a wrong join here is silent.
+#
+# conditions.tsv is regenerated from the facility metadata, so this cannot live
+# there.
+condition_id	screen_variant
+A1076V	A1076V
+A1190E	A1190E
+A708V	A708V
+G241ter	G241*
+G915R	G915R
+I641I	I641I
+K666R	K666R
+K700E	K700E
+K741E	K741E
+L544P	L544P
+L747W	L747W
+N626D	N626D
+P363P	P363P
+R739G	R739G
+T358A	T358A
+W658C	W658C
+chr10	inter_chr10
+chr6a	inter_chr6a

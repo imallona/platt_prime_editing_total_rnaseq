@@ -132,34 +132,35 @@ rule rrna_intervals:
         """
 
 
-rule literature_genes_gtf:
-    """The annotation restricted to the literature gene loci.
+rule gene_symbols:
+    """gene_id to gene_name, off the GTF gene rows.
 
-    Gviz needs exon level records to draw a gene model. Handing it the whole
-    GENCODE file would mean parsing 1.5 GB inside the report, so the loci are
-    cut out once here.
+    The counts are Ensembl ids and every gene list that arrives from elsewhere
+    is symbols, so the join needs this once rather than a 1.6 GB parse inside
+    each report.
     """
     input:
         gtf=ANNOTATION_GTF,
-        bed=op.join(REFERENCE_DIR, "literature_genes.bed"),
     output:
-        gtf=op.join(REFERENCE_DIR, "literature_genes.gtf"),
+        symbols=op.join(REFERENCE_DIR, "gene_symbols.tsv"),
     threads: 1
     resources:
+        mem_mb_per_cpu=4000,
         runtime=30,
     conda:
         "../envs/utils.yaml"
     log:
-        op.join(LOGS, "reference", "literature_genes_gtf.log"),
+        op.join(LOGS, "reference", "gene_symbols.log"),
     shell:
         """
         exec > {log} 2>&1
-        awk -F'\t' 'NR == FNR {{ lo[$1, ++n[$1]] = $2; hi[$1, n[$1]] = $3; next }}
-             /^#/ {{ next }}
-             {{ for (i = 1; i <= n[$1]; i++)
-                    if ($4 <= hi[$1, i] && $5 >= lo[$1, i]) {{ print; break }} }}' \
-            {input.bed} {input.gtf} > {output.gtf}
-        wc -l < {output.gtf}
+        printf 'gene_id\tgene_name\n' > {output.symbols}
+        awk -F'\t' '$3 == "gene" {{
+            id = $9; sub(/.*gene_id "/, "", id); sub(/".*/, "", id)
+            name = $9; sub(/.*gene_name "/, "", name); sub(/".*/, "", name)
+            if (name != $9) print id "\t" name
+        }}' {input.gtf} >> {output.symbols}
+        wc -l < {output.symbols}
         """
 
 
@@ -264,3 +265,4 @@ rule reference_all:
         op.join(REFERENCE_DIR, "chrom.sizes"),
         op.join(REFERENCE_DIR, "annotation.bed12"),
         op.join(REFERENCE_DIR, "literature_genes.bed"),
+        op.join(REFERENCE_DIR, "gene_symbols.tsv"),

@@ -6,3 +6,6 @@ channels:
   - bioconda
 dependencies:
   - bioconda::ucsc-liftover=469
+  # liftover_pairs.py runs in the same rule, right after liftOver. It imports
+  # nothing outside the standard library, so the interpreter is all it needs.
+  - conda-forge::python=3.12

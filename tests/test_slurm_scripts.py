@@ -110,9 +110,13 @@ def test_the_optional_arms_plan_and_format_their_commands(tmp_path):
     overlay = tmp_path / "overlay.yaml"
     overlay.write_text(dummy_single_cell(tmp_path))
 
+    # Forced, because a working tree that has already fetched the metadata
+    # plans neither rule and the commands are then never formatted, which is
+    # the whole point of the check.
     result = subprocess.run(
         ["snakemake", "-n", "-p", "-s", "workflow/Snakefile",
          "--configfile", "config/config.yaml", "--configfile", str(overlay),
+         "--forcerun", "fetch_umbrella_metadata", "cnmf_programme_report",
          "--", "single_cell_all"],
         cwd=ROOT, capture_output=True, text=True, timeout=900)
     output = result.stdout + result.stderr

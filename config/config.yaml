@@ -22,6 +22,14 @@ hub:
   # Public URL of the same directory. `make deploy-hub` prints the hub URL a
   # reader pastes into UCSC, which is this plus /hub/hub.txt.
   base_url: ""
+  # The deployed hub.txt, as the reports link to it. UCSC fetches a hub from its
+  # own servers, so a path on Euler or an address behind the VPN gives an empty
+  # browser. Separate from base_url because the deployed layout is not the
+  # results tree layout.
+  ucsc_url: "http://platt-bioinfo.ethz.ch/trackhub/sf3b1/hub.txt"
+  # Bases either side of an event in a browser link. A 10 to 30 nt acceptor
+  # shift needs the neighbouring exons on screen to be readable.
+  link_flank: 1000
 
 metadata: config/metadata_total_rnaseq.csv
 samples: config/samples.tsv
@@ -250,6 +258,12 @@ splicing:
       # An edit with fewer called events than this gets its counts reported and
       # no logo. A position frequency matrix over 5 sequences is noise.
       min_events_for_logo: 10
+      # Subsampling draws behind each pairwise profile distance. The spread over
+      # draws is reported, so this sets how precisely the floor is known rather
+      # than the distance itself.
+      distance_draws: 200
+      # Separate from the seed above, which draws the background events.
+      distance_seed: 20260826
     # Sashimi figures over the rMATS calls, with rmats2sashimiplot.
     sashimi:
       # Events drawn per contrast beyond the literature set, strongest |dPSI|
@@ -420,7 +434,7 @@ coverage:
   always_plot:
     - SF3B1
     - DYNLL1
-  # Zoomed figures in the events section of the genome tracks report. The
+  # Zoomed windows for the competing acceptor panel of the sashimi report. The
   # windows come from competing_acceptors.tsv, ranked by the single edited
   # condition that moves furthest from the control mean.
   max_event_figures: 12
@@ -469,6 +483,11 @@ sf3b1:
 # produced them: conf/cnmf_rm_d4d6d9.yaml carries density_threshold 2.0 and a
 # null consensus k, while the outputs are k 15 at dt 0.35.
 single_cell_checksums: config/single_cell_checksums.tsv
+# Marker sets the cNMF programmes are named from, and the name each bulk
+# condition carries in the screen. Both are tables rather than code: a wrong
+# programme name and a wrong variant join are silent. ADR 0016.
+cnmf_programme_markers: config/cnmf_programme_markers.tsv
+screen_variant_names: config/screen_variant_names.tsv
 
 # The two tables Ab reported, held in the umbrella repository. It is private
 # until publication, so they are fetched through the GitHub contents API with a

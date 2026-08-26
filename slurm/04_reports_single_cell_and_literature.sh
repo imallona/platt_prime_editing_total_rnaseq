@@ -130,7 +130,7 @@ echo "no alignment jobs planned, the BAMs are in place"
 
 # The two new reports are the reason this script exists, so a plan without them
 # is a configuration fault rather than an up to date tree.
-for rule in cryptic_acceptor_report cnmf_programme_report literature_report; do
+for rule in cryptic_acceptor_report cnmf_programme_report uv_cll_report; do
     planned=$(printf '%s\n' "$plan" | grep -cE "^${rule}[[:space:]]" || true)
     if [ "$planned" = "0" ]; then
         echo

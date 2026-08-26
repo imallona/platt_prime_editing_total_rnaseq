@@ -69,11 +69,13 @@ against_null <- totals %>%
   filter(kind == "edit") %>%
   left_join(null_counts, by = c("fdr", "min_delta_psi", "min_reads_per_replicate")) %>%
   mutate(ratio = ifelse(null > 0, n_significant / null, NA_real_))
+
+n_conditions <- dplyr::n_distinct(against_null$condition)
 ```
 
 # Main
 
-## The rMATS test
+## rMATS test
 
 For one event in one replicate, rMATS counts the reads supporting inclusion, $I$, and the reads supporting skipping, $S$, and turns them into an inclusion level
 
@@ -89,7 +91,7 @@ $c$ is `--cstat`. The statistic is twice the difference in log likelihood betwee
 
 The other three thresholds act on the table rMATS has already written. `fdr` cuts on the adjusted p value, `min_delta_psi` on the point estimate $\hat\psi_1 - \hat\psi_2$, and `min_reads_per_replicate` requires $I_{ij} + S_{ij}$ to reach it in every replicate of both groups. Cutting the point estimate is a different operation from testing against it: at $c = 10^{-4}$ an event resting on four reads reaches $|\hat\psi_1 - \hat\psi_2| = 0.3$ by sampling alone and carries an FDR computed against zero. The cut is also inert once $c$ is at or above it, since the test has then already rejected against that difference.
 
-## The control comparison
+## Control comparison
 
 Every threshold combination, counted on `r params$read_set`. The dashed lines are the values the run is configured with.
 
@@ -109,11 +111,11 @@ ggplot(null_counts,
 
 The read threshold moves this count more than the effect size threshold does. The calls it removes carry a handful of reads.
 
-## Edits and the control comparison
+## Edit and control calls
 
 Both counts on the same axis, the edit solid and the control comparison dashed, at the same thresholds. The gap between the two lines is the separation.
 
-```{r counts, fig.height = 8}
+```{r counts, fig.height = panel_height(n_conditions, each = 2.1, ncol = 4)}
 against_null %>%
   select(condition, min_delta_psi, min_reads_per_replicate,
          edit = n_significant, `control comparison` = null) %>%
@@ -124,7 +126,7 @@ against_null %>%
              linetype = kind)) +
   geom_line(linewidth = 0.5) +
   geom_point(size = 1.2) +
-  facet_wrap(~ condition) +
+  facet_wrap(~ condition, ncol = 4) +
   scale_y_continuous(trans = "log1p", breaks = c(0, 10, 100, 1000, 10000)) +
   scale_colour_viridis_d(name = "|dPSI| threshold", option = "viridis", end = 0.9) +
   scale_linetype_manual(values = c(edit = "solid",
@@ -141,7 +143,7 @@ An edit whose solid line tracks the dashed one calls what two identical populati
 
 The control count as a share of each edit's count, which is the false rate the thresholds are chosen against. The dashed line is 5 percent. Settings where the edit calls nothing are not plotted. At 40 reads the control comparison calls nothing at any effect size, so every edit reads as 0 there and the panel stops separating them.
 
-```{r false-rate, fig.height = 8}
+```{r false-rate, fig.height = panel_height(n_conditions, each = 2.1, ncol = 4)}
 against_null %>%
   filter(n_significant > 0) %>%
   mutate(condition = factor(condition, levels = by_residue(condition)),
@@ -151,7 +153,7 @@ against_null %>%
   geom_hline(yintercept = 5, linetype = "dashed", colour = "grey50") +
   geom_line(linewidth = 0.5) +
   geom_point(size = 1.2) +
-  facet_wrap(~ condition) +
+  facet_wrap(~ condition, ncol = 4) +
   scale_y_continuous(trans = "log1p", breaks = c(0, 5, 25, 100, 500)) +
   scale_colour_viridis_d(name = "|dPSI| threshold", option = "viridis", end = 0.9) +
   labs(x = "informative reads required per replicate (count)",
@@ -159,7 +161,7 @@ against_null %>%
        title = "Control calls as a share of each edit's calls")
 ```
 
-## Counts at the configured thresholds
+## Configured thresholds
 
 ```{r configured}
 totals %>%
@@ -172,7 +174,7 @@ totals %>%
   arrange(desc(n_significant))
 ```
 
-## The cstat sweep
+## cstat sweep
 
 $c$ cannot be applied after the fact, so each value is a separate rMATS run, over the contrasts named in `splicing.rmats.cstat_sweep.contrasts`. The panels below are at the configured `min_delta_psi` and, where a single read threshold is needed, at the configured `min_reads_per_replicate`.
 
@@ -222,9 +224,9 @@ if (!is.null(sweep)) {
 }
 ```
 
-## Calls at a matched control count
+## cstat tradeoff
 
-```{r cstat-tradeoff, fig.height = 5}
+```{r cstat-tradeoff, fig.height = panel_height(n_conditions, each = 3.7, ncol = 3)}
 if (is.null(sweep)) {
   knitr::asis_output("The sweep has not been run.")
 } else {
@@ -237,26 +239,38 @@ if (is.null(sweep)) {
     filter(kind == "edit", min_delta_psi == params$min_delta_psi) %>%
     inner_join(control_by, by = c("cstat", "fdr", "min_delta_psi",
                                   "min_reads_per_replicate")) %>%
+    # Only the two ends of each path are labelled. Six labels per path is one
+    # per point, and at this panel size they sit on top of each other.
+    group_by(condition, cstat) %>%
+    mutate(end_label = if_else(
+      min_reads_per_replicate %in% range(min_reads_per_replicate),
+      as.character(min_reads_per_replicate), NA_character_)) %>%
+    ungroup() %>%
     ggplot(aes(control, n_significant, colour = factor(cstat))) +
     geom_path(linewidth = 0.6) +
     geom_point(size = 2) +
-    geom_text(aes(label = min_reads_per_replicate), size = 3, vjust = -0.9,
-              show.legend = FALSE) +
-    facet_wrap(~ condition) +
-    scale_x_continuous(trans = "log1p", breaks = c(0, 1, 10, 100, 1000)) +
-    scale_y_continuous(trans = "log1p", breaks = c(0, 10, 100, 1000)) +
+    ggrepel::geom_text_repel(aes(label = end_label), size = 2.6,
+                             min.segment.length = 0.4, max.overlaps = 20,
+                             segment.size = 0.2, na.rm = TRUE,
+                             show.legend = FALSE) +
+    facet_wrap(~ condition, ncol = 3) +
+    scale_x_continuous(trans = "log1p", breaks = c(0, 10, 1000),
+                       guide = guide_axis(check.overlap = TRUE)) +
+    scale_y_continuous(trans = "log1p", breaks = c(0, 10, 1000),
+                       guide = guide_axis(check.overlap = TRUE)) +
     scale_colour_viridis_d(name = "cstat", option = "viridis", end = 0.9) +
+    theme(aspect.ratio = 1) +
     labs(x = "events called between the two controls (count, log1p)",
          y = "events called for the edit (count, log1p)",
          title = "Edit calls against control calls")
 }
 ```
 
-One path per `cstat`, walked over the read thresholds, each point labelled with the reads it requires. A path lying above another gives more edit calls at the same number of control calls, which is the comparison the choice of `cstat` turns on.
+One path per `cstat`, walked over the read thresholds, with the first and last point of each path labelled by the reads it requires. A path lying above another gives more edit calls at the same number of control calls, which is the comparison the choice of `cstat` turns on.
 
 # Accessory
 
-## The whole grid
+## Threshold grid
 
 ```{r grid-table}
 totals %>%

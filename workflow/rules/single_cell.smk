@@ -170,7 +170,7 @@ rule sc_cell_annotations:
 
 
 rule cnmf_usage:
-    """Mean programme usage per variant, and the per-cell spread behind it."""
+    """Mean program usage per variant, and the per-cell spread behind it."""
     input:
         usage=sc_path("cnmf_usage"),
         assignments=sc_path("guide_assignments"),
@@ -208,8 +208,8 @@ rule cnmf_usage:
         """
 
 
-rule cnmf_programme_labels:
-    """Name each programme after the cell state its top genes belong to.
+rule cnmf_program_labels:
+    """Name each program after the cell state its top genes belong to.
 
     Derived from the marker sets rather than written down, so a refactorisation
     at a different k renames itself. ADR 0016.
@@ -217,9 +217,9 @@ rule cnmf_programme_labels:
     input:
         top_genes=sc_path("cnmf_top_genes"),
         usage=sc_path("cnmf_usage"),
-        markers=config["cnmf_programme_markers"],
+        markers=config["cnmf_program_markers"],
     output:
-        labels=op.join(SC_DIR, "cnmf_programme_labels.tsv"),
+        labels=op.join(SC_DIR, "cnmf_program_labels.tsv"),
     params:
         depth=SINGLE_CELL.get("label_depth", 30),
         min_hits=SINGLE_CELL.get("label_min_hits", 2),
@@ -230,11 +230,11 @@ rule cnmf_programme_labels:
     conda:
         "../envs/utils.yaml"
     log:
-        op.join(LOGS, "single_cell", "cnmf_programme_labels.log"),
+        op.join(LOGS, "single_cell", "cnmf_program_labels.log"),
     shell:
         """
         exec > {log} 2>&1
-        python workflow/scripts/programme_labels.py \
+        python workflow/scripts/program_labels.py \
             --top-genes {input.top_genes} \
             --markers {input.markers} \
             --usage {input.usage} \
@@ -244,8 +244,8 @@ rule cnmf_programme_labels:
         """
 
 
-rule programme_bulk_scores:
-    """The programme gene sets scored in every bulk library.
+rule program_bulk_scores:
+    """The program gene sets scored in every bulk library.
 
     A different measurement of the same edits rather than a second look at the
     same cells, which is what makes the comparison worth making. ADR 0016.
@@ -256,7 +256,7 @@ rule programme_bulk_scores:
         top_genes=sc_path("cnmf_top_genes"),
         samples=config["samples"],
     output:
-        scores=op.join(SC_DIR, "programme_bulk_scores.tsv"),
+        scores=op.join(SC_DIR, "program_bulk_scores.tsv"),
     params:
         depth=SINGLE_CELL.get("label_depth", 30),
     threads: 1
@@ -266,11 +266,11 @@ rule programme_bulk_scores:
     conda:
         "../envs/utils.yaml"
     log:
-        op.join(LOGS, "single_cell", "programme_bulk_scores.log"),
+        op.join(LOGS, "single_cell", "program_bulk_scores.log"),
     shell:
         """
         exec > {log} 2>&1
-        python workflow/scripts/programme_bulk_scores.py \
+        python workflow/scripts/program_bulk_scores.py \
             --counts {input.counts} \
             --symbols {input.symbols} \
             --top-genes {input.top_genes} \
@@ -280,10 +280,10 @@ rule programme_bulk_scores:
         """
 
 
-rule programme_gene_effects:
-    """The bulk fold change and the cryptic acceptor count of each programme gene.
+rule program_gene_effects:
+    """The bulk fold change and the cryptic acceptor count of each program gene.
 
-    The gene level under the programme scores: whether a programme moves in the
+    The gene level under the program scores: whether a program moves in the
     bulk because its genes move, and whether those same genes carry the splicing
     phenotype. ADR 0016.
     """
@@ -294,7 +294,7 @@ rule programme_gene_effects:
             contrast=sorted(EXPRESSION_CONTRASTS)),
         sites=CRYPTIC_SITES,
     output:
-        effects=op.join(SC_DIR, "programme_gene_effects.tsv"),
+        effects=op.join(SC_DIR, "program_gene_effects.tsv"),
     params:
         depth=SINGLE_CELL.get("label_depth", 30),
     threads: 1
@@ -304,11 +304,11 @@ rule programme_gene_effects:
     conda:
         "../envs/utils.yaml"
     log:
-        op.join(LOGS, "single_cell", "programme_gene_effects.log"),
+        op.join(LOGS, "single_cell", "program_gene_effects.log"),
     shell:
         """
         exec > {log} 2>&1
-        python workflow/scripts/programme_gene_effects.py \
+        python workflow/scripts/program_gene_effects.py \
             --top-genes {input.top_genes} \
             --differential {input.differential} \
             --sites {input.sites} \
@@ -317,14 +317,14 @@ rule programme_gene_effects:
         """
 
 
-rule cnmf_programme_report:
-    """Whether the programmes separate variants, and whether that is fitness."""
+rule cnmf_program_report:
+    """Whether the programs separate variants, and whether that is fitness."""
     input:
         usage=op.join(SC_DIR, "cnmf_usage_by_variant.tsv"),
         spread=op.join(SC_DIR, "cnmf_per_cell_spread.tsv"),
-        labels=op.join(SC_DIR, "cnmf_programme_labels.tsv"),
-        bulk_scores=op.join(SC_DIR, "programme_bulk_scores.tsv"),
-        gene_effects=op.join(SC_DIR, "programme_gene_effects.tsv"),
+        labels=op.join(SC_DIR, "cnmf_program_labels.tsv"),
+        bulk_scores=op.join(SC_DIR, "program_bulk_scores.tsv"),
+        gene_effects=op.join(SC_DIR, "program_gene_effects.tsv"),
         cryptic=CRYPTIC_SITES,
         screen_names=config["screen_variant_names"],
         fitness=umbrella_file("fitness"),
@@ -350,7 +350,7 @@ rule cnmf_programme_report:
     conda:
         "../envs/qc-report.yaml"
     log:
-        op.join(LOGS, "single_cell", "cnmf_programme_report.log"),
+        op.join(LOGS, "single_cell", "cnmf_program_report.log"),
     shell:
         """
         exec > {log} 2>&1

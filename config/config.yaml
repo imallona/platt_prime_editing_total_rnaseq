@@ -389,7 +389,7 @@ expression:
     enabled: true
     organism: "Homo sapiens"
     collections:
-      # Broad programmes: MYC and E2F targets, apoptosis, the interferon
+      # Broad programs: MYC and E2F targets, apoptosis, the interferon
       # responses. Where a secondary effect of mis-splicing would show.
       - H
       # GO biological process. Carries the spliceosome and mRNA processing
@@ -502,10 +502,10 @@ sf3b1:
 # produced them: conf/cnmf_rm_d4d6d9.yaml carries density_threshold 2.0 and a
 # null consensus k, while the outputs are k 15 at dt 0.35.
 single_cell_checksums: config/single_cell_checksums.tsv
-# Marker sets the cNMF programmes are named from, and the name each bulk
+# Marker sets the cNMF programs are named from, and the name each bulk
 # condition carries in the screen. Both are tables rather than code: a wrong
-# programme name and a wrong variant join are silent. ADR 0016.
-cnmf_programme_markers: config/cnmf_programme_markers.tsv
+# program name and a wrong variant join are silent. ADR 0016.
+cnmf_program_markers: config/cnmf_program_markers.tsv
 screen_variant_names: config/screen_variant_names.tsv
 
 # The two tables Ab reported, held in the umbrella repository. It is private
@@ -548,7 +548,7 @@ single_cell:
   enabled: false
   # Day matched to the bulk harvest. The factorisation covers d4, d6 and d9.
   day: d6
-  # Per cell programme usage, and the genes that define each programme.
+  # Per cell program usage, and the genes that define each program.
   cnmf_usage: ""
   cnmf_top_genes: ""
   # Barcode to guide, from the guide capture run for the same day.

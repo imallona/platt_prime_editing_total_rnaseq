@@ -22,8 +22,8 @@
 
 ### Single cell
 
-- cNMF programmes named from marker sets, ADR 0016
-- Programme gene sets scored in the bulk libraries
+- cNMF programs named from marker sets, ADR 0016
+- Program gene sets scored in the bulk libraries
 - Screen effect against bulk effect, and both against the cryptic count
 - Report split into screen quality and bulk recovery
 - Screen and bulk variant names joined through a table
@@ -36,15 +36,28 @@
 - Signed rank on the UV pairs, Mann-Whitney on the shared ones
 - 128 of 154 acceptors shared with UV, none with CLL
 
+### Reports, third pass
+
+- programme renamed program throughout, files and columns included
+- Program short name in the fitness, bulk effect and splicing tables
+- Pooled logos dropped from the cryptic report
+- Section headers and plot titles are nouns
+- Shared acceptors counted once per acceptor, not per UV pair
+- Percent shared beside the count
+- Jittered points under the UV dPSI boxplot
+- CLL marked as read from Supplementary Data 10, not reanalysed
+- UV genotypes sourced to the E-MTAB-4097 SDRF
+- rho named as program effect against cryptic acceptor count
+
 ### Reports, second pass
 
 - Selection funnel per edit, tested to called to in window
-- Programme genes as a dot plot, log2 fold change per edit
+- Program genes as a dot plot, log2 fold change per edit
 - Cryptic acceptors marked on the same genes
 - UV, CLL and the comparisons are three separate parts
 - Residue matched concordance, K666R against the K666 tumours
 - Each test states what it tests, how, and the outcome
-- Programme usage defined where it is first used
+- Program usage defined where it is first used
 - Intergenic controls grouped, not ranked among the edits
 - mixscape effects centred on the subset mean, no controls in it
 
@@ -84,7 +97,7 @@
 ### Single cell
 
 - Rules reading the cNMF screen outputs
-- Programme usage against sampling noise and fitness
+- Program usage against sampling noise and fitness
 - cNMF demoted to diagnostic, ADR 0011
 - Both cell subsets reported, each biased
 - Baseline md5 for every external input

@@ -1,13 +1,13 @@
-# Marker sets used to name the cNMF programmes. A programme is named by which
+# Marker sets used to name the cNMF programs. A program is named by which
 # set its top genes fall into, so a refactorisation with a different k renames
 # itself instead of carrying a hand-written mapping that has gone stale.
 #
 # The sets are the standard markers of each state rather than the genes cNMF
 # happened to put on top: a set that repeats this run's output would name every
-# programme by construction. A programme that matches nothing is left unnamed.
+# program by construction. A program that matches nothing is left unnamed.
 #
 # Names are GENCODE symbols. The screen's tables carry a few DEPRECATED_ prefixes
-# from an older annotation; programme_labels.py strips them before matching.
+# from an older annotation; program_labels.py strips them before matching.
 label	genes
 S phase	UHRF1,E2F1,WDR76,CCNE2,DTL,MCM2,MCM5,MCM10,CDC6,FEN1,HELLS,MSH6,CHAF1A,TYMS,RRM2,PCNA,GINS2,CDC45,SLBP
 G2/M	TOP2A,KIF23,CDK1,PLK1,CENPF,CENPA,KIF20A,TPX2,AURKA,TACC3,DLGAP5,KIFC1,BUB1,CCNB1,UBE2C,ANLN,ASPM

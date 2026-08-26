@@ -123,12 +123,12 @@ flowchart TB
   cryptic_acceptor_sequences --> cryptic_acceptor_report
   cryptic_acceptor_distances --> cryptic_acceptor_report
 
-  fetch_umbrella_metadata --> cnmf_programme_report
-  single_cell_checksums --> cnmf_programme_report
-  sc_cell_annotations --> cnmf_usage --> cnmf_programme_report
-  cnmf_top_genes --> cnmf_programme_labels --> cnmf_programme_report
-  collect_gene_counts --> programme_bulk_scores --> cnmf_programme_report
-  gene_symbols --> programme_bulk_scores
+  fetch_umbrella_metadata --> cnmf_program_report
+  single_cell_checksums --> cnmf_program_report
+  sc_cell_annotations --> cnmf_usage --> cnmf_program_report
+  cnmf_top_genes --> cnmf_program_labels --> cnmf_program_report
+  collect_gene_counts --> program_bulk_scores --> cnmf_program_report
+  gene_symbols --> program_bulk_scores
 
   uveal_sdrf --> uveal_junctions --> uveal_acceptor_pairs --> uveal_liftover
   liftover_chain --> uveal_liftover --> uv_cll_report

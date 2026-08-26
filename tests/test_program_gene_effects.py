@@ -1,6 +1,6 @@
-"""Tests for the per-gene table under the programme scores.
+"""Tests for the per-gene table under the program scores.
 
-The join is the risk: a programme gene absent from the differential expression
+The join is the risk: a program gene absent from the differential expression
 table, or a gene with no cryptic acceptor, has to come back as a dropped row and
 a zero rather than as a silent NA that a plot then draws as a gap.
 """
@@ -13,7 +13,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "workflow" / "scripts"))
 
-import programme_gene_effects as pge
+import program_gene_effects as pge
 
 
 @pytest.fixture
@@ -41,16 +41,16 @@ def test_the_condition_comes_off_the_contrast_name():
 
 def test_deprecated_symbols_lose_their_prefix():
     table = pd.DataFrame({"1": ["DEPRECATED_HSPA1A", "DNAJB1"]})
-    assert pge.programme_genes(table, 2)["program_0"] == ["HSPA1A", "DNAJB1"]
+    assert pge.program_genes(table, 2)["program_0"] == ["HSPA1A", "DNAJB1"]
 
 
-def test_programmes_keep_the_column_order_of_the_top_gene_table():
+def test_programs_keep_the_column_order_of_the_top_gene_table():
     table = pd.DataFrame({"1": ["A"], "2": ["B"], "3": ["C"]})
-    assert list(pge.programme_genes(table, 1)) == ["program_0", "program_1",
+    assert list(pge.program_genes(table, 1)) == ["program_0", "program_1",
                                                    "program_2"]
 
 
-def test_one_row_per_programme_gene_and_edit(expression, cryptic):
+def test_one_row_per_program_gene_and_edit(expression, cryptic):
     genes = {"program_0": ["UHRF1", "TOP2A"], "program_1": ["SUGP1"]}
     effects = pge.gene_effects(genes, expression, cryptic)
     assert len(effects) == 6
@@ -58,10 +58,10 @@ def test_one_row_per_programme_gene_and_edit(expression, cryptic):
     assert set(effects["condition_id"]) == {"K700E", "A708V"}
 
 
-def test_a_gene_in_two_programmes_appears_under_each(expression, cryptic):
+def test_a_gene_in_two_programs_appears_under_each(expression, cryptic):
     genes = {"program_0": ["UHRF1"], "program_1": ["UHRF1"]}
     effects = pge.gene_effects(genes, expression, cryptic)
-    assert sorted(effects["programme"].unique()) == ["program_0", "program_1"]
+    assert sorted(effects["program"].unique()) == ["program_0", "program_1"]
     assert len(effects) == 4
 
 
@@ -77,14 +77,14 @@ def test_a_gene_without_a_cryptic_acceptor_counts_zero_not_missing(expression,
     assert (uhrf1["cryptic_events"] == 0).all()
 
 
-def test_a_programme_gene_absent_from_the_annotation_is_dropped(expression,
+def test_a_program_gene_absent_from_the_annotation_is_dropped(expression,
                                                                cryptic):
     genes = {"program_0": ["UHRF1", "NOT_A_GENE"]}
     effects = pge.gene_effects(genes, expression, cryptic)
     assert set(effects["gene"]) == {"UHRF1"}
 
 
-def test_no_programme_gene_gives_the_columns_and_no_rows(expression, cryptic):
+def test_no_program_gene_gives_the_columns_and_no_rows(expression, cryptic):
     assert list(pge.gene_effects({}, expression, cryptic).columns) == pge.COLUMNS
 
 

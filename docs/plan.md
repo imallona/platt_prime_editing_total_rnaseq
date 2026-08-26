@@ -311,7 +311,7 @@ A ticked item means the code is written and its tests pass. Items that need the 
 - [x] Recompute the FDR after the coverage filter instead of selecting on the one rMATS writes. ADR 0008
 - [x] Decide the near-constitutive PSI filter once over all libraries rather than inside each comparison
 - [ ] Re-sweep cstat and the read threshold on top of the corrected FDR, over all 17 contrasts, and amend ADR 0007 with the result
-- [ ] Read the `--allow-clipping` gain out of `read_outcomes.txt`, which is the first measurement of what was being discarded
+- [ ] Measure what `--allow-clipping` recovers. `read_outcomes.txt` cannot say: rMATS increments `CLIPPED` only when it rejects a read for clipping, so with the flag on the count is 0 by construction, as it is in all 61 libraries. It needs one prep without the flag, or a count of soft clipped alignments in a BAM
 - [ ] Run rMATS `--paired-stats` on the 3 against 3 sub-contrasts as a plate diagnostic, keeping the pooled test as the primary
 - [ ] State the rMATS annotation bias wherever its numbers appear in the report
 - [ ] Report the intersection of the chr10 and chr6a hit sets as the headline
@@ -343,7 +343,265 @@ A ticked item means the code is written and its tests pass. Items that need the 
 - [ ] Intronic coverage ratio, as the intron retention stand-in
 - [ ] Grouped test by consequence, and per condition exploratory tests. Nonsense is one condition, so that group is its own contrast and must not be reported as a group
 - [ ] Read G241ter as loss of function against the missense change of function: a missense whose events overlap it heavily is acting by losing activity rather than by shifting 3' splice site choice
-- [ ] Check the direction of SF3B1 poison exon inclusion in G241ter, where autoregulation should push output up
+- [ ] Check the direction of SF3B1 poison exon inclusion in G241ter, where autoregulation should push output up. First locate the annotated poison exon in the GTF and confirm whether rMATS enumerates it at all; the low-PSI SF3B1 events currently in the tables are removed by the PSI floor and are flat when the floor is lifted
+- [ ] Test low-inclusion events on a ratio rather than an absolute dPSI. A poison exon at PSI 0.003 cannot reach |dPSI| 0.1 however much it changes, so the current call rule cannot see autoregulation whatever the read threshold is
 - [ ] Check hits against `config/sf3b1_literature_misspliced_genes.csv`
 - [ ] Scale effect sizes by editing efficiency
 - [ ] Report
+
+## Next round
+
+Six questions. Five came from the lab as a list; the sixth is the one that decides how the other five are read, and it goes first. The lab questions are loosely specified and some of them do not survive contact with the data as posed, so each section below says what is answerable, what is not, and what the answer would rest on.
+
+### Citing published data
+
+Any report reading a published dataset opens with the citation and a link to the paper and to the accession, before any figure. That is the first thing in the document, not a line in a limits section at the bottom.
+
+### Metadata provenance
+
+Two tables arrived in the umbrella repository `~/src/platt_sf3b1_prime_editing` on 2026-08-24, `data/paired_lfc_results.tsv` and `data/mixscape_fraction_and_editing_efficiency.tsv`, both from Ab with no provenance beyond a Dropbox link. They will change. Anything computed from them has to say which version it was computed from.
+
+- [ ] Read both tables through one loader that records the umbrella repository commit and the sha256 of each file, and prints both in every report header beside the render date already there
+- [ ] Pin the umbrella commit rather than tracking its tip, and treat a changed hash as a reason to rerun, not as a detail
+- [ ] Keep the derivation in this repository. `config/metadata_total_rnaseq.csv` stays the library level annotation; the two new tables are joined to it by variant, not merged into it
+
+### Cross-table checks
+
+The positions agree everywhere. Every one of the 16 edited conditions has an `id` in the fitness table encoding a chr2 position, and all 16 match `config/conditions.tsv` exactly. The alleles look opposite because they are: the fitness table writes them on the SF3B1 coding strand, which is the genomic minus strand, so K700E is `A>G` there against `T>C` here, and all 16 are exact reverse complements. `build_sample_tables.py` already records both readings, so this is an independent confirmation of the whole coordinate chain rather than a discrepancy.
+
+The useful part is P363P. The fitness table places it at chr2:197408397 A>C, which is chr2:197408397 T>G on the genome and is the corrected position, not the 197408043 the original metadata csv carried. An outside table produced by someone else confirms the correction.
+
+Names still need mapping. The nonsense variant is `G241ter` here and `G241*` in both new tables. The intergenic controls are `chr10` and `chr6a` here, which resolve to `intergenic_chr10_118418112` and `intergenic_chr6_130585787` in the fitness table, both ordinary chr2-style sites on primary contigs. The mixscape table names its two `chr4` and `chr6a`, so the single cell screen used chr4 where the bulk used chr10, and only `chr6a` is shared between the two experiments.
+
+The single cell side is gene level, not probe level, and its variant coverage does not match ours. `d6_mixscape_ko_only_de_full.tsv` carries 12301 gene symbols over 15 perturbations, including `R318*` and `R387W`, which are not in this experiment, and excluding N626D and both synonymous conditions. So the synonymous controls have no single cell counterpart at day 6 and that comparison cannot be made. Some symbols are deprecated, `DEPRECATED_ERP29` among them, which will not join against GENCODE without work.
+
+- [ ] Write the variant name mapping as a checked-in table, not as a `gsub` inside a report
+- [ ] Confirm with the lab that the screen's `chr4` and the bulk's `chr10` are different intergenic sites, and decide whether a control that differs between the two experiments can carry a cross-assay comparison at all
+- [ ] Decide what `NTC` in the single cell object pools, since a control of a different pair is not the same baseline as the bulk one
+- [ ] Add the coordinate cross-check to the test suite: positions against the fitness table ids, alleles as reverse complements. It is free and it catches the next annotation edit
+- [ ] Resolve the deprecated gene symbols on the single cell side before any bulk against single cell join, the same way `resolve_gene_list.py` already does for the literature list
+
+### 0. K700E in a heterozygous background
+
+HAP1 is haploid, and the RNA confirms the edited cells carry one allele and it is the edited one. The alternative fraction at each condition's own edit site, over libraries with at least 20 reads there, tracks the day 6 editing efficiency one to one: median ratio 1.015, A1076V 54.6 percent RNA against 54.3 percent cells, K700E 39.2 against 35.3, K666R 10.6 against 10.6. G241ter is the one departure, 3.0 against 28.8, which is the nonsense mediated decay prediction from the genotype QC section and confirms the measurement.
+
+Every SF3B1 hotspot mutation in cancer is heterozygous. The gene is essential, the mutations are change of function, and the published phenotype is always a mutant allele acting alongside a wild type one. Here there is no wild type allele to act alongside. Effect sizes are not on the same scale as any published one, and anything requiring wild type SF3B1 to be present cannot appear at all.
+
+The single cell screen is HAP1 too, so the heterozygous check has to come from public data.
+
+- [ ] Report the allele fraction against editing efficiency figure as a result, since it is the evidence for hemizygosity and it is already computed
+- [ ] Reanalyse a public heterozygous K700E dataset through this pipeline rather than comparing against published call sets. Tang and Brooks 2020, Nat Commun 11:1438, is nanopore full length cDNA from CLL patients with and without SF3B1 mutation, where the CLL hotspot is K700E and the samples are heterozygous primary cells. It is the closest match available and it is long read
+- [ ] Alsafadi 2016, Nat Commun 7:10615, is uveal melanoma tumours and cell lines carrying R625 and K666 mutations, short read, and it is the source of the 10 to 30 nt cryptic 3 prime site description this pipeline is built around. K666R and N626D are in our panel, so it is the matched comparison for those two rather than for K700E
+- [ ] Find the isogenic knock-in short read sets, K562 and Nalm-6 from the Darman 2015 line of work, and check whether raw data is deposited or only supplementary tables. Those knock-ins are heterozygous, which is the property that matters here; K562 is also near triploid and that has to be said wherever it is used
+- [ ] State the hemizygosity caveat wherever a HAP1 effect size is compared with a published one, in the reports and not only here
+- [ ] Ask the lab whether a heterozygous knock-in is worth making for K700E alone. That is an experiment, not an analysis, and it is the only way to get a matched comparison in this system
+
+### Editing efficiency, what it now is
+
+The `editing_eff` column in `config/metadata_total_rnaseq.csv` is the day 6 `editing` value from the screen, per replicate; the condition mean reproduces the screen number exactly. The new table adds two things and takes one away.
+
+It adds the time course. Editing rises steeply between days for the tolerated variants, A1076V going 30.5, 54.3, 79.1 percent at days 4, 6 and 9, so the day 6 number is a snapshot of a moving quantity and only day 6 is the right one for this experiment.
+
+It adds transduction efficiency, `pos`, which runs 44 to 74 percent for most variants and 10 to 23 percent for the three nonsense ones. `cor_editing` is `editing` divided by the transduction fraction, and for G241ter at day 6 it comes out at 180.9 percent. A fraction above 1 means the two measurements are not on the same population, so `cor_editing` cannot be used as a dose variable as it stands.
+
+What it takes away is the reading of editing efficiency as a technical covariate. For G241ter, G330ter and R318ter the editing efficiency falls over time, 29.0 to 28.8 to 13.5 percent for G241ter, while it rises for everything else, and their transduction efficiency is a third of everyone else's from day 4 onward. Edited cells are being selected against. Editing efficiency at day 6 is therefore partly an outcome of the variant's fitness cost, not an independent measure of dose, and regressing a phenotype on it removes part of the phenotype.
+
+- [ ] Keep the raw day 6 `editing` as the dose variable, and say why `cor_editing` is not used
+- [ ] Report the day 4 to day 9 editing trajectory per variant beside the fitness trajectory, since the two carry the same information for the nonsense variants
+- [ ] Use the RNA allele fraction as the second, independent dose measure. It agrees with the metadata everywhere except G241ter, and the disagreement there is interpretable
+- [ ] Treat any efficiency adjusted result as a range between adjusted and unadjusted rather than as one number, because the adjustment is partly collinear with the phenotype
+
+### 1. Does editing efficiency explain the DEG against splicing correlation
+
+The dose section of `integration.html` has the marginal correlations against efficiency and the matched efficiency pairs. It does not have the correlation the question asks about.
+
+- [ ] Report the Spearman between DEG count and splicing event count across the 16 edited conditions, with a bootstrap interval, so the correlation being explained is stated before it is explained
+- [ ] Partial Spearman of that pair given day 6 editing efficiency, beside the two marginals, and repeat with RNA allele fraction as the dose variable
+- [ ] Repeat on effect sizes rather than counts: median |dPSI| over called events, median |log2FC| over called genes. A count confounds effect size with power
+- [ ] Run the same correlations against sequencing depth and against the number of features tested per side, which move both counts for reasons unrelated to the edit
+- [ ] Draw the per variant residuals from the efficiency fit, since which variants sit off the line is the readable part
+- [ ] State the ceiling in the report: dose and variant identity are collinear, one efficiency per variant, and efficiency is partly set by fitness. A partial correlation removes the part of the ranking monotone in efficiency and decides nothing about mechanism
+
+### 2. Do splicing event number or class relate to fitness
+
+This question changes shape with the new table. Fitness is no longer two labels; it is a log fold change against day 2 at six timepoints in triplicate, with per variant standard errors and depletion thresholds against three separate control classes.
+
+The binary annotation in `config/metadata_total_rnaseq.csv` does not reproduce from it. W658C is annotated neutral at both days and has `lfc_mean` of -2.32 at day 19, depleted against all three thresholds. A1076V, K666R, N626D and R739G are annotated neutral and are flagged depleted against the intergenic threshold. K741E, L747W and T358A are annotated neutral at day 9 and detrimental at day 19, which the trajectories support.
+
+- [ ] Replace the binary fitness annotation with the day 19 `lfc_mean`, and keep the label only as a coarse grouping for figures. Ask the lab which version the annotation came from before overwriting it
+- [ ] Regress splicing event count and DEG count on continuous day 19 fitness, over the 16 edited conditions, with `lfc_se` carried rather than discarded
+- [ ] Use the day 6 fitness value as well, since day 6 is when the RNA was taken and day 19 is 13 days of selection later. If the two give different answers, that difference is the survivorship point
+- [ ] Test the event class composition against fitness. A3SS share is the pre-specified single number and the rest of the composition is exploratory
+- [ ] Adjust for editing efficiency, and report adjusted and unadjusted, for the collinearity reason above
+- [ ] Read G241ter separately. It is one condition, one mechanism, the strongest phenotype and a depleting one, and it is the point most likely to carry any correlation on its own
+- [ ] Check whether the fitness table's 96 variants overlap the panel enough to place our 16 in the full distribution, which is a better statement than a 16 point regression
+
+### 3. Literature comparison, against Alsafadi 2016 at event level
+
+The gene list is gene level and stays that way: `config/sf3b1_literature_misspliced_genes.csv` carries a name, citations, the mutant and the cancer type, with no coordinates and no event classes. It gives a hit rate per edit, which is still unreported, and no more.
+
+The event level comparison comes from public processed data instead. E-MTAB-4097 is Alsafadi 2016: 74 primary uveal melanomas, 100 bp paired end, first strand, TopHat 2.0.6, hg19, with one `<sample>.junctions.bed` per tumour on the BioStudies FTP and an SDRF mapping sample to genotype and to file prefix. Both are fetchable without credentials, over the REST API and over FTP served on https.
+
+The files are TopHat junctions.bed, so `chromStart` and `chromEnd` span the junction including its two anchor blocks and the intron is `chromStart + blockSizes[0]` to `chromEnd - blockSizes[1]`. Column 5 is the supporting read count. Grouping by shared donor gives competing acceptors, and the ratio of their counts is a PSI comparable with the rMATS `IncLevel` for A3SS. One wild type sample has 251130 junctions, 39721 donors with more than one acceptor, and 4226 competing pairs 10 to 30 nt apart.
+
+The genotypes are 58 wild type, 8 R625H, 4 R625C, and one each of R625G, R625L, K666M and K666T. We have no R625 in the bulk or anywhere in the 96 variant screen, and K666R against their K666M and K666T is 1 against 2. So the residue matched comparison has no power and the pooled one is the comparison to make: 16 mutant tumours against 58 wild type, read as one heterozygous cryptic acceptor signature, which is defensible because the 10 to 30 nt phenotype is shared across the hotspots and that is Alsafadi's own claim.
+
+The question that then becomes answerable is whether different hotspot residues converge on the same acceptors or only on the same class of event. Convergence at the site level is a stronger statement than agreement on counts, and it needs no residue match.
+
+#### Lifting hg19 to hg38
+
+Their coordinates are hg19 and ours are GRCh38, and both use UCSC contig names, so the join needs a liftover. `hg19ToHg38.over.chain.gz` is on the UCSC golden path. `ucsc.yaml` holds only bedGraphToBigWig and its own comment records that an environment is a rerun trigger, so liftOver goes in a file of its own rather than into that one.
+
+Lift the two splice sites separately, as 1 bp features carrying the junction id, and reassemble. Lifting the intron as one interval can succeed while its internal structure changes between builds, which is the failure that would move an acceptor without any sign.
+
+- [ ] Add a `liftover.yaml` environment and a rule fetching the chain file, with its own checksum row
+- [ ] Fetch the 74 junction files and the SDRF, and record their md5 in `config/single_cell_checksums.tsv` or a sibling of it, the same way as the cluster inputs
+- [ ] Parse the anchors rather than the outer coordinates. A test with a hand-written BED12 row and its known intron pins that arithmetic
+- [ ] Lift donor and acceptor as separate 1 bp records, and drop a junction unless both land on the same contig and the same strand
+- [ ] Recompute the donor to acceptor distance after lifting and require it to match the hg19 value. A changed intron length means the region is not colinear between the builds
+- [ ] Recompute the spacing between competing acceptors after lifting. The signature is 10 to 30 nt, so an offset of a few bases between two lifted sites would move events in and out of the window
+- [ ] Run the lifted acceptors through the AG check `acceptor_windows.py` already does. A 3 prime splice site still ends in AG in hg38, so the AG rate verifies the liftover independently and reuses code that exists
+- [ ] Report the number of junctions dropped at each step. A junction that failed to lift is missing, not absent from the tumour
+- [ ] Pool the 16 mutants against the 58 wild types, per competing acceptor pair, and test the usage ratio
+- [ ] Ask whether the acceptors gained in the pooled tumours are the ones gained in K700E, W658C and K741E, which are our three strongest edits
+- [ ] Report the hit rate per edit over the 62 gene literature list as the secondary, gene level table
+- [ ] State the three differences the comparison carries: HAP1 against primary tumour, hemizygous against heterozygous, and different residues. Overlap would say the phenotype is shared; absence of overlap would not separate the three
+
+Their tumours are primary tissue with variable purity and stroma, and the junction counts are not depth normalised, so the per donor ratio is the unit rather than the counts.
+
+### 4. Missplicing similarity against DEG and cNMF similarity
+
+- [ ] Build a variant by variant splicing similarity: correlation of dPSI over the events tested in both contrasts, with Jaccard on called sets as the secondary. The fixed event set from ADR 0008 is what makes the first well defined
+- [ ] Build the same on expression: correlation of log2FC over genes tested in both, Jaccard on DEG sets secondary
+- [ ] Compare the two matrices with a Mantel test, permuting variant labels
+- [ ] Check the ordering against `splicing_sharing.html`, which draws the same structure as UpSet panels
+
+Jaccard on called sets is driven by set size, which is driven by power, so the correlation matrices are primary.
+
+#### The cNMF programmes, and why they are a weak third matrix
+
+The outputs are on Euler under `output_notebooks/cnmf_module_analysis_d4d6d9/cnmf/`: `top_genes.k_15.dt_0_35.tsv` is 100 genes by 15 programmes, `spectra_scores.k_15.dt_0_35.tsv` is 15 programmes by 12259 genes, and `usage.k_15.dt_0_35.tsv` is 88443 cells by 15 programmes with the day in the barcode suffix. `program_i` in the usage and spectra files is column `i+1` of the top genes file; that was checked by comparing the highest scoring genes of each and all 15 agree.
+
+The parameters that produced them are not the ones in the checked-in config. `conf/cnmf_rm_d4d6d9.yaml` carries `density_threshold: 2.0` and `consensus_k: null`, while the filenames carry k=15 and dt=0.35. Cite the filenames, not the config.
+
+Most of the 15 programmes are generic cell states rather than variant biology. Programme 6 is S phase (UHRF1, E2F1, WDR76), 7 is G2/M (TOP2A, KIF23, CDK1), 4 is replication-dependent histones (H1-2, H4C3, H2AC12), 8 is the integrated stress response (PSAT1, TRIB3, MTHFD2), 5 is SREBP and cholesterol (SCD, HMGCS1), 14 is mitochondrial content, and 15 is heat shock (HSPA1B, DNAJB1).
+
+Measured at day 6 over the 83 guides with at least 100 cells, the between-variant spread in mean programme usage runs from 0.9 to 3.7 times the sampling noise, and sits between 1.1 and 1.8 for ten of the fifteen. Programme 8 is the exception at 3.7, and it is the one that tracks fitness: Spearman -0.55 against the day 19 log fold change, so the variants that deplete carry more of the stress programme. Programme 4 gives +0.39 against day 6 fitness and programme 6 +0.35 against day 19, both in the direction that says a variant which is not depleting is cycling.
+
+So the programmes that separate the variants are the proliferation and stress ones, and they separate them in the order fitness already does. Clustering variants on programme usage would largely reproduce the fitness ranking rather than add an independent axis, which is the reason to treat this as a diagnostic and not as a third similarity matrix beside splicing and expression.
+
+Four things limit that measurement and belong in the report beside it.
+
+The cells are `moi == 1` with a tested guide assignment, not the mixscape perturbed subset. Unedited cells carrying a guide dilute any variant effect, so the spread above is a lower bound and the mixscape-filtered version is the fair test. It needs the cell to variant map inside the combined h5ad.
+
+The noise floor treats each cell's usage as an independent draw with the pooled per-cell standard deviation for that programme. It ignores any batch structure within day 6 and assumes the per-variant distributions differ in mean and not in shape, so it is an approximation to the null rather than the null.
+
+The factorisation was fitted over d4, d6 and d9 together and only the day 6 cells are used here, which is the day the bulk was harvested. A programme whose usage is mostly a day effect will look flat within day 6 and is not therefore flat overall.
+
+The unit is the guide, not the variant. Two guides for one variant are two rows, and the 83 include the intergenic controls.
+
+- [ ] Add a `cnmf_programmes` rule pulling the three tables with the same commit and hash stamping as `variant_metadata`
+- [ ] Repeat the spread and fitness correlation on the mixscape perturbed cells before concluding anything from it
+- [ ] Put the programme usage against fitness panel in the report, with all four limits above stated next to it, rather than a programme usage heatmap on its own
+- [ ] Test our called misspliced genes and our bulk DEGs for enrichment in each programme's spectra, which is the gene level question and does not depend on the usage matrix
+- [ ] Read the result against the survivorship claim in the single cell README, that at late timepoints bulk carries a death signature single cell DE does not. Our bulk is day 6, so day 6 is the comparison
+
+### 5. Splicing from the single cell data
+
+The assay is 10x Flex, fixed RNA profiling, not 3 prime capture: the whitelist is `737K-fixed-rna-profiling.txt` and the panel is `metadata/gene_probes_v1.txt`. Counting was done with `cyto workflow gex`, not Cell Ranger, whatever the project README says. There is no alignment step and no BAM anywhere, so junction reads do not exist and never will without recounting from the fastq, which are on the project share at about 50 to 100 GB per read file.
+
+What does exist is better than a BAM for this purpose. The panel is 54580 probes of 50 nt over 19068 genes, three probes for most genes, and `output/gex_d{4,6,9,9_old}/metadata/features.tsv` has one row per probe, so `counts/output.filt.h5ad` is a probe level count matrix. The combined object the lab points at is the gene level summary built downstream. A probe whose 50 nt target spans an exon junction only ligates when that junction is used, so its count relative to the other probes of the same gene is a usage ratio, which is what PSI is.
+
+Two consequences. There is a splicing readout here, restricted to whatever junctions the panel happens to cross. And the gene level counts are not clean expression: a variant that changes splicing under a probe changes that gene's Flex count without changing its expression, so part of the single cell DE is missplicing read as downregulation. That cuts both ways for the bulk against single cell concordance work.
+
+SF3B1 itself has one probe in the panel, so the poison exon and autoregulation are not measurable on this side.
+
+- [ ] Map the 54580 probe 50-mers to GRCh38 and count how many split across an intron. If that number is small, question 5 is answered no and the rest of this section does not run. Do this first; it needs the probe file and the reference, nothing else
+- [ ] Intersect the junction spanning probes with the rMATS event set and report how many called events any probe can see. That count is the honest scope of the question
+- [ ] Pull the probe level h5ad per day plus the cell to variant assignment, and pseudobulk probe counts by variant and day
+- [ ] For each testable event, compare the junction probe against the other probes of the same gene, mutant against `NTC`, and read the result as direction agreement with the bulk dPSI
+- [ ] Quantify the confound in the other direction: for genes where a probe is affected, compare the single cell log fold change computed from all probes against the one computed from unaffected probes only. That is the size of the missplicing contribution to the existing DE tables
+- [ ] Redo the bulk against single cell DEG concordance on the current bulk data, keeping the perturbed subset and the all cell version as separate comparisons, and recording which day is matched against day 6 bulk
+- [ ] Write the ADR for the single cell integration: which day, which cell subset, which effect size, probe level or gene level, and what a disagreement between the two assays is allowed to mean
+
+### Splicing thresholds, and whether rMATS reruns
+
+What is configured now: cstat 0.05, FDR 0.05, |dPSI| 0.1, `min_reads_per_replicate` 20, `psi_floor` 0.05. On A3SS that returns 363 K700E calls and 0 in the control against control contrast. It is a defensible setting and nothing about it is wrong; it is simply the most conservative corner of the sweep.
+
+`psi_floor` is the near-constitutive filter. `rmats_event_stats.py` takes each event's PSI across all 53 libraries and records the 5th and 95th percentiles; `variable_events` then drops any event whose 95th percentile is below the floor, meaning it is essentially never included anywhere, or whose 5th percentile is above 1 minus the floor, meaning it is essentially always included. Neither carries a splicing difference to find, and at PSI 0.99 a three read wobble moves dPSI past any cutoff on no biology. 0.05 is the protocol's value. The departure from the protocol is that it is decided once over every library rather than inside each comparison; per comparison it removes a different number of tests from each contrast, which took the control from 6 A3SS calls to 33 while K700E went from 177 to 231. ADR 0008.
+
+The earlier conclusion that cstat 0.05 needs no rerun was drawn from the all-class total, and that total is dominated by MXE and SE. On A3SS alone, which is the class the experiment is for, it does not hold. K700E A3SS calls against control A3SS calls, at floor 0.05 and |dPSI| 0.1:
+
+```
+reads    cstat 0.01     cstat 0.02     cstat 0.05     cstat 0.1
+   40     482 /   8      418 /   7      278 /   0      142 /  0
+   20     774 /  36      606 /  11      363 /   0      185 /  0
+   10    1167 / 174      885 /  61      480 /   1      242 /  0
+    5    1674 / 417     1259 / 179      687 /  20      353 /  5
+```
+
+Read as yield at a given empirical false discovery rate, the frontier is 363 calls at 0 percent, 480 at 0.2 percent, 606 at 1.8 percent, 687 at 2.9 percent and 774 at 4.7 percent.
+
+cstat 0.01 is not on the useful part of it. Head to head at 20 reads it returns 774 calls against 36 controls where 0.02 returns 606 against 11, so it buys 168 calls by taking the false rate from 1.8 to 4.7 percent; at 40 reads the two sit at the same 1.7 percent and 0.01 gains 64 calls, which is a rounding difference in a catalogue this size. At 10 and 5 reads it is 14.9 and 24.9 percent against 6.9 and 14.2.
+
+The reason is what cstat is. It is not a p value cutoff, it is the null: rMATS tests whether |dPSI| exceeds cstat, so cstat is an effect size threshold sitting inside the likelihood ratio test. That makes it and the |dPSI| filter the same control applied twice, and the sweep shows the split. At 20 reads on A3SS, moving |dPSI| from 0.05 to 0.1 removes 0 percent of the calls at cstat 0.1, 5 percent at 0.05, 28 percent at 0.02, 39 percent at 0.01 and 52 percent at the rMATS default. At cstat 0.1 the test already tests the threshold being reported and the filter is a no-op; below that, more and more of the reporting threshold is enforced by a cut on a point estimate, which carries no error control at all. cstat 0.01 tests against a 1 percent difference, which is below what this coverage resolves and below any number this project reports, and the control contrast prices the difference at 36 false A3SS calls.
+
+So the real choice is two settings, not four. cstat 0.05 as configured gives 363 A3SS calls with 0 in the control and a |dPSI| filter that only removes 5 percent, meaning the test is already close to testing what gets reported. cstat 0.02 gives 606 with 11 in the control, 1.8 percent, and leans on the point estimate filter for 28 percent of them.
+
+Prefer moving cstat over dropping the read threshold. Twenty reads per replicate is a statement about whether an event is measured well enough to have a PSI at all, which is a data quality question; cstat is the null the rMATS likelihood ratio test is run against, which is a statistical choice. Loosening the second is easier to defend than loosening the first.
+
+The dPSI cutoff is not what controls the false rate here. At cstat 0.02, 20 reads and floor 0.05, moving |dPSI| from 0.1 to 0.05 takes A3SS from 606 calls to 839 and leaves the control at 11. So 233 calls are being spent on a cutoff that buys no false discovery control at that setting. The argument for keeping 0.1 is comparability: Uguen 2026 and most of the SF3B1 rMATS literature report at FDR 0.05 and |dPSI| 0.1, and a number produced under a different cutoff is not the number a reader will compare against.
+
+- [ ] Decide between cstat 0.05 as configured and cstat 0.02, both at 20 reads, |dPSI| 0.1 and floor 0.05. 363 A3SS calls at a measured 0 percent against 606 at 1.8 percent. Do not go below 0.02
+- [ ] If 0.02: rerun the 17 production contrasts. Post jobs only, the prep output is on scratch at 47 GB dated 2026-08-21, so no BAM is read again. It expires around 2026-09-05
+- [ ] Report the A3SS count as the headline and keep the all-class total secondary, since the two disagree about which setting is best and the experiment is about 3 prime splice site choice
+- [ ] Amend ADR 0007: the sweep is complete over 17 contrasts, the class-specific frontier is the basis for the choice, and the all-class total is recorded as the reason the first reading was wrong
+- [ ] Decide the dPSI cutoff explicitly rather than by inheritance. Keep 0.1 for comparability with the published work, or drop to 0.05 and report both; do not leave it as a filter assumed to be controlling something it is not
+- [ ] Refresh the whole local `results/` copy before reading any other number off it. Two calibration tables were 8 days stale and nothing said so
+- [ ] Delete or ignore `results/splicing/rmats/uniform/` and `merged/`. Both hold 13 directories named for the old pairwise contrasts, `A1076V_vs_chr10` and the like, from before the controls were pooled in ADR 0002. They are 1.3 GB of output that reads as current and is not
+
+### Tang and Brooks 2020, what its supplement actually holds
+
+The K700E heterozygous comparison is Tang et al. 2020, Nat Commun 11:1438, https://www.nature.com/articles/s41467-020-15171-6: nanopore full length cDNA from CLL patients with and without SF3B1 mutation, analysed with FLAIR. CLL's hotspot is K700E and the samples are heterozygous primary cells.
+
+Supplementary Data 10 is Source Data, one sheet per figure panel rather than a call set, and the event counts are small. `Fig3a` is 38 events with the donor, the canonical acceptor, the alternative acceptor, a short read dPSI, a long read dPSI and a median junction coverage, which is the competing acceptor geometry with both technologies on the same events. 17 of those 38 shifts fall in 10 to 30 nt and five run past 2 kb, so the set mixes cryptic acceptors with other events and has to be filtered on the shift before use.
+
+`Fig3b` looks like 73895 CLL events and is not: 73882 of its rows are the GENCODE v24 background of annotated distal acceptors and 13 are CLL. Their distances run from 16 to 76 nt with a median of 27. Read the `Source` column before using that sheet.
+
+`Fig4b` is 38549 retained intron coordinates with a PSI per sample, `Fig4c` is 70 retained introns with a dPSI, and `Fig4f` is 67 sequences 50 bp either side of an acceptor, which is directly comparable with the logos in `cryptic_acceptors.html`. Retained introns are the paper's headline result and RI is enriched 1.5 fold in our K700E calls, so `Fig4b` and `Fig4c` are the parts of this supplement with enough rows to carry a comparison.
+
+GENCODE v24 is GRCh38, so this dataset needs no liftover. That step is for Alsafadi alone.
+
+These are CLL patient samples, so the reads are unlikely to be openly deposited and controlled access is the best case. Plan on the supplement being the ceiling rather than on obtaining the underlying data, and size the comparison to 38 3 prime splice site events and 70 retained introns. That expectation has not been checked against the data availability statement.
+
+- [ ] Read the `Source` column of Fig3b and use the 13 CLL rows, not the 73895
+- [ ] Filter Fig3a on the shift before calling it a cryptic acceptor set
+- [ ] Read the data availability statement and record what it says, so the ceiling is a fact rather than an assumption
+- [ ] Check whether Supplementary Data 3 to 9 carry fuller tables than the Source Data does
+- [ ] Compare their retained intron direction against ours, which is the claim with enough events on both sides
+- [ ] Confirm the assembly from the methods rather than inferring it from GENCODE v24
+
+### Reports and rules still to build
+
+Agreed on 2026-08-25. Two are written, the rest are not.
+
+- [x] `cryptic_acceptors.Rmd` with `cryptic_acceptor_sites`, `cryptic_acceptor_sequences` and `cryptic_acceptor_report`. Early A3SS events, logos against canonical and background acceptors, the edit clustering
+- [x] `cnmf_programs.Rmd` with `single_cell_checksums`, `sc_cell_annotations`, `cnmf_usage` and `cnmf_programme_report`. Programme separation against sampling noise and against fitness, both cell subsets
+- [ ] `variant_metadata`, a rule and no report. One loader for the two umbrella tables, stamping the repository commit and each file's sha256, so every downstream report reads one file and says which version
+- [ ] `variant_covariates.Rmd`, questions 1 and 2 together with the allele fraction evidence for hemizygosity. Needs `variant_scalars.py` to assemble the per contrast table. This takes the dose section out of `integration.Rmd`
+- [ ] `sc_bulk_concordance.Rmd`, bulk against single cell differential expression, day 6 both sides, the two cell subsets reported separately, the universe restricted to the intersection. Carries the Flex probe confound and the mismatched variant and control sets
+- [ ] `literature_comparison.Rmd`, the E-MTAB-4097 reanalysis with the liftover, the Tang comparison, and the gene level hit rate as the secondary table
+- [ ] `variant_similarity.Rmd`, question 4. dPSI and log2FC correlation matrices, Jaccard secondary, Mantel test
+- [ ] `flex_splicing.Rmd`, question 5, staged. The first rule maps the 54580 probes to GRCh38 and counts how many cross an intron near a called event; the rest is built only if that number is usable
+- [ ] Report the expression side with `glmTreat` at log2 0.585 beside the plain FDR count. A config change and a panel in `edger_dge.Rmd`, not a new report
+
+### Publishing, when the run is settled
+
+Not yet. The thresholds are still open, so publishing now would copy a set of calls that is about to be replaced, and the run is reproducible from openBIS if scratch purges first.
+
+Two things need fixing before it runs. `make publish` does not copy `results/splicing/`, so the rMATS event tables, which are the primary splicing result, would be left behind. And `align/merged` is 1.4 TB against a project share at 44.07 of 50 TB soft quota, which is about a quarter of the headroom.
+
+- [ ] Add `results/splicing/rmats/` to the publish target, excluding the stale `uniform/` and `merged/` directories and the per contrast `tmp/`
+- [ ] Decide separately whether the 1.4 TB of BAMs go, or whether realignment from openBIS is the cheaper insurance
+- [ ] Publish once the cstat and read threshold are settled and rMATS has been rerun at them
+- [ ] Record in `docs/euler.md` that scratch deletes at 15 days and publish is what stands between a run and that

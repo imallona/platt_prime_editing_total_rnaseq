@@ -28,7 +28,7 @@ A single cell against bulk concordance analysis already exists, in the `bulk_...
 
 ## Consequences
 
-This workflow does not read the DE tables. `cnmf_programme_report` compares the programmes rather than the genes, through the programme scores of ADR 0016. The DE tables are the obvious next input for a gene level comparison against `edger_dge.html`, and they are named here so that work starts from the right files.
+This workflow does not read the DE tables. `cnmf_program_report` compares the programs rather than the genes, through the program scores of ADR 0016. The DE tables are the obvious next input for a gene level comparison against `edger_dge.html`, and they are named here so that work starts from the right files.
 
 `d9old` is a second day 9, and which of the two is current is not recorded here. Ask before using either.
 

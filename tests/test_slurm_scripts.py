@@ -116,11 +116,11 @@ def test_the_optional_arms_plan_and_format_their_commands(tmp_path):
     result = subprocess.run(
         ["snakemake", "-n", "-p", "-s", "workflow/Snakefile",
          "--configfile", "config/config.yaml", "--configfile", str(overlay),
-         "--forcerun", "fetch_umbrella_metadata", "cnmf_programme_report",
+         "--forcerun", "fetch_umbrella_metadata", "cnmf_program_report",
          "--", "single_cell_all"],
         cwd=ROOT, capture_output=True, text=True, timeout=900)
     output = result.stdout + result.stderr
     assert result.returncode == 0, output[-2500:]
     # The formatted command, not just the rule name in the job table.
     assert "fetch_pinned_files.py" in output, output[-2000:]
-    assert "cnmf_programme_report" in output, output[-2000:]
+    assert "cnmf_program_report" in output, output[-2000:]

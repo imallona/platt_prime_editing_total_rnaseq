@@ -56,11 +56,11 @@ genotype_label <- function(genotype, cohort, wild_type) {
 
 ## Sources
 
-Alsafadi S, Houy A, Battistella A, et al. Cancer-associated SF3B1 mutations affect alternative splicing by promoting alternative branchpoint usage. Nat Commun 7:10615 (2016), <https://doi.org/10.1038/ncomms10615>. Data: ArrayExpress E-MTAB-4097, <https://www.ebi.ac.uk/biostudies/arrayexpress/studies/E-MTAB-4097>. 74 primary uveal melanomas, TopHat 2.0.6 on hg19, one junctions.bed per tumour. Called UV throughout.
+Alsafadi S, Houy A, Battistella A, et al. Cancer-associated SF3B1 mutations affect alternative splicing by promoting alternative branchpoint usage. Nat Commun 7:10615 (2016), <https://doi.org/10.1038/ncomms10615>. Data: ArrayExpress E-MTAB-4097, <https://www.ebi.ac.uk/biostudies/arrayexpress/studies/E-MTAB-4097>. 74 primary uveal melanomas, TopHat 2.0.6 on hg19, one junctions.bed per tumour. The SF3B1 genotype of each tumour comes from the E-MTAB-4097 SDRF, the ArrayExpress sample metadata, and not from the paper. Called UV throughout.
 
-Tang AD, Soulette CM, van Baren MJ, et al. Full-length transcript characterization of SF3B1 mutation in chronic lymphocytic leukemia reveals downregulation of retained introns. Nat Commun 11:1438 (2020), <https://doi.org/10.1038/s41467-020-15171-6>. Data: Supplementary Data 10, the Source Data workbook. Nanopore cDNA from CLL patients, GENCODE v24, which is GRCh38. Called CLL throughout.
+Tang AD, Soulette CM, van Baren MJ, et al. Full-length transcript characterization of SF3B1 mutation in chronic lymphocytic leukemia reveals downregulation of retained introns. Nat Commun 11:1438 (2020), <https://doi.org/10.1038/s41467-020-15171-6>. Data: Supplementary Data 10, <https://media.springernature.com/original/springer-static/esm/art%3A10.1038%2Fs41467-020-15171-6/MediaObjects/41467_2020_15171_MOESM10_ESM.xlsx>. Nanopore cDNA from CLL patients, GENCODE v24, which is GRCh38. Called CLL throughout.
 
-Both are reanalysed from their processed files rather than compared against the numbers printed in the papers. One pipeline over two datasets can be told apart from two pipelines over two datasets.
+The two sides are not handled the same way. UV is reanalysed: the junction counts are read from ArrayExpress and the same competing acceptor rule this workflow applies to its own data is applied to them. CLL is not reanalysed. Its acceptor coordinates and dPSI are read from the published supplementary table as they stand, since the reads are not available.
 
 ```{r load}
 uveal_pairs <- read_tsv(params$uveal_pairs, show_col_types = FALSE)
@@ -100,7 +100,7 @@ ours_cryptic <- ours %>%
 
 # Uveal melanoma
 
-## Liftover of the UV coordinates
+## UV coordinate liftover
 
 The UV coordinates are hg19 and this project's are GRCh38. Each splice site was lifted on its own. A pair is kept only when all three sites land on one contig and one strand with the distances unchanged. A pair that fails is missing from everything below rather than absent from the tumours.
 
@@ -196,7 +196,7 @@ tibble(pairs = nrow(by_pair),
 
 ## CLL acceptor events
 
-Supplementary Data 10 is Source Data, one sheet per figure panel rather than a call set. `Fig3a` holds 38 acceptor events. `r nrow(cll_acceptors)` fall inside the `r params$min_shift_nt` to `r params$max_shift_nt` nt window; the rest include five shifts past 2 kb, a different phenotype.
+This section is not a reanalysis. The numbers are read from Supplementary Data 10 of the paper, <https://media.springernature.com/original/springer-static/esm/art%3A10.1038%2Fs41467-020-15171-6/MediaObjects/41467_2020_15171_MOESM10_ESM.xlsx>, which holds one sheet per figure panel rather than a call set. `Fig3a` holds 38 acceptor events. `r nrow(cll_acceptors)` fall inside the `r params$min_shift_nt` to `r params$max_shift_nt` nt window; the rest include five shifts past 2 kb, a different phenotype.
 
 ```{r cll}
 cll_acceptors
@@ -219,7 +219,7 @@ cll_acceptors %>%
   square +
   labs(x = "CLL dPSI, short reads (percent)",
        y = "CLL dPSI, long reads (percent)",
-       title = "The two CLL measurements of the same events")
+       title = "CLL dPSI, short reads against long reads")
 ```
 
 Their two platforms agree on the direction of every event and differ on the size. The paper makes the same comparison; this reproduces it from the same sheet.
@@ -234,7 +234,7 @@ cll_distal
 
 # HAP1 against the cohorts
 
-## Shared acceptors and what chance would give
+## Shared acceptor enrichment
 
 **Tested:** whether the acceptors this project gains are also acceptors reported by a cohort, more often than their position alone would give. **How:** an exact match on contig and base, against a null that shifts each of this project's acceptors by its own random offset of 200 to 20000 bases inside its contig and recounts. 2000 draws. **Outcome:** the table.
 
@@ -258,11 +258,13 @@ overlap %>%
             hjust = -0.08, size = 3) +
   scale_x_continuous(expand = expansion(mult = c(0, 0.45))) +
   labs(x = "acceptors shared with HAP1 (count)", y = NULL,
-       title = "Shared acceptors against the shifted null",
+       title = "Shared acceptors and the shifted null",
        subtitle = "bar: observed. point and range: mean and SD over the shifted draws")
 ```
 
 A shared acceptor is the same base in both datasets, which two studies naming the same gene need not be.
+
+The unit is this project's acceptor, counted once. One of them can be the upstream acceptor of several UV pairs, one per donor that shares it, so counting the rows of the join would put more shared acceptors on an edit than it has. `percent_shared` is the share of that edit's cryptic acceptors that UV also reports.
 
 ```{r overlap-per-edit, fig.height = 5}
 shared_uveal <- uveal_pairs %>%
@@ -270,12 +272,19 @@ shared_uveal <- uveal_pairs %>%
   inner_join(ours_cryptic,
              by = c("chrom", "strand", "acceptor_minor" = "acceptor"))
 
+# One HAP1 acceptor can be the upstream acceptor of several UV pairs, one per
+# donor sharing it, so the join has more rows than acceptors. The unit here is
+# this project's acceptor, counted once.
+matched_acceptors <- shared_uveal %>%
+  distinct(condition_id, chrom, strand, acceptor_minor) %>%
+  count(condition_id, name = "shared_with_uv")
+
 per_edit <- ours_cryptic %>%
   count(condition_id, name = "cryptic_acceptors") %>%
-  left_join(count(shared_uveal, condition_id, name = "shared_with_uv"),
-            by = "condition_id") %>%
+  left_join(matched_acceptors, by = "condition_id") %>%
   mutate(shared_with_uv = coalesce(shared_with_uv, 0L),
-         share = shared_with_uv / cryptic_acceptors)
+         percent_shared = round(100 * shared_with_uv / cryptic_acceptors, 1))
+stopifnot(all(per_edit$shared_with_uv <= per_edit$cryptic_acceptors))
 per_edit %>% arrange(desc(shared_with_uv))
 ```
 
@@ -290,10 +299,10 @@ ggplot(per_edit, aes(cryptic_acceptors, shared_with_uv, label = condition_id)) +
   labs(x = "cryptic acceptors called in HAP1 (count, log1p)",
        y = "of those, also an upstream acceptor in UV (count, log1p)",
        title = "Shared acceptors per edit",
-       subtitle = "dashed line: every acceptor of that edit also seen in UV")
+       subtitle = "dashed line: every acceptor of that edit shared with UV")
 ```
 
-## UV movement at the shared acceptors
+## UV movement at shared acceptors
 
 **Tested:** whether the shared acceptors are the ones that move in the tumours, or simply the ones both pipelines could see. **How:** the UV pairs are split by whether this project also gains that acceptor, and the two dPSI distributions compared with a Mann-Whitney test, with the Hodges-Lehmann shift and its interval.
 
@@ -332,10 +341,11 @@ tibble(gained_in_hap1 = unname(group_sizes["gained in HAP1"]),
 ```{r shared-dpsi-figure, fig.height = 5}
 ggplot(by_pair, aes(dpsi, in_hap1)) +
   geom_vline(xintercept = 0, linewidth = 0.3, colour = "grey60") +
-  geom_boxplot(outlier.size = 0.4, width = 0.5) +
+  geom_jitter(height = 0.22, size = 0.5, alpha = 0.12, colour = "grey30") +
+  geom_boxplot(outlier.shape = NA, width = 0.5, fill = NA, linewidth = 0.5) +
   labs(x = "upstream acceptor usage, SF3B1(mutant) minus SF3B1(WT) UV (fraction)",
        y = NULL,
-       title = "UV movement at the acceptors HAP1 gains, against the rest")
+       title = "UV dPSI by whether HAP1 gains the acceptor")
 ```
 
 ```{r shared-dpsi-ecdf, fig.height = 5}
@@ -345,7 +355,7 @@ ggplot(by_pair, aes(dpsi, colour = in_hap1)) +
   square +
   labs(x = "upstream acceptor usage, SF3B1(mutant) minus SF3B1(WT) UV (fraction)",
        y = "pairs at or below (fraction)", colour = NULL,
-       title = "Same comparison as a cumulative distribution")
+       title = "UV dPSI, cumulative distribution")
 ```
 
 **Outcome:** the pairs this project also gains sit at a median dPSI of `r sprintf("%+.3f", median(by_pair$dpsi[by_pair$in_hap1 == "gained in HAP1"]))` against `r sprintf("%+.3f", median(by_pair$dpsi[by_pair$in_hap1 == "not called in HAP1"]))` for the rest. The pairs were selected by the edits they are being compared against, so this describes two distributions rather than testing a hypothesis fixed in advance.
@@ -377,7 +387,7 @@ edit_concordance %>%
   scale_size_continuous(name = "shared acceptors", range = c(1.5, 5)) +
   labs(x = "upstream acceptor usage in UV, at the acceptors this edit gains (fraction)",
        y = NULL, colour = NULL,
-       title = "Each HAP1 edit against the UV genotype groups")
+       title = "UV acceptor usage per HAP1 edit and genotype group")
 ```
 
 ```{r residue-concordance-delta, fig.height = row_height(n_distinct(edit_concordance$condition_id), each = 0.36)}
@@ -394,7 +404,7 @@ ggplot(edit_delta, aes(dpsi, reorder(condition_id, dpsi), colour = residue)) +
   geom_point(size = 2.5) +
   labs(x = "UV usage minus the wild type UV mean, at that edit's acceptors (fraction)",
        y = NULL, colour = NULL,
-       title = "The same, as a difference from the wild type tumours")
+       title = "Difference from the wild type UV mean")
 ```
 
 **Outcome:** every edit's acceptors are used more in both mutant groups than in the wild type tumours. The K666 group is two tumours, so the residue matched point carries the weight of two samples. The effect is not specific to the residue: R625 tumours move at the acceptors K700E gains, and K666 tumours move at them too.
@@ -407,8 +417,6 @@ cll_hits <- cll_acceptors %>%
              by = c("chrom", "acceptor_alternative" = "acceptor"))
 nrow(cll_hits)
 ```
-
-**Outcome:** `r nrow(cll_hits)` of the `r nrow(cll_acceptors)` CLL acceptors is a base this project gains. At this list size chance alone gives `r sprintf("%.2f", overlap$null_mean[overlap$cohort == "CLL"])` shared acceptors, so an empty intersection is not evidence that the two disagree. 17 events from one figure panel, in a different tissue, is the ceiling here.
 
 # Accessory
 
@@ -428,9 +436,9 @@ The shifted null asks whether the shared acceptors are more than two lists of sp
 
 The residue matched comparison is one edit against two tumours. It is drawn, and it is not powered.
 
-The CLL side is 38 acceptor events and 70 retained introns, what a Source Data workbook holds. The reads are patient RNA and unlikely to be openly deposited, so this is the ceiling. Whether controlled access is possible has not been checked.
+The CLL side is 38 acceptor events and 70 retained introns, read from Supplementary Data 10 as published rather than recomputed. The reads are patient RNA and unlikely to be openly deposited, so this is the ceiling. Whether controlled access is possible has not been checked.
 
-Their pipelines are TopHat on hg19 and FLAIR on hg38, against STAR and rMATS here. Reanalysing the UV junction counts with the same competing acceptor rule leaves only the aligner difference. The CLL numbers come from a table and carry both.
+Their pipelines are TopHat on hg19 and FLAIR on hg38, against STAR and rMATS here. Reanalysing the UV junction counts with the same competing acceptor rule leaves only the aligner difference. The CLL numbers are taken as published and carry both the aligner and the analysis difference.
 
 ## Session info
 

@@ -90,10 +90,10 @@ def test_summarise_means_and_counts(tmp_path):
     names = cu.read_variant_names(write_pegrna(tmp_path))
     guides = cu.read_guides(write_assignments(tmp_path), names)
     out = cu.summarise(usage, guides, cu.ALL_CELLS)
-    k700e = out[(out["variant"] == "K700E") & (out["programme"] == "program_0")]
+    k700e = out[(out["variant"] == "K700E") & (out["program"] == "program_0")]
     assert k700e["mean_usage"].iloc[0] == 0.45
     assert k700e["n_cells"].iloc[0] == 2
-    t358a = out[(out["variant"] == "T358A") & (out["programme"] == "program_0")]
+    t358a = out[(out["variant"] == "T358A") & (out["program"] == "program_0")]
     assert t358a["n_cells"].iloc[0] == 3
 
 
@@ -102,10 +102,10 @@ def test_per_cell_spread_is_pooled_over_variants(tmp_path):
     names = cu.read_variant_names(write_pegrna(tmp_path))
     guides = cu.read_guides(write_assignments(tmp_path), names)
     spread = cu.per_cell_spread(usage, guides, cu.ALL_CELLS)
-    assert set(spread["programme"]) == set(PROGRAMMES)
+    assert set(spread["program"]) == set(PROGRAMMES)
     assert spread["n_cells_total"].unique().tolist() == [5]
     expected = pd.Series([0.4, 0.5, 0.6, 0.1, 0.2]).std(ddof=1)
-    assert abs(spread.loc[spread["programme"] == "program_0",
+    assert abs(spread.loc[spread["program"] == "program_0",
                           "sd_per_cell"].iloc[0] - expected) < 1e-12
 
 

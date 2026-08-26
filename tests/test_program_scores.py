@@ -1,8 +1,8 @@
-"""Tests for the cNMF programme names and their bulk scores.
+"""Tests for the cNMF program names and their bulk scores.
 
-Two joins carry the risk here and neither fails loudly. The programme columns of
+Two joins carry the risk here and neither fails loudly. The program columns of
 the top gene table are matched to the usage columns by position, so an off-by-one
-would put every label on the wrong programme. The programme genes are symbols and
+would put every label on the wrong program. The program genes are symbols and
 the counts are Ensembl ids, so a broken symbol join returns an empty score rather
 than an error.
 """
@@ -16,8 +16,8 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "workflow" / "scripts"))
 
-import programme_bulk_scores as pbs
-import programme_labels as pl
+import program_bulk_scores as pbs
+import program_labels as pl
 
 
 @pytest.fixture
@@ -33,7 +33,7 @@ def markers(tmp_path):
 
 
 def top_gene_table(columns):
-    """One column per programme, numbered from 1 as cNMF writes them."""
+    """One column per program, numbered from 1 as cNMF writes them."""
     return pd.DataFrame(columns, index=range(1, len(next(iter(columns.values()))) + 1))
 
 
@@ -42,16 +42,16 @@ def test_markers_are_read_past_the_comment_header(markers):
     assert "UHRF1" in markers["S phase"]
 
 
-def test_programmes_are_numbered_from_zero_in_column_order():
+def test_programs_are_numbered_from_zero_in_column_order():
     table = top_gene_table({"1": ["A", "B"], "2": ["C", "D"], "3": ["E", "F"]})
-    genes = pl.programme_genes(table, depth=2)
+    genes = pl.program_genes(table, depth=2)
     assert list(genes) == ["program_0", "program_1", "program_2"]
     assert genes["program_1"] == ["C", "D"]
 
 
 def test_deprecated_symbols_lose_their_prefix():
     table = top_gene_table({"1": ["DEPRECATED_HSPA1A", "DNAJB1"]})
-    assert pl.programme_genes(table, depth=2)["program_0"] == ["HSPA1A", "DNAJB1"]
+    assert pl.program_genes(table, depth=2)["program_0"] == ["HSPA1A", "DNAJB1"]
 
 
 def test_a_hit_near_the_top_outscores_a_hit_near_the_bottom(markers):
@@ -60,14 +60,14 @@ def test_a_hit_near_the_top_outscores_a_hit_near_the_bottom(markers):
     assert early > late
 
 
-def test_each_programme_takes_the_label_its_genes_belong_to(markers):
+def test_each_program_takes_the_label_its_genes_belong_to(markers):
     table = top_gene_table({
         "1": ["UHRF1", "E2F1", "WDR76", "MCM5"],
         "2": ["TOP2A", "CDK1", "PLK1", "AURKA"],
         "3": ["HSPA1A", "HSPA1B", "DNAJB1", "BAG3"],
     })
-    labels = pl.label_programmes(table, markers, depth=4, min_hits=2)
-    assert dict(zip(labels["programme"], labels["label"], strict=True)) == {
+    labels = pl.label_programs(table, markers, depth=4, min_hits=2)
+    assert dict(zip(labels["program"], labels["label"], strict=True)) == {
         "program_0": "S phase",
         "program_1": "G2/M",
         "program_2": "heat shock",
@@ -75,20 +75,20 @@ def test_each_programme_takes_the_label_its_genes_belong_to(markers):
     assert labels.loc[0, "display"] == "program_0 (S phase)"
 
 
-def test_a_programme_matching_nothing_keeps_its_number(markers):
+def test_a_program_matching_nothing_keeps_its_number(markers):
     table = top_gene_table({"1": ["AAA", "BBB", "CCC", "DDD"]})
-    labels = pl.label_programmes(table, markers, depth=4, min_hits=2)
+    labels = pl.label_programs(table, markers, depth=4, min_hits=2)
     assert labels.loc[0, "label"] == "unnamed"
     assert labels.loc[0, "display"] == "program_0"
 
 
-def test_one_marker_gene_is_not_enough_to_name_a_programme(markers):
+def test_one_marker_gene_is_not_enough_to_name_a_program(markers):
     table = top_gene_table({"1": ["TOP2A", "BBB", "CCC", "DDD"]})
-    labels = pl.label_programmes(table, markers, depth=4, min_hits=2)
+    labels = pl.label_programs(table, markers, depth=4, min_hits=2)
     assert labels.loc[0, "label"] == "unnamed"
 
 
-def test_a_programme_count_mismatch_stops_the_run(tmp_path, markers):
+def test_a_program_count_mismatch_stops_the_run(tmp_path, markers):
     top = tmp_path / "top.tsv"
     top_gene_table({"1": ["UHRF1", "E2F1"], "2": ["TOP2A", "CDK1"]}) \
         .to_csv(top, sep="\t")
@@ -147,7 +147,7 @@ def test_z_scores_are_taken_per_gene_across_libraries(counts, symbols):
     assert scored.loc["DOWN", "lib1"] < 0
 
 
-def test_the_score_separates_the_libraries_the_programme_is_high_in(counts,
+def test_the_score_separates_the_libraries_the_program_is_high_in(counts,
                                                                     symbols):
     scores = pbs.score_libraries(counts, symbols, {"program_0": ["UP"]})
     by_library = dict(zip(scores["sample_id"], scores["score"], strict=True))
@@ -163,11 +163,11 @@ def test_genes_absent_from_the_annotation_are_counted_not_dropped_silently(
     assert (scores["genes_wanted"] == 2).all()
 
 
-def test_a_programme_with_no_measurable_gene_is_left_out(counts, symbols):
+def test_a_program_with_no_measurable_gene_is_left_out(counts, symbols):
     scores = pbs.score_libraries(
         counts, symbols,
         {"program_0": ["UP"], "program_1": ["NOT_A_GENE", "ALSO_NOT"]})
-    assert set(scores["programme"]) == {"program_0"}
+    assert set(scores["program"]) == {"program_0"}
 
 
 def test_conditions_come_from_the_sample_table(counts, symbols):

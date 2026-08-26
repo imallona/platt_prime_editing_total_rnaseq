@@ -2,7 +2,7 @@
 
 A height fixed for one run's panel count squashes the next run's panels, and the
 report still renders, so nothing catches it except looking at the figure. These
-are the chunks whose panels or rows are one per edit, per programme, per pair or
+are the chunks whose panels or rows are one per edit, per program, per pair or
 per condition.
 
 The check is on the chunk header rather than on the rendered figure, since

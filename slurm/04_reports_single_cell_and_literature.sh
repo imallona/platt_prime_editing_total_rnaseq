@@ -53,7 +53,10 @@ TARGETS="splicing_all sashimi_all expression_all coverage_all single_cell_all li
 # The profile reruns on mtime and a script is not a declared input, so an edited
 # script requeues nothing. Every rule here reruns because its inputs are rebuilt,
 # except the hub, whose inputs are the unchanged bigwigs.
-args=(FULL=1 EULER_CORES=128 FORCE=ucsc_track_hub "TARGETS=$TARGETS")
+# cnmf_usage is forced because its column names changed on 2026-08-26 and a
+# script edit is not a rerun trigger under --rerun-triggers mtime. It is a join
+# over two small tables, so forcing it costs seconds.
+args=(FULL=1 EULER_CORES=128 "FORCE=ucsc_track_hub cnmf_usage" "TARGETS=$TARGETS")
 
 echo "host $(hostname), job ${SLURM_JOB_ID:-none}, $(date -Is)"
 echo "make euler ${args[*]}"
@@ -130,7 +133,7 @@ echo "no alignment jobs planned, the BAMs are in place"
 
 # The two new reports are the reason this script exists, so a plan without them
 # is a configuration fault rather than an up to date tree.
-for rule in cryptic_acceptor_report cnmf_programme_report uv_cll_report; do
+for rule in cryptic_acceptor_report cnmf_program_report uv_cll_report; do
     planned=$(printf '%s\n' "$plan" | grep -cE "^${rule}[[:space:]]" || true)
     if [ "$planned" = "0" ]; then
         echo

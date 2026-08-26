@@ -1,4 +1,4 @@
-"""Mean cNMF programme usage per variant, with the per-cell spread beside it.
+"""Mean cNMF program usage per variant, with the per-cell spread beside it.
 
 The spread is written out so the report can compare the differences between
 variants against the standard error of a mean of that many cells.
@@ -21,7 +21,7 @@ PERTURBED_LEVEL = "KO"
 
 
 def read_usage(path, day):
-    """Cell by programme usage for one day, indexed by barcode without the day.
+    """Cell by program usage for one day, indexed by barcode without the day.
 
     cNMF appends the day to each barcode when the factorisation spans days.
     """
@@ -62,24 +62,24 @@ def read_variant_names(path):
 
 
 def summarise(usage, membership, subset):
-    """Mean usage per variant and programme, with the cell count behind it."""
+    """Mean usage per variant and program, with the cell count behind it."""
     shared = usage.index.intersection(membership.index)
     if len(shared) == 0:
-        return pd.DataFrame(columns=["subset", "variant", "programme",
+        return pd.DataFrame(columns=["subset", "variant", "program",
                                      "mean_usage", "n_cells"])
     values = usage.loc[shared]
     labels = membership.loc[shared]
     means = values.groupby(labels.values).mean()
     counts = labels.value_counts().rename("n_cells")
     out = (means.stack().rename("mean_usage").reset_index()
-           .rename(columns={"level_0": "variant", "level_1": "programme"}))
+           .rename(columns={"level_0": "variant", "level_1": "program"}))
     out["n_cells"] = out["variant"].map(counts)
     out.insert(0, "subset", subset)
     return out
 
 
 def per_cell_spread(usage, membership, subset):
-    """Standard deviation of each programme over the cells in one subset.
+    """Standard deviation of each program over the cells in one subset.
 
     Pooled over variants, since it is the within-variant spread that sets the
     standard error the between-variant differences are compared against.
@@ -88,7 +88,7 @@ def per_cell_spread(usage, membership, subset):
     values = usage.loc[shared]
     return pd.DataFrame({
         "subset": subset,
-        "programme": values.columns,
+        "program": values.columns,
         "sd_per_cell": values.std(axis=0, ddof=1).values,
         "mean_per_cell": values.mean(axis=0).values,
         "n_cells_total": len(shared),

@@ -71,8 +71,8 @@ controls pooled, so there is one diagram per event class and the sets in it are
 the edits. `chr10_vs_chr6a` is not an edit and stays out of the diagrams; it is
 the background subtracted below.
 
-Each condition is an independently edited bulk population, not a clonal line:
-editing efficiency runs from 10 to 62 percent, so each library is a mixture of
+Each condition is an independently edited bulk population, not a clonal line.
+Editing efficiency runs from 10 to 62 percent, so every library is a mixture of
 edited and unedited cells and every effect size here is a floor. At 20 percent
 editing, a change that is complete in the edited cells shows up as a fifth of
 itself in the pooled RNA.
@@ -197,6 +197,25 @@ The same split as a share: how much of each edit's list the two controls also
 call between themselves. A tall bar is an edit whose events are mostly the
 difference between the two control clones rather than its own.
 
+Read the panel against the size of the background set. `chr10_vs_chr6a` is two
+control clones with no SF3B1 change between them, so its calls are the empirical
+false positives at these thresholds, and there are few of them.
+
+```{r background-size}
+background_events %>%
+  count(event, name = "control_calls") %>%
+  right_join(tibble(event = event_levels), by = "event") %>%
+  mutate(control_calls = coalesce(control_calls, 0L)) %>%
+  arrange(desc(control_calls))
+```
+
+```{r background-verdict, results = "asis"}
+total_background <- nrow(background_events)
+cat(sprintf(
+  "The two controls call %d event%s in total. An edit's share below is the fraction of its own calls that fall on one of those %d, so with a background this small the panel is near zero everywhere by construction, and that is the result rather than a missing figure.\n",
+  total_background, if (total_background == 1) "" else "s", total_background))
+```
+
 ```{r control-share, fig.width = 14, fig.height = 5}
 background_share <- edit_calls %>%
   left_join(background_events, by = c("event", "key")) %>%
@@ -211,6 +230,35 @@ ggplot(background_share, aes(condition, share, fill = event)) +
   theme(axis.text.x = element_text(angle = 90, hjust = 1, vjust = 0.5),
         legend.position = "bottom")
 ```
+
+## Events on literature genes
+
+```{r literature-per-edit}
+literature_by_edit <- edit_events %>%
+  mutate(in_literature = ifelse(gene %in% literature_genes,
+                                "literature", "other")) %>%
+  count(condition, event, in_literature, name = "events")
+
+literature_by_edit %>%
+  tidyr::pivot_wider(names_from = in_literature, values_from = events,
+                     values_fill = 0) %>%
+  mutate(share = literature / (literature + other)) %>%
+  arrange(desc(literature))
+```
+
+```{r literature-per-edit-figure, fig.width = 11, fig.height = panel_height(n_distinct(literature_by_edit$event), each = 2.4, ncol = 2)}
+literature_by_edit %>%
+  mutate(condition = factor(condition, levels = rev(by_residue(condition)))) %>%
+  ggplot(aes(events, condition, fill = in_literature)) +
+  geom_col() +
+  facet_wrap(~ event, ncol = 2, scales = "free_x") +
+  scale_fill_manual(values = palette_scope(palette_table, "literature"),
+                    name = NULL) +
+  labs(x = "events called (count)", y = NULL,
+       title = "Called events per edit, on literature genes and elsewhere")
+```
+
+The unit is the event. An edit calling ten events in one literature gene shows ten, which is what the same split does inside the UpSet bars below. `r length(literature_genes)` genes are on the list, against the whole annotation, so the blue share is small by construction and only comparable between edits, not against a half.
 
 ## UpSet per event class
 
@@ -236,9 +284,15 @@ for (event_class in event_levels) {
   signature_of <- vapply(split(rep(names(sets), lengths(sets)), unlist(sets)),
                          function(x) paste(sort(x), collapse = "&"), character(1))
 
+  # One row per event. A key carrying two gene symbols would join twice and
+  # count that event twice in the bars, so the join is checked rather than
+  # assumed.
+  key_gene <- rows %>% distinct(key, gene)
+  stopifnot(!any(duplicated(key_gene$key)))
+
   events_by_signature <- tibble(key = names(signature_of),
                                 signature = unname(signature_of)) %>%
-    left_join(rows %>% distinct(key, gene), by = "key") %>%
+    left_join(key_gene, by = "key") %>%
     mutate(in_literature = ifelse(gene %in% literature_genes,
                                   "literature", "other"))
 
@@ -307,6 +361,22 @@ for (event_class in event_levels) {
     theme(panel.grid = element_blank())
 
   print(bar_panel / matrix_panel + plot_layout(heights = c(2, 1.6)))
+
+  # literature events against literature genes, so the blue segment can be
+  # checked against the thing it is counting. More events than genes means a
+  # gene with several events contributed all of them.
+  print(knitr::kable(
+    events_by_signature %>%
+      semi_join(sizes, by = "signature") %>%
+      group_by(signature) %>%
+      summarise(events = n(),
+                literature_events = sum(in_literature == "literature"),
+                literature_genes = n_distinct(gene[in_literature == "literature"]),
+                share = mean(in_literature == "literature"),
+                .groups = "drop") %>%
+      arrange(desc(events)),
+    digits = 3,
+    caption = sprintf("%s: what the blue segment counts", event_class)))
   cat("\n\n")
 }
 ```
@@ -314,6 +384,17 @@ for (event_class in event_levels) {
 The bars are the intersections, split by whether the event falls in a gene from
 the literature list, with the literature share above each bar. The dots under a
 bar are the edits sharing that event.
+
+The unit is the event, not the gene. A literature gene carrying ten called
+events contributes ten to the blue segment and ten to the percentage above it.
+The table under each figure has both counts: on the 2026-08-26 A3SS tables the
+G241ter intersection is 6 literature events over 2 literature genes, so a gene
+with several events contributes all of them. An event belongs to exactly one
+intersection, so nothing is counted twice across bars.
+
+Literature means the event's gene is on the list, not that this event is the one
+the paper reported. `config/sf3b1_literature_misspliced_genes.csv` has gene names
+and no coordinates, so the comparison cannot be made at event level. ADR 0013.
 
 ## Sharing spectrum
 

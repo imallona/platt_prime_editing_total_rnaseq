@@ -143,6 +143,26 @@ def bed(frame):
         ["chrom", "window_start", "window_end", "name", "score", "strand"]]
 
 
+FUNNEL_COLUMNS = ["contrast", "tested", "interpretable", "called", "upstream",
+                  "in_window"]
+
+
+def funnel_row(contrast, table, interpretable, called, upstream, in_window):
+    """How many A3SS events survive each step, for one contrast.
+
+    The counts a reader needs to see why an edit has a dozen windows: the
+    reduction is at the calling step, not at the cryptic filters.
+    """
+    return {
+        "contrast": contrast,
+        "tested": len(table),
+        "interpretable": len(interpretable),
+        "called": len(called),
+        "upstream": len(upstream),
+        "in_window": len(in_window),
+    }
+
+
 def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mats", nargs="+", required=True,
@@ -150,6 +170,7 @@ def parse_args(argv=None):
     parser.add_argument("--event-stats", required=True)
     parser.add_argument("--sites", required=True, help="output table")
     parser.add_argument("--bed", required=True, help="output windows")
+    parser.add_argument("--funnel", help="output counts per selection step")
     parser.add_argument("--fdr", type=float, required=True)
     parser.add_argument("--min-delta-psi", type=float, required=True)
     parser.add_argument("--min-reads-per-replicate", type=int, required=True)
@@ -170,15 +191,20 @@ def main(argv=None):
     keys = rt.variable_events(stats, args.psi_floor, args.min_mean_reads)
 
     frames = []
+    funnel = []
     for path in args.mats:
         contrast = rt.parse_path(path)["contrast"]
         table = rt.read_mats(path)
         called = rt.called(table, args.fdr, args.min_delta_psi,
                            args.min_reads_per_replicate, keys)
+        upstream = called[gained_form(called) == "short"] if len(called) \
+            else called
         early = select(called, args.min_shift, args.max_shift)
         if not early.empty:
             frames.append(sites(early, contrast, args.upstream, args.downstream))
         tested = rt.interpretable(table, args.min_reads_per_replicate, keys)
+        funnel.append(funnel_row(contrast, table, tested, called, upstream,
+                                 early))
         tested = tested[acceptor_shift(tested).between(args.min_shift,
                                                        args.max_shift)]
         if not tested.empty:
@@ -195,6 +221,9 @@ def main(argv=None):
     Path(args.sites).parent.mkdir(parents=True, exist_ok=True)
     out.to_csv(args.sites, sep="\t", index=False)
     bed(out).to_csv(args.bed, sep="\t", index=False, header=False)
+    if args.funnel:
+        pd.DataFrame(funnel, columns=FUNNEL_COLUMNS).to_csv(
+            args.funnel, sep="\t", index=False)
     print(f"{len(out)} windows over "
           f"{out['contrast'].nunique() if len(out) else 0} contrasts")
 

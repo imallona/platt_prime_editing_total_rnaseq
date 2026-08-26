@@ -251,8 +251,7 @@ rule acceptor_overlap:
     shared sites is not readable on its own. ADR 0017.
     """
     input:
-        sites=op.join(RESULTS, "splicing", "rmats", "cryptic",
-                      "acceptor_sites.tsv"),
+        sites=CRYPTIC_SITES,
         uveal_pairs=op.join(UVEAL_DIR, "acceptor_pairs.hg38.tsv"),
         cll_events=op.join(CLL_DIR, "acceptor_events.hg38.tsv"),
     output:
@@ -295,7 +294,7 @@ rule uv_cll_report:
         sdrf=SDRF,
         cll_acceptors=op.join(CLL_DIR, "acceptor_events.hg38.tsv"),
         cll_distal=op.join(CLL_DIR, "distal_acceptors.hg38.tsv"),
-        sites=op.join(CRYPTIC_DIR, "acceptor_sites.tsv"),
+        sites=CRYPTIC_SITES,
         overlap=op.join(CRYPTIC_DIR, "acceptor_overlap.tsv"),
         literature=op.join(REFERENCE_DIR, "literature_genes.tsv"),
         conditions=config["conditions"],

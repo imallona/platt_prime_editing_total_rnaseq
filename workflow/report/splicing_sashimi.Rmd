@@ -82,24 +82,21 @@ figures <- bind_rows(lapply(contrasts_here, function(contrast) {
 ```
 
 Coverage and junction counts at the events rMATS called, drawn by
-rmats2sashimiplot, the companion the rMATS-turbo protocol names for its own
-output. Each figure is two tracks, the edited condition and the pooled
-intergenic control, with the arcs labelled by junction read count and the PSI
-of each group above.
+rmats2sashimiplot, the companion the rMATS-turbo protocol names. Each figure is
+two tracks, the edited condition and the pooled intergenic control, with arcs
+labelled by junction read count and the PSI of each group above.
 
-Two kinds of event get a figure. Every called event in a gene the literature
-reports as misspliced in SF3B1 mutants, which is the positive control set. And
-the strongest few remaining events per contrast by absolute deltaPSI, across all
-five classes rather than within each.
+Two kinds of event get a figure: every called event in a gene the literature
+reports as misspliced in SF3B1 mutants, and the strongest few remaining per
+contrast by absolute deltaPSI, across all five classes rather than within each.
 
 The tracks are pooled over the three or six libraries of a group, so a figure
-shows the group difference and not the spread behind it. That spread is a number
-per library and it is in the table under each contrast.
+shows the group difference and not the spread behind it. That spread is in the
+table under each contrast.
 
-Each contrast also carries a table of UCSC browser links, one per drawn event,
-over the deployed coverage hub. The hub holds stranded coverage and no splicing
-model, so a link opens the read pileup of both sides of the contrast at that
-locus. The junction arcs stay in the figure above it.
+Each contrast carries a table of UCSC browser links, one per drawn event, over
+the deployed coverage hub. The hub holds stranded coverage and no splicing model,
+so a link opens the read pileup of both sides of the contrast at that locus.
 
 # Main
 
@@ -163,10 +160,9 @@ if (nrow(figures) == 0) {
 ## Competing acceptor usage
 
 The annotation-free readout, from the STAR junctions rather than from rMATS. It
-measures the ratio between two acceptors sharing one donor, whether or not
-either is in a transcript model, which is the object mutant SF3B1 moves. rMATS
-tests annotated events and cannot see a shift to an acceptor no transcript
-contains.
+measures the ratio between two acceptors sharing one donor, in a transcript model
+or not, which is the object mutant SF3B1 moves. rMATS tests annotated events and
+cannot see a shift to an acceptor no transcript contains.
 
 One point per library, so the replicate spread the pooled figures above hide is
 visible here.

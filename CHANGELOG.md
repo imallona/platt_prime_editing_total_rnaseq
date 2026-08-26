@@ -36,6 +36,18 @@
 - Signed rank on the UV pairs, Mann-Whitney on the shared ones
 - 128 of 154 acceptors shared with UV, none with CLL
 
+### Reports, second pass
+
+- Selection funnel per edit, tested to called to in window
+- Programme genes as a dot plot, log2 fold change per edit
+- Cryptic acceptors marked on the same genes
+- UV, CLL and the comparisons are three separate parts
+- Residue matched concordance, K666R against the K666 tumours
+- Each test states what it tests, how, and the outcome
+- Programme usage defined where it is first used
+- Intergenic controls grouped, not ranked among the edits
+- mixscape effects centred on the subset mean, no controls in it
+
 ### Figures
 
 - Figure heights computed from the panel count, not fixed
@@ -45,6 +57,8 @@
 
 ### Documentation
 
+- Report prose cut 15 to 18 percent, pretense and tautology out
+- ADR 0019, the cryptic arm at three threshold sets
 - ADR 0018 records the screen's own analysis and who runs it
 - ADR 0014 records the report set after the sashimi figures
 

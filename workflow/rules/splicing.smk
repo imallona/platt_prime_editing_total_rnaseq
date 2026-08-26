@@ -85,6 +85,32 @@ CSTAT_DIR = op.join(SCRATCH, "splicing", "rmats_cstat")
 # Cryptic acceptor tables are kept, unlike the sweep: they are small and the
 # report is read against them.
 CRYPTIC_DIR = op.join(RMATS_DIR, "cryptic")
+# The threshold set the rest of the workflow reads. The others exist so the same
+# logos and the same tree can be seen at a larger N. ADR 0019.
+CONFIGURED = "configured"
+
+
+def cryptic_stringency():
+    """Threshold sets the cryptic arm is built at, the configured one first.
+
+    Taken from the run's own thresholds rather than repeated under `cryptic`,
+    so the headline numbers and the sweep cannot drift apart.
+    """
+    sets = {CONFIGURED: {"fdr": RMATS["fdr"],
+                         "min_delta_psi": RMATS["min_delta_psi"],
+                         "min_reads_per_replicate":
+                             RMATS["min_reads_per_replicate"]}}
+    sets.update(CRYPTIC.get("extra_stringency") or {})
+    return sets
+
+
+CRYPTIC_STRINGENCY = cryptic_stringency()
+CRYPTIC_SET = op.join(CRYPTIC_DIR, "{stringency}")
+CRYPTIC_SITES = op.join(CRYPTIC_DIR, CONFIGURED, "acceptor_sites.tsv")
+
+
+def stringency_value(wildcards, key):
+    return CRYPTIC_STRINGENCY[wildcards.stringency][key]
 # All reads rather than the 125 nt subset. The acceptor pair is the same
 # either way and the deeper set calls more of them.
 CRYPTIC_READ_SET = "all_reads"
@@ -695,12 +721,13 @@ rule cryptic_acceptor_sites:
         ),
         stats=EVENT_STATS,
     output:
-        sites=op.join(CRYPTIC_DIR, "acceptor_sites.tsv"),
-        bed=op.join(CRYPTIC_DIR, "acceptor_windows.bed"),
+        sites=op.join(CRYPTIC_SET, "acceptor_sites.tsv"),
+        bed=op.join(CRYPTIC_SET, "acceptor_windows.bed"),
+        funnel=op.join(CRYPTIC_SET, "acceptor_funnel.tsv"),
     params:
-        fdr=RMATS["fdr"],
-        min_delta_psi=RMATS["min_delta_psi"],
-        min_reads=RMATS["min_reads_per_replicate"],
+        fdr=lambda w: stringency_value(w, "fdr"),
+        min_delta_psi=lambda w: stringency_value(w, "min_delta_psi"),
+        min_reads=lambda w: stringency_value(w, "min_reads_per_replicate"),
         psi_floor=EVENT_FILTER["psi_floor"],
         min_mean_reads=EVENT_FILTER["min_mean_reads"],
         min_shift=CRYPTIC["min_shift_nt"],
@@ -716,7 +743,7 @@ rule cryptic_acceptor_sites:
     conda:
         "../envs/utils.yaml"
     log:
-        op.join(LOGS, "splicing", "cryptic_acceptor_sites.log"),
+        op.join(LOGS, "splicing", "cryptic_acceptor_sites_{stringency}.log"),
     shell:
         """
         exec > {log} 2>&1
@@ -725,6 +752,7 @@ rule cryptic_acceptor_sites:
             --event-stats {input.stats} \
             --sites {output.sites} \
             --bed {output.bed} \
+            --funnel {output.funnel} \
             --fdr {params.fdr} \
             --min-delta-psi {params.min_delta_psi} \
             --min-reads-per-replicate {params.min_reads} \
@@ -750,12 +778,12 @@ rule cryptic_acceptor_sequences:
     wrong.
     """
     input:
-        bed=op.join(CRYPTIC_DIR, "acceptor_windows.bed"),
-        sites=op.join(CRYPTIC_DIR, "acceptor_sites.tsv"),
+        bed=op.join(CRYPTIC_SET, "acceptor_windows.bed"),
+        sites=op.join(CRYPTIC_SET, "acceptor_sites.tsv"),
         fasta=GENOME_FASTA,
     output:
-        fasta=temp(op.join(CRYPTIC_DIR, "acceptor_windows.fa")),
-        windows=op.join(CRYPTIC_DIR, "acceptor_windows.tsv"),
+        fasta=temp(op.join(CRYPTIC_SET, "acceptor_windows.fa")),
+        windows=op.join(CRYPTIC_SET, "acceptor_windows.tsv"),
     params:
         upstream=CRYPTIC["upstream_nt"],
         downstream=CRYPTIC["downstream_nt"],
@@ -766,7 +794,7 @@ rule cryptic_acceptor_sequences:
     conda:
         "../envs/utils.yaml"
     log:
-        op.join(LOGS, "splicing", "cryptic_acceptor_sequences.log"),
+        op.join(LOGS, "splicing", "cryptic_acceptor_sequences_{stringency}.log"),
     shell:
         """
         exec > {log} 2>&1
@@ -790,10 +818,10 @@ rule cryptic_acceptor_distances:
     it. ADR 0015.
     """
     input:
-        windows=op.join(CRYPTIC_DIR, "acceptor_windows.tsv"),
+        windows=op.join(CRYPTIC_SET, "acceptor_windows.tsv"),
     output:
-        distances=op.join(CRYPTIC_DIR, "acceptor_distances.tsv"),
-        noise=op.join(CRYPTIC_DIR, "acceptor_distance_noise.tsv"),
+        distances=op.join(CRYPTIC_SET, "acceptor_distances.tsv"),
+        noise=op.join(CRYPTIC_SET, "acceptor_distance_noise.tsv"),
     params:
         min_events=CRYPTIC["min_events_for_logo"],
         draws=CRYPTIC["distance_draws"],
@@ -805,7 +833,7 @@ rule cryptic_acceptor_distances:
     conda:
         "../envs/utils.yaml"
     log:
-        op.join(LOGS, "splicing", "cryptic_acceptor_distances.log"),
+        op.join(LOGS, "splicing", "cryptic_acceptor_distances_{stringency}.log"),
     shell:
         """
         exec > {log} 2>&1
@@ -822,10 +850,16 @@ rule cryptic_acceptor_distances:
 rule cryptic_acceptor_report:
     """Logos on both scales, and the edits placed against the distance floor."""
     input:
-        windows=op.join(CRYPTIC_DIR, "acceptor_windows.tsv"),
-        sites=op.join(CRYPTIC_DIR, "acceptor_sites.tsv"),
-        distances=op.join(CRYPTIC_DIR, "acceptor_distances.tsv"),
-        distance_noise=op.join(CRYPTIC_DIR, "acceptor_distance_noise.tsv"),
+        windows=expand(op.join(CRYPTIC_SET, "acceptor_windows.tsv"),
+                       stringency=list(CRYPTIC_STRINGENCY)),
+        sites=expand(op.join(CRYPTIC_SET, "acceptor_sites.tsv"),
+                     stringency=list(CRYPTIC_STRINGENCY)),
+        distances=expand(op.join(CRYPTIC_SET, "acceptor_distances.tsv"),
+                         stringency=list(CRYPTIC_STRINGENCY)),
+        distance_noise=expand(op.join(CRYPTIC_SET, "acceptor_distance_noise.tsv"),
+                              stringency=list(CRYPTIC_STRINGENCY)),
+        funnel=expand(op.join(CRYPTIC_SET, "acceptor_funnel.tsv"),
+                      stringency=list(CRYPTIC_STRINGENCY)),
         conditions=config["conditions"],
         palette=config["palette"],
         theme="workflow/report/theme.R",
@@ -839,7 +873,10 @@ rule cryptic_acceptor_report:
         min_shift=CRYPTIC["min_shift_nt"],
         max_shift=CRYPTIC["max_shift_nt"],
         min_events=CRYPTIC["min_events_for_logo"],
+        background=CRYPTIC["background_per_contrast"],
         draws=CRYPTIC["distance_draws"],
+        cryptic_dir=CRYPTIC_DIR,
+        stringency=",".join(CRYPTIC_STRINGENCY),
         commit=report_version("workflow/report/cryptic_acceptors.Rmd"),
     threads: 1
     resources:
@@ -858,10 +895,8 @@ rule cryptic_acceptor_report:
             output_dir = normalizePath(dirname('{output.html}')),
             knit_root_dir = getwd(),
             params = list(
-                windows = '{input.windows}',
-                sites = '{input.sites}',
-                distances = '{input.distances}',
-                distance_noise = '{input.distance_noise}',
+                cryptic_dir = '{params.cryptic_dir}',
+                stringency = '{params.stringency}',
                 distance_draws = {params.draws},
                 conditions = '{input.conditions}',
                 palette = '{input.palette}',
@@ -870,6 +905,7 @@ rule cryptic_acceptor_report:
                 min_shift_nt = {params.min_shift},
                 max_shift_nt = {params.max_shift},
                 min_events_for_logo = {params.min_events},
+                background_per_contrast = {params.background},
                 commit = '{params.commit}'))"
         """
 

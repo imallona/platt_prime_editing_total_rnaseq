@@ -264,6 +264,25 @@ splicing:
       distance_draws: 200
       # Separate from the seed above, which draws the background events.
       distance_seed: 20260826
+      # Extra threshold sets the logos and the clustering are also built at, to
+      # see the same analysis at a larger N. The configured thresholds are
+      # always the first set and are not repeated here, so the headline numbers
+      # and the sweep cannot drift apart.
+      #
+      # Measured on 2026-08-26 over the 16 edits: the in-window count rises from
+      # 355 to 458 to 578 across these three, and chr10_vs_chr6a, whose true
+      # answer is zero, contributes no in-window event at any of them. The
+      # upstream and 10 to 30 nt filters remove the false A3SS calls that a
+      # looser read floor lets through. ADR 0019.
+      extra_stringency:
+        permissive:
+          fdr: 0.05
+          min_delta_psi: 0.05
+          min_reads_per_replicate: 10
+        exploratory:
+          fdr: 0.05
+          min_delta_psi: 0.05
+          min_reads_per_replicate: 5
     # Sashimi figures over the rMATS calls, with rmats2sashimiplot.
     sashimi:
       # Events drawn per contrast beyond the literature set, strongest |dPSI|

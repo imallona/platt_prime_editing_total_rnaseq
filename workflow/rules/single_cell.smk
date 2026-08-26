@@ -280,6 +280,43 @@ rule programme_bulk_scores:
         """
 
 
+rule programme_gene_effects:
+    """The bulk fold change and the cryptic acceptor count of each programme gene.
+
+    The gene level under the programme scores: whether a programme moves in the
+    bulk because its genes move, and whether those same genes carry the splicing
+    phenotype. ADR 0016.
+    """
+    input:
+        top_genes=sc_path("cnmf_top_genes"),
+        differential=expand(
+            op.join(EXPRESSION_DIR, "edger_dge_results_{contrast}.tsv"),
+            contrast=sorted(EXPRESSION_CONTRASTS)),
+        sites=CRYPTIC_SITES,
+    output:
+        effects=op.join(SC_DIR, "programme_gene_effects.tsv"),
+    params:
+        depth=SINGLE_CELL.get("label_depth", 30),
+    threads: 1
+    resources:
+        mem_mb_per_cpu=8000,
+        runtime=30,
+    conda:
+        "../envs/utils.yaml"
+    log:
+        op.join(LOGS, "single_cell", "programme_gene_effects.log"),
+    shell:
+        """
+        exec > {log} 2>&1
+        python workflow/scripts/programme_gene_effects.py \
+            --top-genes {input.top_genes} \
+            --differential {input.differential} \
+            --sites {input.sites} \
+            --depth {params.depth} \
+            --output {output.effects}
+        """
+
+
 rule cnmf_programme_report:
     """Whether the programmes separate variants, and whether that is fitness."""
     input:
@@ -287,8 +324,8 @@ rule cnmf_programme_report:
         spread=op.join(SC_DIR, "cnmf_per_cell_spread.tsv"),
         labels=op.join(SC_DIR, "cnmf_programme_labels.tsv"),
         bulk_scores=op.join(SC_DIR, "programme_bulk_scores.tsv"),
-        cryptic=op.join(RESULTS, "splicing", "rmats", "cryptic",
-                        "acceptor_sites.tsv"),
+        gene_effects=op.join(SC_DIR, "programme_gene_effects.tsv"),
+        cryptic=CRYPTIC_SITES,
         screen_names=config["screen_variant_names"],
         fitness=umbrella_file("fitness"),
         mixscape=umbrella_file("mixscape_summary"),
@@ -296,6 +333,7 @@ rule cnmf_programme_report:
         conditions=config["conditions"],
         palette=config["palette"],
         theme="workflow/report/theme.R",
+        condition_names="workflow/report/conditions.R",
         rmd="workflow/report/cnmf_programs.Rmd",
     output:
         html=op.join(RESULTS, "reports", "cnmf_programs.html"),
@@ -326,6 +364,7 @@ rule cnmf_programme_report:
                 spread = '{input.spread}',
                 labels = '{input.labels}',
                 bulk_scores = '{input.bulk_scores}',
+                gene_effects = '{input.gene_effects}',
                 cryptic = '{input.cryptic}',
                 screen_names = '{input.screen_names}',
                 fitness = '{input.fitness}',

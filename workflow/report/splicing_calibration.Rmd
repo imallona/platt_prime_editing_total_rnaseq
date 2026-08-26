@@ -89,7 +89,7 @@ $$H_0: |\psi_1 - \psi_2| \le c \qquad \text{against} \qquad H_1: |\psi_1 - \psi_
 
 $c$ is `--cstat`. The statistic is twice the difference in log likelihood between the fit constrained to $H_0$ and the unconstrained fit, read against $\chi^2$ with one degree of freedom, and the p values are Benjamini-Hochberg adjusted across events. rMATS defaults to $c = 10^{-4}$, which asks whether the two groups differ at all.
 
-The other three thresholds act on the table rMATS has already written. `fdr` cuts on the adjusted p value, `min_delta_psi` on the point estimate $\hat\psi_1 - \hat\psi_2$, and `min_reads_per_replicate` requires $I_{ij} + S_{ij}$ to reach it in every replicate of both groups. Cutting the point estimate is a different operation from testing against it: at $c = 10^{-4}$ an event resting on four reads reaches $|\hat\psi_1 - \hat\psi_2| = 0.3$ by sampling alone and carries an FDR computed against zero. The cut is also inert once $c$ is at or above it, since the test has then already rejected against that difference.
+The other three thresholds act on the table rMATS has already written. `fdr` cuts on the adjusted p value, `min_delta_psi` on the point estimate $\hat\psi_1 - \hat\psi_2$, and `min_reads_per_replicate` requires $I_{ij} + S_{ij}$ in every replicate of both groups. Cutting the point estimate is not testing against it: at $c = 10^{-4}$ an event on four reads reaches $|\hat\psi_1 - \hat\psi_2| = 0.3$ by sampling alone, with an FDR computed against zero. The cut is inert once $c$ reaches it.
 
 ## Control comparison
 
@@ -109,7 +109,7 @@ ggplot(null_counts,
        title = "Calls between the two intergenic controls")
 ```
 
-The read threshold moves this count more than the effect size threshold does. The calls it removes carry a handful of reads.
+The read threshold moves this count more than the effect size does; the calls it removes carry a handful of reads.
 
 ## Edit and control calls
 
@@ -137,11 +137,11 @@ against_null %>%
        title = "Calls by threshold, each edit against the control comparison")
 ```
 
-An edit whose solid line tracks the dashed one calls what two identical populations call. A ratio is not plotted: the control count reaches 1 at 20 reads and 0 at 40, so it divides badly and drops the strictest setting.
+An edit whose solid line tracks the dashed one calls what two identical populations call. No ratio is plotted: the control count reaches 1 at 20 reads and 0 at 40, so it divides badly.
 
 ## Empirical false rate
 
-The control count as a share of each edit's count, which is the false rate the thresholds are chosen against. The dashed line is 5 percent. Settings where the edit calls nothing are not plotted. At 40 reads the control comparison calls nothing at any effect size, so every edit reads as 0 there and the panel stops separating them.
+The control count as a share of each edit's count, the false rate the thresholds are chosen against. The dashed line is 5 percent, and settings where the edit calls nothing are not plotted. At 40 reads the control calls nothing at any effect size, so every edit reads as 0.
 
 ```{r false-rate, fig.height = panel_height(n_conditions, each = 2.1, ncol = 4)}
 against_null %>%
@@ -212,7 +212,7 @@ if (is.null(sweep)) {
 }
 ```
 
-A run that never sets `--cstat` sits at $c = 10^{-4}$, and the counts there are what a post hoc `min_delta_psi` cut has to work with.
+A run that never sets `--cstat` sits at $c = 10^{-4}$, which is what a post hoc `min_delta_psi` cut has to work with.
 
 ```{r cstat-table}
 if (!is.null(sweep)) {

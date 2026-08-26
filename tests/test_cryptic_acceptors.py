@@ -228,3 +228,28 @@ def test_main_refuses_an_empty_join(tmp_path):
                  "--output", str(output), "--upstream", str(UPSTREAM),
                  "--downstream", str(DOWNSTREAM)])
     assert "Use -nameOnly" in str(raised.value)
+
+
+def test_the_funnel_counts_every_selection_step():
+    """The counts a reader needs to see where a dozen windows came from."""
+    import pandas as pd
+
+    table = pd.DataFrame({"ID": range(10)})
+    row = ca.funnel_row("K700E_vs_intergenic", table, table.head(8),
+                        table.head(4), table.head(3), table.head(2))
+    assert list(row) == ca.FUNNEL_COLUMNS
+    assert row["tested"] == 10
+    assert row["interpretable"] == 8
+    assert row["called"] == 4
+    assert row["upstream"] == 3
+    assert row["in_window"] == 2
+
+
+def test_the_funnel_never_grows_along_the_steps():
+    import pandas as pd
+
+    table = pd.DataFrame({"ID": range(10)})
+    row = ca.funnel_row("c", table, table.head(8), table.head(4),
+                        table.head(3), table.head(2))
+    counts = [row[step] for step in ca.FUNNEL_COLUMNS[1:]]
+    assert counts == sorted(counts, reverse=True)

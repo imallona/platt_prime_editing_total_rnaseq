@@ -11,10 +11,8 @@ output:
     code_folding: hide
     df_print: paged
 params:
-  windows: "results/splicing/rmats/cryptic/acceptor_windows.tsv"
-  sites: "results/splicing/rmats/cryptic/acceptor_sites.tsv"
-  distances: "results/splicing/rmats/cryptic/acceptor_distances.tsv"
-  distance_noise: "results/splicing/rmats/cryptic/acceptor_distance_noise.tsv"
+  cryptic_dir: "results/splicing/rmats/cryptic"
+  stringency: "configured"
   conditions: "config/conditions.tsv"
   palette: "config/palette.tsv"
   upstream_nt: 50
@@ -22,6 +20,7 @@ params:
   min_shift_nt: 10
   max_shift_nt: 30
   min_events_for_logo: 10
+  background_per_contrast: 2000
   distance_draws: 200
   commit: "unknown"
 ---
@@ -57,15 +56,25 @@ spearman_or_na <- function(x, y, minimum = 4) {
 
 ## Source
 
-Alsafadi S, Houy A, Battistella A, et al. Cancer-associated SF3B1 mutations affect alternative splicing by promoting alternative branchpoint usage. Nat Commun 7:10615 (2016). <https://www.nature.com/articles/ncomms10615>. Data: ArrayExpress E-MTAB-4097, <https://www.ebi.ac.uk/biostudies/arrayexpress/studies/E-MTAB-4097>.
+Alsafadi S, Houy A, Battistella A, et al. Cancer-associated SF3B1 mutations affect alternative splicing by promoting alternative branchpoint usage. Nat Commun 7:10615 (2016), <https://doi.org/10.1038/ncomms10615>. Data: ArrayExpress E-MTAB-4097, <https://www.ebi.ac.uk/biostudies/arrayexpress/studies/E-MTAB-4097>.
 
-That paper placed the SF3B1 cryptic acceptor 10 to 30 nt upstream of the canonical one and traced it to a different branch point. This report asks the sequence question that follows: at the acceptors each edit gains, what does the region upstream of the AG look like, and do the edits sort into groups by it.
+That paper placed the SF3B1 cryptic acceptor 10 to 30 nt upstream of the canonical one and traced it to a different branch point. This report asks what the region upstream of the AG looks like at the acceptors each edit gains, and whether the edits sort into groups by it.
 
 The branch point sits 20 to 40 nt from a 3 prime splice site, with the polypyrimidine tract between it and the AG. The window is `r params$upstream_nt` nt upstream and `r params$downstream_nt` nt into the exon, which covers both.
 
 ```{r load}
-windows <- read_tsv(params$windows, show_col_types = FALSE)
-sites <- read_tsv(params$sites, show_col_types = FALSE)
+# Every table exists once per threshold set. The configured set is the first
+# name and is what every section outside the sweep at the end reads.
+stringency <- strsplit(params$stringency, ",")[[1]]
+configured <- stringency[1]
+
+set_path <- function(name, file) file.path(params$cryptic_dir, name, file)
+read_set <- function(name, file) {
+  read_tsv(set_path(name, file), show_col_types = FALSE)
+}
+
+windows <- read_set(configured, "acceptor_windows.tsv")
+sites <- read_set(configured, "acceptor_sites.tsv")
 conditions <- read_tsv(params$conditions, show_col_types = FALSE)
 
 # The contrast name carries the edit, and the control against control contrast
@@ -98,6 +107,37 @@ counts
 ```
 
 One row per edit, counting A3SS events called at the configured thresholds whose gained acceptor is the upstream one and whose shift falls between `r params$min_shift_nt` and `r params$max_shift_nt` nt. An edit with fewer than `r params$min_events_for_logo` gets no logo below; its count is still here.
+
+## Where the events go
+
+A dozen windows for an edit looks small against a transcriptome. The table follows them back through every step of the selection.
+
+```{r funnel}
+funnel <- read_set(configured, "acceptor_funnel.tsv") %>%
+  mutate(condition_id = sub("_vs_.*$", "", contrast)) %>%
+  select(condition_id, tested, interpretable, called, upstream, in_window) %>%
+  arrange(desc(in_window))
+funnel
+```
+
+```{r funnel-figure, fig.height = row_height(nrow(funnel), each = 0.34)}
+funnel %>%
+  pivot_longer(-condition_id, names_to = "step", values_to = "events") %>%
+  mutate(step = factor(step, levels = c("tested", "interpretable", "called",
+                                        "upstream", "in_window")),
+         condition_id = factor(condition_id, levels = rev(funnel$condition_id))) %>%
+  ggplot(aes(events, condition_id, colour = step)) +
+  geom_point(size = 2) +
+  scale_x_continuous(trans = "log1p",
+                     breaks = c(0, 10, 100, 1000, 10000, 100000)) +
+  scale_colour_viridis_d(option = "viridis", end = 0.9, name = NULL) +
+  labs(x = "A3SS events (count, log1p)", y = NULL,
+       title = "Where the A3SS events are lost, per edit")
+```
+
+The drop is at `called`, not at the two cryptic filters. K700E goes from tens of thousands of interpretable events to a few hundred called, which is what three replicates against six controls support. Half of those gain the upstream acceptor, and most already sit in the 10 to 30 nt window.
+
+Widening the shift window would add little. More events come from more replicates or a looser effect size, measured in `splicing_calibration.html`.
 
 ## Coordinate check
 
@@ -174,17 +214,28 @@ logo_for <- function(data, title, method = "bits") {
 ```
 
 ```{r usable}
-usable <- counts %>%
-  filter(events >= params$min_events_for_logo) %>%
-  pull(condition_id)
+# Both take a windows table, so the sweep at the end reuses them per set.
+usable_of <- function(table) {
+  table %>%
+    filter(role == "cryptic", contrast != "chr10_vs_chr6a") %>%
+    mutate(condition_id = sub("_vs_.*$", "", contrast)) %>%
+    count(condition_id) %>%
+    filter(n >= params$min_events_for_logo) %>%
+    pull(condition_id)
+}
 
-edit_logos <- function(method) {
-  logos <- lapply(usable, function(edit) {
-    logo_for(filter(windows, role == "cryptic", condition_id == edit), edit,
+logos_for <- function(table, method) {
+  table <- table %>% mutate(condition_id = sub("_vs_.*$", "", contrast))
+  logos <- lapply(usable_of(table), function(edit) {
+    logo_for(filter(table, role == "cryptic", condition_id == edit), edit,
              method)
   })
   Filter(Negate(is.null), logos)
 }
+
+usable <- usable_of(windows)
+
+edit_logos <- function(method) logos_for(windows, method)
 
 pooled_set <- function(method) {
   pooled <- function(role_name, title) {
@@ -198,6 +249,22 @@ pooled_set <- function(method) {
 ```
 
 Every logo is drawn on both scales. Bits ranks the positions by how much they are selected. Percent makes a weak preference readable and shows which base it favours, against the dashed 25 percent line.
+
+### How many windows a logo needs
+
+A logo is a set of base frequencies estimated from n windows, so every letter carries the sampling error of a proportion. At a true frequency of 0.25 that error is `sqrt(0.25 * 0.75 / n)`. Read it as the height a letter has to clear before it is more than noise.
+
+```{r logo-resolution}
+counts %>%
+  transmute(condition_id, windows = events,
+            se_at_25_percent = round(sqrt(0.25 * 0.75 / events), 3),
+            resolvable = round(2 * sqrt(0.25 * 0.75 / events), 3)) %>%
+  arrange(desc(windows))
+```
+
+`resolvable` is two standard errors: about half the axis at the `r params$min_events_for_logo` event floor, a few percent for K700E. The background panels come from tens of thousands of windows, so the three pooled logos differ in noise because of n, not biology.
+
+The background is capped at `r params$background_per_contrast` windows per contrast, well past where the base frequencies converge. The cap is per contrast, so every contrast contributes equally rather than in proportion to how many events it tested.
 
 ### Per edit, bits
 
@@ -261,28 +328,28 @@ The polypyrimidine tract is the one feature of a 3 prime splice site that a sing
 
 ## Distance between edits
 
-The question is whether the edits sort into groups by the sequence of the acceptors they gain. Three things separate two position frequency matrices and only one of them is that question.
+The question is whether the edits sort into groups by the sequence of the acceptors they gain. Three things separate two position frequency matrices and only one is that question.
 
-The **positional signal** is what is being asked about. The **base composition** of the windows is not: an edit whose acceptors sit in GC rich introns differs from one whose acceptors do not, on every position at once, without either favouring a base at a given offset. The **number of windows** is not either, and it differs by an order of magnitude here, from `r min(counts$events)` to `r max(counts$events)` events.
+The **positional signal** is what is being asked about. The **base composition** of the windows is not. An edit whose acceptors sit in GC rich introns differs from one whose do not at every position at once, without either favouring a base at a given offset. The **number of windows** is not either, and it differs by an order of magnitude here, from `r min(counts$events)` to `r max(counts$events)` events.
 
 `acceptor_profile_distances.py` handles the second and third and reports the first.
 
-The distance is the Jensen-Shannon divergence between two profiles, averaged over positions, in bits. It is symmetric, bounded by 1, and 0 for two identical profiles. Frequencies carry a pseudocount of one observation split between the bases in proportion to that edit's own composition, so a base that is rare in the windows keeps a small prior rather than an inflated one.
+The distance is the Jensen-Shannon divergence between two profiles, averaged over positions, in bits. Symmetric, bounded by 1, zero for identical profiles. Frequencies carry a pseudocount of one observation, split in proportion to that edit's own composition, so a rare base keeps a small prior.
 
-Composition is handled by reporting the distance twice. `js_bits` is the raw profile. `js_bits_corrected` divides each position by that edit's own base composition and renormalises, which is the log-odds view a motif model takes, and it falls below the raw distance exactly when composition is what separated the pair. Neither is right on its own: the polypyrimidine tract is itself a compositional feature, so dividing composition out removes signal along with the artefact. The GC difference of the pair is reported beside both.
+Composition is handled by reporting the distance twice. `js_bits` is the raw profile. `js_bits_corrected` divides each position by the edit's own composition and renormalises, the log-odds view a motif model takes; it falls below the raw distance when composition is what separated the pair. Neither is right alone, since the polypyrimidine tract is itself compositional. The GC difference of the pair sits beside both.
 
-Unequal counts are handled by rarefaction. Every edit is subsampled without replacement to `r params$min_events_for_logo` or more windows, the common depth being the smallest usable edit, and the draw is repeated `r params$distance_draws` times. The mean over draws is the distance and the spread over draws is beside it. Without this an edit with 12 windows is further from everything than an edit with 140 is, because a small sample estimates a flat profile badly.
+Unequal counts are handled by rarefaction. Every edit is subsampled without replacement to the smallest usable edit's window count, `r params$distance_draws` times; the mean over draws is the distance and the spread sits beside it. Without it an edit with 12 windows is further from everything than one with 140, because a small sample estimates a flat profile badly.
 
 ```{r distances}
-distances <- read_tsv(params$distances, show_col_types = FALSE)
-noise <- read_tsv(params$distance_noise, show_col_types = FALSE)
+distances <- read_set(configured, "acceptor_distances.tsv")
+noise <- read_set(configured, "acceptor_distance_noise.tsv")
 depth <- unique(noise$depth)
 noise_floor <- mean(noise$js_self_bits)
 
 noise %>% arrange(desc(n_windows))
 ```
 
-A distance means nothing on its own. The noise floor above is what two independent resamples of the **same** edit give at the same depth, which is the distance a pair of identical edits would show. It is `r sprintf("%.3f", noise_floor)` bits at a depth of `r depth` windows.
+A distance means nothing on its own. The noise floor above is what two resamples of the **same** edit give at the same depth: `r sprintf("%.3f", noise_floor)` bits at `r depth` windows.
 
 ```{r distance-table}
 distances %>%
@@ -348,7 +415,110 @@ tibble(
   pairs = nrow(distances))
 ```
 
-If the raw distance tracked the GC gap and the corrected one did not, composition would be what the raw distance was measuring. Both correlations are computed over `r nrow(distances)` pairs, which is few enough that the coefficient carries a wide interval and is reported as a description rather than a test.
+If the raw distance tracked the GC gap and the corrected one did not, composition would be what the raw distance measured. Both run over `r nrow(distances)` pairs, few enough that the coefficient is a description and not a test.
+
+# Stringency sets
+
+Everything above is at the configured thresholds. The same analysis is repeated here at two looser ones, so the logos and the tree can be read at a larger N. The configured set is unchanged and is shown again beside them for comparison.
+
+```{r stringency-load}
+sets <- lapply(stringency, function(name) {
+  list(windows = read_set(name, "acceptor_windows.tsv"),
+       funnel = read_set(name, "acceptor_funnel.tsv"),
+       distances = read_set(name, "acceptor_distances.tsv"),
+       noise = read_set(name, "acceptor_distance_noise.tsv"))
+})
+names(sets) <- stringency
+
+set_counts <- bind_rows(lapply(stringency, function(name) {
+  sets[[name]]$funnel %>%
+    mutate(stringency = name, condition_id = sub("_vs_.*$", "", contrast))
+}))
+
+set_counts %>%
+  select(stringency, condition_id, called, upstream, in_window) %>%
+  pivot_wider(names_from = stringency, values_from = c(called, in_window),
+              id_cols = condition_id) %>%
+  arrange(desc(.data[[paste0("in_window_", configured)]]))
+```
+
+```{r stringency-total}
+set_counts %>%
+  group_by(stringency) %>%
+  summarise(edits = sum(in_window > 0),
+            edits_over_floor = sum(in_window >= params$min_events_for_logo),
+            in_window = sum(in_window),
+            control_in_window = sum(in_window[grepl("^chr10_vs", contrast)]),
+            .groups = "drop") %>%
+  mutate(stringency = factor(stringency, levels = stringency)) %>%
+  arrange(match(stringency, !!stringency))
+```
+
+`control_in_window` is the count for `chr10_vs_chr6a`, whose true answer is zero. It stays at zero at every set, so the looser thresholds are not buying events by letting false calls through. A false A3SS call between two control populations rarely also gains the upstream acceptor inside the window. The all-class A3SS control count does rise with a looser read floor; ADR 0009 has those numbers.
+
+```{r stringency-figure, fig.height = row_height(n_distinct(set_counts$condition_id), each = 0.4)}
+set_counts %>%
+  mutate(stringency = factor(stringency, levels = !!stringency)) %>%
+  ggplot(aes(in_window, reorder(condition_id, in_window), colour = stringency)) +
+  geom_point(size = 2.5) +
+  scale_x_continuous(trans = "log1p", breaks = c(0, 1, 10, 100)) +
+  scale_colour_viridis_d(option = "viridis", end = 0.85, name = NULL) +
+  labs(x = "cryptic acceptor events in the shift window (count, log1p)",
+       y = NULL, title = "Events per edit at each threshold set")
+```
+
+## The cstat rerun
+
+The three sets move only the filters applied after rMATS has run: the FDR, the effect size and the read floor. `cstat` sits inside the likelihood ratio test, so it cannot be changed after the fact, and it is the larger lever. On A3SS at 20 reads, K700E calls against control calls run 363 against 0 at cstat 0.05, 606 against 11 at 0.02, and 774 against 36 at 0.01.
+
+Rerunning the post jobs at cstat 0.02 over the 17 contrasts would give about two thirds more called events, reading the prep output on scratch and no BAM again. It is not run here. ADR 0009 holds the trade-off; ADR 0019 records why the post-hoc sweep came first.
+
+```{r stringency-logos-bits, fig.height = panel_height(max(vapply(sets, function(s) length(usable_of(s$windows)), integer(1))), each = 2.3), results = "asis"}
+for (name in stringency) {
+  cat(sprintf("\n\n## %s, bits\n\n", name))
+  logos <- logos_for(sets[[name]]$windows, "bits")
+  if (length(logos)) {
+    print(wrap_plots(logos, ncol = 1))
+  } else {
+    cat("No edit reached the floor at this set.\n")
+  }
+}
+```
+
+```{r stringency-logos-prob, fig.height = panel_height(max(vapply(sets, function(s) length(usable_of(s$windows)), integer(1))), each = 2.3), results = "asis"}
+for (name in stringency) {
+  cat(sprintf("\n\n## %s, percent\n\n", name))
+  logos <- logos_for(sets[[name]]$windows, "prob")
+  if (length(logos)) {
+    print(wrap_plots(logos, ncol = 1))
+  } else {
+    cat("No edit reached the floor at this set.\n")
+  }
+}
+```
+
+```{r stringency-distances, fig.height = 6, results = "asis"}
+for (name in stringency) {
+  cat(sprintf("\n\n## %s, distances\n\n", name))
+  d <- sets[[name]]$distances
+  n <- sets[[name]]$noise
+  floor_bits <- mean(n$js_self_bits)
+  cat(sprintf("Rarefied to %d windows over %d edits. Floor %.4f bits, pairs %.4f to %.4f.\n\n",
+              unique(n$depth)[1], nrow(n), floor_bits, min(d$js_bits),
+              max(d$js_bits)))
+
+  edits <- sort(unique(c(d$edit_a, d$edit_b)))
+  m <- matrix(0, length(edits), length(edits), dimnames = list(edits, edits))
+  m[cbind(d$edit_a, d$edit_b)] <- d$js_bits
+  m[cbind(d$edit_b, d$edit_a)] <- d$js_bits
+  plot(hclust(as.dist(m), method = "average"),
+       main = sprintf("Edits at the %s thresholds", name),
+       xlab = "", sub = "", ylab = "Jensen-Shannon divergence (bits)")
+  abline(h = floor_bits, lty = 2, col = "grey40")
+}
+```
+
+The floor falls as the depth rises. A split under the dashed line at the configured set and above it at a looser one is a split the extra events bought. A split under the line at every set is not there.
 
 # Accessory
 
@@ -366,9 +536,9 @@ The background is tested but uncalled events in the same shift window, so it dif
 
 Events outside `r params$min_shift_nt` to `r params$max_shift_nt` nt are excluded by the filter as a different phenotype, without being tested. Nothing here bounds the SF3B1 signature to that range; `splicing_rmats.html` carries the full distribution.
 
-Nothing here predicts branch points. The upstream window covers where they sit and the logo shows base composition, which is weaker evidence than a branch point model run over the same sequences would give.
+Nothing here predicts branch points. The window covers where they sit and the logo shows base composition, which is weaker than a branch point model over the same sequences.
 
-The distances are rarefied to the smallest usable edit, which is 12 windows on the current tables. That is what makes the pairs comparable and it is also why the floor is high: at 12 windows a profile is estimated badly. An edit that gains more events would separate at a depth this one cannot reach, and the way to find out is more events per edit rather than a different distance.
+Rarefying to the smallest usable edit makes the pairs comparable and is why the floor is high. Separating edits needs more events each, not a different distance.
 
 ## Session info
 

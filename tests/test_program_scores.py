@@ -118,6 +118,11 @@ def symbols():
                         index=["ENSG1.1", "ENSG2.1", "ENSG3.1", "ENSG4.1"])
 
 
+@pytest.fixture
+def expression(counts, symbols):
+    return pbs.z_scores(pbs.log_cpm(pbs.counts_by_symbol(counts, symbols)))
+
+
 def test_star_summary_rows_are_not_treated_as_genes(symbols):
     counts = pd.DataFrame({"lib1": [5, 100]},
                           index=["N_unmapped", "ENSG1.1"])
@@ -147,31 +152,30 @@ def test_z_scores_are_taken_per_gene_across_libraries(counts, symbols):
     assert scored.loc["DOWN", "lib1"] < 0
 
 
-def test_the_score_separates_the_libraries_the_program_is_high_in(counts,
-                                                                    symbols):
-    scores = pbs.score_libraries(counts, symbols, {"program_0": ["UP"]})
+def test_the_score_separates_the_libraries_the_program_is_high_in(expression):
+    scores = pbs.score_libraries(expression, {"program_0": ["UP"]})
     by_library = dict(zip(scores["sample_id"], scores["score"], strict=True))
     assert by_library["lib1"] > 0 > by_library["lib4"]
     assert (scores["genes_used"] == 1).all()
 
 
 def test_genes_absent_from_the_annotation_are_counted_not_dropped_silently(
-        counts, symbols):
-    scores = pbs.score_libraries(counts, symbols,
+        expression):
+    scores = pbs.score_libraries(expression,
                                  {"program_0": ["UP", "NOT_A_GENE"]})
     assert (scores["genes_used"] == 1).all()
     assert (scores["genes_wanted"] == 2).all()
 
 
-def test_a_program_with_no_measurable_gene_is_left_out(counts, symbols):
+def test_a_program_with_no_measurable_gene_is_left_out(expression):
     scores = pbs.score_libraries(
-        counts, symbols,
+        expression,
         {"program_0": ["UP"], "program_1": ["NOT_A_GENE", "ALSO_NOT"]})
     assert set(scores["program"]) == {"program_0"}
 
 
-def test_conditions_come_from_the_sample_table(counts, symbols):
-    scores = pbs.score_libraries(counts, symbols, {"program_0": ["UP"]})
+def test_conditions_come_from_the_sample_table(expression):
+    scores = pbs.score_libraries(expression, {"program_0": ["UP"]})
     samples = pd.DataFrame({"sample_id": ["lib1", "lib2", "lib3"],
                             "condition_id": ["K700E", "K700E", "chr10"]})
     joined = pbs.with_conditions(scores, samples)
@@ -187,3 +191,44 @@ def test_log_cpm_normalises_the_library_size():
     values = pbs.log_cpm(counts)
     assert values.loc["A", "small"] == pytest.approx(values.loc["A", "large"])
     assert values.loc["A", "small"] == pytest.approx(np.log2(5e5 + 1))
+
+
+@pytest.fixture
+def wide_expression():
+    """Two hundred genes over eight libraries, spanning a wide expression range."""
+    rng = np.random.default_rng(0)
+    values = pd.DataFrame(rng.normal(size=(200, 8)),
+                          index=[f"G{i}" for i in range(200)],
+                          columns=[f"lib{i}" for i in range(8)])
+    return values.add(np.linspace(0, 10, 200), axis=0)
+
+
+def test_a_null_set_matches_the_program_on_size_and_expression(wide_expression):
+    bins = pbs.expression_bins(wide_expression)
+    present = list(wide_expression.index[::40])
+    drawn = pbs.matched_null_sets(present, bins, np.random.default_rng(1),
+                                  draws=3)
+    assert len(drawn) == 3
+    for gene_set in drawn:
+        assert len(gene_set) == len(present)
+        assert not set(gene_set) & set(present)
+        assert sorted(bins.loc[gene_set]) == sorted(bins.loc[present])
+
+
+def test_a_depleted_bin_borrows_from_its_neighbour(wide_expression):
+    """The whole lowest bin is the program, so the null has to look next door."""
+    bins = pbs.expression_bins(wide_expression)
+    present = list(bins.index[bins == bins.min()])
+    drawn = pbs.matched_null_sets(present, bins, np.random.default_rng(1),
+                                  draws=1)
+    assert len(drawn[0]) == len(present)
+    assert set(bins.loc[drawn[0]]) == {bins.min() + 1}
+
+
+def test_the_null_is_reproducible_from_the_seed(wide_expression):
+    genes = {"program_0": list(wide_expression.index[::40])}
+    first = pbs.score_null_sets(wide_expression, genes, draws=4, seed=7)
+    second = pbs.score_null_sets(wide_expression, genes, draws=4, seed=7)
+    pd.testing.assert_frame_equal(first, second)
+    assert first["draw"].nunique() == 4
+    assert len(first) == 4 * wide_expression.shape[1]

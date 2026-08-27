@@ -21,9 +21,9 @@ REPORTS = ROOT / "workflow" / "report"
 SCALED = {
     "cryptic_acceptors.Rmd": ["shift", "logo-cryptic-bits", "logo-cryptic-prob",
                               "distance-against-noise", "cluster"],
-    "cnmf_programs.Rmd": ["spread-figure", "fitness-figure", "bulk-figure",
-                          "sc-bulk-figure", "sc-bulk-scatter", "splicing-figure",
-                          "splicing-scatter"],
+    "cnmf_programs.Rmd": ["separation-figure", "transfer-figure"],
+    "gene_concordance.Rmd": ["matrix-figure", "per-edit-figure",
+                             "sign-figure"],
     "uv_cll_comparison.Rmd": ["liftover-figure", "genotype-figure"],
     "splicing_calibration.Rmd": ["counts", "false-rate", "cstat-tradeoff"],
     "splicing_sashimi.Rmd": ["competing"],

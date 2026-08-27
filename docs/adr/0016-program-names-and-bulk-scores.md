@@ -13,7 +13,7 @@ Separately, the programs are defined on single cells at moi 1. Whether the same 
 
 ## Decision
 
-Derive the names. `config/cnmf_program_markers.tsv` holds one gene set per cell state, taken from the standard markers rather than from this run's output. `program_labels.py` gives each program the set its top genes fall into, weighted by rank; under two marker genes it stays `unnamed`. Every axis, legend and facet strip then reads `program_7 (integrated stress response)`.
+Derive the names. `config/cnmf_program_markers.tsv` holds one gene set per cell state, mostly from the standard markers. `program_labels.py` gives each program the set its top genes fall into, weighted by rank; under two marker genes it stays `unnamed`. Every axis, legend and facet strip then reads `program_7 (integrated stress response)`.
 
 Score the programs in the bulk. `program_bulk_scores.py` reports, per library, the mean z-score of each program's top 30 genes, taken per gene across the 53 libraries on log2 counts per million. Per gene, so a highly expressed gene does not dominate; across libraries, so the score is a position relative to the others.
 
@@ -31,7 +31,7 @@ On the 2026-08-25 tables all 15 programs are named. Seven are general cell state
 
 Program numbers are matched to the top gene columns by position: the usage table numbers from 0 and the top gene table from 1. `program_labels.py` refuses to run when the two disagree in count, which catches a mismatch in length and not one in order.
 
-A name carries the confidence of a gene set overlap and no more. `hits` and `score` are in the report, and nothing downstream branches on the name.
+A name carries the confidence of a gene set overlap and no more, and less than that where the set was padded with the program's own top genes, which every set was to some degree. `iron and lipid handling`, `transcription and splicing regulators` and `membrane transport and adhesion` name no recognised cell state and restate their program's top genes, so those three are circular. The report says so above each figure that uses a name. `hits` and `score` are reported, and nothing downstream branches on a name.
 
 The bulk score is a mean over 30 genes, not a test. Programs that share genes give correlated scores and the two cell cycle programs do share several, so the fifteen are overlapping views rather than fifteen independent ones.
 

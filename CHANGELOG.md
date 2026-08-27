@@ -1,5 +1,24 @@
 # Changelog
 
+## 2026-08-27
+
+### Single cell
+
+- cNMF report cut to three figures and a null, ADR 0020
+- Expression matched random gene sets as the transfer null
+- Screen against bulk asked again with the severity axis removed
+- mixscape perturbed subset out of every bulk comparison
+- Every figure carries its own defect above it
+- Circular marker sets named as such, in the file and in ADR 0016
+- Gene level concordance, screen against bulk, ADR 0021
+- Every screen edit against every bulk edit, the mismatched pairs as the null
+- Direction agreement among the genes both platforms called
+- Screen differential expression tables read and checksummed at last
+
+### Docs
+
+- README says the test suite runs in CI, with a link
+
 ## 2026-08-26
 
 ### Reports

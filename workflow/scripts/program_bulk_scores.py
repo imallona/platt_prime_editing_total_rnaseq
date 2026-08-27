@@ -13,6 +13,11 @@ other libraries rather than an absolute level.
 Program genes are symbols and the counts are Ensembl ids, so the annotation's
 own symbol table does the join. A symbol that maps to several ids has its counts
 summed; a symbol absent from the annotation is dropped and counted in the log.
+
+With --null-sets the same score is computed for random gene sets drawn to match
+each program on size and on expression level, which is the bar a program has to
+clear before its bulk score means anything. The draw does not preserve the
+co-expression of a real program, so it is a floor and not a matched control.
 """
 
 import argparse
@@ -61,9 +66,62 @@ def z_scores(values):
     return kept.sub(kept.mean(axis=1), axis=0).div(spread[spread > 0], axis=0)
 
 
-def score_libraries(counts, symbols, genes_per_program):
+def expression_bins(values, n_bins=10):
+    """Each gene's expression decile, so a null set is drawn at the same level.
+
+    Program genes are the top of a cNMF spectrum and are expressed well above
+    the median, so an unmatched draw would compare them against near-silent
+    genes whose z-scores are mostly noise.
+    """
+    mean_expression = values.mean(axis=1)
+    return pd.qcut(mean_expression.rank(method="first"), n_bins, labels=False)
+
+
+def matched_null_sets(present, bins, rng, draws):
+    """`draws` gene sets of the same size and expression profile as `present`.
+
+    A bin without enough genes left borrows from the nearest bins, so a set
+    keeps its size instead of shrinking into an unusable null.
+    """
+    wanted = bins.loc[present].value_counts()
+    by_bin = {b: bins.index[bins == b].to_numpy() for b in bins.unique()}
+    out = []
+    for _ in range(draws):
+        taken = set(present)
+        picked = []
+        for b, size in wanted.items():
+            pool = []
+            for other in sorted(by_bin, key=lambda x: (abs(x - b), x)):
+                pool.extend(g for g in by_bin[other] if g not in taken)
+                if len(pool) >= size:
+                    break
+            chosen = rng.choice(pool, size=min(size, len(pool)), replace=False)
+            taken.update(chosen)
+            picked.extend(chosen)
+        out.append(picked)
+    return out
+
+
+def score_null_sets(expression, genes_per_program, draws, seed):
+    """The same score for the matched random sets, one row per draw and library."""
+    bins = expression_bins(expression)
+    rng = np.random.default_rng(seed)
+    rows = []
+    for program, genes in genes_per_program.items():
+        present = [g for g in genes if g in expression.index]
+        if not present:
+            continue
+        for draw, gene_set in enumerate(matched_null_sets(present, bins, rng,
+                                                          draws)):
+            means = expression.loc[gene_set].mean(axis=0)
+            for sample_id, score in means.items():
+                rows.append({"sample_id": sample_id, "program": program,
+                             "draw": draw, "score": score})
+    return pd.DataFrame(rows, columns=["sample_id", "program", "draw", "score"])
+
+
+def score_libraries(expression, genes_per_program):
     """One score per library and program, with the genes behind it."""
-    expression = z_scores(log_cpm(counts_by_symbol(counts, symbols)))
     rows = []
     for program, genes in genes_per_program.items():
         present = [g for g in genes if g in expression.index]
@@ -96,6 +154,10 @@ def parse_args(argv=None):
     # The same depth the program names are read at, so the score and the name
     # rest on one gene list.
     parser.add_argument("--depth", type=int, default=30)
+    parser.add_argument("--null-sets", type=int, default=0,
+                        help="matched random gene sets per program")
+    parser.add_argument("--null-output")
+    parser.add_argument("--seed", type=int, default=1)
     return parser.parse_args(argv)
 
 
@@ -107,8 +169,16 @@ def main(argv=None):
     samples = pd.read_table(args.samples)
 
     genes = program_genes(top_genes, args.depth)
-    scores = with_conditions(score_libraries(counts, symbols, genes), samples)
+    expression = z_scores(log_cpm(counts_by_symbol(counts, symbols)))
+    scores = with_conditions(score_libraries(expression, genes), samples)
     scores.to_csv(args.output, sep="\t", index=False)
+
+    if args.null_sets and args.null_output:
+        null = with_conditions(
+            score_null_sets(expression, genes, args.null_sets, args.seed),
+            samples)
+        null.to_csv(args.null_output, sep="\t", index=False)
+        print(f"{args.null_sets} matched null sets per program")
 
     per_program = scores.groupby("program")[["genes_used", "genes_wanted"]] \
         .first()

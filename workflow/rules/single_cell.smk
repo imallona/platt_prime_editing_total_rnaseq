@@ -9,11 +9,18 @@ sit outside this workflow's results tree.
 SINGLE_CELL = config.get("single_cell", {})
 SC_DIR = op.join(RESULTS, "single_cell")
 
+# The intergenic conditions, which the concordance leaves out: their contrast is
+# control against control and has no edit behind it.
+CONTROL_CONDITIONS = sorted(c for c in CONDITIONS
+                            if CONDITION_TABLE.loc[c, "group"] == "control")
+
 # Paths written with $USER, as config.euler.yaml does for everything else.
 SC_PATH_KEYS = ("cnmf_usage", "cnmf_top_genes", "guide_assignments",
-                "pegrna_names", "h5ad", "fitness", "mixscape_summary")
-SC_REQUIRED = tuple(k for k in SC_PATH_KEYS
-                    if k not in ("h5ad", "fitness", "mixscape_summary"))
+                "pegrna_names", "h5ad", "fitness", "mixscape_summary",
+                "screen_de_lfc", "screen_de_padj")
+SC_OPTIONAL = ("h5ad", "fitness", "mixscape_summary", "screen_de_lfc",
+               "screen_de_padj")
+SC_REQUIRED = tuple(k for k in SC_PATH_KEYS if k not in SC_OPTIONAL)
 
 UMBRELLA = config.get("umbrella_metadata", {})
 METADATA_DIR = op.join(RESOURCES, "umbrella_metadata")
@@ -64,6 +71,16 @@ def single_cell_enabled():
     if not as_bool(SINGLE_CELL.get("enabled", False), "single_cell.enabled"):
         return False
     return all(sc_path(key) and op.exists(sc_path(key)) for key in SC_REQUIRED)
+
+
+def screen_de_present():
+    """True when both wide differential expression tables are readable.
+
+    They sit outside this workflow like the rest of the screen's outputs, so an
+    absent one drops the concordance rules rather than failing the parse.
+    """
+    return all(sc_path(key) and op.exists(sc_path(key))
+               for key in ("screen_de_lfc", "screen_de_padj"))
 
 
 def h5ad_path():
@@ -119,11 +136,17 @@ rule single_cell_checksums:
         top_genes=sc_path("cnmf_top_genes"),
         assignments=sc_path("guide_assignments"),
         pegrna=sc_path("pegrna_names"),
+        screen_de=([sc_path("screen_de_lfc"), sc_path("screen_de_padj")]
+                   if screen_de_present() else []),
     output:
         table=op.join(SC_DIR, "input_checksums.tsv"),
     params:
         h5ad=lambda w: (f"--file combined_moi1_h5ad={h5ad_path()}"
                         if h5ad_path() else ""),
+        screen_de=lambda w, input: (
+            f"--file screen_de_lfc_d6={input.screen_de[0]} "
+            f"--file screen_de_padj_d6={input.screen_de[1]}"
+            if input.screen_de else ""),
     threads: 1
     resources:
         mem_mb_per_cpu=4000,
@@ -142,6 +165,7 @@ rule single_cell_checksums:
             --file guide_assignments_d6={input.assignments} \
             --file pegrna_names={input.pegrna} \
             {params.h5ad} \
+            {params.screen_de} \
             --output {output.table}
         """
 
@@ -257,8 +281,11 @@ rule program_bulk_scores:
         samples=config["samples"],
     output:
         scores=op.join(SC_DIR, "program_bulk_scores.tsv"),
+        null=op.join(SC_DIR, "program_bulk_null.tsv"),
     params:
         depth=SINGLE_CELL.get("label_depth", 30),
+        null_sets=SINGLE_CELL.get("null_sets", 200),
+        seed=SINGLE_CELL.get("null_seed", 1),
     threads: 1
     resources:
         mem_mb_per_cpu=8000,
@@ -276,6 +303,9 @@ rule program_bulk_scores:
             --top-genes {input.top_genes} \
             --samples {input.samples} \
             --depth {params.depth} \
+            --null-sets {params.null_sets} \
+            --seed {params.seed} \
+            --null-output {output.null} \
             --output {output.scores}
         """
 
@@ -317,6 +347,92 @@ rule program_gene_effects:
         """
 
 
+rule gene_concordance:
+    """The screen's per variant differential expression against the bulk's.
+
+    Every screen edit against every bulk edit, so the mismatched pairs are the
+    null the matched one has to beat. ADR 0021.
+    """
+    input:
+        screen_lfc=sc_path("screen_de_lfc"),
+        screen_padj=sc_path("screen_de_padj"),
+        differential=expand(
+            op.join(EXPRESSION_DIR, "edger_dge_results_{contrast}.tsv"),
+            contrast=sorted(EXPRESSION_CONTRASTS)),
+        names=config["screen_variant_names"],
+    output:
+        pairs=op.join(SC_DIR, "gene_concordance_pairs.tsv"),
+        signs=op.join(SC_DIR, "gene_concordance_signs.tsv"),
+        genes=op.join(SC_DIR, "gene_concordance_genes.tsv"),
+    params:
+        fdr=SINGLE_CELL.get("concordance_fdr", 0.05),
+        controls=lambda w: " ".join(sorted(CONTROL_CONDITIONS)),
+    threads: 1
+    resources:
+        mem_mb_per_cpu=8000,
+        runtime=60,
+    conda:
+        "../envs/utils.yaml"
+    log:
+        op.join(LOGS, "single_cell", "gene_concordance.log"),
+    shell:
+        """
+        exec > {log} 2>&1
+        python workflow/scripts/gene_concordance.py \
+            --screen-lfc {input.screen_lfc} \
+            --screen-padj {input.screen_padj} \
+            --differential {input.differential} \
+            --names {input.names} \
+            --controls {params.controls} \
+            --fdr {params.fdr} \
+            --pairs-output {output.pairs} \
+            --signs-output {output.signs} \
+            --genes-output {output.genes}
+        """
+
+
+rule gene_concordance_report:
+    """Whether the two platforms agree about an edit, or only about editing."""
+    input:
+        pairs=op.join(SC_DIR, "gene_concordance_pairs.tsv"),
+        signs=op.join(SC_DIR, "gene_concordance_signs.tsv"),
+        genes=op.join(SC_DIR, "gene_concordance_genes.tsv"),
+        checksums=op.join(SC_DIR, "input_checksums.tsv"),
+        theme="workflow/report/theme.R",
+        rmd="workflow/report/gene_concordance.Rmd",
+    output:
+        html=op.join(RESULTS, "reports", "gene_concordance.html"),
+    params:
+        day=lambda w: SINGLE_CELL.get("day", "d6"),
+        fdr=SINGLE_CELL.get("concordance_fdr", 0.05),
+        commit=report_version("workflow/report/gene_concordance.Rmd"),
+    threads: 1
+    resources:
+        mem_mb_per_cpu=8000,
+        runtime=60,
+    conda:
+        "../envs/qc-report.yaml"
+    log:
+        op.join(LOGS, "single_cell", "gene_concordance_report.log"),
+    shell:
+        """
+        exec > {log} 2>&1
+        Rscript -e "rmarkdown::render(
+            input = normalizePath('{input.rmd}'),
+            output_file = basename('{output.html}'),
+            output_dir = normalizePath(dirname('{output.html}')),
+            knit_root_dir = getwd(),
+            params = list(
+                pairs = '{input.pairs}',
+                signs = '{input.signs}',
+                genes = '{input.genes}',
+                checksums = '{input.checksums}',
+                day = '{params.day}',
+                fdr = {params.fdr},
+                commit = '{params.commit}'))"
+        """
+
+
 rule cnmf_program_report:
     """Whether the programs separate variants, and whether that is fitness."""
     input:
@@ -324,6 +440,7 @@ rule cnmf_program_report:
         spread=op.join(SC_DIR, "cnmf_per_cell_spread.tsv"),
         labels=op.join(SC_DIR, "cnmf_program_labels.tsv"),
         bulk_scores=op.join(SC_DIR, "program_bulk_scores.tsv"),
+        bulk_null=op.join(SC_DIR, "program_bulk_null.tsv"),
         gene_effects=op.join(SC_DIR, "program_gene_effects.tsv"),
         cryptic=CRYPTIC_SITES,
         screen_names=config["screen_variant_names"],
@@ -364,6 +481,7 @@ rule cnmf_program_report:
                 spread = '{input.spread}',
                 labels = '{input.labels}',
                 bulk_scores = '{input.bulk_scores}',
+                bulk_null = '{input.bulk_null}',
                 gene_effects = '{input.gene_effects}',
                 cryptic = '{input.cryptic}',
                 screen_names = '{input.screen_names}',
@@ -383,7 +501,10 @@ rule cnmf_program_report:
 def single_cell_targets():
     if not single_cell_enabled():
         return []
-    return [op.join(RESULTS, "reports", "cnmf_programs.html")]
+    targets = [op.join(RESULTS, "reports", "cnmf_programs.html")]
+    if screen_de_present():
+        targets.append(op.join(RESULTS, "reports", "gene_concordance.html"))
+    return targets
 
 
 rule single_cell_all:

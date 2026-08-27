@@ -2,9 +2,13 @@
 # set its top genes fall into, so a refactorisation with a different k renames
 # itself instead of carrying a hand-written mapping that has gone stale.
 #
-# The sets are the standard markers of each state rather than the genes cNMF
-# happened to put on top: a set that repeats this run's output would name every
-# program by construction. A program that matches nothing is left unnamed.
+# Most sets are the standard markers of each state, but every one of them also
+# contains genes this run put on top of the program it names, so `hits` and
+# `score` are partly guaranteed. For the canonical states that overlap is a
+# correct match. `iron and lipid handling`, `transcription and splicing
+# regulators` and `membrane transport and adhesion` name no recognised state and
+# restate their program's own top genes, so those three labels are tags rather
+# than evidence. A program that matches nothing is left unnamed.
 #
 # Names are GENCODE symbols. The screen's tables carry a few DEPRECATED_ prefixes
 # from an older annotation; program_labels.py strips them before matching.

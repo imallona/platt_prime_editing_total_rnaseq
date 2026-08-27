@@ -38,3 +38,11 @@ single_cell:
   guide_assignments: /cluster/project/platt/rick_melanie/output/crispr_d6/assignments/output.assignments.tsv
   pegrna_names: /cluster/project/platt/rick_melanie/metadata/pegRNA_names.csv
   h5ad: /cluster/project/platt/rick_melanie/output_notebooks/3_perturbation_effect_analysis/combined_moi1_with_mixscape_annotations.h5ad
+  # Wilcoxon per variant against intergenic, wide, at single_cell.day.
+  # ADR 0018 names the tree these come from.
+  screen_de_lfc: /cluster/project/platt/rick_melanie/output_notebooks/bulk_3_sc_effect_sizes/sc_de_all_moi1_cells_d6_lfc_wide.tsv
+  screen_de_padj: /cluster/project/platt/rick_melanie/output_notebooks/bulk_3_sc_effect_sizes/sc_de_all_moi1_cells_d6_padj_wide.tsv
+  concordance_fdr: 0.05
+  # Random gene sets per program behind the transfer null, and its seed.
+  null_sets: 200
+  null_seed: 1

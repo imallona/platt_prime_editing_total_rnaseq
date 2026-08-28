@@ -8,6 +8,9 @@ paths:
   # filesystem, just not a backed up one.
   scratch: scratch
 
+# Group, title and one line description per report, for the index page.
+reports_index: config/reports.tsv
+
 # Written into the UCSC track hub, which requires a contact address.
 contact_email: izaskun.mallona@example.org
 

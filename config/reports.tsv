@@ -1,0 +1,17 @@
+# The report index, read by build_reports_index.py. Group order and the order
+# within a group are the order of the rows here. A report that is not built,
+# because its module is off, is left out of the page rather than linked dead.
+report	group	title	description
+alignment_qc.html	Alignment and QC	Alignment and junction QC	STAR mapping rates, duplication, gene body coverage and the pooled junctions, per library.
+multiqc.html	Alignment and QC	MultiQC	The raw FastQC, STAR, Picard and RSeQC output, collected without interpretation.
+edger_dge.html	Expression	Differential gene expression	edgeR quasi-likelihood tests of each edit against the intergenic controls, over the STAR gene counts.
+integration.html	Expression	Expression and splicing together	The two readouts on the same contrasts.
+questions.html	Expression	Questions of 2026-08-19	Outliers, K666R, and the A3SS share by residue.
+splicing_calibration.html	Splicing	rMATS calibration	The splicing thresholds chosen against the control comparison.
+splicing_rmats.html	Splicing	Differential splicing, rMATS-turbo	Event counts, effect sizes and the per contrast tables.
+splicing_sashimi.html	Splicing	Splicing figures	Sashimi plots of the rMATS calls.
+splicing_event_overlaps_across_edits.html	Splicing	Splicing event overlaps across edits	How much of each rMATS signature is common to several edits, as UpSet panels per event class.
+cryptic_acceptor_logos.html	Splicing	Cryptic 3 prime acceptors, sequence logos	The sequence around the acceptors each edit gains, and the edit clustering built on it.
+cnmf_programs.html	Single cell screen	cNMF programs, a screen diagnostic	Program usage per variant at day 6, against the matched bulk, with a gene set null.
+gene_concordance.html	Single cell screen	Gene level concordance, screen against bulk	Screen and bulk log2 fold changes per gene, matched pairs against mismatched.
+uv_cll_comparison.html	Published cohorts	Cryptic acceptors against uveal melanoma and CLL	The same pipeline on two published SF3B1 mutant datasets.

@@ -212,7 +212,7 @@ The priority subset is K700E, T358A, L747W and A1076V, the two synonymous condit
 - `results/coverage/` stranded bigwigs, RPM, `coverage.bin_size` bp bins, and `results/hub/` the UCSC track hub. `docs/track_hub.md` covers serving it
 - `results/igv/<sample>.bam` the merged BAM cut to the literature loci, for browsing without moving tens of GB
 - `results/splicing/rmats/` event tables per contrast and read set
-- `results/reports/` `alignment_qc.html`, `multiqc.html`, `splicing_sashimi.html`, `splicing_rmats.html`, `splicing_sharing.html`, `splicing_calibration.html`, `edger_dge.html`, `integration.html`, `questions.html`, `cnmf_programs.html`, `gene_concordance.html`
+- `results/reports/` `alignment_qc.html`, `multiqc.html`, `splicing_sashimi.html`, `splicing_rmats.html`, `splicing_event_overlaps_across_edits.html`, `splicing_calibration.html`, `edger_dge.html`, `integration.html`, `questions.html`, `cnmf_programs.html`, `gene_concordance.html`
 
 ### IGV slices
 

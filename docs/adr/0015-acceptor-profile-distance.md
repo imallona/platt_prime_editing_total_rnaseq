@@ -5,7 +5,7 @@ Date: 2026-08-26
 
 ## Context
 
-`cryptic_acceptors.html` clusters the edits by the sequence around the acceptors they gain. The first version flattened each edit's position frequency matrix to a vector and used 1 minus the Pearson correlation between two of them.
+`cryptic_acceptor_logos.html` clusters the edits by the sequence around the acceptors they gain. The first version flattened each edit's position frequency matrix to a vector and used 1 minus the Pearson correlation between two of them.
 
 Three things separate two such matrices and only one is the question. Base composition is not: an edit whose acceptors sit in GC rich introns differs from one whose do not at every position at once, without either favouring a base at a given offset. The window count is not either, and it runs from 12 to 140 across the edits that clear the floor.
 

@@ -6,10 +6,30 @@
 
 - cNMF report rule stopped passing a palette the rewritten report does not take
 - conditions.R dropped from its inputs, no longer sourced there
+- severity renamed pc1_score, the name stated an interpretation as a definition
+- Scree and PC1 against PC2, so the components are shown rather than asserted
+- PC1 loadings tabled, so the contrast behind the name stays visible
+- Clearing the gene set null does not make an agreement program specific, said so
+- Concordance matrix ordered along the protein, Spearman rho in every cell
+- PC1 called the edit's overall bulk response, rho 0.88, 0.71, 0.65, ADR 0022
+
+### Reports
+
+- index.html over the reports the run builds, grouped by config/reports.tsv
+- cryptic_acceptors renamed cryptic_acceptor_logos, after what it shows
+- splicing_sharing renamed splicing_event_overlaps_across_edits
+- Correlation axes and legends name Spearman rho, not Spearman
+- Units on the axes that had none, in questions, integration and splicing_rmats
+- Section headers and figure titles are nouns
+- Ternary dropped from the integration report
+- control against control named where the tile grid divides by it
+- The literature gene list identified where it is used
+- Events per edit sized by the edit count, its labels were colliding
 
 ### Tests
 
 - Render params checked against the Rmd YAML that has to declare them
+- build_reports_index covered, including a metadata row no rule writes
 
 ## 2026-08-27
 

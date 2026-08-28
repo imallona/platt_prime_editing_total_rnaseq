@@ -48,7 +48,7 @@ cd "${SLURM_SUBMIT_DIR:-$PWD}"
 # literal results/... target matches no rule. tests/test_slurm_scripts.py plans
 # this list. splicing_all carries the cryptic acceptor report, single_cell_all
 # the cNMF one.
-TARGETS="splicing_all sashimi_all expression_all coverage_all single_cell_all literature_all"
+TARGETS="splicing_all sashimi_all expression_all coverage_all single_cell_all literature_all reports_index"
 
 # The profile reruns on mtime and a script is not a declared input, so an edited
 # script requeues nothing. Every rule here reruns because its inputs are rebuilt,

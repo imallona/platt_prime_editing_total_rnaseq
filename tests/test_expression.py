@@ -185,7 +185,7 @@ REPORTS = [
     ("edger_dge", "workflow/report/edger_dge.Rmd"),
     ("integration_report", "workflow/report/integration.Rmd"),
     ("rmats_report", "workflow/report/splicing_rmats.Rmd"),
-    ("rmats_sharing_report", "workflow/report/splicing_sharing.Rmd"),
+    ("rmats_sharing_report", "workflow/report/splicing_event_overlaps_across_edits.Rmd"),
     ("qc_report", "workflow/report/alignment_qc.Rmd"),
     ("sashimi_report", "workflow/report/splicing_sashimi.Rmd"),
     ("questions_report", "workflow/report/questions.Rmd"),

@@ -43,6 +43,8 @@ include: "rules/expression.smk"
 include: "rules/probe.smk"
 include: "rules/single_cell.smk"
 include: "rules/literature.smk"
+# Last: it reads the target functions the modules above define.
+include: "rules/reports.smk"
 
 
 rule all:
@@ -54,3 +56,4 @@ rule all:
         rules.sashimi_all.input,
         rules.expression_all.input,
         rules.igv_all.input,
+        rules.reports_index.output,

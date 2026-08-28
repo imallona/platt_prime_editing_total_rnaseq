@@ -653,7 +653,7 @@ ggplot(radar, aes(axis, value, group = condition_id, colour = consequence)) +
   # clip off, or the labels at the left and right of the circle are cut where
   # they meet the panel edge: coord_polar leaves them no room there.
   coord_radar(clip = "off") +
-  labs(x = NULL, y = "share of the largest value on that axis") +
+  labs(x = NULL, y = "share of the largest value for that measure (fraction)") +
   theme(axis.text.x = element_text(size = 9, lineheight = 0.9),
         axis.text.y = element_blank(),
         panel.grid.major = element_line(colour = "grey90"),
@@ -776,73 +776,6 @@ readouts over the number the hypergeometric expects from the two list sizes. An
 overlap at chance means the two readouts are hitting different genes, and the
 expression changes are then downstream or unrelated rather than a consequence of
 the mis-splicing.
-
-## Ternary
-
-```{r ternary, fig.width = 9, fig.height = 8}
-# The three are in different units, so each is scaled to its own maximum across
-# the edits before being divided by their sum. The result is the mix, not the
-# size: an edit that changes nothing and an edit that changes everything in
-# equal proportion both sit in the middle. Magnitude is the scatter above.
-scale01 <- function(x) {
-  top <- max(x, na.rm = TRUE)
-  if (!is.finite(top) || top == 0) return(rep(0, length(x)))
-  x / top
-}
-
-simplex <- edits %>%
-  mutate(a = scale01(editing_eff),
-         b = scale01(dge_genes),
-         c = scale01(splicing_events),
-         total = a + b + c) %>%
-  filter(total > 0) %>%
-  mutate(a = a / total, b = b / total, c = c / total,
-         # Barycentric, corner a top, b bottom left, c bottom right:
-         # a*(0.5, sqrt(3)/2) + b*(0, 0) + c*(1, 0).
-         x = 0.5 * a + c,
-         y = (sqrt(3) / 2) * a)
-
-corners <- tibble(x = c(0.5, 0, 1), y = c(sqrt(3) / 2, 0, 0),
-                  label = c("editing efficiency\n(% of cells edited)",
-                            "expression\n(DE genes)",
-                            "splicing\n(significant events)"),
-                  vjust = c(-0.8, 1.9, 1.9))
-
-# Lines of constant a, b and c at each fifth, drawn between the two edges each
-# one meets.
-gridlines <- bind_rows(lapply(seq(0.2, 0.8, by = 0.2), function(f) {
-  bind_rows(
-    tibble(g = paste0("a", f),
-           x = c(0.5 * f, 1 - 0.5 * f), y = c(sqrt(3) / 2 * f, sqrt(3) / 2 * f)),
-    tibble(g = paste0("b", f),
-           x = c(0.5 * (1 - f), 1 - f), y = c(sqrt(3) / 2 * (1 - f), 0)),
-    tibble(g = paste0("c", f),
-           x = c(f, 0.5 * (1 + f)), y = c(0, sqrt(3) / 2 * (1 - f))))
-}))
-
-ggplot() +
-  geom_polygon(data = corners, aes(x, y), fill = NA, colour = "grey30") +
-  geom_line(data = gridlines, aes(x, y, group = g), colour = "grey85",
-            linewidth = 0.3) +
-  geom_point(data = simplex, aes(x, y, colour = consequence,
-                                 shape = fitness_day19), size = 3.5) +
-  geom_text(data = simplex, aes(x, y, label = condition_id), size = 3,
-            vjust = -1.2) +
-  geom_text(data = corners, aes(x, y, label = label, vjust = vjust), size = 4) +
-  scale_colour_manual(values = palette_scope(palette_table, "consequence"),
-                      na.value = palette_fallback(palette_table), name = NULL) +
-  scale_shape_manual(values = c(neutral = 1, detrimental = 16),
-                     name = "day 19") +
-  coord_equal(clip = "off") +
-  theme_void() +
-  theme(legend.position = "bottom", plot.margin = margin(20, 20, 20, 20))
-```
-
-An edit near the splicing corner changed splicing with little change in
-expression, the expected behaviour for an SF3B1 variant. An edit near the
-expression corner changed expression without a splicing signature; for a
-splicing factor variant, check the library QC before reading that as biology.
-
 
 ## Expression against splicing
 
@@ -972,7 +905,7 @@ grid <- ggplot(tiles, aes(measure, condition_id, fill = log2_ratio)) +
   geom_text(aes(label = label), size = 2.9) +
   scale_fill_gradient2(low = unname(ramp["viridis_25"]), mid = "white",
                        high = unname(ramp["events_high"]), midpoint = 0,
-                       name = "log2 over\ncontrol vs control") +
+                       name = "log2 ratio, edit over\ncontrol against control") +
   labs(x = NULL, y = NULL) +
   theme(axis.text.x = element_text(size = 9), legend.position = "bottom")
 
@@ -988,11 +921,17 @@ dose <- profile %>%
   scale_fill_manual(values = palette_scope(palette_table, "consequence"),
                     na.value = palette_fallback(palette_table), name = NULL) +
   scale_x_continuous(limits = c(0, 0.95), labels = scales::percent) +
-  labs(x = "editing efficiency", y = NULL) +
+  labs(x = "editing efficiency (percent of alleles)", y = NULL) +
   theme(legend.position = "bottom")
 
 dose + grid + plot_layout(widths = c(1, 2.4))
 ```
+
+Control against control is the two intergenic controls compared with each
+other, the same background the summary panels draw as a dashed line. A tile at 0
+means the edit produced as much as that comparison did, which is the floor of
+what this design can distinguish; 1 means twice as much. The number printed in
+the tile is the raw value, not the ratio.
 
 Counts use a pseudo-count of 1 in numerator and denominator. The two
 proportions are dropped when their background is 0, since a proportion has no
@@ -1038,7 +977,7 @@ profile %>%
   scale_colour_manual(values = palette_scope(palette_table, "consequence"),
                       na.value = palette_fallback(palette_table), name = NULL) +
   scale_x_continuous(labels = scales::percent) +
-  labs(x = "editing efficiency", y = NULL) +
+  labs(x = "editing efficiency (percent of alleles)", y = NULL) +
   theme(legend.position = "bottom")
 ```
 
@@ -1107,7 +1046,7 @@ class_profile %>%
             check_overlap = TRUE) +
   scale_fill_manual(values = palette_scope(palette_table, "event"), name = NULL) +
   scale_y_continuous(labels = scales::percent, limits = c(0, 1.08)) +
-  labs(x = NULL, y = "share of an edit's significant events") +
+  labs(x = NULL, y = "share of an edit's significant events (percent)") +
   theme(axis.text.x = element_text(angle = 45, hjust = 1),
         legend.position = "bottom")
 ```
@@ -1121,8 +1060,8 @@ count the shares are computed from.
 Editing efficiency runs from 10 to 62 percent and every condition is a bulk
 population, not a clone. Each effect size here is a floor: at 20 percent editing
 a change complete in the edited cells appears as a fifth of itself. Two edits
-compared are two different dilutions compared, which is why editing efficiency
-is an axis of the ternary.
+compared are two different dilutions compared, so editing efficiency is carried
+as point size wherever two edits are placed against each other.
 
 rMATS tests annotated events, so a cryptic acceptor absent from every transcript
 model is invisible to every panel here. `junction_stats.py` carries the

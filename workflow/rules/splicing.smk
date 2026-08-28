@@ -864,9 +864,9 @@ rule cryptic_acceptor_report:
         palette=config["palette"],
         theme="workflow/report/theme.R",
         condition_names="workflow/report/conditions.R",
-        rmd="workflow/report/cryptic_acceptors.Rmd",
+        rmd="workflow/report/cryptic_acceptor_logos.Rmd",
     output:
-        html=op.join(RESULTS, "reports", "cryptic_acceptors.html"),
+        html=op.join(RESULTS, "reports", "cryptic_acceptor_logos.html"),
     params:
         upstream=CRYPTIC["upstream_nt"],
         downstream=CRYPTIC["downstream_nt"],
@@ -877,7 +877,7 @@ rule cryptic_acceptor_report:
         draws=CRYPTIC["distance_draws"],
         cryptic_dir=CRYPTIC_DIR,
         stringency=",".join(CRYPTIC_STRINGENCY),
-        commit=report_version("workflow/report/cryptic_acceptors.Rmd"),
+        commit=report_version("workflow/report/cryptic_acceptor_logos.Rmd"),
     threads: 1
     resources:
         mem_mb_per_cpu=8000,
@@ -1034,9 +1034,9 @@ rule rmats_sharing_report:
         condition_names="workflow/report/conditions.R",
         rmats_helpers="workflow/report/rmats.R",
         stats=EVENT_STATS,
-        rmd="workflow/report/splicing_sharing.Rmd",
+        rmd="workflow/report/splicing_event_overlaps_across_edits.Rmd",
     output:
-        html=op.join(RESULTS, "reports", "splicing_sharing.html"),
+        html=op.join(RESULTS, "reports", "splicing_event_overlaps_across_edits.html"),
     params:
         rmats_dir=RMATS_DIR,
         read_set=RMATS["sharing_read_set"],
@@ -1045,7 +1045,7 @@ rule rmats_sharing_report:
         min_reads=RMATS["min_reads_per_replicate"],
         psi_floor=EVENT_FILTER["psi_floor"],
         min_mean_reads=EVENT_FILTER["min_mean_reads"],
-        commit=report_version("workflow/report/splicing_sharing.Rmd"),
+        commit=report_version("workflow/report/splicing_event_overlaps_across_edits.Rmd"),
     threads: 1
     resources:
         mem_mb_per_cpu=8000,
@@ -1135,12 +1135,12 @@ def splicing_targets():
         return []
     targets = [
         op.join(RESULTS, "reports", "splicing_rmats.html"),
-        op.join(RESULTS, "reports", "splicing_sharing.html"),
+        op.join(RESULTS, "reports", "splicing_event_overlaps_across_edits.html"),
         op.join(RESULTS, "reports", "splicing_calibration.html"),
         op.join(RMATS_DIR, "read_outcomes.txt"),
     ]
     if cryptic_enabled():
-        targets.append(op.join(RESULTS, "reports", "cryptic_acceptors.html"))
+        targets.append(op.join(RESULTS, "reports", "cryptic_acceptor_logos.html"))
     return targets
 
 

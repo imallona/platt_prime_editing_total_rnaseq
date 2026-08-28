@@ -268,7 +268,7 @@ per_contrast <- summary_table %>%
   mutate(condition = sub("_vs_.*$", "", contrast))
 
 # The events the two intergenic controls differ by. Subtracted from each edit's
-# list below, the same way splicing_sharing.Rmd does it.
+# list below, the same way splicing_event_overlaps_across_edits.Rmd does it.
 background_events <- events %>%
   filter(significant, kind == "control vs control") %>%
   distinct(read_set, event, key)
@@ -385,7 +385,7 @@ ggplot(counts_by_class, aes(event, fct_rev(condition), fill = n_edit_specific)) 
 
 The subtraction removes little, which is the second half of the reading: the two comparisons reach a similar number of events but largely different ones, so the control contrast is not a set of events to subtract from each edit. It is the size of what two separately edited populations differ by.
 
-It is also a coarse correction. An event just under the threshold between the controls stays in an edit's list, and one just over it is removed from every edit whatever its effect size there. `splicing_sharing.html` carries the same subtraction per edit and the share it removes.
+It is also a coarse correction. An event just under the threshold between the controls stays in an edit's list, and one just over it is removed from every edit whatever its effect size there. `splicing_event_overlaps_across_edits.html` carries the same subtraction per edit and the share it removes.
 
 ### Per class, per genotype
 
@@ -583,8 +583,8 @@ ggplot(mds, aes(dim1, dim2, colour = condition_id, shape = replicate)) +
   scale_colour_manual(values = palette_scope(palette_table, "condition"),
                       na.value = palette_fallback(palette_table),
                       name = "condition") +
-  labs(x = sprintf("dimension 1 (%.0f%%)", mds$share1[1]),
-       y = sprintf("dimension 2 (%.0f%%)", mds$share2[1]),
+  labs(x = sprintf("dimension 1 (%.0f%% of the variation)", mds$share1[1]),
+       y = sprintf("dimension 2 (%.0f%% of the variation)", mds$share2[1]),
        shape = "plate")
 ```
 

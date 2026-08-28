@@ -1,5 +1,5 @@
 ---
-title: "Shared splicing events"
+title: "Splicing event overlaps across edits"
 subtitle: "SF3B1 prime editing, HAP1 day 6, how much of each rMATS signature is common to several edits"
 author: "Izaskun Mallona"
 date: "`r paste(format(Sys.time(), '%Y-%m-%d %H:%M %Z'), '| report commit', params$commit)`"
@@ -233,6 +233,8 @@ ggplot(background_share, aes(condition, share, fill = event)) +
 
 ## Events on literature genes
 
+Literature here means `config/sf3b1_literature_misspliced_genes.csv`, the SF3B1 misspliced genes Melanie annotated from the published work, each row carrying its citations, the mutants it was reported in and the cancer type. It is a hand curated list, not a result of this workflow, so it says where to look rather than what was found.
+
 ```{r literature-per-edit}
 literature_by_edit <- edit_events %>%
   mutate(in_literature = ifelse(gene %in% literature_genes,
@@ -246,7 +248,7 @@ literature_by_edit %>%
   arrange(desc(literature))
 ```
 
-```{r literature-per-edit-figure, fig.width = 11, fig.height = panel_height(n_distinct(literature_by_edit$event), each = 2.4, ncol = 2)}
+```{r literature-per-edit-figure, fig.width = 11, fig.height = panel_height(n_distinct(literature_by_edit$event), ncol = 2, each = row_height(n_distinct(literature_by_edit$condition), each = 0.22, extra = 0.6, minimum = 2.4))}
 literature_by_edit %>%
   mutate(condition = factor(condition, levels = rev(by_residue(condition)))) %>%
   ggplot(aes(events, condition, fill = in_literature)) +
@@ -264,7 +266,9 @@ The unit is the event. An edit calling ten events in one literature gene shows t
 
 Sets are the edits, membership is significance against the pooled intergenic
 control, read set `r params$read_set`. A bar over a single dot is an event only
-that edit has; the bars over several dots are the shared ones.
+that edit has; the bars over several dots are the shared ones. The literature
+split inside each bar is the same `r length(literature_genes)` annotated genes
+used above.
 
 ```{r upset, fig.width = 11, fig.height = upset_fig_height, results = "asis"}
 for (event_class in event_levels) {

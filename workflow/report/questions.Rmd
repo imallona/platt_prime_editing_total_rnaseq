@@ -322,7 +322,7 @@ ggplot(shares, aes(residue, share)) +
   scale_y_continuous(labels = scales::percent) +
   scale_size_continuous(range = c(1.5, 6), name = "events") +
   scale_fill_brewer(palette = "Set2", name = NULL) +
-  labs(x = "residue in SF3B1", y = "share of the significant events",
+  labs(x = "residue in SF3B1", y = "share of the significant events (percent)",
        title = "Event class share along the protein")
 ```
 
@@ -450,7 +450,8 @@ panel_a <- ggplot(drawn, aes(residue, events)) +
   scale_size_continuous(range = c(0.8, 3), name = "editing (%)") +
   scale_x_continuous(limits = c(1, params$protein_length)) +
   scale_y_continuous(trans = "log1p", breaks = c(0, 10, 100, 1000)) +
-  labs(x = "residue in SF3B1", y = "differentially spliced events") +
+  labs(x = "residue in SF3B1",
+       y = "differentially spliced events (count, log1p)") +
   custom_theme_right
 
 composition <- events %>%
@@ -468,7 +469,8 @@ panel_b <- ggplot(composition, aes(condition_id, n_significant, fill = event)) +
   scale_y_continuous(labels = scales::percent) +
   coord_flip() +
   # coord_flip below, so labs still names the pre-flip aesthetics.
-  labs(x = "edit", y = "share of differentially spliced events") +
+  labs(x = "edit",
+       y = "share of differentially spliced events (percent)") +
   custom_theme_right
 
 # The scale is capped below the largest call and the few beyond it saturate.
@@ -517,8 +519,8 @@ panel_d <- ggplot(drawn, aes(dge_genes, events)) +
   scale_size_continuous(range = c(0.8, 3), guide = "none") +
   scale_x_continuous(trans = "log1p", breaks = c(0, 10, 100, 1000, 10000)) +
   scale_y_continuous(trans = "log1p", breaks = c(0, 10, 100, 1000)) +
-  labs(x = "differentially expressed genes",
-       y = "differentially spliced events") +
+  labs(x = "differentially expressed genes (count, log1p)",
+       y = "differentially spliced events (count, log1p)") +
   custom_theme
 
 panel_e <- both_readouts %>%
@@ -548,8 +550,8 @@ panel_e <- ggplot(panel_e, aes(delta_psi, logFC)) +
   facet_wrap(~ condition_id, nrow = 1) +
   scale_colour_manual(values = palette_scope(palette_table, "literature"),
                       name = NULL) +
-  labs(x = "dPSI of the strongest called event, edit minus control",
-       y = "log2 fold change in expression") +
+  labs(x = "dPSI of the strongest called event, edit minus control (PSI points)",
+       y = "fold change in expression (log2)") +
   custom_theme_bottom +
   theme(aspect.ratio = 1)
 
@@ -630,6 +632,6 @@ if (nchar(params$report_commits) == 0) {
 
 [splicing_sashimi.html](splicing_sashimi.html) replaces `genome_tracks.html`, with rmats2sashimiplot rather than Gviz.
 
-Every rMATS number moved, in [splicing_rmats.html](splicing_rmats.html), [splicing_sharing.html](splicing_sharing.html), [splicing_calibration.html](splicing_calibration.html) and [integration.html](integration.html). Events are discovered once over all libraries and quantified against that fixed set, so a zero means tested and not called, and the FDR is recomputed after the coverage filter. ADR 0008, and ADR 0007 on the thresholds that now have to be re-swept.
+Every rMATS number moved, in [splicing_rmats.html](splicing_rmats.html), [splicing_event_overlaps_across_edits.html](splicing_event_overlaps_across_edits.html), [splicing_calibration.html](splicing_calibration.html) and [integration.html](integration.html). Events are discovered once over all libraries and quantified against that fixed set, so a zero means tested and not called, and the FDR is recomputed after the coverage filter. ADR 0008, and ADR 0007 on the thresholds that now have to be re-swept.
 
 The UCSC hub `bigDataUrl` were one directory short of the bigwigs. `docs/track_hub.md` covers serving it.

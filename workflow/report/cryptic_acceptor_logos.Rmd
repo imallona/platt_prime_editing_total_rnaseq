@@ -1,5 +1,5 @@
 ---
-title: "Cryptic 3 prime splice sites"
+title: "Cryptic 3 prime acceptors, sequence logos"
 subtitle: "SF3B1 prime editing, HAP1 day 6, sequence around the acceptors each edit gains"
 author: "Izaskun Mallona"
 date: "`r paste(format(Sys.time(), '%Y-%m-%d %H:%M %Z'), '| report commit', params$commit)`"

@@ -40,6 +40,7 @@ library(tidyr)
 library(readr)
 library(ggplot2)
 library(ggrepel)
+library(patchwork)
 
 source("workflow/report/theme.R")
 theme_set(markdown_theme)
@@ -51,8 +52,8 @@ spearman_or_na <- function(x, y, minimum = 4) {
   suppressWarnings(cor(x, y, method = "spearman", use = "complete.obs"))
 }
 
-# Spearman of x and y with z removed from both, on ranks. Used to ask whether an
-# agreement survives the one axis that orders the edits by how much they move.
+# Partial Spearman: rank all three, regress x and y each on z, correlate the
+# residuals. The agreement left once z accounts for what it can.
 partial_spearman <- function(x, y, z, minimum = 6) {
   ok <- stats::complete.cases(x, y, z)
   if (sum(ok) < minimum) return(NA_real_)
@@ -142,7 +143,7 @@ labels %>% select(program, label, hits, score, top_genes)
 
 Circularity. Every marker set in `config/cnmf_program_markers.tsv` contains genes that are also top genes of the program it names, so `hits` and `score` are partly guaranteed. For the canonical states that overlap is a correct match. `iron and lipid handling`, `transcription and splicing regulators` and `membrane transport and adhesion` name no cell state and restate their program's own top genes, so those three are tags. Nothing downstream branches on a name.
 
-# Do the programs separate the variants?
+# Variant separation
 
 ```{r separation}
 separation <- usage %>%
@@ -186,7 +187,7 @@ usage %>%
 
 A program that separates the variants and tracks fitness is measuring depletion. Thirty coefficients, uncorrected, so read the ends and not the middle.
 
-# Do the programs transfer to the bulk?
+# Transfer to the bulk
 
 A program's score in one library is the mean z-score of its top 30 genes, per gene across the 53 libraries on log2 counts per million.
 
@@ -265,17 +266,21 @@ ggplot(transfer, aes(reorder(display, rho), rho)) +
                                  `FALSE` = "within the null"),
                       name = NULL) +
   coord_flip() +
-  labs(x = NULL, y = "Spearman, screen effect against bulk effect",
-       title = "Does a program's screen effect track its bulk effect?",
+  labs(x = NULL, y = "Spearman rho, screen effect against bulk effect",
+       title = "Screen effect against bulk effect",
        subtitle = sprintf("%d edits. grey bar: central 95 percent of %d matched random gene sets",
                           max(transfer$edits), max(transfer$draws)))
 ```
 
-`r sum(transfer$rho > 0, na.rm = TRUE)` of `r nrow(transfer)` are positive, which one axis ordering the edits by how much they move anything would give on its own. Next section.
+`r sum(transfer$rho > 0, na.rm = TRUE)` of `r nrow(transfer)` are positive.
 
-# Is the agreement program specific?
+A program clearing that null has shown that its 30 genes track the bulk better than 30 arbitrary genes of the same size and expression level. It has not shown that the agreement belongs to that program. Any two programs whose genes move in the edits that disturb the transcriptome most will both correlate positively, and neither correlation is about the program. The 15 coefficients are not 15 independent results: they rest on the same 14 edits and the gene sets overlap.
 
-```{r severity}
+The null in the figure above cannot answer this, because a random gene set is scored over the same edits in the same order and inherits whatever ordering they carry. So the question is asked the other way, by removing from both sides the largest thing the edits have in common, which is how much each one moved the transcriptome.
+
+# Principal components of the bulk effect
+
+```{r components}
 effect_matrix <- bulk_effect %>%
   select(program, condition_id, bulk_effect) %>%
   pivot_wider(names_from = program, values_from = bulk_effect)
@@ -283,58 +288,112 @@ mat <- as.matrix(effect_matrix[, -1])
 rownames(mat) <- effect_matrix$condition_id
 
 components <- prcomp(mat, center = TRUE, scale. = TRUE)
-severity <- components$x[, 1]
-# The sign of a principal component is arbitrary. Point it at the edits that
-# move the programs most, so a large value reads as a large effect.
-if (cor(severity, rowMeans(abs(mat))) < 0) severity <- -severity
-pc1_share <- summary(components)$importance[2, 1]
+scores <- components$x
+loadings <- components$rotation
+# The sign of a component is arbitrary. PC1 points at the edits that move the
+# programs most, so its scores run in one direction between runs.
+if (cor(scores[, 1], rowMeans(abs(mat))) < 0) {
+  scores[, 1] <- -scores[, 1]
+  loadings[, 1] <- -loadings[, 1]
+}
+variance_share <- as.numeric(summary(components)$importance[2, ])
+pc1_share <- variance_share[1]
 
+scree <- tibble(component = seq_along(components$sdev),
+                eigenvalue = components$sdev^2,
+                variance_share = variance_share,
+                cumulative = cumsum(variance_share))
+scree
+```
+
+The matrix is `r nrow(mat)` edits by `r ncol(mat)` programs, so there are as many dimensions as observations and the components are fitted at the limit of what the data supports.
+
+```{r components-figure, fig.height = 4.6}
+elbow <- ggplot(scree, aes(component, eigenvalue)) +
+  geom_col(width = 0.7) +
+  scale_x_continuous(breaks = scree$component) +
+  labs(x = "principal component", y = "eigenvalue (scaled variance units)",
+       title = "Scree",
+       subtitle = sprintf("PC2 and PC3 at %.1f and %.1f are not separable",
+                          scree$eigenvalue[2], scree$eigenvalue[3]))
+
+map <- tibble(condition_id = rownames(scores),
+              PC1 = scores[, 1], PC2 = scores[, 2]) %>%
+  ggplot(aes(PC1, PC2, label = condition_id)) +
+  geom_vline(xintercept = 0, linewidth = 0.2, colour = "grey70") +
+  geom_hline(yintercept = 0, linewidth = 0.2, colour = "grey70") +
+  geom_point(size = 2.2) +
+  geom_text_repel(size = 2.6, max.overlaps = 20) +
+  scale_x_continuous(expand = expansion(mult = 0.12)) +
+  scale_y_continuous(expand = expansion(mult = 0.08)) +
+  square +
+  labs(x = sprintf("PC1 score (%.0f percent of variance)", 100 * variance_share[1]),
+       y = sprintf("PC2 score (%.0f percent)", 100 * variance_share[2]),
+       title = "Edits on the first two components")
+
+elbow + map
+```
+
+```{r loadings-table}
+tibble(program = named(colnames(mat)),
+       PC1_loading = loadings[, 1], PC2_loading = loadings[, 2]) %>%
+  arrange(desc(PC1_loading))
+```
+
+The loadings are signed. The mitochondrial, heat shock, stress and cell cycle programs load positive, the lipid, mesenchymal and stem programs negative, so PC1 is a contrast between two ends of the program space rather than a sum of absolute movement.
+
+What it ranks is another matter. The scores track the mean absolute program effect at Spearman rho `r sprintf("%.2f", spearman_or_na(scores[, 1], rowMeans(abs(mat))))`, and against measurements this report does not read, `r nrow(mat)` edits give 0.71 for the edgeR gene count at FDR 0.05 and 0.65 for the significant splicing event count, both recorded in ADR 0022. An edit high on PC1 is one whose bulk transcriptome moved a lot. It is called the edit's overall bulk response below, and `pc1_score` in the code.
+
+```{r pc1-cryptic}
 cryptic <- read_tsv(params$cryptic, show_col_types = FALSE) %>%
   filter(role == "cryptic") %>%
   mutate(condition_id = sub("_vs_.*$", "", contrast)) %>%
   count(condition_id, name = "cryptic_events")
 
-severity_table <- tibble(condition_id = names(severity),
-                         severity = as.numeric(severity)) %>%
+pc1_table <- tibble(condition_id = rownames(scores),
+                    pc1_score = scores[, 1]) %>%
   left_join(cryptic, by = "condition_id") %>%
   mutate(cryptic_events = coalesce(cryptic_events, 0L)) %>%
-  arrange(desc(severity))
-severity_table
+  arrange(desc(pc1_score))
+pc1_table
 ```
 
-The first principal component of the edits by programs effect matrix is that axis, carrying `r sprintf("%.0f", 100 * pc1_share)` percent of the variance. It correlates with the cryptic acceptor count at Spearman `r sprintf("%.2f", spearman_or_na(severity_table$severity, severity_table$cryptic_events))` over `r nrow(severity_table)` edits, and the edit at its top is `r severity_table$condition_id[1]` with `r severity_table$cryptic_events[1]` cryptic events, so it is not the missplicing phenotype.
+The PC1 score correlates with the cryptic acceptor count at Spearman `r sprintf("%.2f", spearman_or_na(pc1_table$pc1_score, pc1_table$cryptic_events))` over `r nrow(pc1_table)` edits, and the edit at its top is `r pc1_table$condition_id[1]` with `r pc1_table$cryptic_events[1]` cryptic events, so it is not the missplicing phenotype.
+
+# Agreement with the overall bulk response removed
 
 ```{r transfer-adjusted}
 adjusted <- shared %>%
-  left_join(select(severity_table, condition_id, severity),
-            by = "condition_id") %>%
+  left_join(select(pc1_table, condition_id, pc1_score), by = "condition_id") %>%
   group_by(program) %>%
   summarise(rho = spearman_or_na(screen_effect, bulk_effect),
-            rho_severity_removed = partial_spearman(screen_effect, bulk_effect,
-                                                    severity),
+            rho_pc1_removed = partial_spearman(screen_effect, bulk_effect,
+                                               pc1_score),
             edits = n(), .groups = "drop") %>%
   mutate(display = named(program))
 adjusted %>%
-  transmute(program = display, edits, rho, rho_severity_removed,
-            change = rho_severity_removed - rho) %>%
+  transmute(program = display, edits, rho, rho_pc1_removed,
+            change = rho_pc1_removed - rho) %>%
   arrange(desc(rho))
 ```
 
+The second coefficient is a partial Spearman: all three are ranked, the screen effect and the bulk effect are each regressed on the PC1 score, and the two sets of residuals are correlated. It is the agreement among the edits that the overall bulk response does not already account for.
+
 ```{r adjusted-figure, fig.height = 6}
-ggplot(adjusted, aes(rho, rho_severity_removed, label = display)) +
+ggplot(adjusted, aes(rho, rho_pc1_removed, label = display)) +
   geom_abline(slope = 1, linetype = "dashed", linewidth = 0.4) +
   geom_hline(yintercept = 0, linewidth = 0.2, colour = "grey70") +
   geom_point(size = 2.6) +
   geom_text_repel(size = 2.6, max.overlaps = 20) +
   square +
-  labs(x = "Spearman, screen against bulk",
-       y = "the same with the severity axis removed from both",
-       title = "Does the agreement survive the axis that orders the edits?",
-       subtitle = sprintf("%d edits. PC1 carries %.0f percent of the bulk effect variance",
+  labs(x = "Spearman rho, screen effect against bulk effect",
+       y = "partial Spearman rho, controlling for the overall bulk response",
+       title = "Agreement before and after removing the edit's overall bulk response",
+       subtitle = sprintf("%d edits. the overall bulk response is PC1, %.0f percent of the bulk effect variance",
                           max(adjusted$edits), 100 * pc1_share))
 ```
 
-`r sum(adjusted$rho_severity_removed > 0, na.rm = TRUE)` of `r nrow(adjusted)` stay positive. Both coefficients rest on `r max(adjusted$edits)` edits and the programs share genes, so this separates programs rather than testing one.
+`r sum(adjusted$rho_pc1_removed > 0, na.rm = TRUE)` of `r nrow(adjusted)` stay positive. A point on the dashed line kept everything it had; a point falling to the horizontal line had an agreement that was the overall bulk response. Both coefficients rest on `r max(adjusted$edits)` edits and the programs share genes, so this ranks the programs against each other rather than testing any one of them.
 
 # Accessory
 

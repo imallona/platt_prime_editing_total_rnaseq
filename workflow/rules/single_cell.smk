@@ -399,6 +399,7 @@ rule gene_concordance_report:
         genes=op.join(SC_DIR, "gene_concordance_genes.tsv"),
         checksums=op.join(SC_DIR, "input_checksums.tsv"),
         theme="workflow/report/theme.R",
+        condition_names="workflow/report/conditions.R",
         rmd="workflow/report/gene_concordance.Rmd",
     output:
         html=op.join(RESULTS, "reports", "gene_concordance.html"),

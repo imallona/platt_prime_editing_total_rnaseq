@@ -19,7 +19,7 @@ REPORTS = ROOT / "workflow" / "report"
 
 # report file -> chunk labels whose height has to grow with the data.
 SCALED = {
-    "cryptic_acceptors.Rmd": ["shift", "logo-cryptic-bits", "logo-cryptic-prob",
+    "cryptic_acceptor_logos.Rmd": ["shift", "logo-cryptic-bits", "logo-cryptic-prob",
                               "distance-against-noise", "cluster"],
     "cnmf_programs.Rmd": ["separation-figure", "transfer-figure"],
     "gene_concordance.Rmd": ["matrix-figure", "per-edit-figure",

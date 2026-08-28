@@ -30,6 +30,7 @@ library(readr)
 library(ggplot2)
 
 source("workflow/report/theme.R")
+source("workflow/report/conditions.R")
 theme_set(markdown_theme)
 ```
 
@@ -67,26 +68,31 @@ cat(if (nrow(changed))
   else "Every upstream input matches its baseline.\n")
 ```
 
-# The matrix
+# Correlation matrix
 
 ```{r matrix-figure, fig.height = row_height(nrow(per_edit), each = 0.45, extra = 2.4)}
-order_by_rho <- per_edit$edit
+# Along the protein rather than by coefficient, so the same edit sits in the
+# same place here as in every other panel and the matched pairs are the diagonal.
+edit_order <- by_residue(responsive$bulk_edit)
 
 responsive %>%
-  mutate(screen_edit = factor(screen_edit, levels = rev(order_by_rho)),
-         bulk_edit = factor(bulk_edit, levels = order_by_rho)) %>%
+  mutate(screen_edit = factor(screen_edit, levels = rev(edit_order)),
+         bulk_edit = factor(bulk_edit, levels = edit_order)) %>%
   ggplot(aes(bulk_edit, screen_edit, fill = rho)) +
   geom_tile(colour = "white", linewidth = 0.3) +
-  geom_point(data = ~ filter(.x, pair == "matched"), shape = 0, size = 4.4,
-             stroke = 0.7, colour = "black") +
+  geom_tile(data = ~ filter(.x, pair == "matched"), fill = NA,
+            colour = "black", linewidth = 0.7) +
+  geom_text(aes(label = sprintf("%.2f", rho),
+                colour = abs(rho) > 0.5), size = 2.1, show.legend = FALSE) +
+  scale_colour_manual(values = c(`TRUE` = "white", `FALSE` = "grey20")) +
   scale_fill_gradient2(low = "#2166ac", mid = "white", high = "#b2182b",
-                       midpoint = 0, name = "Spearman") +
+                       midpoint = 0, name = "Spearman rho") +
   coord_fixed() +
   theme(axis.text.x = element_text(angle = 45, hjust = 1, size = 7),
         axis.text.y = element_text(size = 7)) +
   labs(x = "bulk edit", y = "screen edit",
        title = "Screen log2 fold change against bulk log2 fold change",
-       subtitle = sprintf("Spearman over %d genes. squares mark the matched pair",
+       subtitle = sprintf("Spearman rho over %d genes, edits along the protein. outlined cells are the matched pair",
                           max(responsive$genes)))
 ```
 
@@ -102,7 +108,7 @@ ggplot(per_edit, aes(reorder(edit, rho), rho)) +
                       labels = c(`TRUE` = "beats every mismatch",
                                  `FALSE` = "does not"), name = NULL) +
   coord_flip() +
-  labs(x = NULL, y = "Spearman, screen against bulk log2 fold change",
+  labs(x = NULL, y = "Spearman rho, screen against bulk log2 fold change",
        title = "The matched edit against the other 15",
        subtitle = sprintf("grey bar: the range over the %d mismatched pairs",
                           nrow(per_edit) - 1))

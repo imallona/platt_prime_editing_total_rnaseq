@@ -448,9 +448,7 @@ rule cnmf_program_report:
         mixscape=umbrella_file("mixscape_summary"),
         checksums=op.join(SC_DIR, "input_checksums.tsv"),
         conditions=config["conditions"],
-        palette=config["palette"],
         theme="workflow/report/theme.R",
-        condition_names="workflow/report/conditions.R",
         rmd="workflow/report/cnmf_programs.Rmd",
     output:
         html=op.join(RESULTS, "reports", "cnmf_programs.html"),
@@ -490,7 +488,6 @@ rule cnmf_program_report:
                 checksums = '{input.checksums}',
                 mixscape_day = {params.mixscape_day},
                 conditions = '{input.conditions}',
-                palette = '{input.palette}',
                 day = '{params.day}',
                 min_cells = {params.min_cells},
                 metadata_source = '{params.source}',

@@ -1,5 +1,5 @@
 # The lab ggplot themes, so a figure here and a figure in a manuscript panel
-# look the same. Sourced by every report alongside palette.R.
+# look the same.
 #
 # The reports render to HTML and use markdown_theme, whose sizes are legible on
 # screen. custom_theme and its variants are sized for print, 8 pt on a narrow

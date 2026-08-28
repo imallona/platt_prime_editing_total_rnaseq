@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-08-28
+
+### Single cell
+
+- cNMF report rule stopped passing a palette the rewritten report does not take
+- conditions.R dropped from its inputs, no longer sourced there
+
+### Tests
+
+- Render params checked against the Rmd YAML that has to declare them
+
 ## 2026-08-27
 
 ### Single cell

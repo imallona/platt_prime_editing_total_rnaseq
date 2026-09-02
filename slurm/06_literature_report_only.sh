@@ -96,6 +96,10 @@ if [ -z "$UTILS_ENV" ]; then
     echo "no environment under $CONDA_ENVS carries pandas and numpy."
     exit 1
 fi
+if [ ! -x "$REPORT_ENV/bin/pandoc" ]; then
+    echo "$REPORT_ENV has no bin/pandoc, which rmarkdown needs to write html."
+    exit 1
+fi
 echo "report $REPORT_ENV"
 echo "utils  $UTILS_ENV"
 
@@ -173,6 +177,12 @@ commit=$(git rev-parse --short HEAD 2>/dev/null || echo unknown)
 if ! git diff --quiet HEAD -- workflow/report/uv_cll_comparison.Rmd 2>/dev/null; then
     commit="$commit-dirty"
 fi
+
+# Running the interpreter by path leaves the environment off PATH, and
+# rmarkdown looks up pandoc there rather than beside Rscript. A login node with
+# a system pandoc hides this; a compute node without one fails at the last step.
+export PATH="$REPORT_ENV/bin:$PATH"
+export RSTUDIO_PANDOC="$REPORT_ENV/bin"
 
 "$REPORT_ENV/bin/Rscript" -e "rmarkdown::render(
     input = normalizePath('workflow/report/uv_cll_comparison.Rmd'),

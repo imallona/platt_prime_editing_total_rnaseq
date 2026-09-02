@@ -17,7 +17,10 @@
 - SDRF genotype counts in config corrected to 14 R625 and 2 K666
 - uv_cll_comparison.Rmd and cnmf_programs.Rmd both defaulted their cryptic acceptor param to the pre-stringency copy, not the configured/ one the rule passes
 - test_report_defaults asserts every path an Rmd declares is the path its rule passes, resolved by snakemake rather than read off the expressions
+- slurm/06_literature_report_only.sh builds the report without snakemake, for when the plan reaches back to purged alignment inputs
+- test_report_params also checks that an sbatch render passes every param, since an omitted one silently takes the Rmd default
 - slurm/05_literature_rerun.sh submits this arm alone, forcing cll_events, whose script changed while its input and output paths did not
+- That script names acceptor_sites.tsv and literature_genes.tsv before planning, since scratch is purged at 15 days and the plan's way of reporting them gone is a few hundred alignment jobs
 
 ## 2026-08-28
 

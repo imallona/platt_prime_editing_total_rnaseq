@@ -52,6 +52,46 @@ echo "snakemake $(snakemake --version 2>/dev/null || echo 'not on PATH here')"
 echo "make euler ${args[*]}"
 
 echo
+echo "=================== inputs from outside this arm ==================="
+# Everything else the arm reads is under resources/literature, which it fetches
+# itself. These two come from the rest of the workflow, and scratch is purged
+# after 15 days. Named before the plan is built, because the plan's way of
+# saying they are gone is a few hundred alignment jobs.
+readarray -t roots < <(python3 - <<'PYTHON'
+import os.path as op
+import yaml
+config = yaml.safe_load(open("config/config.euler.yaml"))["paths"]
+print(op.expandvars(config["results"]))
+print(op.expandvars(config["resources"]))
+PYTHON
+)
+sites="${roots[0]}/splicing/rmats/cryptic/configured/acceptor_sites.tsv"
+genes="${roots[1]}/reference/human_GRCh38_gencode/literature_genes.tsv"
+absent=0
+for path in "$sites" "$genes"; do
+    if [ -r "$path" ]; then
+        echo "  ok      $path"
+    else
+        echo "  MISSING $path"
+        absent=$((absent + 1))
+    fi
+done
+if [ "$absent" != "0" ]; then
+    echo
+    echo "Rebuilding acceptor_sites.tsv means the splicing stage and the"
+    echo "alignments under it; literature_genes.tsv means the 1.6 GB"
+    echo "annotation. Neither is what this script is for. Copy them back from"
+    echo "a machine that has them:"
+    echo
+    echo "  rsync -av results/splicing/rmats/cryptic/configured/acceptor_sites.tsv \\"
+    echo "      euler:$sites"
+    echo
+    echo "or rebuild with 03_splicing_rerun.sh, or 02_full_run.sh if the BAMs"
+    echo "are gone too."
+    exit 1
+fi
+
+echo
 echo "=================== array dispatch ==================="
 make array-check
 
@@ -64,17 +104,32 @@ if ! plan=$(make euler-dry "${args[@]}" 2>&1); then
 fi
 printf '%s\n' "$plan" | tail -40
 
-# Reaching back to the alignments means the cryptic acceptor table is gone too,
-# not merely the BAMs. Two cores and four hours would not realign 54 libraries.
-for rule in star_pass1 star_pass2 merge_bam download_dataset rmats_prep; do
+# Two cores and four hours cover this arm and nothing heavier. Alignment work
+# stops the job; splicing work is reported with its job count, because a
+# rebuilt index or event table re-plans the stage under mtime without any
+# alignment being involved and the two read the same from a distance.
+heavy=0
+for rule in star_pass1 star_pass2 star_index_pass1 star_index_pass2 \
+            merge_bam download_dataset; do
     planned=$(printf '%s\n' "$plan" | grep -cE "^${rule}[[:space:]]" || true)
     if [ "$planned" != "0" ]; then
-        echo
-        echo "$rule is in the plan, so acceptor_sites.tsv is not on scratch and"
-        echo "the splicing stage has to be rebuilt to get it back. Use"
-        echo "  sbatch slurm/03_splicing_rerun.sh"
-        echo "if the BAMs are still there, or 02 if they are not."
-        exit 1
+        echo "  $planned x $rule"
+        heavy=$((heavy + planned))
+    fi
+done
+if [ "$heavy" != "0" ]; then
+    echo
+    echo "$heavy alignment jobs are planned, which this script is not sized"
+    echo "for. Use 03_splicing_rerun.sh if the BAMs are there, 02_full_run.sh"
+    echo "if they are not."
+    exit 1
+fi
+echo "no alignment jobs planned"
+
+for rule in index_bam rmats_prep rmats_run cryptic_acceptor_sites; do
+    planned=$(printf '%s\n' "$plan" | grep -cE "^${rule}[[:space:]]" || true)
+    if [ "$planned" != "0" ]; then
+        echo "  note: $planned x $rule, so the acceptor table is rebuilt here"
     fi
 done
 

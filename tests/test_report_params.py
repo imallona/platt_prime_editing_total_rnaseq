@@ -3,6 +3,10 @@
 knitr stops with `render params not declared in YAML` on a param it was not
 told about, and only when the job runs. test_rule_placeholders covers the other
 direction, that {input.x} names an input.
+
+The sbatch scripts that render a report outside snakemake are held to more than
+that: a param they omit takes the Rmd's default, which is a path from someone's
+laptop, so their set has to match exactly.
 """
 
 import re
@@ -77,3 +81,29 @@ def test_passed_params_are_declared(rule, rmd, call):
 def test_every_report_rule_was_parsed():
     assert len(CALLS) == sum(
         path.read_text().count("rmarkdown::render(") for path in RULES)
+
+
+def script_render_calls():
+    """Rmd path and params of every render an sbatch script runs itself."""
+    for path in sorted((ROOT / "slurm").glob("*.sh")):
+        text = path.read_text()
+        for chunk in text.split("rmarkdown::render(")[1:]:
+            end = chunk.find('))"')
+            call = chunk if end == -1 else chunk[:end]
+            rmd = re.search(r"input = normalizePath\('([^']+\.Rmd)'\)", call)
+            if rmd:
+                yield path.name, rmd.group(1), call
+
+
+SCRIPT_CALLS = list(script_render_calls())
+
+
+@pytest.mark.parametrize("script,rmd,call", SCRIPT_CALLS,
+                         ids=[c[0] for c in SCRIPT_CALLS])
+def test_a_script_render_passes_every_param(script, rmd, call):
+    """An omitted param silently takes the Rmd default, which is a local path."""
+    passed = set(re.findall(r"^\s+(\w+) = ", call, re.M)) - {
+        "input", "output_file", "output_dir", "knit_root_dir", "params"}
+    declared = declared_params(rmd)
+    assert passed == declared, (
+        f"{script} renders {rmd} with {sorted(passed ^ declared)} out of step")

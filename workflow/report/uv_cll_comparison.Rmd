@@ -19,7 +19,7 @@ params:
   cll_distal: "resources/literature/cll/distal_acceptors.hg38.tsv"
   cll_events: "resources/literature/cll/splice_events.hg38.tsv"
   cll_isoform_acceptors: "resources/literature/cll/isoform_acceptors.hg38.tsv"
-  sites: "results/splicing/rmats/cryptic/acceptor_sites.tsv"
+  sites: "results/splicing/rmats/cryptic/configured/acceptor_sites.tsv"
   overlap: "results/splicing/rmats/cryptic/acceptor_overlap.tsv"
   literature: "resources/reference/human_GRCh38_gencode/literature_genes.tsv"
   conditions: "config/conditions.tsv"

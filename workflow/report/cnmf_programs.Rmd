@@ -17,7 +17,7 @@ params:
   bulk_scores: "results/single_cell/program_bulk_scores.tsv"
   bulk_null: "results/single_cell/program_bulk_null.tsv"
   gene_effects: "results/single_cell/program_gene_effects.tsv"
-  cryptic: "results/splicing/rmats/cryptic/acceptor_sites.tsv"
+  cryptic: "results/splicing/rmats/cryptic/configured/acceptor_sites.tsv"
   screen_names: "config/screen_variant_names.tsv"
   fitness: "results/single_cell/paired_lfc_results.tsv"
   mixscape: "results/single_cell/mixscape_fraction_and_editing_efficiency.tsv"

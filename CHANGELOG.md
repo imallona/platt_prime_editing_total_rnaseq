@@ -15,6 +15,9 @@
 - Acceptor comparisons keyed on strand as well as contig and base
 - xlsx cells placed by their reference, since a row omits its empty cells
 - SDRF genotype counts in config corrected to 14 R625 and 2 K666
+- uv_cll_comparison.Rmd and cnmf_programs.Rmd both defaulted their cryptic acceptor param to the pre-stringency copy, not the configured/ one the rule passes
+- test_report_defaults asserts every path an Rmd declares is the path its rule passes, resolved by snakemake rather than read off the expressions
+- slurm/05_literature_rerun.sh submits this arm alone, forcing cll_events, whose script changed while its input and output paths did not
 
 ## 2026-08-28
 

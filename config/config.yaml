@@ -581,7 +581,7 @@ literature:
   max_shift_nt: 30
   # Alsafadi et al. 2016, Nat Commun 7:10615. 74 primary uveal melanomas,
   # TopHat 2.0.6 on hg19, one junctions.bed per tumour. 58 wild type against 16
-  # SF3B1 mutants: 13 at R625 and 3 at K666. No K700E, and no R625 anywhere in
+  # SF3B1 mutants: 14 at R625 and 2 at K666. No K700E, and no R625 anywhere in
   # this project, so the comparison is pooled rather than residue matched.
   uveal:
     accession: E-MTAB-4097
@@ -595,11 +595,23 @@ literature:
     min_kept_fraction: 0.8
   # Tang et al. 2020, Nat Commun 11:1438. Nanopore cDNA from CLL, where the
   # hotspot is K700E and the samples are heterozygous primary cells. GENCODE
-  # v24 is GRCh38, so no liftover. Supplementary Data 10 is Source Data, one
-  # sheet per panel: Fig3a is 38 acceptor events and Fig3b holds 13 CLL rows
-  # among 73882 of GENCODE background.
+  # v24 is GRCh38, so no liftover. Three of the paper's supplementary files are
+  # used, each under the MOESM number the publisher serves it as. ADR 0023.
   cll:
+    # Supplementary Data 10, the Source Data workbook, one sheet per figure
+    # panel: Fig3a is 38 acceptor events and Fig3b holds 13 CLL rows among
+    # 73882 of GENCODE background.
     supplement_url: https://media.springernature.com/original/springer-static/esm/art%3A10.1038%2Fs41467-020-15171-6/MediaObjects/41467_2020_15171_MOESM10_ESM.xlsx
     acceptor_sheet: Fig3a
     distal_sheet: Fig3b
+    # Supplementary Data 3, the FLAIR diffSplice and DRIMSeq call set at
+    # p < 0.1 and abs(dPSI) > 10: 215 exon skipping, 77 intron retention, 35
+    # alternative 3 prime and 10 alternative 5 prime events, with the six
+    # per-sample PSI values behind each one.
+    events_url: https://media.springernature.com/original/springer-static/esm/art%3A10.1038%2Fs41467-020-15171-6/MediaObjects/41467_2020_15171_MOESM7_ESM.xlsx
+    events_sheet: Sheet1
+    # Supplementary Data 2, 326699 FLAIR isoform models in extended PSL, 108 MB.
+    # The exon blocks give every 3 prime splice site the CLL long reads
+    # detected, which is the denominator the acceptor comparison needs.
+    isoforms_url: https://media.springernature.com/original/springer-static/esm/art%3A10.1038%2Fs41467-020-15171-6/MediaObjects/41467_2020_15171_MOESM6_ESM.txt
     assembly: hg38

@@ -10,6 +10,12 @@ GENCODE v24. Two sheets are used here. Fig3a is 38 competing acceptor events
 with a short read and a long read dPSI. Fig3b is 73895 rows of which 13 are CLL
 and the rest the GENCODE background, so the `Source` column decides which.
 
+The two acceptors are named by geometry, not by the sheet's own headers. Both
+acceptors of 27 of the 35 pairs are in GENCODE, so `Intron alternative 3'` is
+not the cryptic one and `Intron 3'` is not reliably the annotated one. The
+acceptor nearer the donor is written `acceptor_upstream`, which is the SF3B1
+direction and the form the published dPSI describes. ADR 0023.
+
 xlsx is a zip of XML and openpyxl is not in the workflow environments, so the
 two sheets are read directly. Only shared strings and inline values are handled,
 which is all this workbook uses.
@@ -43,8 +49,23 @@ def sheet_targets(archive):
             for node in workbook.iter(NS + "sheet")}
 
 
+def column_index(reference):
+    """Zero-based column of a cell reference such as AB12."""
+    index = 0
+    for character in reference:
+        if not character.isalpha():
+            break
+        index = index * 26 + ord(character.upper()) - 64
+    return index - 1
+
+
 def rows(archive, part, strings):
-    """Cell values per row, shared strings resolved."""
+    """Cell values per row, shared strings resolved.
+
+    A row omits its empty cells, so values are placed by the cell reference
+    rather than appended. Appending shifts every later column left on any row
+    with a gap, which this workbook has.
+    """
     for row in ET.fromstring(archive.read(part)).iter(NS + "row"):
         values = []
         for cell in row.iter(NS + "c"):
@@ -52,7 +73,10 @@ def rows(archive, part, strings):
             text = "" if node is None else (node.text or "")
             if cell.get("t") == "s" and text != "":
                 text = strings[int(text)]
-            values.append(text)
+            reference = cell.get("r")
+            position = column_index(reference) if reference else len(values)
+            values.extend([""] * (position + 1 - len(values)))
+            values[position] = text
         yield values
 
 
@@ -80,19 +104,22 @@ def acceptor_events(path, sheet, min_shift, max_shift):
     with other events and the window has to be applied before use.
     """
     for row in read_sheet(path, sheet):
-        canonical = coordinate(row.get("Intron 3'"))
-        alternative = coordinate(row.get("Intron alternative 3'"))
+        first = coordinate(row.get("Intron 3'"))
+        second = coordinate(row.get("Intron alternative 3'"))
         donor = coordinate(row.get("Intron 5'"))
-        if None in (canonical, alternative, donor):
+        if None in (first, second, donor):
             continue
-        shift = abs(alternative - canonical)
+        shift = abs(second - first)
         if not min_shift <= shift <= max_shift:
             continue
+        upstream, downstream = sorted((first, second),
+                                      key=lambda site: abs(site - donor))
         yield {
             "chrom": row.get("Chromosome", ""),
+            "strand": "+" if upstream > donor else "-",
             "donor": donor,
-            "acceptor_canonical": canonical,
-            "acceptor_alternative": alternative,
+            "acceptor_upstream": upstream,
+            "acceptor_downstream": downstream,
             "shift_nt": shift,
             "short_read_dpsi": row.get("Short read dPSI", ""),
             "long_read_dpsi": row.get("Long read dPSI", ""),
@@ -138,9 +165,9 @@ def main(argv=None):
     events = list(acceptor_events(args.xlsx, args.acceptor_sheet,
                                   args.min_shift, args.max_shift))
     write(args.acceptors, events,
-          ["chrom", "donor", "acceptor_canonical", "acceptor_alternative",
-           "shift_nt", "short_read_dpsi", "long_read_dpsi",
-           "median_junction_coverage"])
+          ["chrom", "strand", "donor", "acceptor_upstream",
+           "acceptor_downstream", "shift_nt", "short_read_dpsi",
+           "long_read_dpsi", "median_junction_coverage"])
 
     distal = list(distal_acceptors(args.xlsx, args.distal_sheet))
     write(args.distal, distal, ["chrom", "distal_acceptor", "distance"])

@@ -1,5 +1,21 @@
 # Changelog
 
+## 2026-09-02
+
+### Literature comparison
+
+- CLL acceptors were matched on the far site of each pair, which is not the cryptic one, and reported 0 shared; matching the near site gives 4 of 17, ADR 0023
+- The two acceptors of a CLL event are named by distance to the donor, not by the sheet's headers; both are in GENCODE on 27 of the 35 pairs
+- Supplementary Data 3 downloaded and parsed, the 337 event call set with per-sample PSI
+- Supplementary Data 2 downloaded and parsed, 326699 isoform models giving the 157949 acceptors the CLL long reads detected
+- Detection of gained acceptors in CLL tested against the acceptors rMATS tested and did not call: 10.4 against 13.9 percent, Fisher p 0.92
+- Residue matched test on UV, exact over the 120 relabellings of the 2 K666 tumours, p 0.758
+- K700E against the other edits on CLL detection, odds ratio 0.96
+- Shifted null run per edit as well as pooled; K700E supplies 136 of the 154 pooled acceptors, so the pooled row was close to that one edit
+- Acceptor comparisons keyed on strand as well as contig and base
+- xlsx cells placed by their reference, since a row omits its empty cells
+- SDRF genotype counts in config corrected to 14 R625 and 2 K666
+
 ## 2026-08-28
 
 ### Single cell

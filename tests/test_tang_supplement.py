@@ -1,9 +1,11 @@
 """Tests for tang_supplement.py.
 
-Two things in that workbook are easy to get wrong. Positions are stored as
-floats, so 2.41335974E8 has to come back as 241335974. And Fig3b is 73895 rows
-of which 13 are CLL, the rest a GENCODE background, so the Source column is what
-separates the data from the reference distribution.
+Three things in that workbook are easy to get wrong. Positions are stored as
+floats, so 2.41335974E8 has to come back as 241335974. Fig3b is 73895 rows of
+which 13 are CLL, the rest a GENCODE background, so the Source column is what
+separates the data from the reference distribution. And the acceptor a column
+header calls alternative is the far one, not the cryptic one, so the two are
+told apart by their distance to the donor instead.
 """
 
 import sys
@@ -101,7 +103,21 @@ def test_acceptor_events_keep_only_the_shift_window(tmp_path):
     assert len(events) == 1
     assert events[0]["chrom"] == "chr19"
     assert events[0]["shift_nt"] == 30
-    assert events[0]["acceptor_alternative"] == 11447722
+
+
+def test_the_acceptors_are_ordered_by_distance_to_the_donor(tmp_path):
+    """Both are annotated on 27 of the 35 published pairs, so geometry decides."""
+    events = list(ts.acceptor_events(workbook(tmp_path), "Fig3a", 10, 30))
+    assert events[0]["acceptor_upstream"] == 11447692
+    assert events[0]["acceptor_downstream"] == 11447722
+    assert events[0]["strand"] == "+"
+
+
+def test_a_row_missing_a_cell_does_not_shift_the_later_columns():
+    """A worksheet omits empty cells, so values are placed by their reference."""
+    assert ts.column_index("A1") == 0
+    assert ts.column_index("C7") == 2
+    assert ts.column_index("AB12") == 27
 
 
 def test_the_gencode_background_is_not_read_as_data(tmp_path):

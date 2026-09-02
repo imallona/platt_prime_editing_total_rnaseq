@@ -17,6 +17,8 @@ params:
   sdrf: "resources/literature/uveal/sdrf.txt"
   cll_acceptors: "resources/literature/cll/acceptor_events.hg38.tsv"
   cll_distal: "resources/literature/cll/distal_acceptors.hg38.tsv"
+  cll_events: "resources/literature/cll/splice_events.hg38.tsv"
+  cll_isoform_acceptors: "resources/literature/cll/isoform_acceptors.hg38.tsv"
   sites: "results/splicing/rmats/cryptic/acceptor_sites.tsv"
   overlap: "results/splicing/rmats/cryptic/acceptor_overlap.tsv"
   literature: "resources/reference/human_GRCh38_gencode/literature_genes.tsv"
@@ -58,9 +60,11 @@ genotype_label <- function(genotype, cohort, wild_type) {
 
 Alsafadi S, Houy A, Battistella A, et al. Cancer-associated SF3B1 mutations affect alternative splicing by promoting alternative branchpoint usage. Nat Commun 7:10615 (2016), <https://doi.org/10.1038/ncomms10615>. Data: ArrayExpress E-MTAB-4097, <https://www.ebi.ac.uk/biostudies/arrayexpress/studies/E-MTAB-4097>. 74 primary uveal melanomas, TopHat 2.0.6 on hg19, one junctions.bed per tumour. The SF3B1 genotype of each tumour comes from the E-MTAB-4097 SDRF, the ArrayExpress sample metadata, and not from the paper. Called UV throughout.
 
-Tang AD, Soulette CM, van Baren MJ, et al. Full-length transcript characterization of SF3B1 mutation in chronic lymphocytic leukemia reveals downregulation of retained introns. Nat Commun 11:1438 (2020), <https://doi.org/10.1038/s41467-020-15171-6>. Data: Supplementary Data 10, <https://media.springernature.com/original/springer-static/esm/art%3A10.1038%2Fs41467-020-15171-6/MediaObjects/41467_2020_15171_MOESM10_ESM.xlsx>. Nanopore cDNA from CLL patients, GENCODE v24, which is GRCh38. Called CLL throughout.
+Tang AD, Soulette CM, van Baren MJ, et al. Full-length transcript characterization of SF3B1 mutation in chronic lymphocytic leukemia reveals downregulation of retained introns. Nat Commun 11:1438 (2020), <https://doi.org/10.1038/s41467-020-15171-6>. Nanopore cDNA from CLL patients, GENCODE v24, which is GRCh38. Called CLL throughout. Three supplementary files are used, each named below by the number the paper gives it and the MOESM number the publisher serves it as.
 
-The two sides are not handled the same way. UV is reanalysed: the junction counts are read from ArrayExpress and the same competing acceptor rule this workflow applies to its own data is applied to them. CLL is not reanalysed. Its acceptor coordinates and dPSI are read from the published supplementary table as they stand, since the reads are not available.
+Supplementary Data 10, MOESM10, the Source Data workbook behind the figure panels. Supplementary Data 3, MOESM7, the FLAIR diffSplice and DRIMSeq call set of 337 events. Supplementary Data 2, MOESM6, 326699 isoform models in extended PSL, whose exon blocks give the 3 prime splice sites the long reads detected.
+
+The two sides are not handled the same way. UV is reanalysed: the junction counts are read from ArrayExpress and the same competing acceptor rule this workflow applies to its own data is applied to them. CLL is not reanalysed. Its coordinates and dPSI are read from the published files as they stand, since the reads are not available. The isoform expression is recomputed only to place each acceptor in its gene.
 
 ```{r load}
 uveal_pairs <- read_tsv(params$uveal_pairs, show_col_types = FALSE)
@@ -68,6 +72,8 @@ uveal_usage <- read_tsv(params$uveal_usage, show_col_types = FALSE)
 liftover <- read_tsv(params$liftover_report, show_col_types = FALSE)
 cll_acceptors <- read_tsv(params$cll_acceptors, show_col_types = FALSE)
 cll_distal <- read_tsv(params$cll_distal, show_col_types = FALSE)
+cll_events <- read_tsv(params$cll_events, show_col_types = FALSE)
+cll_detected <- read_tsv(params$cll_isoform_acceptors, show_col_types = FALSE)
 overlap <- read_tsv(params$overlap, show_col_types = FALSE)
 ours <- read_tsv(params$sites, show_col_types = FALSE)
 
@@ -96,6 +102,16 @@ ours_cryptic <- ours %>%
   filter(role == "cryptic") %>%
   mutate(condition_id = sub("_vs_.*$", "", contrast)) %>%
   distinct(condition_id, chrom, strand, acceptor)
+
+# The strongest call per acceptor and edit, for the comparison against the CLL
+# usage change. One acceptor can be called in several rMATS events of one edit.
+ours_cryptic_dpsi <- ours %>%
+  filter(role == "cryptic") %>%
+  mutate(condition_id = sub("_vs_.*$", "", contrast)) %>%
+  group_by(condition_id, chrom, strand, acceptor) %>%
+  slice_max(abs(delta_psi), n = 1, with_ties = FALSE) %>%
+  ungroup() %>%
+  select(condition_id, chrom, strand, acceptor, gene_symbol, delta_psi)
 ```
 
 # Uveal melanoma
@@ -194,9 +210,15 @@ tibble(pairs = nrow(by_pair),
 
 # CLL
 
+## Acceptor naming in the CLL tables
+
+Every CLL acceptor event is a pair of 3 prime splice sites sharing one donor. The Source Data sheet heads them `Intron 3'` and `Intron alternative 3'`, and the second is not the cryptic one. Both acceptors of 27 of the 35 published pairs are in GENCODE, so being annotated does not separate them.
+
+They are told apart by distance to the donor instead. The nearer acceptor sits inside the intron of the other form, which is the SF3B1 direction and the form this workflow calls in HAP1, and it is written `acceptor_upstream` here whatever the sheet calls it. Two checks place the published dPSI on that site: it is the first coordinate of each interval pair in the call set, and recomputing usage per group from the isoform expression of Supplementary Data 2 agrees in sign on 31 of the 35 alternative 3 prime events, each of the four disagreements under 6 dPSI.
+
 ## CLL acceptor events
 
-This section is not a reanalysis. The numbers are read from Supplementary Data 10 of the paper, <https://media.springernature.com/original/springer-static/esm/art%3A10.1038%2Fs41467-020-15171-6/MediaObjects/41467_2020_15171_MOESM10_ESM.xlsx>, which holds one sheet per figure panel rather than a call set. `Fig3a` holds 38 acceptor events. `r nrow(cll_acceptors)` fall inside the `r params$min_shift_nt` to `r params$max_shift_nt` nt window; the rest include five shifts past 2 kb, a different phenotype.
+`Fig3a` of Supplementary Data 10 holds 38 acceptor events. `r nrow(cll_acceptors)` fall inside the `r params$min_shift_nt` to `r params$max_shift_nt` nt window; the rest include five shifts past 2 kb, a different phenotype.
 
 ```{r cll}
 cll_acceptors
@@ -230,23 +252,104 @@ Their two platforms agree on the direction of every event and differ on the size
 cll_distal
 ```
 
-`Fig3b` has 73895 rows, `r nrow(cll_distal)` of them CLL. The other 73882 are the GENCODE v24 background of annotated distal acceptors, separated by the `Source` column. Unfiltered, that sheet gives the annotation's distribution rather than a result.
+`Fig3b` has 73895 rows, `r nrow(cll_distal)` of them CLL. The other 73882 are the GENCODE v24 background of annotated distal acceptors, separated by the `Source` column. Its `distal_acceptor` is the far site of the same pairs, so it is the partner of the acceptor above rather than the cryptic one. Its `strand` column is zero on every CLL row.
+
+## CLL call set
+
+Supplementary Data 3 is the whole set of events FLAIR diffSplice and DRIMSeq called at p < 0.1 and abs(dPSI) > 10, not the acceptor panel alone.
+
+```{r cll-events-count}
+cll_events %>% count(event_type, name = "events") %>% arrange(desc(events))
+```
+
+```{r cll-events-figure, fig.height = 4.5}
+cll_events %>%
+  count(event_type) %>%
+  ggplot(aes(n, reorder(event_type, n))) +
+  geom_col(fill = palette_fallback(palette_table)) +
+  geom_text(aes(label = n), hjust = -0.2, size = 3) +
+  scale_x_continuous(expand = expansion(mult = c(0, 0.15))) +
+  labs(x = "events (count)", y = NULL,
+       title = "CLL differential splicing calls, SF3B1(K700E) against SF3B1(WT)")
+```
+
+The dPSI is signed towards the first form of each event: for an alternative 3 prime event that is the acceptor nearer the donor, so a positive value is the cryptic form gaining usage in the mutant.
+
+```{r cll-events-dpsi, fig.height = 5}
+ggplot(cll_events, aes(delta_psi, event_type)) +
+  geom_vline(xintercept = 0, linewidth = 0.3, colour = "grey60") +
+  geom_jitter(height = 0.2, size = 0.7, alpha = 0.35, colour = "grey30") +
+  geom_boxplot(outlier.shape = NA, width = 0.5, fill = NA, linewidth = 0.5) +
+  labs(x = "CLL dPSI, SF3B1(K700E) minus SF3B1(WT) (percent)", y = NULL,
+       title = "CLL dPSI by event type")
+```
+
+Intron retention is the class the paper reports as going down in the mutant, and it is the only class here whose median sits below zero.
+
+## CLL detected acceptors
+
+Supplementary Data 2 carries the isoform models rather than a call set. Their exon blocks give every 3 prime splice site the CLL long reads detected, so a shared acceptor count gets the denominator the event tables cannot supply.
+
+```{r cll-detected}
+cll_sites <- cll_detected %>% distinct(chrom, strand, acceptor)
+
+tibble(acceptors = nrow(cll_sites),
+       genes = n_distinct(cll_detected$gene_id),
+       acceptor_gene_pairs = nrow(cll_detected))
+```
+
+```{r cll-detected-usage, fig.height = 5}
+cll_detected %>%
+  filter(gene_wt > 0, gene_k700e > 0) %>%
+  ggplot(aes(delta_usage)) +
+  geom_vline(xintercept = 0, linewidth = 0.3, colour = "grey60") +
+  geom_histogram(bins = 80, fill = palette_fallback(palette_table)) +
+  scale_y_continuous(trans = "log1p", breaks = c(0, 10, 1000, 100000)) +
+  labs(x = "acceptor share of its gene, SF3B1(K700E) minus SF3B1(WT) (fraction)",
+       y = "acceptors (count, log1p)",
+       title = "Usage change of every detected CLL acceptor")
+```
+
+Usage is the acceptor's share of its gene's expression, not a splice site PSI, so the two acceptors of one competing pair do not sum to one. Three samples per group, so a single acceptor's change is not a measurement of anything on its own; the distribution is what this is for.
 
 # HAP1 against the cohorts
 
 ## Shared acceptor enrichment
 
-**Tested:** whether the acceptors this project gains are also acceptors reported by a cohort, more often than their position alone would give. **How:** an exact match on contig and base, against a null that shifts each of this project's acceptors by its own random offset of 200 to 20000 bases inside its contig and recounts. 2000 draws. **Outcome:** the table.
+**Tested:** whether the acceptors this project gains are also acceptors reported by a cohort, more often than their position alone would give. **How:** an exact match on contig, strand and base, against a null that shifts each of this project's acceptors by its own random offset of 200 to 20000 bases inside its contig and recounts. 2000 draws. **Outcome:** the table.
+
+The three cohorts are not three versions of one list. `uveal melanoma` and `CLL events` are competing acceptor calls, restricted the same way this project's are: the upstream acceptor of an A3SS event whose two sites lie `r params$min_shift_nt` to `r params$max_shift_nt` nt apart. `CLL transcriptome` is not a call set at all. It is every 3 prime splice site in the CLL isoform models, of any event type and any spacing, so a match there says the CLL long reads read through that base and not that CLL called it cryptic.
+
+Each cohort is tested against every edit's acceptors and against the pooled set. The pooled row is not a summary over edits: K700E supplies `r overlap$ours[overlap$cohort == "CLL transcriptome" & overlap$condition_id == "K700E"]` of the `r overlap$ours[overlap$cohort == "CLL transcriptome" & overlap$condition_id == "all edits"]` pooled acceptors, so it sits close to that one edit.
 
 ```{r overlap-table}
 overlap %>%
-  transmute(cohort, our_acceptors = ours, their_acceptors = theirs,
+  transmute(cohort, condition_id, our_acceptors = ours, their_acceptors = theirs,
             shared = observed, null_mean, null_sd, null_max,
-            p_empirical, draws)
+            p_empirical, draws) %>%
+  arrange(cohort, condition_id != "all edits", desc(shared))
+```
+
+```{r overlap-per-cohort-figure, fig.height = row_height(n_distinct(overlap$condition_id), each = 0.42)}
+overlap %>%
+  filter(condition_id != "all edits") %>%
+  mutate(percent_shared = 100 * observed / ours) %>%
+  ggplot(aes(percent_shared, reorder(condition_id, percent_shared))) +
+  geom_point(aes(size = ours, colour = condition_id == "K700E")) +
+  scale_colour_manual(values = c(`FALSE` = "grey40", `TRUE` = "firebrick"),
+                      labels = c(`FALSE` = "other edit",
+                                 `TRUE` = "K700E, the CLL hotspot"),
+                      name = NULL) +
+  scale_size_continuous(name = "cryptic acceptors", range = c(1.2, 4.5)) +
+  facet_wrap(~ cohort, ncol = 3) +
+  labs(x = "that edit's cryptic acceptors the cohort also has (percent)",
+       y = NULL,
+       title = "Shared acceptors per edit and cohort")
 ```
 
 ```{r overlap-figure, fig.height = 4.5}
 overlap %>%
+  filter(condition_id == "all edits") %>%
   mutate(cohort = factor(cohort, levels = rev(sort(unique(cohort))))) %>%
   ggplot(aes(y = cohort)) +
   geom_col(aes(x = observed), fill = palette_fallback(palette_table),
@@ -258,11 +361,13 @@ overlap %>%
             hjust = -0.08, size = 3) +
   scale_x_continuous(expand = expansion(mult = c(0, 0.45))) +
   labs(x = "acceptors shared with HAP1 (count)", y = NULL,
-       title = "Shared acceptors and the shifted null",
+       title = "Shared acceptors and the shifted null, all edits pooled",
        subtitle = "bar: observed. point and range: mean and SD over the shifted draws")
 ```
 
 A shared acceptor is the same base in both datasets, which two studies naming the same gene need not be.
+
+The `CLL transcriptome` row and the per edit test further down answer different questions and can both hold. Sixteen matches against a shifted null of near zero says these are real splice sites in both datasets rather than positional coincidence. The per edit test asks the next question, whether being gained by an edit raises the chance of that, and compares against acceptors of the same shape rather than against shifted positions.
 
 The unit is this project's acceptor, counted once. One of them can be the upstream acceptor of several UV pairs, one per donor that shares it, so counting the rows of the join would put more shared acceptors on an edit than it has. `percent_shared` is the share of that edit's cryptic acceptors that UV also reports.
 
@@ -409,14 +514,244 @@ ggplot(edit_delta, aes(dpsi, reorder(condition_id, dpsi), colour = residue)) +
 
 **Outcome:** every edit's acceptors are used more in both mutant groups than in the wild type tumours. The K666 group is two tumours, so the residue matched point carries the weight of two samples. The effect is not specific to the residue: R625 tumours move at the acceptors K700E gains, and K666 tumours move at them too.
 
-## CLL overlap
+## Residue matched test
 
-```{r cll-overlap}
-cll_hits <- cll_acceptors %>%
-  inner_join(distinct(ours_cryptic, chrom, acceptor),
-             by = c("chrom", "acceptor_alternative" = "acceptor"))
-nrow(cll_hits)
+**Tested:** whether the acceptors the K666R edit gains are used more in the K666 tumours than in the R625 ones, which is what a residue specific signature would give. **How:** the statistic is the mean upstream acceptor usage in K666 tumours minus the mean in R625 tumours, over the pairs that edit gains. The null relabels which `r sum(sdrf$residue == "K666, UV")` of the `r sum(sdrf$group == "SF3B1(mutant), UV")` mutant tumours are the K666 group and recomputes it, over every assignment rather than a sample of them, so the p is exact.
+
+```{r residue-permutation}
+mutant_usage <- usage %>% filter(group == "SF3B1(mutant), UV")
+k666_samples <- sdrf$sample[sdrf$residue == "K666, UV"]
+mutant_samples <- sdrf$sample[sdrf$group == "SF3B1(mutant), UV"]
+
+residue_score <- function(rows, members) {
+  means <- rows %>%
+    mutate(in_group = sample %in% members) %>%
+    group_by(in_group) %>%
+    summarise(psi = mean(psi_minor), .groups = "drop")
+  if (nrow(means) < 2) return(NA_real_)
+  means$psi[means$in_group] - means$psi[!means$in_group]
+}
+
+edit_rows <- function(edit) {
+  shared_uveal %>%
+    filter(condition_id == edit) %>%
+    distinct(pair_id) %>%
+    inner_join(mutant_usage, by = "pair_id")
+}
+
+matched_rows <- edit_rows("K666R")
+assignments <- combn(mutant_samples, length(k666_samples), simplify = FALSE)
+null_scores <- vapply(assignments,
+                      function(members) residue_score(matched_rows, members),
+                      numeric(1))
+observed_score <- residue_score(matched_rows, k666_samples)
+
+tibble(edit = "K666R",
+       pairs = n_distinct(matched_rows$pair_id),
+       k666_tumours = length(k666_samples),
+       observed = observed_score,
+       null_mean = mean(null_scores, na.rm = TRUE),
+       assignments = length(assignments),
+       p_exact = mean(null_scores >= observed_score, na.rm = TRUE))
 ```
+
+The same statistic for every edit puts that one number in context. An edit other than K666R has no residue to match, so its score is what the two tumour groups differ by at an arbitrary acceptor set.
+
+```{r residue-score-per-edit, fig.height = row_height(n_distinct(shared_uveal$condition_id), each = 0.4)}
+edit_scores <- shared_uveal %>%
+  distinct(condition_id) %>%
+  rowwise() %>%
+  mutate(pairs = n_distinct(edit_rows(condition_id)$pair_id),
+         score = residue_score(edit_rows(condition_id), k666_samples)) %>%
+  ungroup() %>%
+  filter(!is.na(score))
+
+ggplot(edit_scores, aes(score, reorder(condition_id, score))) +
+  geom_vline(xintercept = 0, linewidth = 0.3, colour = "grey60") +
+  geom_point(aes(size = pairs,
+                 colour = condition_id == "K666R")) +
+  scale_colour_manual(values = c(`FALSE` = "grey40", `TRUE` = "firebrick"),
+                      labels = c(`FALSE` = "no residue in common",
+                                 `TRUE` = "K666R, matching the K666 tumours"),
+                      name = NULL) +
+  scale_size_continuous(name = "shared pairs", range = c(1.5, 5)) +
+  labs(x = "upstream acceptor usage, K666 minus R625 UV tumours (fraction)",
+       y = NULL,
+       title = "Residue matched score per edit")
+```
+
+**Outcome:** the K666R score is `r sprintf("%+.4f", observed_score)` against an exact p of `r sprintf("%.3f", mean(null_scores >= observed_score, na.rm = TRUE))`, and it sits mid table among the edits that share no residue with either group. Two K666 tumours and `r n_distinct(matched_rows$pair_id)` shared pairs is not an amount of data that could have shown a residue effect of an ordinary size, so this bounds nothing; it says the comparison the design allows does not find one.
+
+## CLL concordance per edit
+
+**Tested:** whether the acceptors a HAP1 edit gains are detected in the CLL transcriptome more often than the acceptors rMATS tested in the same way and did not call. **How:** an exact match on contig, strand and base against the `r format(nrow(cll_sites), big.mark = " ")` acceptors of Supplementary Data 2, then a one sided Fisher test of the two detection rates.
+
+The background is `background_cryptic`, which carries the same restrictions as the gained set: the upstream acceptor of an A3SS event whose two sites lie `r params$min_shift_nt` to `r params$max_shift_nt` nt apart, tested by rMATS and not called. Only the calling step separates the two groups, so both face the same CLL detection limit and the same spacing.
+
+```{r cll-per-edit}
+detected <- function(table) {
+  table %>%
+    semi_join(cll_sites, by = c("chrom", "strand", "acceptor")) %>%
+    nrow()
+}
+
+cll_per_edit <- ours_cryptic %>%
+  group_by(condition_id) %>%
+  summarise(cryptic_acceptors = n(),
+            detected_in_cll = detected(pick(chrom, strand, acceptor)),
+            .groups = "drop") %>%
+  mutate(percent_detected = round(100 * detected_in_cll / cryptic_acceptors, 1))
+
+cll_per_edit %>% arrange(desc(detected_in_cll))
+```
+
+```{r cll-background}
+role_sites <- function(name) {
+  ours %>% filter(role == name) %>% distinct(chrom, strand, acceptor)
+}
+
+cryptic_sites <- role_sites("cryptic")
+# The same site can be called in one edit and only tested in another, and a
+# site counted on both sides of the test would flatten the difference.
+background_sites <- role_sites("background_cryptic") %>%
+  anti_join(cryptic_sites, by = c("chrom", "strand", "acceptor"))
+
+counts <- matrix(
+  c(detected(cryptic_sites), nrow(cryptic_sites) - detected(cryptic_sites),
+    detected(background_sites),
+    nrow(background_sites) - detected(background_sites)),
+  nrow = 2, dimnames = list(c("detected in CLL", "not detected"),
+                            c("gained in HAP1", "tested, not called")))
+
+cll_enrichment <- fisher.test(counts, alternative = "greater")
+
+tibble(gained = nrow(cryptic_sites),
+       gained_detected = counts[1, 1],
+       gained_percent = round(100 * counts[1, 1] / nrow(cryptic_sites), 1),
+       background = nrow(background_sites),
+       background_detected = counts[1, 2],
+       background_percent = round(100 * counts[1, 2] / nrow(background_sites), 1),
+       odds_ratio = unname(cll_enrichment$estimate),
+       p_value = cll_enrichment$p.value)
+```
+
+```{r cll-per-edit-figure, fig.height = row_height(nrow(cll_per_edit), each = 0.4)}
+background_rate <- 100 * counts[1, 2] / nrow(background_sites)
+
+cll_per_edit %>%
+  mutate(hotspot = if_else(condition_id == "K700E",
+                           "K700E, the CLL hotspot", "other edit")) %>%
+  ggplot(aes(percent_detected, reorder(condition_id, percent_detected))) +
+  geom_vline(aes(xintercept = background_rate), linetype = "dashed",
+             linewidth = 0.4, colour = "grey40") +
+  geom_point(aes(size = cryptic_acceptors, colour = hotspot)) +
+  scale_size_continuous(name = "cryptic acceptors", range = c(1.5, 5)) +
+  labs(x = "cryptic acceptors also detected in the CLL transcriptome (percent)",
+       y = NULL, colour = NULL,
+       title = "Per edit detection in CLL",
+       subtitle = sprintf(paste("dashed line: %.1f percent, the rate for",
+                                "acceptors tested and not called"),
+                          background_rate))
+```
+
+**Outcome:** `r counts[1, 1]` of the `r nrow(cryptic_sites)` acceptors this project gains are 3 prime splice sites in the CLL transcriptome, `r sprintf("%.1f", 100 * counts[1, 1] / nrow(cryptic_sites))` percent, against `r sprintf("%.1f", background_rate)` percent for the acceptors rMATS tested and did not call. The odds ratio is `r sprintf("%.2f", unname(cll_enrichment$estimate))` with a one sided p of `r sprintf("%.3f", cll_enrichment$p.value)`. K700E is the edit matching the CLL hotspot and it carries `r cll_per_edit$cryptic_acceptors[cll_per_edit$condition_id == "K700E"]` of the acceptors, more than any other edit, without standing out on the rate.
+
+An enrichment would say the HAP1 cryptic acceptors are the sites CLL long reads also reach. The rate is no higher than the tested background.
+
+### K700E against the other edits
+
+**Tested:** the CLL counterpart of the UV residue matched question. Every CLL mutant in the cohort is K700E, so there is no second residue group to contrast within it, and the contrast has to be made on this project's side instead: whether the acceptors the K700E edit gains are detected in CLL more often than the acceptors the other edits gain.
+
+```{r cll-hotspot-test}
+hotspot <- cll_per_edit %>% filter(condition_id == "K700E")
+others <- cll_per_edit %>%
+  filter(condition_id != "K700E") %>%
+  summarise(cryptic_acceptors = sum(cryptic_acceptors),
+            detected_in_cll = sum(detected_in_cll))
+
+hotspot_counts <- matrix(
+  c(hotspot$detected_in_cll, hotspot$cryptic_acceptors - hotspot$detected_in_cll,
+    others$detected_in_cll, others$cryptic_acceptors - others$detected_in_cll),
+  nrow = 2, dimnames = list(c("detected in CLL", "not detected"),
+                            c("K700E", "other edits")))
+
+hotspot_test <- fisher.test(hotspot_counts)
+
+tibble(k700e_acceptors = hotspot$cryptic_acceptors,
+       k700e_detected = hotspot$detected_in_cll,
+       other_acceptors = others$cryptic_acceptors,
+       other_detected = others$detected_in_cll,
+       odds_ratio = unname(hotspot_test$estimate),
+       conf_low = hotspot_test$conf.int[1],
+       conf_high = hotspot_test$conf.int[2],
+       p_value = hotspot_test$p.value)
+```
+
+**Outcome:** `r hotspot$detected_in_cll` of the `r hotspot$cryptic_acceptors` acceptors K700E gains are detected in CLL against `r others$detected_in_cll` of `r others$cryptic_acceptors` for the rest, an odds ratio of `r sprintf("%.2f", unname(hotspot_test$estimate))` with p `r sprintf("%.2f", hotspot_test$p.value)`. Editing the residue the cohort carries does not put the gained acceptors closer to the ones CLL detects.
+
+An acceptor set counted this way is not weighted by how strongly the edit gains each site, and detection in CLL is a yes or no rather than a size. Both work against seeing a small effect. Neither K666R against the K666 tumours nor K700E against the K700E cohort separates from the edits with no residue in common.
+
+## Acceptors shared with the published CLL events
+
+```{r cll-event-overlap}
+cll_hits <- cll_acceptors %>%
+  inner_join(ours_cryptic_dpsi,
+             by = c("chrom", "strand", "acceptor_upstream" = "acceptor"))
+
+cll_hits %>%
+  select(chrom, strand, donor, acceptor_upstream, shift_nt, gene_symbol,
+         condition_id, delta_psi, long_read_dpsi)
+```
+
+`r n_distinct(cll_hits$acceptor_upstream)` of the `r nrow(cll_acceptors)` published CLL acceptors inside the window are a base this project also gains. K700E gains all of them.
+
+## CLL usage change at the shared acceptors
+
+**Tested:** whether an acceptor gained in HAP1 also gains usage in the CLL mutants. **How:** each shared acceptor is joined to its CLL usage change, the acceptor's share of its gene in SF3B1(K700E) minus SF3B1(WT), and read against the largest delta PSI any edit gives it here. The unit is the acceptor: the CLL value does not depend on which edit gained the site, so one point per edit would draw the same y several times.
+
+```{r cll-shared-dpsi-data}
+# 16157 acceptors fall in more than one gene of the CLL models. The gene
+# carrying the most expression is the denominator, so each acceptor is one row.
+cll_usage <- cll_detected %>%
+  group_by(chrom, strand, acceptor) %>%
+  slice_max(gene_wt + gene_k700e, n = 1, with_ties = FALSE) %>%
+  ungroup()
+
+shared_usage <- ours_cryptic_dpsi %>%
+  group_by(chrom, strand, acceptor) %>%
+  summarise(delta_psi = max(delta_psi), edits = n_distinct(condition_id),
+            in_k700e = any(condition_id == "K700E"),
+            gene_symbol = first(gene_symbol), .groups = "drop") %>%
+  inner_join(cll_usage, by = c("chrom", "strand", "acceptor"))
+
+shared_usage %>%
+  select(gene_symbol, chrom, strand, acceptor, delta_psi, edits, in_k700e,
+         usage_wt, usage_k700e, delta_usage, isoforms) %>%
+  arrange(desc(delta_usage))
+```
+
+```{r cll-shared-dpsi-figure, fig.height = 6}
+ggplot(shared_usage, aes(delta_psi, delta_usage, label = gene_symbol)) +
+  geom_hline(yintercept = 0, linewidth = 0.3, colour = "grey60") +
+  geom_point(aes(colour = in_k700e), size = 2) +
+  ggrepel::geom_text_repel(size = 2.8, max.overlaps = 20) +
+  scale_colour_manual(values = c(`FALSE` = "grey40", `TRUE` = "firebrick"),
+                      labels = c(`FALSE` = "other edits only",
+                                 `TRUE` = "K700E among the edits"),
+                      name = NULL) +
+  scale_y_continuous(expand = expansion(mult = 0.12)) +
+  scale_x_continuous(expand = expansion(mult = 0.08)) +
+  square +
+  labs(x = "largest HAP1 delta PSI at that acceptor (fraction)",
+       y = "CLL acceptor share of its gene, K700E minus WT (fraction)",
+       title = "HAP1 against CLL at the shared acceptors",
+       subtitle = sprintf("%d acceptors, %d of them gained by the K700E edit",
+                          nrow(shared_usage), sum(shared_usage$in_k700e)))
+```
+
+**Outcome:** `r sum(shared_usage$delta_usage > 0)` of the `r nrow(shared_usage)` shared acceptors take a larger share of their gene in the CLL mutants and `r sum(shared_usage$delta_usage < 0)` a smaller one. Gaining an acceptor in HAP1 does not predict which way it moves in CLL.
+
+The two quantities are not the same measurement, and one acceptor shows how far apart they are. `r shared_usage$gene_symbol[shared_usage$acceptor == 73893775]` at chr14:73893775 is among the published CLL events, where the reported long read dPSI is positive, and its share of its gene here is negative. A PSI is set against the competing acceptor; a share of the gene falls whenever another isoform of that gene rises.
 
 # Accessory
 
@@ -432,11 +767,13 @@ The comparison carries three differences at once: HAP1 against primary tissue, o
 
 The UV tumours are primary tissue with variable purity, stroma and immune content. A pair whose usage differs between the groups can differ because the mutant tumours carry a different cell mixture.
 
-The shifted null asks whether the shared acceptors are more than two lists of splice sites share by position. The stricter question, against two lists of expressed 3 prime splice sites, needs a matched set of tested acceptors from both pipelines.
+The shifted null asks whether the shared acceptors are more than two lists of splice sites share by position. The stricter question, against the sites the other study could have seen, is asked for CLL through the isoform models and is still open for UV, whose junctions.bed files carry only the junctions each tumour reported.
 
 The residue matched comparison is one edit against two tumours. It is drawn, and it is not powered.
 
-The CLL side is 38 acceptor events and 70 retained introns, read from Supplementary Data 10 as published rather than recomputed. The reads are patient RNA and unlikely to be openly deposited, so this is the ceiling. Whether controlled access is possible has not been checked.
+The CLL side is three published files rather than a reanalysis. The reads are patient RNA and unlikely to be openly deposited, so this is the ceiling. Whether controlled access is possible has not been checked.
+
+CLL detection is limited by depth and by tissue. Three samples per group at a three read isoform threshold, in B cells rather than HAP1, so an acceptor at low usage in a gene CLL does not express cannot appear whatever SF3B1 does to it. The tested background absorbs the depth part, since those acceptors face the same threshold, and not the tissue part.
 
 Their pipelines are TopHat on hg19 and FLAIR on hg38, against STAR and rMATS here. Reanalysing the UV junction counts with the same competing acceptor rule leaves only the aligner difference. The CLL numbers are taken as published and carry both the aligner and the analysis difference.
 

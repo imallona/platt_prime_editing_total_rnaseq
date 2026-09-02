@@ -4,7 +4,9 @@ Two studies, neither reanalysed from raw reads. E-MTAB-4097 ships one TopHat
 junctions.bed per uveal melanoma, which carries junction read counts and so
 supports the same competing acceptor measurement this workflow makes on its own
 data. Tang 2020 is CLL patient RNA, so the reads are not openly deposited and
-its Source Data supplement is the ceiling.
+its supplementary files are the ceiling. Three of them are used: the Source Data
+workbook, the published call set, and the isoform models whose exon blocks give
+the acceptors the CLL long reads detected. ADR 0023.
 
 Downloads land in resources/ rather than results/, since they are inputs.
 ADR 0013.
@@ -244,6 +246,104 @@ rule cll_events:
         """
 
 
+rule cll_calls_supplement:
+    """Supplementary Data 3, the published CLL call set."""
+    output:
+        xlsx=op.join(CLL_DIR, "supplementary_data_3.xlsx"),
+    params:
+        url=lambda w: CLL["events_url"],
+    threads: 1
+    resources:
+        mem_mb_per_cpu=2000,
+        runtime=30,
+    conda:
+        "../envs/utils.yaml"
+    log:
+        op.join(LOGS, "literature", "cll_calls_supplement.log"),
+    shell:
+        """
+        exec > {log} 2>&1
+        curl --fail --location --retry 3 --max-time 600 \
+            --output {output.xlsx} "{params.url}"
+        """
+
+
+rule cll_splice_events:
+    """The 337 CLL events, typed, with the six per-sample PSI values."""
+    input:
+        xlsx=op.join(CLL_DIR, "supplementary_data_3.xlsx"),
+    output:
+        events=op.join(CLL_DIR, "splice_events.hg38.tsv"),
+    params:
+        sheet=lambda w: CLL.get("events_sheet", "Sheet1"),
+    threads: 1
+    resources:
+        mem_mb_per_cpu=4000,
+        runtime=30,
+    conda:
+        "../envs/utils.yaml"
+    log:
+        op.join(LOGS, "literature", "cll_splice_events.log"),
+    shell:
+        """
+        exec > {log} 2>&1
+        python workflow/scripts/tang_splice_events.py \
+            --xlsx {input.xlsx} \
+            --sheet '{params.sheet}' \
+            --output {output.events}
+        """
+
+
+rule cll_isoform_supplement:
+    """Supplementary Data 2, 108 MB of FLAIR isoform models in extended PSL."""
+    output:
+        psl=op.join(CLL_DIR, "supplementary_data_2.psl"),
+    params:
+        url=lambda w: CLL["isoforms_url"],
+    threads: 1
+    resources:
+        mem_mb_per_cpu=2000,
+        runtime=60,
+    conda:
+        "../envs/utils.yaml"
+    log:
+        op.join(LOGS, "literature", "cll_isoform_supplement.log"),
+    shell:
+        """
+        exec > {log} 2>&1
+        curl --fail --location --retry 3 --max-time 1800 \
+            --output {output.psl} "{params.url}"
+        """
+
+
+rule cll_isoform_acceptors:
+    """The 3 prime splice sites the CLL long reads detected, and their usage.
+
+    This is the denominator the shared acceptor counts lack: a site the CLL
+    data never detected cannot be shared, whatever the biology. ADR 0023.
+    """
+    input:
+        psl=op.join(CLL_DIR, "supplementary_data_2.psl"),
+    output:
+        acceptors=op.join(CLL_DIR, "isoform_acceptors.hg38.tsv"),
+    threads: 1
+    resources:
+        # Peak RSS is 117 MB on the 108 MB file, held as one dict per acceptor.
+        mem_mb_per_cpu=4000,
+        runtime=30,
+    conda:
+        "../envs/utils.yaml"
+    log:
+        op.join(LOGS, "literature", "cll_isoform_acceptors.log"),
+    shell:
+        """
+        exec > {log} 2>&1
+        python workflow/scripts/tang_isoform_acceptors.py \
+            --psl {input.psl} \
+            --output {output.acceptors}
+        """
+
+
 rule acceptor_overlap:
     """Acceptors shared with each cohort, against a position-shifted null.
 
@@ -254,6 +354,7 @@ rule acceptor_overlap:
         sites=CRYPTIC_SITES,
         uveal_pairs=op.join(UVEAL_DIR, "acceptor_pairs.hg38.tsv"),
         cll_events=op.join(CLL_DIR, "acceptor_events.hg38.tsv"),
+        cll_isoform_acceptors=op.join(CLL_DIR, "isoform_acceptors.hg38.tsv"),
     output:
         overlap=op.join(RESULTS, "splicing", "rmats", "cryptic",
                         "acceptor_overlap.tsv"),
@@ -277,6 +378,7 @@ rule acceptor_overlap:
             --sites {input.sites} \
             --uveal-pairs {input.uveal_pairs} \
             --cll-events {input.cll_events} \
+            --cll-isoform-acceptors {input.cll_isoform_acceptors} \
             --draws {params.draws} \
             --seed {params.seed} \
             --min-shift {params.min_shift} \
@@ -294,6 +396,8 @@ rule uv_cll_report:
         sdrf=SDRF,
         cll_acceptors=op.join(CLL_DIR, "acceptor_events.hg38.tsv"),
         cll_distal=op.join(CLL_DIR, "distal_acceptors.hg38.tsv"),
+        cll_events=op.join(CLL_DIR, "splice_events.hg38.tsv"),
+        cll_isoform_acceptors=op.join(CLL_DIR, "isoform_acceptors.hg38.tsv"),
         sites=CRYPTIC_SITES,
         overlap=op.join(CRYPTIC_DIR, "acceptor_overlap.tsv"),
         literature=op.join(REFERENCE_DIR, "literature_genes.tsv"),
@@ -331,6 +435,8 @@ rule uv_cll_report:
                 sdrf = '{input.sdrf}',
                 cll_acceptors = '{input.cll_acceptors}',
                 cll_distal = '{input.cll_distal}',
+                cll_events = '{input.cll_events}',
+                cll_isoform_acceptors = '{input.cll_isoform_acceptors}',
                 sites = '{input.sites}',
                 overlap = '{input.overlap}',
                 literature = '{input.literature}',

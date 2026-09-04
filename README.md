@@ -131,6 +131,7 @@ flowchart TB
   rmats_event_stats --> cryptic_acceptor_sites
   genome_fasta --> cryptic_acceptor_sequences --> cryptic_acceptor_distances
   cryptic_acceptor_sequences --> cryptic_acceptor_information --> cryptic_acceptor_report
+  rmats_run --> acceptor_direction --> cryptic_acceptor_report
   cryptic_acceptor_sequences --> cryptic_acceptor_report
   cryptic_acceptor_distances --> cryptic_acceptor_report
 
@@ -152,7 +153,7 @@ flowchart TB
   cryptic_acceptor_sites --> acceptor_overlap
 ```
 
-`star_log_copy`, `event_sharing`, `acceptor_rmats_overlap`, `cryptic_acceptor_information` and `cnmf_provenance` were added on 2026-09-04 for the follow-up questions in `docs/answers/`; each writes one or two small tables that a report reads, so the report never recomputes them. `star_log_copy` exists so the two QC reports read the STAR logs from project storage rather than from beside the BAMs, which ADR 0027 leaves on scratch.
+`star_log_copy`, `event_sharing`, `acceptor_rmats_overlap`, `cryptic_acceptor_information`, `acceptor_direction` and `cnmf_provenance` were added on 2026-09-04 for the follow-up questions in `docs/answers/`; each writes one or two small tables that a report reads, so the report never recomputes them. `star_log_copy` exists so the two QC reports read the STAR logs from project storage rather than from beside the BAMs, which ADR 0027 leaves on scratch.
 
 The three arms added on 2026-08-25 are the last three blocks. `cryptic_acceptor_sites` selects the A3SS events whose gained acceptor is upstream and writes a window around each; `cryptic_acceptor_sequences` extracts the sequence and fails on the AG rate, which is what catches a coordinate or strand error. The single cell rules read the screen's own outputs and produce nothing the workflow can regenerate. The literature rules reanalyse E-MTAB-4097 from its junction counts and read the CLL supplement, both pinned by accession rather than by a call set someone published.
 

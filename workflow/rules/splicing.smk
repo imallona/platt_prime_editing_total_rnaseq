@@ -950,6 +950,59 @@ rule acceptor_rmats_overlap:
         """
 
 
+rule acceptor_direction:
+    """Which way each edit shifts its acceptors, and whether onto a novel site.
+
+    The sign of the rMATS difference names the gained form; cryptic_acceptors.py
+    keeps the upstream gain alone. This keeps both, per event, with the shift
+    and the annotation status of the gained and the lost acceptor. ADR 0028.
+    """
+    input:
+        a3ss=expand(
+            op.join(RMATS_DIR, "{read_set}", "{contrast}", "A3SS.MATS.JC.txt"),
+            read_set=[RMATS["sharing_read_set"]],
+            contrast=sorted(RMATS_CONTRASTS),
+        ),
+        stats=EVENT_STATS,
+        gtf=ANNOTATION_GTF,
+    output:
+        events=op.join(CRYPTIC_SET, "acceptor_direction_events.tsv"),
+        summary=op.join(CRYPTIC_SET, "acceptor_direction_summary.tsv"),
+    params:
+        fdr=lambda w: stringency_value(w, "fdr"),
+        min_delta_psi=lambda w: stringency_value(w, "min_delta_psi"),
+        min_reads=lambda w: stringency_value(w, "min_reads_per_replicate"),
+        psi_floor=EVENT_FILTER["psi_floor"],
+        min_mean_reads=EVENT_FILTER["min_mean_reads"],
+        min_shift=CRYPTIC["min_shift_nt"],
+        max_shift=CRYPTIC["max_shift_nt"],
+    threads: 1
+    resources:
+        mem_mb_per_cpu=16000,
+        runtime=60,
+    conda:
+        "../envs/utils.yaml"
+    log:
+        op.join(LOGS, "splicing", "acceptor_direction_{stringency}.log"),
+    shell:
+        """
+        exec > {log} 2>&1
+        python workflow/scripts/acceptor_direction.py \
+            --mats {input.a3ss} \
+            --gtf {input.gtf} \
+            --events-output {output.events} \
+            --summary-output {output.summary} \
+            --fdr {params.fdr} \
+            --min-delta-psi {params.min_delta_psi} \
+            --min-reads-per-replicate {params.min_reads} \
+            --event-stats {input.stats} \
+            --psi-floor {params.psi_floor} \
+            --min-mean-reads {params.min_mean_reads} \
+            --min-shift {params.min_shift} \
+            --max-shift {params.max_shift}
+        """
+
+
 rule cryptic_acceptor_information:
     """Whether a logo carries more information than its window count buys.
 
@@ -1003,6 +1056,12 @@ rule cryptic_acceptor_report:
             stringency=list(CRYPTIC_STRINGENCY)),
         information_totals=expand(
             op.join(CRYPTIC_SET, "acceptor_logo_information_totals.tsv"),
+            stringency=list(CRYPTIC_STRINGENCY)),
+        direction=expand(
+            op.join(CRYPTIC_SET, "acceptor_direction_summary.tsv"),
+            stringency=list(CRYPTIC_STRINGENCY)),
+        direction_events=expand(
+            op.join(CRYPTIC_SET, "acceptor_direction_events.tsv"),
             stringency=list(CRYPTIC_STRINGENCY)),
         sites=expand(op.join(CRYPTIC_SET, "acceptor_sites.tsv"),
                      stringency=list(CRYPTIC_STRINGENCY)),

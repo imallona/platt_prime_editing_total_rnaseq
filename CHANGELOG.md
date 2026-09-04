@@ -9,6 +9,9 @@
 
 ### Splicing
 
+- acceptor_direction.py: every called A3SS event by direction of the gained acceptor, shift, window, and annotation status of the gained and lost sites; the lost site's annotation rate is checked as a coordinate convention guard, ADR 0028
+- junction_stats.py keeps competing acceptors downstream of the major one as well, with a direction column; alignment_qc draws the downstream usage beside the upstream one
+- Inside the 10 to 30 nt window the HEAT 4-8 edits gain upstream in 76 to 88 percent of events; G915R has 10 window events, 9 downstream, A1076V 3, all downstream; no test on those counts
 - logo_information.py: a bits logo's height is biased upward by about (K-1)/(2 n ln 2) per position, so the edits with the fewest events drew the tallest logos; the observed totals rank at Spearman -0.93 against the window count, ADR 0024
 - No edit's acceptor logo clears a leave-one-out pooled null at its own window count; K666R is the smallest at q 0.21
 - Rarefaction to 12 windows takes the Spearman against the window count from -0.93 to -0.36; the Miller-Madow correction alone undercorrects at that n
@@ -36,6 +39,8 @@
 
 ### Layout
 
+- check_hollow_directories.py refuses a run when a directory output on scratch exists with no file inside, which is what the purge leaves; slurm/07 runs it before planning, and test_directory_outputs keeps its pattern list equal to the directory() outputs in the rules
+- STAR index rules declare SAindex as their output rather than the directory: the purge had emptied both index directories on 2026-08-29 and left them, so Snakemake saw them as present and every first pass failed on a missing genome
 - slurm/07_full_rerun_durable.sh runs the whole workflow from the fastq download under the split layout, refuses a config whose durable root is the scratch root, and names an earlier run's durable subtrees left on scratch
 - star_log_copy puts each STAR log under qc, so the two QC reports read project storage rather than the BAM directories
 - Outputs split across scratch and project storage by a `durable_paths` list in config, resolved by one `results()` function in the Snakefile; `make publish` and `publish_dir` are gone, ADR 0027

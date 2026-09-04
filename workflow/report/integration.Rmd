@@ -967,12 +967,12 @@ would be a dilution artefact and the fix would be to model dose.
 
 ### Two doses and the depth behind them
 
-`editing_eff` is a gDNA measurement made on the cells. A fold change and a PSI
-are made of reads, so the dose those carry is the share of RNA over the edit's
-own site, which `results/qc/allele_fraction.tsv` reports per library. Both are
-below, in percent, with sequencing depth as the covariate: an edit calling more
-events partly because it was sequenced deeper is the other reading of the same
-panel.
+Updated 2026-09-04.
+
+`editing_eff` is a gDNA measurement on the cells. A fold change or a PSI is
+made of reads, so the dose they carry is the share of RNA over the edit's own
+site, from `results/qc/allele_fraction.tsv` per library. Both are below in
+percent, with sequencing depth as the covariate.
 
 ```{r dose-table}
 # samples.tsv again rather than the `samples` above, whose editing_eff the load
@@ -1021,10 +1021,8 @@ dose_effects %>%
        title = "Effect size against how much was edited")
 ```
 
-Neither measure tracks either dose across the edits, so the ranking of the edits
-is not a dilution artefact and a variant with more calls is not simply a variant
-that was edited more. `splicing_events` against sequencing depth is the larger
-of the two associations, which is why depth sits in the table beside the dose.
+Neither count follows either dose across the edits. `splicing_events` against
+depth is the larger association.
 
 ```{r dose-divergence}
 dose_effects %>%
@@ -1034,7 +1032,7 @@ dose_effects %>%
   arrange(desc(abs(difference)))
 ```
 
-The two doses agree except at `G241ter`, whose gDNA number is `r sprintf("%.0f", dose_effects$gdna_editing[dose_effects$condition_id == "G241ter"])` percent and whose RNA carries `r sprintf("%.0f", dose_effects$rna_allele_fraction[dose_effects$condition_id == "G241ter"])`. That is the stop codon: the edited transcript is degraded, so the RNA dose of a nonsense edit is not its gDNA dose and every per-allele effect size for it is against the wrong denominator.
+The two doses agree except at `G241ter`: `r sprintf("%.0f", dose_effects$gdna_editing[dose_effects$condition_id == "G241ter"])` percent of the DNA and `r sprintf("%.0f", dose_effects$rna_allele_fraction[dose_effects$condition_id == "G241ter"])` of the RNA. The edited transcript carries a stop codon and is degraded, so for that edit the gDNA number overstates the dose.
 
 ```{r dose-scatter, fig.width = 11, fig.height = 4.5}
 profile %>%

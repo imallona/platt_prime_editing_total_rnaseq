@@ -406,19 +406,18 @@ and no coordinates, so the comparison cannot be made at event level. ADR 0013.
 
 ## Clustering the edits by what they share
 
-The UpSets say which intersections exist. This turns them into one distance per
-pair, so the edits can be grouped rather than read off nineteen bars.
+Updated 2026-09-04.
 
-Two similarities, because neither is enough alone. The **Jaccard index** is
-shared over union: it is bounded above by the ratio of the two list sizes, so an
-edit calling 947 events and one calling 65 cannot exceed 0.07 whatever they
-share. The **overlap coefficient** is shared over the smaller list, which drops
-that bound and asks how much of the shorter list the longer one contains.
+One distance per pair of edits, from the same called sets as the UpSets.
 
-The null draws each edit a set of its own observed size out of the events the
-filters left interpretable in that class, so a pair
-is asked whether it shares more than two lists of exactly those two sizes would.
-Size enters the null rather than being corrected out of the statistic.
+The Jaccard index is shared over union. It is bounded by the ratio of the two
+list sizes, so an edit calling 947 events and one calling 65 cannot exceed
+0.07. The overlap coefficient is shared over the smaller list and has no such
+bound.
+
+The null draws each edit a set of its observed size from the events the filters
+left interpretable in that class, so a pair is compared against two lists of
+those sizes.
 
 ```{r sharing-load}
 sharing_pairs <- read_tsv(params$sharing_pairs, show_col_types = FALSE)
@@ -477,8 +476,8 @@ heat(jaccard_matrix, "Jaccard index",
        "events shared over events in the smaller edit (fraction)")
 ```
 
-Both panels carry the same edit order, the average-linkage clustering of
-1 minus the Jaccard index.
+Both panels carry the order of the average linkage clustering on 1 minus the
+Jaccard index.
 
 ```{r sharing-dendrogram, fig.width = 10, fig.height = 5}
 par(mar = c(7, 4, 3, 1))
@@ -517,9 +516,8 @@ sharing_pairs %>%
 
 `r sum(pooled$q_value <= params$sharing_q)` of the `r nrow(pooled)` pooled pairs
 share more than two lists of their sizes would. The pairs at the top are the
-HEAT 4-8 residues, and the overlap coefficient says the smaller lists there are
-close to subsets of the larger ones: an edit calling few events is calling the
-same events as K700E rather than different ones.
+HEAT 4-8 residues. On the overlap coefficient the smaller lists there sit inside
+the larger ones.
 
 ```{r sharing-set-sizes}
 sharing_sets %>%
@@ -528,8 +526,8 @@ sharing_sets %>%
   arrange(desc(n_events))
 ```
 
-`n_interpretable` is the same for every edit: the events the filters left
-testable in this read set, which is what the null draws from.
+`n_interpretable` is the same for every edit, the events the filters left
+testable in this read set. The null draws from it.
 
 ## Sharing spectrum
 

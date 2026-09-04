@@ -125,23 +125,19 @@ The perturbed call is not the edited fraction, which is why the subset is not us
 
 ### Which loadings, and whose usages
 
-The programs are read from someone else's cNMF output and neither the names nor
-the numbers here are recomputed. Two things the files do not record, checked by
-`cnmf_provenance.py` rather than assumed.
+Updated 2026-09-04.
 
-The top genes come from cNMF's `top_genes` table, which ranks on
-`spectra_scores`, the z-scored spectra, not on the raw `loadings`. The two are
-different lists: ranking on the raw loadings ranks on absolute expression and
-returns the housekeeping genes. The check is per program and in order, which
-also pins the column to program mapping the top gene table numbers from 1 and
-the usage table from 0.
+Two things the cNMF files do not record, checked by `cnmf_provenance.py`.
 
-The usages are the per cell matrix from the same run, unchanged. `cnmf_usage.py`
-only averages it: the mean over the moi 1 cells carrying one tested guide, per
-variant. Its rows sum to 1 by construction and that is checked, so a raw usage
-matrix substituted for the normalised one does not pass silently. Nothing is
-restricted to the top 30 genes on this side; the 30 gene depth applies only to
-the bulk score below.
+The top genes come from cNMF's `top_genes` table, ranked on `spectra_scores`,
+the z-scored spectra, not on the raw `loadings`. Ranking on the raw loadings
+ranks on absolute expression and gives the housekeeping genes. The check is per
+program and in order, which also pins the column to program mapping: the top
+gene table numbers from 1, the usage table from 0.
+
+The usages are the per cell matrix from the same run. `cnmf_usage.py` averages
+it over the moi 1 cells carrying one tested guide, per variant. The rows sum to
+1 and that is checked. The 30 gene depth applies to the bulk score below only.
 
 ```{r provenance, results = "asis"}
 if (nzchar(params$provenance) && file.exists(params$provenance)) {
@@ -178,7 +174,7 @@ If every variant drew its cells from one distribution the means would still scat
 
 The floor treats each cell's usage as an independent draw, ignores that a cell's fifteen usages sum to 1, and ignores batch structure within the day. A ratio near 1 is not evidence either way.
 
-What the ratio says is that variants differ in how much they use a program by more than drawing that many cells would give. It says nothing about whether the program is a well-posed program: k, the density threshold and the gene set were fixed in the factorisation upstream, and no figure here tests them. A tall bar means the variants separate on that program's usage, not that the program is supported.
+Updated 2026-09-04. The ratio says variants differ in how much they use a program by more than drawing that many cells would give. Whether the program itself is well defined is not tested here: k, the density threshold and the gene set were fixed upstream.
 
 ```{r separation-figure, fig.height = row_height(nrow(labels), each = 0.34)}
 ggplot(separation, aes(reorder(display, ratio), ratio)) +

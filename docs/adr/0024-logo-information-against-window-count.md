@@ -9,7 +9,9 @@ The cryptic acceptor report draws one bits logo per edit. A bits logo plots info
 
 The edits span exactly that range, 12 windows for K666R and 140 for K700E. Summed over the window the observed heights rank at Spearman -0.93 against the window count, so the ranking of the logos by apparent conservation is close to the reverse ranking by how many events each edit called. A reader comparing two logos was reading n.
 
-The report already carried a resolution note, the standard error of a proportion at 0.25. That says a letter wobbles. It does not say the height is displaced in one direction, and it is the displacement that inverts the ranking.
+The report carried a resolution note, the standard error of a proportion at 0.25, which is symmetric and does not say the height is displaced upward.
+
+ggseqlogo applies Schneider's first order correction when given sequences, and none when given a frequency matrix, which is what the report passes. The drawn heights are therefore uncorrected. The correction would not settle it either: at 12 windows it removes about a quarter of the bias.
 
 ## Decision
 
@@ -27,10 +29,10 @@ The logos stay as they are and the section above them says to read a height with
 
 ## Consequences
 
-On the 2026-08-26 configured set, seven edits, no edit's total information clears the pooled null after correction. K666R is the smallest raw p at 0.029 and q 0.21. The apparent differences between the logos are window count.
+On the 2026-08-26 configured set, seven edits, no edit's total clears the pooled null; K666R has the smallest p, 0.029, q 0.21.
 
-Rarefied to 12 windows the totals run 18.2 to 24.4 bits with a per draw SD of 1.0 to 2.0, and the Spearman against the window count falls from -0.93 to -0.36. K666R keeps its observed value with no spread, since it is the edit that sets the depth, so it cannot be rarefied and its position above the others is not measured against a matched draw.
+Rarefied to 12 windows the totals run 18.2 to 24.4 bits with a per draw SD of 1.0 to 2.0, and the Spearman against the window count moves from -0.93 to -0.36. K666R sets the depth, so its value carries no spread.
 
-Outside the AG the count of positions clearing the per position null runs *with* the window count, Spearman 0.78: K700E has 9 and R739G has 1. That is a power ranking, not a conservation ranking, and the report says so. The positions themselves are the AG context at -4 and -3, the first exonic bases at +1 to +5, and the polypyrimidine tract at -15, -9 and -6 for the two deepest edits.
+Outside the AG, the count of positions clearing the per position null rises with the window count, Spearman 0.78: K700E has 9, R739G has 1. The count depends on power. The positions are the AG context at -4 and -3, the first exonic bases, and the polypyrimidine tract at -15, -9 and -6 for the two deepest edits.
 
-The per position null is composition only. A position above it is selected relative to what that edit's windows are made of, which is not the same as selected differently from another edit. The pairwise question stays with `acceptor_profile_distances.py` and ADR 0015.
+The per position null is composition only, so a position above it is selected relative to that edit's own windows, not relative to another edit. The pairwise question stays with `acceptor_profile_distances.py`, ADR 0015.

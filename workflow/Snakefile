@@ -48,6 +48,12 @@ GENOME_FASTA = op.join(REFERENCE_DIR, "genome.fa")
 ANNOTATION_GTF = op.join(REFERENCE_DIR, "annotation.gtf")
 STAR_INDEX_PASS1 = op.join(REFERENCE_DIR, "star_index_pass1")
 STAR_INDEX_PASS2 = op.join(REFERENCE_DIR, "star_index_pass2")
+# The index rules declare this file, not the directory. The scratch purge
+# empties a directory and leaves it, and an existing directory counts as an
+# existing output, so a bare directory() output was never rebuilt. SAindex is
+# the last file genomeGenerate writes. ADR 0027.
+STAR_INDEX_PASS1_DONE = op.join(STAR_INDEX_PASS1, "SAindex")
+STAR_INDEX_PASS2_DONE = op.join(STAR_INDEX_PASS2, "SAindex")
 
 
 include: "rules/common.smk"

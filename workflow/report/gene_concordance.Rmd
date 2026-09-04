@@ -131,10 +131,11 @@ per_edit %>%
 
 # What rho ranks
 
-A rho is taken over one gene set fixed across every edit, so an edit that moved
-few of those genes contributes mostly noise to it and its correlation shrinks
-toward zero whether or not the two platforms agree about it. The question below
-is how much of the ranking above is that.
+Updated 2026-09-04.
+
+rho is taken over one gene set fixed across every edit. An edit that moved few
+of those genes contributes mostly noise and its correlation shrinks toward zero
+whether or not the platforms agree about it.
 
 ```{r rho-against-effect}
 dge_counts <- tibble::tibble(
@@ -182,30 +183,26 @@ rho_effects %>%
        title = "What the correlation tracks")
 ```
 
-rho runs with how large the edit's bulk response is, at Spearman 0.82 against
-the DE gene count, and much less with how much of the population was edited.
-Subtracting each edit's own mismatched mean leaves that unchanged, so the null
-the figure above draws does not absorb it: the mismatched pairs sit near zero
-for every edit and do not shrink with the matched one.
+rho follows the size of the edit's bulk response, Spearman 0.82 against the DE
+gene count, and much less how much of the population was edited. Subtracting
+each edit's mismatched mean leaves the first at 0.80: the mismatched pairs sit
+near zero for every edit and do not shrink with the matched one. The excess
+does follow the gDNA efficiency, 0.61 where the raw rho gives 0.34, which is
+what dilution predicts.
 
-The excess does track editing efficiency, at 0.61 against the gDNA number where
-the raw rho reaches 0.34. That is the direction dilution predicts, since a
-variant carried by fewer cells has its fold changes pulled toward the control on
-both platforms at once.
-
-The two readings cannot be separated here. A correlation over a fixed gene set
-is attenuated when one side carries little signal, and an edit with a small
-response has less to agree about. Either way the ranking by rho is a ranking by
-effect size, so a low rho for `K666R`, `I641I` or `P363P` is not evidence that
-the platforms disagree about them. Whether a matched pair beats its own
-mismatches is the statement about agreement, and it does not depend on the
-scale of either side.
+Attenuation on a fixed gene set and a small response are not separable here.
+Either way rho ranks the edits by effect size, and a low rho for `K666R`,
+`I641I` or `P363P` does not say the platforms disagree about them. Whether a
+matched pair beats its mismatches does not depend on the scale of either side.
 
 # How the edits group
 
-The same fixed gene set, used the other way: instead of one edit against one
-edit across platforms, every edit against every other within a platform. The
-distance is 1 minus the Spearman correlation of the `r nrow(responsive_lfc) / n_distinct(responsive_lfc$condition_id)` responsive genes' log fold changes, and the clustering is average linkage.
+Updated 2026-09-04.
+
+Every edit against every other within a platform, on the same
+`r nrow(responsive_lfc) / n_distinct(responsive_lfc$condition_id)` responsive
+genes. The distance is 1 minus the Spearman correlation of the log fold
+changes, average linkage.
 
 ```{r variant-clustering-build}
 lfc_matrix <- function(column) {
@@ -277,17 +274,12 @@ for (side in names(trees)) {
 }
 ```
 
-The tree above is the bulk one, and both heatmaps carry its order.
+The tree is the bulk one and both heatmaps carry its order. The cophenetic
+correlation is the share of the pairwise distance the tree keeps.
 
-The cophenetic correlation is how much of the pairwise distance the tree keeps.
-Below about 0.7 the tree is a drawing rather than a summary.
-
-The closest pairs are the same on both platforms and are the HEAT 4-8 residues.
-The rest of the edits do not group, which is the same shape the splicing results
-have: a hotspot cluster and a set of edits that do little.
-
-Two edits of the same gene share a response to being edited at all, so these
-correlations are positive throughout and only their order carries anything.
+The closest pairs are the HEAT 4-8 residues on both platforms. The rest do not
+group. Two edits of the same gene share a response to being edited, so every
+correlation is positive and only the order carries information.
 
 # Sign agreement
 

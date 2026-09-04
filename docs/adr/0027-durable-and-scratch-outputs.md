@@ -25,6 +25,8 @@ Nothing is copied after a run. A report is rebuildable from project storage alon
 
 A tree produced before this change has its durable subtrees on scratch, where the new config no longer looks, and a rerun against it rebuilds them. That tree is not reused.
 
+The purge also empties a directory and leaves it, and Snakemake counts an existing directory as an existing output. Both STAR indices were found that way on 2026-09-04, empty since 2026-08-29, and every first pass failed on them until the rule was changed to declare `SAindex`, the last file `genomeGenerate` writes, as its output rather than the directory. Three more `directory()` outputs sit on scratch and are read by later rules: the openBIS payload, the rMATS prep directory and the uveal junction downloads. None can carry a fixed marker file without changing its rule, so `check_hollow_directories.py` runs in the `07` preflight and refuses when any declared directory output exists with no file inside, naming the deletion. `tests/test_directory_outputs.py` keeps its pattern list equal to the `directory()` outputs in the rules.
+
 Project storage carries 84 GB more, against about 6 TB of headroom on the share.
 
 Array submission is unchanged: the profile already asks for it and `make euler` still runs `array-check` first. No rule declares anything per job.

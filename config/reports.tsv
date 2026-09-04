@@ -11,7 +11,7 @@ splicing_calibration.html	Splicing	rMATS calibration	The splicing thresholds cho
 splicing_rmats.html	Splicing	Differential splicing, rMATS-turbo	Event counts, effect sizes and the per contrast tables.
 splicing_sashimi.html	Splicing	Splicing figures	Sashimi plots of the rMATS calls.
 splicing_event_overlaps_across_edits.html	Splicing	Splicing event overlaps across edits	How much of each rMATS signature is common to several edits, as UpSet panels per event class, and the edits clustered on what they share.
-cryptic_acceptor_logos.html	Splicing	Cryptic 3 prime acceptors, sequence logos	The sequence around the acceptors each edit gains, its information against the window count, and the edit clustering built on it.
+cryptic_acceptor_logos.html	Splicing	Cryptic 3 prime acceptors, sequence logos	The sequence around the acceptors each edit gains, its information against the window count, the direction of the shift, and the edit clustering built on it.
 cnmf_programs.html	Single cell screen	cNMF programs, a screen diagnostic	Program usage per variant at day 6, against the matched bulk, with a gene set null.
 gene_concordance.html	Single cell screen	Gene level concordance, screen against bulk	Screen and bulk log2 fold changes per gene, matched pairs against mismatched, what rho tracks, and the edits clustered on both platforms.
 uv_cll_comparison.html	Published cohorts	Cryptic acceptors against uveal melanoma and CLL	The same pipeline on two published SF3B1 mutant datasets.

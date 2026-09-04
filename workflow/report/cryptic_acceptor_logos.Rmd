@@ -74,6 +74,8 @@ sites <- read_set(configured, "acceptor_sites.tsv")
 information <- read_set(configured, "acceptor_logo_information.tsv")
 information_totals <- read_set(configured,
                                "acceptor_logo_information_totals.tsv")
+direction <- read_set(configured, "acceptor_direction_summary.tsv")
+direction_events <- read_set(configured, "acceptor_direction_events.tsv")
 conditions <- read_tsv(params$conditions, show_col_types = FALSE)
 
 # The contrast name carries the edit, and the control against control contrast
@@ -137,6 +139,119 @@ funnel %>%
 The drop is at `called`, not at the two cryptic filters. K700E goes from tens of thousands of interpretable events to a few hundred called, which is what three replicates against six controls support. Half of those gain the upstream acceptor, and most already sit in the 10 to 30 nt window.
 
 Widening the shift window would add little. More events come from more replicates or a looser effect size, measured in `splicing_calibration.html`.
+
+## Direction of the shift
+
+Updated 2026-09-04.
+
+An A3SS event is two acceptors competing for one donor. Which of the two an
+edit moves usage onto is the direction of the shift. Whether the site it moves
+onto is cryptic is a separate question.
+
+```
+transcript direction  ------------------------------------------------->
+(plus strand drawn; the minus strand reads the same once reverse complemented)
+
+      donor                                       acceptors
+        |                                             |
+  exon ]GT ............... intron ............... AG[ exon
+                                          ^        ^        ^
+                                          |        |        |
+                                     upstream   canonical  downstream
+                                     AG, in the    AG      AG, in the
+                                     intron                exon
+
+rMATS A3SS: the "long" form starts at the upstream acceptor and the "short"
+form at the downstream one. IncLevelDifference is the long form's share in
+the edit minus its share in the controls.
+
+  IncLevelDifference > 0   the edit uses the long form more    shift upstream
+  IncLevelDifference < 0   the edit uses the short form more   shift downstream
+
+The gained acceptor is the one the sign points to; the lost one is the other.
+
+cryptic:  the gained acceptor is 10 to 30 nt from the lost one, and it is not
+          in the annotation. The direction alone does not make a site cryptic;
+          a shift onto a second annotated acceptor is alternative splicing
+          between known sites.
+
+  HEAT 4-8, K700E:   gained AG  <-- 10 to 30 nt --  lost AG       upstream, novel
+  HEAT 9-12, E902K:  lost AG    -- 10 to 30 nt -->  gained AG     downstream
+```
+
+The selection behind the logos keeps the upstream gain alone, which is the
+HEAT 4-8 pattern. The HEAT 9-12 mutants are reported to shift downstream, so
+both directions are counted here per edit: over all shifts, inside the
+`r params$min_shift_nt` to `r params$max_shift_nt` nt window, and with the
+gained and the lost acceptor each checked against the annotation.
+
+```{r direction-table}
+direction %>%
+  mutate(condition_id = sub("_vs_.*$", "", contrast),
+         window = window_upstream + window_downstream,
+         window_share_upstream = round(window_upstream / pmax(window, 1), 2),
+         lost_annotated_fraction = round(lost_annotated_fraction, 3)) %>%
+  select(condition_id, called, upstream, downstream, window,
+         window_upstream, window_downstream, window_upstream_novel,
+         window_downstream_novel, window_share_upstream,
+         lost_annotated_fraction) %>%
+  arrange(desc(window))
+```
+
+`lost_annotated_fraction` is the share of events whose lost acceptor is in the
+annotation, about half here: with `--novelSS` rMATS builds events from the
+junctions it sees, not from the transcript models alone. The coordinate
+convention between the GTF and rMATS is checked separately, by the offset at
+which the lost acceptors match the annotation, which has to be zero.
+
+```{r direction-figure, fig.width = 9, fig.height = row_height(n_distinct(direction$contrast), each = 0.36)}
+direction_long <- direction %>%
+  mutate(condition_id = sub("_vs_.*$", "", contrast)) %>%
+  filter(contrast != "chr10_vs_chr6a") %>%
+  transmute(condition_id,
+            `upstream, novel` = window_upstream_novel,
+            `upstream, annotated` = window_upstream - window_upstream_novel,
+            `downstream, novel` = window_downstream_novel,
+            `downstream, annotated` = window_downstream - window_downstream_novel) %>%
+  pivot_longer(-condition_id, names_to = "gain", values_to = "events") %>%
+  mutate(gain = factor(gain, levels = c("upstream, novel", "upstream, annotated",
+                                        "downstream, annotated", "downstream, novel")))
+order_by_window <- direction_long %>%
+  group_by(condition_id) %>% summarise(n = sum(events), .groups = "drop") %>%
+  arrange(n) %>% pull(condition_id)
+
+ggplot(direction_long, aes(events, factor(condition_id, levels = order_by_window),
+                           fill = gain)) +
+  geom_col(width = 0.75) +
+  scale_fill_manual(values = c(`upstream, novel` = "#08519c",
+                               `upstream, annotated` = "#9ecae1",
+                               `downstream, annotated` = "#fdae6b",
+                               `downstream, novel` = "#d94801"),
+                    name = "gained acceptor") +
+  labs(x = sprintf("called A3SS events shifted %d to %d nt (count)",
+                   params$min_shift_nt, params$max_shift_nt),
+       y = NULL, title = "Direction of the shift per edit") +
+  theme(legend.position = "bottom")
+```
+
+Counts, with no test on them. The HEAT 4-8 edits gain the upstream acceptor in
+most window events, and most of those gains are onto novel sites. G915R and
+A1076V have few window events, those are downstream, and all but one per edit
+are onto annotated acceptors. At 10 and 3 events, whether this is the HEAT 9-12
+pattern or the background direction of a weak edit is not decidable; what the
+table does say is that the downstream shifts seen here are mostly between
+known sites, not onto cryptic ones.
+
+```{r direction-events}
+direction_events %>%
+  filter(in_window, contrast != "chr10_vs_chr6a") %>%
+  mutate(condition_id = sub("_vs_.*$", "", contrast)) %>%
+  filter(condition_id %in% c("G915R", "A1076V")) %>%
+  transmute(condition_id, gene_symbol, chrom, strand, direction, shift_nt,
+            delta_psi = round(delta_psi, 3), fdr = signif(fdr, 2),
+            gained_annotated, lost_annotated) %>%
+  arrange(condition_id, direction, desc(abs(delta_psi)))
+```
 
 ## Coordinate check
 
@@ -257,9 +372,9 @@ The background is capped at `r params$background_per_contrast` windows per contr
 
 ### Height against window count
 
-The error above is symmetric, so it says a letter wobbles. The height of a bits logo does something worse: it is biased in one direction. Information content is `2 - H` and entropy estimated from few observations is too low, so the height is too high, by about `(K - 1) / (2 n ln 2)` bits per position with K the bases seen there. That is 0.18 bits per position at `r params$min_events_for_logo` windows and 0.015 at 140, over a `r window_length` position window.
+Updated 2026-09-04.
 
-The consequence runs opposite to the biology: the edit with the fewest called events draws the tallest logo.
+The error above is symmetric. The height of a bits logo is also biased upward: information content is `2 - H`, entropy estimated from few observations is too low, and the height is too high by about `(K - 1) / (2 n ln 2)` bits per position, K being the bases seen there. That is 0.18 bits per position at `r params$min_events_for_logo` windows and 0.015 at 140, over `r window_length` positions. The edit with the fewest called events draws the tallest logo.
 
 ```{r information-bias, fig.height = 4.5}
 totals <- information_totals %>%
@@ -298,9 +413,9 @@ totals %>%
   theme(axis.text.x = element_text(angle = 30, hjust = 1))
 ```
 
-`observed` is what the logos below draw. `pooled null` is the same quantity for the same number of windows drawn from every **other** edit's acceptors, which carries no signal specific to the edit and tracks the observed line closely. `rarefied` cuts every edit to `r unique(information_totals$depth)` windows, the smallest edit's count, so the edits are compared on equal terms.
+`observed` is what the logos below draw. `pooled null` is the same quantity for the same number of windows drawn from the other edits' acceptors, with no signal specific to the edit. `rarefied` cuts every edit to `r unique(information_totals$depth)` windows, the smallest edit's count.
 
-Spearman against the window count: `r sprintf("%.2f", rho_naive)` for the observed height, `r sprintf("%.2f", rho_rarefied)` once rarefied. The ranking of the logos by apparent conservation is close to the reverse ranking by event count.
+Spearman against the window count: `r sprintf("%.2f", rho_naive)` observed, `r sprintf("%.2f", rho_rarefied)` rarefied.
 
 ```{r information-totals}
 totals %>%
@@ -314,13 +429,15 @@ totals %>%
             positions_over_null = positions_over_null_outside_ag)
 ```
 
-`corrected_bits` subtracts the Miller-Madow bias. It is a first-order correction and undercorrects at 12 windows, which is why the rarefied column is the one to read across edits.
+`corrected_bits` subtracts the Miller-Madow bias, a first order correction that undercorrects at 12 windows.
 
 `pooled_q` tests the whole window at once: how often `r params$information_draws` draws of the same number of acceptors from the other edits reach this edit's total, Benjamini-Hochberg across the `r nrow(totals)` edits. `r sum(information_totals$pooled_total_q <= params$information_q)` edits clear `r params$information_q`.
 
 ### Positions that clear a null
 
-The window summed is one number and hides where the information sits. Per position, the null is `r params$information_draws` draws of that edit's own window count from that edit's own base composition, with no positional preference at all. A position above the band favours a base beyond what the windows are made of.
+Updated 2026-09-04.
+
+Per position, the null is `r params$information_draws` draws of that edit's window count from that edit's base composition, with no positional preference. A position above the band favours a base beyond what the windows are made of.
 
 ```{r information-positions, fig.height = panel_height(n_distinct(information$edit), each = 1.5)}
 information %>%
@@ -339,7 +456,7 @@ information %>%
        subtitle = "grey: the central 95 percent of the null. red: q <= 0.05")
 ```
 
-The AG at -2 and -1 clears the null everywhere and is the acceptor the windows were cut on, so it is selected by construction. Outside it the count of positions that clear the null runs with the window count rather than against it, Spearman `r sprintf("%.2f", rho_called)`, which is the opposite direction to the observed heights above. That count is itself limited by power, so it ranks the edits by how much evidence each carries, not by how selected each is.
+The AG at -2 and -1 is the acceptor the windows were cut on and clears the null by construction. Outside it, the count of positions over the null rises with the window count, Spearman `r sprintf("%.2f", rho_called)`. That count depends on power.
 
 ```{r information-called}
 information %>%
@@ -353,7 +470,7 @@ information %>%
 
 ### Per edit, bits
 
-The heights are the plug-in estimate, so read them within an edit and not across edits. The section above is what a comparison between two edits rests on.
+The heights are the plug-in estimate, comparable within an edit and not across edits.
 
 ```{r logo-cryptic-bits, fig.height = panel_height(length(usable), each = 2.3)}
 # A results tree where no edit clears the floor renders the message rather than

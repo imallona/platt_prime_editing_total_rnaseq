@@ -29,12 +29,12 @@ The report clusters 1 minus the Jaccard index with average linkage and draws bot
 
 ## Consequences
 
-On the 2026-08-22 tables at the configured thresholds, 15 edits pooled, 57 of 105 pairs share more than their sizes give at q 0.05. The Jaccard index correlates with its own size ceiling at Spearman 0.04 and with the smaller list's length at 0.21, so the bound is real in principle and is not what orders these pairs.
+On the 2026-08-22 tables at the configured thresholds, 15 edits pooled, 57 of 105 pairs share more than their sizes give at q 0.05. The Jaccard index correlates with its size ceiling at Spearman 0.04 and with the smaller list's length at 0.21, so the bound does not order these pairs.
 
-The tree separates a block of seven, K700E, K741E, W658C, L747W, R739G, K666R and N626D, from the rest. Those are the HEAT 4-8 residues, the same group the acceptor and expression results point at. Cophenetic correlation 0.97.
+The tree separates K700E, K741E, W658C, L747W, R739G, K666R and N626D from the rest, the HEAT 4-8 residues. Cophenetic correlation 0.97.
 
-The overlap coefficient says the block is nested rather than merely overlapping: K666R's 126 events are 93 percent inside K700E's 947 and 93 percent inside W658C's 508, and R739G's 65 are 92 percent inside K741E's. An edit calling few events is calling the same events as K700E, not different ones.
+On the overlap coefficient the block is nested: 93 percent of K666R's 126 events are among K700E's 947 and among W658C's 508, and 92 percent of R739G's 65 are among K741E's.
 
-G915R and A1076V sit outside the block. They are different from the hotspot, and the difference is that they share little with anything, not that they share a programme of their own.
+G915R and A1076V share little with anything.
 
-The null does not know that a well covered event is callable in every edit, so a pair sharing only the events that are easy to call still clears it. What it rules out is that a pair's overlap is what two lists of those lengths give by chance.
+The null does not know that a well covered event is callable in every edit, so a pair sharing only easily called events still clears it.

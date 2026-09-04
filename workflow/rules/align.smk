@@ -19,7 +19,7 @@ rule star_pass1:
     """
     input:
         unpack(star_input_fastq),
-        index=STAR_INDEX_PASS1,
+        index=STAR_INDEX_PASS1_DONE,
     output:
         sj=results("align", "pass1", "{sample}", "{pool}", "SJ.out.tab"),
         log_final=results("align", "pass1", "{sample}", "{pool}",
@@ -42,7 +42,7 @@ rule star_pass1:
         """
         exec > {log} 2>&1
         mkdir -p "${{TMPDIR:-$HOME/tmp}}"
-        STAR --genomeDir {input.index} \
+        STAR --genomeDir $(dirname {input.index}) \
             --readFilesIn "$(cat {input.r1_list})" "$(cat {input.r2_list})" \
             --readFilesCommand zcat \
             --runThreadN {threads} \
@@ -90,8 +90,9 @@ rule star_index_pass2:
         gtf=ANNOTATION_GTF,
         junctions=results("align", "pooled_junctions.tab"),
     output:
-        directory(STAR_INDEX_PASS2),
+        STAR_INDEX_PASS2_DONE,
     params:
+        directory=STAR_INDEX_PASS2,
         overhang=config["star"]["sjdb_overhang"],
         extra=config["star"]["index_extra"],
     threads: 16
@@ -106,10 +107,10 @@ rule star_index_pass2:
         """
         exec > {log} 2>&1
         mkdir -p "${{TMPDIR:-$HOME/tmp}}"
-        mkdir -p {output}
+        mkdir -p {params.directory}
         STAR --runMode genomeGenerate \
             --runThreadN {threads} \
-            --genomeDir {output} \
+            --genomeDir {params.directory} \
             --genomeFastaFiles {input.fasta} \
             --sjdbGTFfile {input.gtf} \
             --sjdbFileChrStartEnd {input.junctions} \
@@ -132,7 +133,7 @@ rule star_pass2:
     """
     input:
         unpack(star_input_fastq),
-        index=STAR_INDEX_PASS2,
+        index=STAR_INDEX_PASS2_DONE,
     output:
         # Only merge_bam reads this, so it goes once the merge is done. Keeping
         # both would double the BAM footprint for no downstream use.
@@ -173,7 +174,7 @@ rule star_pass2:
         """
         exec > {log} 2>&1
         mkdir -p "${{TMPDIR:-$HOME/tmp}}"
-        STAR --genomeDir {input.index} \
+        STAR --genomeDir $(dirname {input.index}) \
             --readFilesIn "$(cat {input.r1_list})" "$(cat {input.r2_list})" \
             --readFilesCommand zcat \
             --runThreadN {threads} \

@@ -175,8 +175,9 @@ rule star_index_pass1:
         fasta=GENOME_FASTA,
         gtf=ANNOTATION_GTF,
     output:
-        directory(STAR_INDEX_PASS1),
+        STAR_INDEX_PASS1_DONE,
     params:
+        directory=STAR_INDEX_PASS1,
         overhang=config["star"]["sjdb_overhang"],
         extra=config["star"]["index_extra"],
     threads: 16
@@ -191,10 +192,10 @@ rule star_index_pass1:
         """
         exec > {log} 2>&1
         mkdir -p "${{TMPDIR:-$HOME/tmp}}"
-        mkdir -p {output}
+        mkdir -p {params.directory}
         STAR --runMode genomeGenerate \
             --runThreadN {threads} \
-            --genomeDir {output} \
+            --genomeDir {params.directory} \
             --genomeFastaFiles {input.fasta} \
             --sjdbGTFfile {input.gtf} \
             --sjdbOverhang {params.overhang} \
@@ -261,7 +262,7 @@ rule literature_gene_intervals:
 
 rule reference_all:
     input:
-        STAR_INDEX_PASS1,
+        STAR_INDEX_PASS1_DONE,
         op.join(REFERENCE_DIR, "chrom.sizes"),
         op.join(REFERENCE_DIR, "annotation.bed12"),
         op.join(REFERENCE_DIR, "literature_genes.bed"),

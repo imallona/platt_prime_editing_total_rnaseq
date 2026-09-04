@@ -49,6 +49,8 @@ logs:      /cluster/project/platt/$USER/sf3b1/logs
 scratch:   /cluster/scratch/$USER/sf3b1/tmp              deleted within the run
 ```
 
+The purge empties directories and leaves them, and Snakemake takes an existing directory output as done. `slurm/07_full_rerun_durable.sh` refuses to start while any declared directory output on scratch is empty and prints the deletion; `python workflow/scripts/check_hollow_directories.py --config config/config.euler.yaml` runs the same check by hand.
+
 Nothing is copied after a run. A report is rebuildable from project storage alone, and a purge takes only what a realignment or an rMATS rerun gives back. Measured on 2026-09-04, the durable subtrees are 84 GB, almost all of it rMATS output.
 
 The fastq are not archived here. openBIS holds them permanently, so the copy on scratch is a cache and the 15 day purge means downloading again rather than losing anything. That also keeps 604 GB off the group share, which sits around 80 percent full.

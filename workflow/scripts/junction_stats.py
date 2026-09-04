@@ -215,7 +215,7 @@ def summarise(sample, pool, rows, donors, introns, min_reads, shift_window):
 
 COMPETING_COLUMNS = [
     "chrom", "donor", "strand", "acceptor_major", "acceptor_minor",
-    "offset_nt", "minor_annotated", "sample_id", "reads_major", "reads_minor",
+    "offset_nt", "direction", "minor_annotated", "sample_id", "reads_major", "reads_minor",
     "psi_minor",
 ]
 
@@ -236,6 +236,10 @@ def competing_acceptors(rows_by_library, min_reads, shift_window):
     acceptor 14 nt upstream of the canonical one carries thousands of reads and
     is annotated. What separates mutant from control is the ratio, so that is
     what this measures.
+
+    Both directions are kept. The HEAT 4-8 mutants shift to an acceptor upstream
+    of the major one; the HEAT 9-12 mutants are reported to shift downstream, so
+    a table holding only the upstream window cannot show the difference.
     """
     low, high = shift_window
     by_donor = defaultdict(lambda: defaultdict(dict))
@@ -257,8 +261,11 @@ def competing_acceptors(rows_by_library, min_reads, shift_window):
         for minor, counts in acceptors.items():
             if minor == major:
                 continue
+            # Transcript direction: negative is upstream of the major acceptor,
+            # into the intron, which is the K700E shift; positive is downstream,
+            # into the exon. Both windows are kept and the sign says which.
             offset = minor - major if strand != "-" else major - minor
-            if not (-high <= offset <= -low):
+            if not (low <= abs(offset) <= high):
                 continue
             for library in rows_by_library:
                 reads_major = acceptors[major].get(library, 0)
@@ -269,6 +276,7 @@ def competing_acceptors(rows_by_library, min_reads, shift_window):
                     "chrom": chrom, "donor": donor, "strand": strand,
                     "acceptor_major": major, "acceptor_minor": minor,
                     "offset_nt": offset,
+                    "direction": "upstream" if offset < 0 else "downstream",
                     "minor_annotated": annotated[(key, minor)],
                     "sample_id": library,
                     "reads_major": reads_major, "reads_minor": reads_minor,

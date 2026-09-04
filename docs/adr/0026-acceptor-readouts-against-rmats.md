@@ -21,12 +21,12 @@ Forward: how many of the acceptors rMATS called are also a junction level pair. 
 
 ## Consequences
 
-Measured on the 2026-08-26 configured set: offset 0 on the plus strand, matching 155 sites against 5 for the next best, and offset 2 on the minus strand, 143 against 5. Both modes are unambiguous.
+Measured on the 2026-08-26 configured set: offset 0 on the plus strand, 155 sites against 5 for the next best, and offset 2 on the minus strand, 143 against 5.
 
-298 of 347 rMATS cryptic acceptors, 86 percent, are also a junction level pair. The junction level readout contains what rMATS finds.
+298 of 347 rMATS cryptic acceptors, 86 percent, are also a junction level pair.
 
-19,465 of the 25,924 junction level pairs in the 10 to 30 nt window, 75 percent, sit on an acceptor rMATS tested as A3SS. The other 6,459 are outside its event set and rMATS never looks at them.
+19,465 of the 25,924 junction level pairs in the 10 to 30 nt window, 75 percent, sit on an acceptor rMATS tested as A3SS. The other 6,459 are outside its event set.
 
-Both readouts belong in the manuscript and they are not substitutes. rMATS carries a per-event test. The junction level readout carries a per-library usage fraction on every pair, including the quarter rMATS does not test and including the annotated sites a novel junction count cannot see.
+rMATS carries a per-event test. The junction level readout carries a per-library usage fraction on every pair, including the quarter rMATS does not test and the annotated sites a novel junction count does not see.
 
 The forward number falls as the thresholds loosen, 86 percent at the configured set, 83 at permissive and 74 at exploratory, because a looser rMATS call admits events with too few reads for the junction table's own floor.

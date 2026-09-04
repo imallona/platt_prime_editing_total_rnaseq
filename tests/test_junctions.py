@@ -194,3 +194,50 @@ def test_summary_names_the_pool():
     summary = js.summarise("s1", "POOL-1532", [], {}, set(), 3, (5, 50))
     assert summary["sample_id"] == "s1"
     assert summary["pool"] == "POOL-1532"
+
+
+def library_rows(*junctions):
+    """One library holding these junctions, each with 10 unique reads."""
+    rows = []
+    for chrom, start, end, strand in junctions:
+        rows.append({"chrom": chrom, "start": start, "end": end,
+                     "strand": strand, "motif": 1, "annotated": 0,
+                     "unique": 10, "multi": 0, "overhang": 15})
+    return {"s1": rows}
+
+
+def test_competing_keeps_both_directions_with_the_sign(gtf):
+    """The major acceptor 1999 has one competitor 20 nt into the intron and one
+    20 nt into the exon; both are kept and the sign tells them apart."""
+    rows = library_rows(("chr1", 1101, 1999, "+"), ("chr1", 1101, 1979, "+"),
+                        ("chr1", 1101, 2019, "+"))
+    rows["s1"][0]["unique"] = 100
+    table = js.competing_acceptors(rows, min_reads=3, shift_window=(5, 50))
+    by_minor = table.set_index("acceptor_minor")
+    assert by_minor.loc[1979, "offset_nt"] == -20
+    assert by_minor.loc[1979, "direction"] == "upstream"
+    assert by_minor.loc[2019, "offset_nt"] == 20
+    assert by_minor.loc[2019, "direction"] == "downstream"
+
+
+def test_competing_direction_follows_transcript_order_on_the_minus_strand(gtf):
+    """The exon is 5000-5100 and the intron 5101-5999. An acceptor at 5121 is
+    inside the intron, upstream in transcript order; 5081 is inside the exon,
+    downstream. Genomic order is the reverse, which is the case to get right."""
+    rows = library_rows(("chr1", 5101, 5999, "-"), ("chr1", 5121, 5999, "-"),
+                        ("chr1", 5081, 5999, "-"))
+    rows["s1"][0]["unique"] = 100
+    table = js.competing_acceptors(rows, min_reads=3, shift_window=(5, 50))
+    by_minor = table.set_index("acceptor_minor")
+    assert by_minor.loc[5121, "direction"] == "upstream"
+    assert by_minor.loc[5121, "offset_nt"] == -20
+    assert by_minor.loc[5081, "direction"] == "downstream"
+    assert by_minor.loc[5081, "offset_nt"] == 20
+
+
+def test_competing_window_applies_to_both_directions(gtf):
+    rows = library_rows(("chr1", 1101, 1999, "+"), ("chr1", 1101, 1996, "+"),
+                        ("chr1", 1101, 2002, "+"), ("chr1", 1101, 2099, "+"))
+    rows["s1"][0]["unique"] = 100
+    table = js.competing_acceptors(rows, min_reads=3, shift_window=(5, 50))
+    assert table.empty

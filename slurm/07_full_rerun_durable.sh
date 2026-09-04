@@ -82,6 +82,11 @@ if [ "$libraries" -lt 54 ]; then
     exit 1
 fi
 
+# A directory output the purge emptied still counts as done to Snakemake and
+# fails the first rule that reads it. Refuse here, with the deletion to run.
+python workflow/scripts/check_hollow_directories.py --config config/config.euler.yaml \
+    || exit 1
+
 # The durable subtrees of an earlier run are ignored, not moved. Named so they
 # can go.
 stale=$(python -c "import os, yaml; p = yaml.safe_load(open('config/config.euler.yaml'))['paths']; r = os.path.expandvars(p['results']); print(' '.join(os.path.join(r, d) for d in p['durable_paths'] if os.path.exists(os.path.join(r, d))))")
@@ -111,8 +116,9 @@ echo
 echo "=================== the plan ==================="
 plan=$(make euler-dry "${args[@]}")
 printf '%s\n' "$plan" | tail -60
+# From the job stats table, which snakemake prints as "rule  count" rows.
 for rule in download_dataset star_pass2 rmats_run; do
-    n=$(printf '%s\n' "$plan" | grep -cE "^$rule[[:space:]]" || true)
+    n=$(printf '%s\n' "$plan" | awk -v r="$rule" '$1 == r && $2 ~ /^[0-9]+$/ {n = $2} END {print n + 0}')
     echo "$rule jobs planned: $n"
 done
 

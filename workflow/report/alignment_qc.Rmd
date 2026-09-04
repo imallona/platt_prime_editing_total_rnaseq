@@ -374,7 +374,9 @@ An edit-driven signature should rise with editing efficiency.
 
 Counting novel junctions misses most of the signature, because the shifted acceptor is usually already in the annotation: in DYNLL1 the acceptor 14 nt upstream of the canonical one carries thousands of reads and is annotated. What separates mutant from control is not whether the site exists but how much of the donor's output goes to it, so this section measures the ratio. The section below counts how much of this rMATS also reaches.
 
-`competing_acceptors.tsv` holds every pair of acceptors sharing a donor where the minor one sits upstream of the major one, with the reads each took in each library. Pairs are kept per library only when the two acceptors carry three reads between them.
+`competing_acceptors.tsv` holds every pair of acceptors sharing a donor where the minor one sits 5 to 50 nt from the major one in either direction, with the reads each took in each library. `offset_nt` is negative upstream, into the intron, and positive downstream, into the exon. Pairs are kept per library only when the two acceptors carry three reads between them.
+
+Updated 2026-09-04: the downstream direction was added, for the HEAT 9-12 pattern.
 
 ```{r competing-load}
 competing <- read_tsv(params$competing, show_col_types = FALSE) %>%
@@ -385,21 +387,26 @@ competing <- read_tsv(params$competing, show_col_types = FALSE) %>%
 # The published window is 10 to 30 nt upstream. The table is built over a wider
 # window so the distribution can be looked at, and narrowed here for the per
 # library readouts.
+# One table per direction at the same distances. Everything below that says
+# "upstream" reads signature_window; the downstream twin is drawn beside it.
 signature_window <- competing %>%
   filter(offset_nt >= -30, offset_nt <= -10)
+downstream_window <- competing %>%
+  filter(offset_nt >= 10, offset_nt <= 30)
 ```
 
 ```{r competing-offsets, fig.height = 4}
 distinct_pairs <- competing %>%
   distinct(pair, offset_nt, minor_annotated)
 
-ggplot(distinct_pairs, aes(-offset_nt, fill = minor_annotated)) +
+ggplot(distinct_pairs, aes(offset_nt, fill = minor_annotated)) +
   geom_histogram(binwidth = 1) +
+  geom_vline(xintercept = 0, linewidth = 0.3, colour = "grey40") +
   scale_fill_manual(values = c(`FALSE` = palette_scope(palette_table, "consequence")[["nonsense"]],
                                `TRUE` = palette_scope(palette_table, "accent")[["muted"]]),
                     labels = c(`FALSE` = "novel", `TRUE` = "annotated"),
                     name = "minor acceptor") +
-  labs(x = "minor acceptor upstream of the major one (nt)",
+  labs(x = "minor acceptor relative to the major one (nt, negative is upstream)",
        y = "distinct pairs (count)",
        title = "Position of the competing acceptor")
 ```
@@ -440,18 +447,51 @@ p1 + p2
 
 A global shift is small by construction, since most competing pairs are not SF3B1 targets and dilute the average. A real effect shows in the per pair view below.
 
+```{r competing-usage-downstream, fig.height = 5}
+usage_down <- downstream_window %>%
+  group_by(sample_id, sample_label, condition_id, group, editing_eff) %>%
+  summarise(psi = weighted.mean(psi_minor, reads_major + reads_minor),
+            n_pairs = n(), .groups = "drop")
+
+p3 <- ggplot(usage_down, aes(condition_id, psi, colour = group)) +
+  geom_point(size = 2.5, alpha = 0.85) +
+  stat_summary(fun = mean, geom = "crossbar", width = 0.5, linewidth = 0.3) +
+  repel_label(outlier_rows(usage_down, psi), aes(label = sample_id)) +
+  scale_colour_manual(values = palette_scope(palette_table, "group")) +
+  coord_flip() +
+  labs(x = "condition", y = "reads on the downstream acceptor (fraction)",
+       title = "Downstream acceptor usage per library")
+
+edited_down <- usage_down %>% filter(group == "edited")
+
+p4 <- ggplot(edited_down, aes(editing_eff, psi, colour = condition_id)) +
+  geom_point(size = 3) +
+  geom_smooth(aes(group = 1), method = "lm", se = TRUE, colour = "grey40",
+              linewidth = 0.4) +
+  repel_label(outlier_rows(edited_down, psi), aes(label = sample_id)) +
+  scale_colour_manual(values = condition_palette, na.value = palette_fallback(palette_table)) +
+  labs(x = "editing efficiency (percent of alleles)",
+       y = "reads on the downstream acceptor (fraction)",
+       title = "Against editing efficiency")
+
+p3 + p4
+```
+
+The same readout on the mirror window, 10 to 30 nt into the exon. Updated 2026-09-04.
+
 ### Against the rMATS A3SS calls
 
-Two readouts of a shifted 3 prime splice site are in this workflow and they are
-not the same measurement. rMATS tests A3SS events, which are two acceptors
-sharing a donor inside its transcriptome-derived event set, and reports a dPSI
-with an FDR per event. The table above reads the STAR SJ files and reports, per
-library, the share of a donor's reads the upstream acceptor took, with no test.
+Updated 2026-09-04.
+
+rMATS tests A3SS events, two acceptors sharing a donor inside its
+transcriptome-derived event set, and reports a dPSI with an FDR per event. The
+table above reads the STAR SJ files and reports, per library, the share of a
+donor's reads the upstream acceptor took, with no test.
 
 `acceptor_rmats_overlap.py` counts the overlap on coordinates. STAR writes
-intron bases and rMATS writes exon bounds, so the constant relating them differs
-by strand; it is measured by counting matches at every offset in a small range
-rather than assumed, and the mode is reported.
+intron bases and rMATS exon bounds, so the constant between them differs by
+strand. It is measured by counting matches at every offset in a small range,
+and the mode is reported.
 
 ```{r acceptor-rmats-load}
 # The two tables come from the splicing arm of the workflow, which is a later
@@ -479,8 +519,7 @@ rmats_offsets %>%
             sites = first(sites), .groups = "drop")
 ```
 
-A mode this sharp is one convention, not a coincidence. The counts below rest on
-it.
+The counts below use the modal offset per strand.
 
 ```{r acceptor-rmats-overlap, eval = rmats_overlap_present}
 rmats_overlap %>%
@@ -499,10 +538,9 @@ cat(sprintf(
   format(pairs_row$sites - pairs_row$matched, big.mark = ",")))
 ```
 
-The two are worth keeping side by side. rMATS carries a per-event test and this
-does not. This carries a per-library usage fraction on every pair, including the
-quarter rMATS never looks at, and including the annotated sites a novel junction
-count cannot see.
+rMATS carries a per-event test. This readout carries a per-library usage
+fraction on every pair, including the quarter rMATS does not test and the
+annotated sites a novel junction count does not see.
 
 ```{r competing-top, fig.height = 8, fig.width = 14}
 # Only pairs every library measured, so a difference is a change in usage rather

@@ -174,9 +174,9 @@ def pool_payloads(wildcards):
 def star_input_fastq(wildcards):
     """The two comma lists STAR reads, and the payloads holding the files."""
     return {
-        "r1_list": op.join(RESULTS, "fastq", wildcards.sample,
+        "r1_list": results("fastq", wildcards.sample,
                            f"{wildcards.pool}.R1.txt"),
-        "r2_list": op.join(RESULTS, "fastq", wildcards.sample,
+        "r2_list": results("fastq", wildcards.sample,
                            f"{wildcards.pool}.R2.txt"),
         "payloads": pool_payloads(wildcards),
     }

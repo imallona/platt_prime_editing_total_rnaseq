@@ -21,12 +21,12 @@ rule star_pass1:
         unpack(star_input_fastq),
         index=STAR_INDEX_PASS1,
     output:
-        sj=op.join(RESULTS, "align", "pass1", "{sample}", "{pool}", "SJ.out.tab"),
-        log_final=op.join(RESULTS, "align", "pass1", "{sample}", "{pool}",
+        sj=results("align", "pass1", "{sample}", "{pool}", "SJ.out.tab"),
+        log_final=results("align", "pass1", "{sample}", "{pool}",
                           "Log.final.out"),
     params:
         prefix=op.join(SCRATCH, "align", "pass1", "{sample}", "{pool}") + "/",
-        results_dir=op.join(RESULTS, "align", "pass1", "{sample}", "{pool}"),
+        results_dir=results("align", "pass1", "{sample}", "{pool}"),
         extra=config["star"]["extra"],
     threads: 12
     resources:
@@ -58,11 +58,11 @@ rule star_pass1:
 rule filter_pass1_junctions:
     """Pool the first pass junctions and pick the ones worth inserting."""
     input:
-        sj=expand_sample_pools(op.join(RESULTS, "align", "pass1", "{sample}",
+        sj=expand_sample_pools(results("align", "pass1", "{sample}",
                                        "{pool}", "SJ.out.tab")),
     output:
-        junctions=op.join(RESULTS, "align", "pooled_junctions.tab"),
-        summary=op.join(RESULTS, "align", "pooled_junctions.summary.tsv"),
+        junctions=results("align", "pooled_junctions.tab"),
+        summary=results("align", "pooled_junctions.summary.tsv"),
     params:
         min_reads=config["star"]["pass1_min_unique_reads"],
         min_samples=config["star"]["pass1_min_samples"],
@@ -88,7 +88,7 @@ rule star_index_pass2:
     input:
         fasta=GENOME_FASTA,
         gtf=ANNOTATION_GTF,
-        junctions=op.join(RESULTS, "align", "pooled_junctions.tab"),
+        junctions=results("align", "pooled_junctions.tab"),
     output:
         directory(STAR_INDEX_PASS2),
     params:
@@ -138,14 +138,14 @@ rule star_pass2:
         # both would double the BAM footprint for no downstream use.
         bam=temp(op.join(SCRATCH, "align", "pass2", "{sample}", "{pool}",
                          "Aligned.sortedByCoord.out.bam")),
-        sj=op.join(RESULTS, "align", "pass2", "{sample}", "{pool}", "SJ.out.tab"),
-        log_final=op.join(RESULTS, "align", "pass2", "{sample}", "{pool}",
+        sj=results("align", "pass2", "{sample}", "{pool}", "SJ.out.tab"),
+        log_final=results("align", "pass2", "{sample}", "{pool}",
                           "Log.final.out"),
-        counts=op.join(RESULTS, "align", "pass2", "{sample}", "{pool}",
+        counts=results("align", "pass2", "{sample}", "{pool}",
                        "ReadsPerGene.out.tab"),
     params:
         prefix=op.join(SCRATCH, "align", "pass2", "{sample}", "{pool}") + "/",
-        results_dir=op.join(RESULTS, "align", "pass2", "{sample}", "{pool}"),
+        results_dir=results("align", "pass2", "{sample}", "{pool}"),
         extra=config["star"]["extra"],
         # Bytes, 60 GB. STAR's default of 0 derives the buffer from the index
         # size; an explicit value keeps most of the sort off node local scratch.
@@ -201,7 +201,7 @@ rule merge_bam:
     input:
         bams=sample_pool_bams,
     output:
-        bam=op.join(RESULTS, "align", "merged", "{sample}.bam"),
+        bam=results("align", "merged", "{sample}.bam"),
     threads: 4
     resources:
         mem_mb_per_cpu=2000,
@@ -219,9 +219,9 @@ rule merge_bam:
 
 rule index_bam:
     input:
-        bam=op.join(RESULTS, "align", "merged", "{sample}.bam"),
+        bam=results("align", "merged", "{sample}.bam"),
     output:
-        bai=op.join(RESULTS, "align", "merged", "{sample}.bam.bai"),
+        bai=results("align", "merged", "{sample}.bam.bai"),
     threads: 4
     resources:
         mem_mb_per_cpu=2000,
@@ -236,5 +236,5 @@ rule index_bam:
 
 rule align_all:
     input:
-        expand_samples(op.join(RESULTS, "align", "merged", "{sample}.bam.bai")),
-        op.join(RESULTS, "align", "pooled_junctions.summary.tsv"),
+        expand_samples(results("align", "merged", "{sample}.bam.bai")),
+        results("align", "pooled_junctions.summary.tsv"),

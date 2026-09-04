@@ -33,4 +33,6 @@ The two synonymous edits, I641I at 0.02 and P363P at -0.05, show no concordance.
 
 The screen is 10x Flex and probe level. A variant that changes splicing under a probe lowers that gene's count without changing its expression, so part of this agreement is missplicing read as differential expression. ADR 0011 records that and it is not separable here.
 
+Added 2026-09-04. rho tracks the size of an edit's bulk response, Spearman 0.82 against its DE gene count, and not how much was edited, 0.34 against the gDNA efficiency. So the ranking by rho is a ranking by effect size, and a low rho for an edit with few DE genes is not evidence the platforms disagree about it; whether the matched pair beats its mismatches is the statement about agreement. The script also writes both platforms' fold changes on the responsive set, and the report clusters the edits on each: the closest pairs are the HEAT 4-8 residues on both.
+
 The day is fixed to `single_cell.day` through the configured file names. The tables exist for d4, d9 and a second d9, and ADR 0018 says which of the two day 9 runs is current is not recorded.

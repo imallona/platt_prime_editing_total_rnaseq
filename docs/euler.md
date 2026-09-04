@@ -39,82 +39,21 @@ Scratch is the Lustre filesystem, project storage is not. Lustre suits this work
 
 ### What goes where
 
-Everything the pipeline touches lives on scratch. Only `make publish` writes to project storage, and only the small outputs.
+Two filesystems. Scratch is fast and purged at 15 days; project storage is backed up and is not. Which subtree of `results` goes where is the `durable_paths` list in `config/config.euler.yaml`, and one function in the Snakefile routes every output path against it. ADR 0027.
 
 ```
-resources: /cluster/scratch/$USER/sf3b1/resources    fastq and reference
-results:   /cluster/scratch/$USER/sf3b1/results      BAMs, bigwigs, reports
-logs:      /cluster/scratch/$USER/sf3b1/logs
-scratch:   /cluster/scratch/$USER/sf3b1/tmp          deleted within the run
-publish:   /cluster/project/platt/$USER/sf3b1/published
+resources: /cluster/scratch/$USER/sf3b1/resources        fastq and reference
+results:   /cluster/scratch/$USER/sf3b1/results          BAMs, coverage, rMATS prep
+durable:   /cluster/project/platt/$USER/sf3b1/results    expression, qc, single_cell, reports, hub, splicing/rmats
+logs:      /cluster/project/platt/$USER/sf3b1/logs
+scratch:   /cluster/scratch/$USER/sf3b1/tmp              deleted within the run
 ```
+
+Nothing is copied after a run. A report is rebuildable from project storage alone, and a purge takes only what a realignment or an rMATS rerun gives back. Measured on 2026-09-04, the durable subtrees are 84 GB, almost all of it rMATS output.
 
 The fastq are not archived here. openBIS holds them permanently, so the copy on scratch is a cache and the 15 day purge means downloading again rather than losing anything. That also keeps 604 GB off the group share, which sits around 80 percent full.
 
-They are not kept for the whole run either. `download_dataset` declares its payload directory `temp()`, so Snakemake deletes each dataset once both STAR passes have read it, and re-downloads it if a later run asks for those reads again. The manifest lives outside that directory, under `resources/manifests/`, and survives as the record of what was fetched.
-
-The cost is that an interrupted transfer is no longer resumed. Snakemake removes a directory output before re-running the job, so `already_complete()` sees an empty directory rather than the partial files it would otherwise skip. A dataset is 1.6 to 5.5 GB, which bounds what a restart repeats.
-
-### Space needed
-
-Measured on disk on 2026-08-12, after the 24 priority libraries had been aligned and merged. The 54-library column scales those measurements by PF clusters: 219 bytes of fastq and 211 bytes of BAM per cluster, against 2.758e9 clusters for the priority 24 and 6.257e9 for all 54. The non-priority 30 are the larger half by depth, so the split is 44/56 by volume rather than the 24/54 the library counts suggest.
-
-STAR reads the per-run files as a comma separated list, so nothing is concatenated and no read is stored twice. The BAM carries the unmapped reads `--outSAMunmapped Within` keeps, which is why it is nearly the size of its own fastq.
-
-| | 24 libraries, measured | 54 libraries, projected |
-|---|---|---|
-| fastq, 400 files at 24 libraries | 604 GB | 1370 GB |
-| merged BAM and index | 582 GB | 1320 GB |
-| reference and both STAR indices | 67 GB | 67 GB |
-| coverage, splicing, igv, QC | 26 GB | 60 GB |
-| **both resident** | **1280 GB** | **2820 GB** |
-
-There are two peaks, and they are far apart.
-
-In a run that completes without interruption the peak is about 1.5 TB. Snakemake releases a library's fastq once its last consumer finishes, and its consumers are `star_pass1`, `star_pass2` and `fastqc`. Since `star_pass2` cannot start before the pooled index exists, every fastq is still on disk when the last first pass ends, but no BAM is: pass one writes none. From there fastq drain at roughly the rate BAMs accumulate, 219 bytes released per 211 bytes written, so the total stays near flat at `max(fastq, BAM)`.
-
-In practice both are resident, which is the 2820 GB row. A run that is interrupted, re-triggered, or has any consumer still pending holds the fastq indefinitely while the BAMs are already there. That is the state scratch was in on 2026-08-12: 1.28 TB for 24 libraries, with `star_pass2` and `fastqc` still queued.
-
-Deleting the fastq by hand does not help: they are `temp()`, so removing them behind Snakemake's back makes the next invocation download them again.
-
-### All 54 within 2.7 TB
-
-The quota is fixed. Cluster support confirmed on 2026-08-12 that personal scratch cannot be extended for one user, and cleared the full run to go ahead as it is.
-
-That leaves 1370 GB of fastq and 1320 GB of BAM to fit in 2700 GB, plus 67 GB of reference. They fit only because they do not coexist: the fastq drain as the second pass consumes them. Two conditions have to hold.
-
-Scratch has to be near empty when the run starts. Publish the 24-library outputs to project storage, then delete the merged BAMs from scratch. The second pass index for 54 libraries is built from junctions pooled across all 54, so those BAMs are regenerated by the full run whatever you do; keeping them costs 582 GB of headroom for nothing. From a clean start the peak is about 1.5 TB, at the moment the last first pass ends and every fastq is still on disk.
-
-The run has to finish. An interruption after most second passes have completed leaves fastq that Snakemake has not released alongside BAMs it has already written, and that sum is 2760 GB, over the quota. Watch `lquota` through the second pass. If it passes 2.2 TB, publish and delete the merged BAMs of the libraries already done; Snakemake will not rebuild them, since their inputs are gone and their outputs are current.
-
-`config/datasets.tsv` covers only the 24 priority libraries, so it has to be regenerated first. That needs an openBIS session and the proxy, on a login node:
-
-```
-module load eth_proxy
-source /cluster/project/platt/$USER/miniforge3/bin/activate
-make openbis-login
-make datasets FULL=1
-```
-
-Sourcing the base is needed because `conda` is not on `PATH` in a login shell, and the Makefile then falls back to `$HOME/miniconda3`, which does not exist on Euler. No environment is activated by hand: the targets switch to `openbis` themselves. `CONDA_BASE=/cluster/project/platt/$USER/miniforge3` on the make line does the same without touching the shell. The batch scripts set it explicitly, so they never hit this.
-
-`FULL=1` passes `--all` to the resolver. Commit the result: the 30 extra libraries add about 767 GB to download, and the manifest is the record of what was fetched.
-
-### Temporary files, and why they are not in $TMPDIR
-
-`$TMPDIR` is deleted when the job that owns it exits, so it can only hold files produced and consumed inside one job. Two things here cross a job boundary: the downloaded fastq, written by `download_dataset` and read by both STAR passes, and the per pool BAM, written by `star_pass2` and read by `merge_bam`. Those need a shared filesystem. Snakemake marks both `temp()` and deletes them as soon as their last reader finishes.
-
-What does use `$TMPDIR` is each tool's own scratch: STAR's `--outTmpDir`, FastQC's `--dir`, Picard's `--TMP_DIR`, rMATS' `--tmp`, and the sort temporaries in `coverage.smk`. Those never leave the job.
-
-### Publishing
-
-Scratch deletes files older than 15 days, so the outputs worth keeping are copied to project storage when a run finishes:
-
-```
-make publish
-```
-
-That copies coverage, reports, QC tables, the track hub, the pooled junction summary, the logs and the merged BAMs into `/cluster/project/platt/imallona/sf3b1/published`.
+`coverage` stays on scratch: the bigwigs are deployed to a web server when needed and are regenerable from the BAMs.
 
 The BAMs are kept, decided on 2026-08-11. They carry their unmapped reads through `--outSAMunmapped Within`, so a BAM holds every read its fastq held and the fastq stay in openBIS. They are also not reproducible from their own fastq alone: the second pass index is built from junctions pooled across the exact library set, so re-deriving one BAM means rerunning all 54 first passes. Measured, that is 582 GB for the priority 24 and about 1.32 TB for all 54, against 6 to 11 TB of headroom.
 
@@ -253,7 +192,7 @@ It reads the installed source rather than a version string, so it verifies the e
 
 The clone goes on the group share rather than in `$HOME` for a practical reason more than a philosophical one. Snakemake writes `.snakemake/` inside the working directory, holding one metadata file per output plus a Slurm log per job, which is thousands of small files and grows with every rerun. `$HOME` allows 500,000 files in total and it is the tightest quota on the cluster, whereas the group share has used 6.1M of 50M. Conda environments are already kept out of `.snakemake/` by `conda-prefix`, so they are not the issue; the metadata is.
 
-The other two reasons: it sits next to the data it produced, so `/cluster/project/platt/$USER/` holds the code, the fastq and the published results as one tree, and colleagues can read and rerun it, which a home directory does not allow.
+The other two reasons: it sits next to the data it produced, so `/cluster/project/platt/$USER/` holds the code and the durable results as one tree, and colleagues can read and rerun it, which a home directory does not allow.
 
 `$HOME` is backed up nightly against the share's weekly, but that argues for nothing here: the code's real backup is the GitHub remote, and the commit is what makes a run reproducible.
 
@@ -365,13 +304,14 @@ sbatch slurm/01_prototype.sh                   # the 24 library priority subset
 sbatch slurm/01_prototype.sh EULER_CORES=12    # one alignment at a time
 sbatch slurm/02_full_run.sh                    # all 54
 sbatch slurm/03_splicing_rerun.sh              # the splicing stage over existing BAMs
+sbatch slurm/07_full_rerun_durable.sh          # all 54 from the fastq, under the split layout
 ```
 
 One job for the whole run. It unsets `TMPDIR`, loads `eth_proxy`, activates the snakemake environment and calls `make euler` at `EULER_CORES=128`, passing any argument through. It asks for 96 hours against a run that is 12 to 20 hours of work when the queue is empty; the margin is queueing, and the run resumes from where it stopped if the wall clock is reached anyway.
 
 Before submitting anything it prints the plan and the number of `download_dataset` jobs in it, so a missing openBIS token shows up in the first minute rather than after the first alignment.
 
-`02_full_run.sh` adds `FULL=1` and asks for 120 hours. It refuses to start on either of the two conditions that make a full run fail late: a `config/datasets.tsv` covering fewer than 54 libraries, and scratch holding more than `SCRATCH_CEILING_GB`, 1300 by default. Both print what to do. See "All 54 within 2.7 TB" above for why.
+`07_full_rerun_durable.sh` is the current full run: the same checks as `02_full_run.sh` plus a refusal when `paths.durable` is the scratch root, and it names an earlier run's durable subtrees still on scratch, which are ignored rather than moved. `02_full_run.sh` adds `FULL=1` and asks for 120 hours. It refuses to start on either of the two conditions that make a full run fail late: a `config/datasets.tsv` covering fewer than 54 libraries, and scratch holding more than `SCRATCH_CEILING_GB`, 1300 by default. Both print what to do. See "All 54 within 2.7 TB" above for why.
 
 The downloads need no separate step. `download_dataset` is a rule like any other, so `align_all` alone plans 338 jobs for the priority subset, 200 of them downloads, and the scheduler interleaves them with the alignments: one library maps while the next is still transferring. `make euler-download` exists only to run the download subtree on its own, which is useful when you want the transfers finished before doing anything else.
 

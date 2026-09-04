@@ -66,9 +66,6 @@ palette_table <- read_palette(params$palette)
 
 theme_set(markdown_theme)
 
-# Square panels where they fit. ggplot refuses to mix a fixed aspect ratio with
-# free scales, so this is added per plot rather than set as a default.
-square <- theme(aspect.ratio = 1)
 
 event_levels <- c("SE", "A5SS", "A3SS", "MXE", "RI")
 event_colours <- palette_scope(palette_table, "event")

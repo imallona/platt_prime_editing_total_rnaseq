@@ -19,6 +19,26 @@ RESULTS = op.expandvars(config["paths"]["results"])
 LOGS = op.expandvars(config["paths"]["logs"])
 SCRATCH = op.expandvars(config["paths"]["scratch"])
 
+# Outputs are split across two filesystems on the cluster. Scratch is fast and
+# purged after 15 days; project storage is backed up and is not. Which subtree
+# goes where is config, not code, and both default to RESULTS so a laptop run
+# and every test see one tree. ADR 0027.
+DURABLE = op.expandvars(config["paths"].get("durable") or
+                        config["paths"]["results"])
+DURABLE_PATHS = tuple(config["paths"].get("durable_paths") or ())
+
+
+def results(*parts):
+    """Where one output lives, project storage or scratch.
+
+    An entry is a subtree or one file, matched on a path boundary, so
+    `splicing/rmats` does not claim a sibling named `splicing/rmats_extra`.
+    """
+    relative = op.join(*parts)
+    durable = any(relative == entry or relative.startswith(entry + "/")
+                  for entry in DURABLE_PATHS)
+    return op.join(DURABLE if durable else RESULTS, relative)
+
 with open(op.join(config["reference_dir"],
                   config["reference_id"] + ".yaml")) as handle:
     REFERENCE = yaml.safe_load(handle)

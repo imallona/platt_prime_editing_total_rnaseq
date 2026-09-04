@@ -22,6 +22,8 @@ params:
   min_events_for_logo: 10
   background_per_contrast: 2000
   distance_draws: 200
+  information_draws: 2000
+  information_q: 0.05
   commit: "unknown"
 ---
 
@@ -39,18 +41,12 @@ library(patchwork)
 source("workflow/report/palette.R")
 source("workflow/report/theme.R")
 source("workflow/report/conditions.R")
+source("workflow/report/correlations.R")
 
 palette_table <- read_palette(params$palette)
 theme_set(markdown_theme)
 
 BASES <- c("A", "C", "G", "T")
-
-# A Spearman over three points is a coincidence with a decimal point. NA rather
-# than a number, and the count it rests on is reported beside it everywhere.
-spearman_or_na <- function(x, y, minimum = 4) {
-  if (sum(stats::complete.cases(x, y)) < minimum) return(NA_real_)
-  suppressWarnings(cor(x, y, method = "spearman", use = "complete.obs"))
-}
 
 ```
 
@@ -75,6 +71,9 @@ read_set <- function(name, file) {
 
 windows <- read_set(configured, "acceptor_windows.tsv")
 sites <- read_set(configured, "acceptor_sites.tsv")
+information <- read_set(configured, "acceptor_logo_information.tsv")
+information_totals <- read_set(configured,
+                               "acceptor_logo_information_totals.tsv")
 conditions <- read_tsv(params$conditions, show_col_types = FALSE)
 
 # The contrast name carries the edit, and the control against control contrast
@@ -256,7 +255,105 @@ counts %>%
 
 The background is capped at `r params$background_per_contrast` windows per contrast, well past where the base frequencies converge. The cap is per contrast, so every contrast contributes equally rather than in proportion to how many events it tested.
 
+### Height against window count
+
+The error above is symmetric, so it says a letter wobbles. The height of a bits logo does something worse: it is biased in one direction. Information content is `2 - H` and entropy estimated from few observations is too low, so the height is too high, by about `(K - 1) / (2 n ln 2)` bits per position with K the bases seen there. That is 0.18 bits per position at `r params$min_events_for_logo` windows and 0.015 at 140, over a `r window_length` position window.
+
+The consequence runs opposite to the biology: the edit with the fewest called events draws the tallest logo.
+
+```{r information-bias, fig.height = 4.5}
+totals <- information_totals %>%
+  rename(condition_id = edit) %>%
+  arrange(desc(n_windows))
+
+rho_naive <- spearman_or_na(totals$n_windows, totals$total_bits)
+rho_rarefied <- spearman_or_na(totals$n_windows, totals$total_rarefied_bits)
+rho_called <- spearman_or_na(totals$n_windows,
+                             totals$positions_over_null_outside_ag)
+
+# Edits on x rather than the window count: on a count axis the four edits
+# between 12 and 17 windows overplot into one tick, and the reader wants the
+# names anyway. The count rides on the label and the order is by it.
+bias_levels <- sprintf("%s (n = %d)", totals$condition_id, totals$n_windows)
+
+totals %>%
+  transmute(label = factor(sprintf("%s (n = %d)", condition_id, n_windows),
+                           levels = bias_levels),
+            observed = total_bits, `pooled null` = pooled_total_mean,
+            rarefied = total_rarefied_bits, spread = total_rarefied_sd) %>%
+  pivot_longer(c(observed, `pooled null`, rarefied), names_to = "estimate",
+               values_to = "bits") %>%
+  mutate(spread = ifelse(estimate == "rarefied", spread, NA_real_)) %>%
+  ggplot(aes(label, bits, colour = estimate, group = estimate)) +
+  geom_line(linewidth = 0.4, alpha = 0.6) +
+  geom_errorbar(aes(ymin = bits - spread, ymax = bits + spread), width = 0.15,
+                linewidth = 0.4, na.rm = TRUE) +
+  geom_point(size = 2.4) +
+  scale_colour_manual(values = c(observed = "#1b1b1b",
+                                 `pooled null` = "#c0392b",
+                                 rarefied = "#2980b9")) +
+  labs(x = NULL, y = "information over the whole window (bits)", colour = NULL,
+       title = "Logo height against how many windows drew it",
+       subtitle = "edits ordered by window count. bars: one SD over the rarefaction draws") +
+  theme(axis.text.x = element_text(angle = 30, hjust = 1))
+```
+
+`observed` is what the logos below draw. `pooled null` is the same quantity for the same number of windows drawn from every **other** edit's acceptors, which carries no signal specific to the edit and tracks the observed line closely. `rarefied` cuts every edit to `r unique(information_totals$depth)` windows, the smallest edit's count, so the edits are compared on equal terms.
+
+Spearman against the window count: `r sprintf("%.2f", rho_naive)` for the observed height, `r sprintf("%.2f", rho_rarefied)` once rarefied. The ranking of the logos by apparent conservation is close to the reverse ranking by event count.
+
+```{r information-totals}
+totals %>%
+  transmute(condition_id, n_windows,
+            observed_bits = round(total_bits, 2),
+            corrected_bits = round(total_corrected_bits, 2),
+            rarefied_bits = round(total_rarefied_bits, 2),
+            rarefied_sd = round(total_rarefied_sd, 2),
+            pooled_null_bits = round(pooled_total_mean, 2),
+            pooled_q = signif(pooled_total_q, 2),
+            positions_over_null = positions_over_null_outside_ag)
+```
+
+`corrected_bits` subtracts the Miller-Madow bias. It is a first-order correction and undercorrects at 12 windows, which is why the rarefied column is the one to read across edits.
+
+`pooled_q` tests the whole window at once: how often `r params$information_draws` draws of the same number of acceptors from the other edits reach this edit's total, Benjamini-Hochberg across the `r nrow(totals)` edits. `r sum(information_totals$pooled_total_q <= params$information_q)` edits clear `r params$information_q`.
+
+### Positions that clear a null
+
+The window summed is one number and hides where the information sits. Per position, the null is `r params$information_draws` draws of that edit's own window count from that edit's own base composition, with no positional preference at all. A position above the band favours a base beyond what the windows are made of.
+
+```{r information-positions, fig.height = panel_height(n_distinct(information$edit), each = 1.5)}
+information %>%
+  mutate(edit = factor(edit, levels = totals$condition_id),
+         label = sprintf("%s (n = %d)", edit, n_windows)) %>%
+  mutate(label = factor(label, levels = unique(label[order(edit)]))) %>%
+  ggplot(aes(position)) +
+  geom_ribbon(aes(ymin = 0, ymax = null_q95_bits), fill = "grey85") +
+  geom_line(aes(y = information_bits), linewidth = 0.4) +
+  geom_point(data = ~ filter(.x, q_value <= params$information_q),
+             aes(y = information_bits), size = 0.9, colour = "#c0392b") +
+  facet_wrap(~ label, ncol = 2) +
+  labs(x = "position from the first exonic base (nt)",
+       y = "information (bits)",
+       title = "Per position information against a composition-only null",
+       subtitle = "grey: the central 95 percent of the null. red: q <= 0.05")
+```
+
+The AG at -2 and -1 clears the null everywhere and is the acceptor the windows were cut on, so it is selected by construction. Outside it the count of positions that clear the null runs with the window count rather than against it, Spearman `r sprintf("%.2f", rho_called)`, which is the opposite direction to the observed heights above. That count is itself limited by power, so it ranks the edits by how much evidence each carries, not by how selected each is.
+
+```{r information-called}
+information %>%
+  filter(q_value <= params$information_q, !position %in% c(-2, -1)) %>%
+  group_by(edit) %>%
+  summarise(n_windows = first(n_windows),
+            positions = paste(sort(position), collapse = ", "),
+            .groups = "drop") %>%
+  arrange(desc(n_windows))
+```
+
 ### Per edit, bits
+
+The heights are the plug-in estimate, so read them within an edit and not across edits. The section above is what a comparison between two edits rests on.
 
 ```{r logo-cryptic-bits, fig.height = panel_height(length(usable), each = 2.3)}
 # A results tree where no edit clears the floor renders the message rather than

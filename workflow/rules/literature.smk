@@ -356,7 +356,7 @@ rule acceptor_overlap:
         cll_events=op.join(CLL_DIR, "acceptor_events.hg38.tsv"),
         cll_isoform_acceptors=op.join(CLL_DIR, "isoform_acceptors.hg38.tsv"),
     output:
-        overlap=op.join(RESULTS, "splicing", "rmats", "cryptic",
+        overlap=results("splicing", "rmats", "cryptic",
                         "acceptor_overlap.tsv"),
     params:
         draws=lambda w: LITERATURE.get("overlap_draws", 2000),
@@ -406,7 +406,7 @@ rule uv_cll_report:
         theme="workflow/report/theme.R",
         rmd="workflow/report/uv_cll_comparison.Rmd",
     output:
-        html=op.join(RESULTS, "reports", "uv_cll_comparison.html"),
+        html=results("reports", "uv_cll_comparison.html"),
     params:
         wild_type=lambda w: UVEAL["wild_type"],
         min_shift=lambda w: LITERATURE["min_shift_nt"],
@@ -452,7 +452,7 @@ rule uv_cll_report:
 def literature_targets():
     if not literature_enabled():
         return []
-    return [op.join(RESULTS, "reports", "uv_cll_comparison.html")]
+    return [results("reports", "uv_cll_comparison.html")]
 
 
 rule literature_all:

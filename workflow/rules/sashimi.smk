@@ -12,7 +12,7 @@ Only all_reads is plotted. reads_125nt exists to check that the read length
 imbalance is not driving the calls, which is a question about counts.
 """
 
-SASHIMI_DIR = op.join(RESULTS, "splicing", "sashimi")
+SASHIMI_DIR = results("splicing", "sashimi")
 SASHIMI = RMATS["sashimi"]
 SASHIMI_READ_SET = "all_reads"
 HUB = config["hub"]
@@ -198,8 +198,8 @@ rule sashimi_report:
         chosen=expand(op.join(SASHIMI_DIR, "{contrast}", "chosen.tsv"),
                       contrast=sorted(RMATS_CONTRASTS)),
         manifest=op.join(RMATS_DIR, "contrasts.tsv"),
-        competing=op.join(RESULTS, "qc", "competing_acceptors.tsv"),
-        windows=op.join(RESULTS, "qc", "event_windows.tsv"),
+        competing=results("qc", "competing_acceptors.tsv"),
+        windows=results("qc", "event_windows.tsv"),
         links=op.join(SASHIMI_DIR, "ucsc_links.tsv"),
         samples=config["samples"],
         conditions=config["conditions"],
@@ -208,7 +208,7 @@ rule sashimi_report:
         condition_names="workflow/report/conditions.R",
         rmd="workflow/report/splicing_sashimi.Rmd",
     output:
-        html=op.join(RESULTS, "reports", "splicing_sashimi.html"),
+        html=results("reports", "splicing_sashimi.html"),
     params:
         sashimi_dir=SASHIMI_DIR,
         read_set=SASHIMI_READ_SET,
@@ -251,4 +251,4 @@ rule sashimi_report:
 
 rule sashimi_all:
     input:
-        op.join(RESULTS, "reports", "splicing_sashimi.html"),
+        results("reports", "splicing_sashimi.html"),

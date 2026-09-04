@@ -120,7 +120,7 @@ POOL_1532 := /BSSE_PLATT/POOL-1532
         splicing sashimi \
         prototype euler-prototype \
         euler-download euler-download-prototype euler-download-verify \
-        publish all dry euler test-integration \
+        all dry euler test-integration \
         slurm-dry euler-dry euler-unlock euler-envs euler-probe array-check dag \
         test clean
 
@@ -144,7 +144,6 @@ help:
 	@echo "  make euler-download-prototype  fetch just the prototype fastq"
 	@echo "  make euler-download   fetch every fastq for the current subset"
 	@echo "  make euler-download-verify  re-check downloaded sizes against openBIS"
-	@echo "  make publish        copy results from scratch to project storage (Euler)"
 	@echo "  make all            everything above"
 	@echo "  make dry            plan locally, printing every shell command"
 	@echo "  make expression     edgeR differential expression and the integration report"
@@ -390,26 +389,6 @@ euler-envs:
 	$(ACTIVATE) && module load eth_proxy && \
 	    $(SMK) $(EULER_CFG) --conda-frontend mamba --cores 1 \
 	    --conda-create-envs-only $(EXTRA)
-
-# Copy the outputs worth keeping from personal scratch, which is purged after 15
-# days, to project storage, which is backed up. The fastq stay in openBIS and are
-# not copied; the merged BAMs carry their unmapped reads and stand in for them.
-publish:
-	$(ACTIVATE) && python -c "import yaml;print(yaml.safe_load(open('config/config.euler.yaml'))['publish_dir'])" \
-	  | { read DEST; \
-	      RES=$$(python -c "import yaml;print(yaml.safe_load(open('config/config.euler.yaml'))['paths']['results'])"); \
-	      LOGS=$$(python -c "import yaml;print(yaml.safe_load(open('config/config.euler.yaml'))['paths']['logs'])"); \
-	      mkdir -p $$DEST; \
-	      rsync -a --info=progress2 $$RES/coverage/ $$DEST/coverage/; \
-	      rsync -a --info=progress2 $$RES/reports/ $$DEST/reports/; \
-	      rsync -a --info=progress2 $$RES/qc/ $$DEST/qc/; \
-	      rsync -a $$RES/hub/ $$DEST/hub/; \
-	      rsync -a --info=progress2 $$RES/align/merged/ $$DEST/align/merged/; \
-	      rsync -a --info=progress2 $$RES/igv/ $$DEST/igv/; \
-	      rsync -a $$RES/align/pooled_junctions.summary.tsv $$DEST/; \
-	      rsync -a $$RES/fastq/ $$DEST/merged_from/ 2>/dev/null || true; \
-	      rsync -a $$LOGS/ $$DEST/logs/; \
-	      echo "published to $$DEST"; }
 
 # One trivial job through the Euler profile, to see which partition the SLURM
 # plugin actually submits to and whether cores, memory and $TMPDIR arrive.

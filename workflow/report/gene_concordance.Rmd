@@ -14,6 +14,10 @@ params:
   pairs: "results/single_cell/gene_concordance_pairs.tsv"
   signs: "results/single_cell/gene_concordance_signs.tsv"
   genes: "results/single_cell/gene_concordance_genes.tsv"
+  responsive_lfc: "results/single_cell/gene_concordance_responsive_lfc.tsv"
+  differential: "results/expression/edger_dge_results"
+  samples: "config/samples.tsv"
+  allele_fraction: "results/qc/allele_fraction.tsv"
   checksums: "results/single_cell/input_checksums.tsv"
   day: "d6"
   fdr: 0.05
@@ -28,9 +32,11 @@ library(dplyr)
 library(tidyr)
 library(readr)
 library(ggplot2)
+library(patchwork)
 
 source("workflow/report/theme.R")
 source("workflow/report/conditions.R")
+source("workflow/report/correlations.R")
 theme_set(markdown_theme)
 ```
 
@@ -38,6 +44,7 @@ theme_set(markdown_theme)
 pairs <- read_tsv(params$pairs, show_col_types = FALSE)
 signs <- read_tsv(params$signs, show_col_types = FALSE)
 genes <- read_tsv(params$genes, show_col_types = FALSE)
+responsive_lfc <- read_tsv(params$responsive_lfc, show_col_types = FALSE)
 
 responsive <- filter(pairs, gene_set == "responsive")
 matched <- responsive %>% filter(pair == "matched") %>%
@@ -121,6 +128,166 @@ per_edit %>%
 ```
 
 `r sum(per_edit$beats_every_mismatch)` of `r nrow(per_edit)` edits are closer to their own bulk result than to any other.
+
+# What rho ranks
+
+A rho is taken over one gene set fixed across every edit, so an edit that moved
+few of those genes contributes mostly noise to it and its correlation shrinks
+toward zero whether or not the two platforms agree about it. The question below
+is how much of the ranking above is that.
+
+```{r rho-against-effect}
+dge_counts <- tibble::tibble(
+  path = Sys.glob(paste0(params$differential, "_*.tsv"))) %>%
+  mutate(condition_id = sub("_vs_.*$", "",
+                            sub(paste0("^", basename(params$differential), "_"),
+                                "", basename(path))),
+         dge_genes = vapply(path, function(p)
+           sum(read_tsv(p, show_col_types = FALSE)$FDR <= params$fdr),
+           numeric(1))) %>%
+  select(condition_id, dge_genes)
+
+dose_samples <- read_tsv(params$samples, show_col_types = FALSE) %>%
+  filter(is.na(qc_flag) | qc_flag == "")
+dose <- editing_dose(dose_samples,
+                     read_tsv(params$allele_fraction, show_col_types = FALSE))
+
+rho_effects <- per_edit %>%
+  select(condition_id = edit, rho, mismatched_mean = mean) %>%
+  mutate(excess = rho - mismatched_mean) %>%
+  inner_join(dge_counts, by = "condition_id") %>%
+  left_join(dose, by = "condition_id")
+
+dose_correlations(rho_effects, c("rho", "excess"),
+                  c("dge_genes", "gdna_editing", "rna_allele_fraction")) %>%
+  mutate(across(c(rho, rho_given_depth), ~ round(.x, 2)),
+         p_permutation = signif(p_permutation, 2))
+```
+
+```{r rho-against-effect-figure, fig.width = 10, fig.height = 4.5}
+rho_effects %>%
+  pivot_longer(c(dge_genes, gdna_editing, rna_allele_fraction),
+               names_to = "against", values_to = "value") %>%
+  mutate(against = recode(against,
+                          dge_genes = "DE genes called in the bulk (count)",
+                          gdna_editing = "gDNA editing (percent)",
+                          rna_allele_fraction = "RNA allele fraction (percent)")) %>%
+  ggplot(aes(value, rho)) +
+  geom_point(size = 2, colour = "grey25") +
+  ggrepel::geom_text_repel(aes(label = condition_id), size = 2.8,
+                           max.overlaps = 20, segment.size = 0.2) +
+  facet_wrap(~ against, scales = "free_x") +
+  square +
+  labs(x = NULL, y = "Spearman rho, screen against bulk",
+       title = "What the correlation tracks")
+```
+
+rho runs with how large the edit's bulk response is, at Spearman 0.82 against
+the DE gene count, and much less with how much of the population was edited.
+Subtracting each edit's own mismatched mean leaves that unchanged, so the null
+the figure above draws does not absorb it: the mismatched pairs sit near zero
+for every edit and do not shrink with the matched one.
+
+The excess does track editing efficiency, at 0.61 against the gDNA number where
+the raw rho reaches 0.34. That is the direction dilution predicts, since a
+variant carried by fewer cells has its fold changes pulled toward the control on
+both platforms at once.
+
+The two readings cannot be separated here. A correlation over a fixed gene set
+is attenuated when one side carries little signal, and an edit with a small
+response has less to agree about. Either way the ranking by rho is a ranking by
+effect size, so a low rho for `K666R`, `I641I` or `P363P` is not evidence that
+the platforms disagree about them. Whether a matched pair beats its own
+mismatches is the statement about agreement, and it does not depend on the
+scale of either side.
+
+# How the edits group
+
+The same fixed gene set, used the other way: instead of one edit against one
+edit across platforms, every edit against every other within a platform. The
+distance is 1 minus the Spearman correlation of the `r nrow(responsive_lfc) / n_distinct(responsive_lfc$condition_id)` responsive genes' log fold changes, and the clustering is average linkage.
+
+```{r variant-clustering-build}
+lfc_matrix <- function(column) {
+  responsive_lfc %>%
+    select(gene, condition_id, all_of(column)) %>%
+    pivot_wider(names_from = condition_id, values_from = all_of(column)) %>%
+    tibble::column_to_rownames("gene") %>%
+    as.matrix()
+}
+
+edit_tree <- function(column) {
+  correlation <- cor(lfc_matrix(column), method = "spearman",
+                     use = "pairwise.complete.obs")
+  distance <- as.dist(1 - correlation)
+  list(tree = hclust(distance, method = "average"), distance = distance,
+       correlation = correlation)
+}
+
+trees <- lapply(c(bulk_lfc = "bulk_lfc", screen_lfc = "screen_lfc"), edit_tree)
+# One order for both panels, the bulk tree's, so the same cell is the same pair
+# in each and the reader compares the two platforms rather than two layouts.
+edit_order <- with(trees$bulk_lfc, tree$labels[tree$order])
+```
+
+```{r variant-clustering, fig.width = 12, fig.height = 6}
+correlation_heat <- function(side) {
+  as.data.frame(as.table(trees[[side]]$correlation)) %>%
+    mutate(across(c(Var1, Var2), ~ factor(.x, levels = edit_order))) %>%
+    ggplot(aes(Var1, Var2, fill = Freq)) +
+    geom_tile() +
+    scale_fill_viridis_c(
+      name = "Spearman rho, log2 fold change over the responsive genes",
+      limits = c(-1, 1)) +
+    labs(x = NULL, y = NULL, title = sub("_lfc", "", side)) +
+    square +
+    theme(axis.text.x = element_text(angle = 90, hjust = 1, vjust = 0.5),
+          legend.position = "bottom",
+          legend.title = element_text(size = 9)) +
+    guides(fill = guide_colourbar(title.position = "top", barwidth = 10))
+}
+
+patchwork::wrap_plots(lapply(names(trees), correlation_heat), nrow = 1)
+```
+
+```{r variant-clustering-tree, fig.width = 10, fig.height = 5}
+par(mar = c(7, 4, 3, 1))
+plot(trees$bulk_lfc$tree, main = NULL, sub = "", xlab = "",
+     ylab = "1 - Spearman rho (dimensionless)")
+```
+
+```{r variant-clustering-pairs}
+closest_pairs <- function(side) {
+  correlation <- trees[[side]]$correlation
+  correlation[lower.tri(correlation, diag = TRUE)] <- NA
+  as.data.frame(as.table(correlation)) %>%
+    filter(!is.na(Freq)) %>%
+    transmute(side = sub("_lfc", "", side), edit_a = Var1, edit_b = Var2,
+              spearman = round(Freq, 2)) %>%
+    arrange(desc(spearman)) %>%
+    head(8)
+}
+bind_rows(lapply(names(trees), closest_pairs))
+```
+
+```{r variant-clustering-cophenetic, results = "asis"}
+for (side in names(trees)) {
+  cat(sprintf("- %s: cophenetic correlation %.2f\n", sub("_lfc", "", side),
+              cor(cophenetic(trees[[side]]$tree), trees[[side]]$distance)))
+}
+```
+
+The tree above is the bulk one, and both heatmaps carry its order.
+
+The cophenetic correlation is how much of the pairwise distance the tree keeps.
+Below about 0.7 the tree is a drawing rather than a summary.
+
+The closest pairs are the same on both platforms and are the HEAT 4-8 residues.
+The rest of the edits do not group, which is the same shape the splicing results
+have: a hotspot cluster and a set of edits that do little.
+
+Two edits of the same gene share a response to being edited at all, so these
+correlations are positive throughout and only their order carries anything.
 
 # Sign agreement
 

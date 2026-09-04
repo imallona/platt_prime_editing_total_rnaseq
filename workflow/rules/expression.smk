@@ -3,7 +3,7 @@
 EXPRESSION = config["expression"]
 QUESTIONS_REFERENCE = EXPRESSION["reference_condition"]
 QUESTIONS = EXPRESSION["questions"]
-EXPRESSION_DIR = op.join(RESULTS, "expression")
+EXPRESSION_DIR = results("expression")
 EXPRESSION_CONTRASTS = condition_contrasts(EXPRESSION["control_consequences"])
 
 
@@ -16,7 +16,7 @@ localrules:
 rule collect_gene_counts:
     """One gene by library count matrix, pools summed."""
     input:
-        counts=expand_sample_pools(op.join(RESULTS, "align", "pass2", "{sample}",
+        counts=expand_sample_pools(results("align", "pass2", "{sample}",
                                            "{pool}", "ReadsPerGene.out.tab")),
     output:
         matrix=op.join(EXPRESSION_DIR, "gene_counts.tsv"),
@@ -84,7 +84,7 @@ rule edger_dge:
         outliers="workflow/report/outliers.R",
         rmd="workflow/report/edger_dge.Rmd",
     output:
-        html=op.join(RESULTS, "reports", "edger_dge.html"),
+        html=results("reports", "edger_dge.html"),
         results=expand(op.join(EXPRESSION_DIR, "edger_dge_results_{contrast}.tsv"),
                        contrast=sorted(EXPRESSION_CONTRASTS)),
         se=op.join(EXPRESSION_DIR, "edger_dge.rds"),
@@ -169,17 +169,19 @@ rule integration_report:
             event=RMATS_EVENTS,
         ),
         samples=config["samples"],
+        allele_fraction=results("qc", "allele_fraction.tsv"),
         conditions=config["conditions"],
         palette=config["palette"],
         theme="workflow/report/theme.R",
+        correlations="workflow/report/correlations.R",
         condition_names="workflow/report/conditions.R",
         distance_helpers="workflow/report/distances.R",
         outliers="workflow/report/outliers.R",
         rmats_helpers="workflow/report/rmats.R",
-        stats=op.join(RESULTS, "splicing", "rmats", "event_stats.tsv"),
+        stats=results("splicing", "rmats", "event_stats.tsv"),
         rmd="workflow/report/integration.Rmd",
     output:
-        html=op.join(RESULTS, "reports", "integration.html"),
+        html=results("reports", "integration.html"),
     params:
         expression_dir=EXPRESSION_DIR,
         rmats_dir=RMATS_DIR,
@@ -217,6 +219,7 @@ rule integration_report:
                 read_set = '{params.read_set}',
                 gene = '{params.gene}',
                 samples = '{input.samples}',
+                allele_fraction = '{input.allele_fraction}',
                 conditions = '{input.conditions}',
                 palette = '{input.palette}',
                 fdr = {params.fdr},
@@ -243,7 +246,7 @@ rule questions_report:
         results=expand(
             op.join(EXPRESSION_DIR, "edger_dge_results_{contrast}.tsv"),
             contrast=sorted(RMATS_CONTRASTS)),
-        star_metrics=op.join(RESULTS, "qc", "star_metrics.wide.tsv"),
+        star_metrics=results("qc", "star_metrics.wide.tsv"),
         events=expand(
             op.join(RMATS_DIR, "{read_set}", "{contrast}", "{event}.MATS.JC.txt"),
             read_set=[EXPRESSION["integration_read_set"]],
@@ -261,11 +264,11 @@ rule questions_report:
         rmats_helpers="workflow/report/rmats.R",
         rmd="workflow/report/questions.Rmd",
     output:
-        html=op.join(RESULTS, "reports", "questions.html"),
-        figure=op.join(RESULTS, "reports", "summary_figure.pdf"),
+        html=results("reports", "questions.html"),
+        figure=results("reports", "summary_figure.pdf"),
     params:
         expression_dir=EXPRESSION_DIR,
-        rnaseq_metrics=op.join(RESULTS, "qc", "rnaseq_metrics"),
+        rnaseq_metrics=results("qc", "rnaseq_metrics"),
         read_set=EXPRESSION["integration_read_set"],
         fdr=EXPRESSION["fdr"],
         reference=QUESTIONS_REFERENCE,
@@ -278,7 +281,7 @@ rule questions_report:
         overlap_facets=QUESTIONS["overlap_facets"],
         min_overlap_genes=QUESTIONS["min_overlap_genes"],
         figure_dir=lambda w, output: op.dirname(output.html),
-        sashimi_dir=op.join(RESULTS, "splicing", "sashimi"),
+        sashimi_dir=results("splicing", "sashimi"),
         windows=";".join(f"{name}={bounds[0]}-{bounds[1]}"
                          for name, bounds in config["sf3b1"]["windows"].items()),
         # Last commit touching each report, so the page says which version of
@@ -338,10 +341,10 @@ def expression_targets():
     """The integration report needs rMATS, so it is dropped when rMATS is off."""
     if not as_bool(EXPRESSION["enabled"], "expression.enabled"):
         return []
-    targets = [op.join(RESULTS, "reports", "edger_dge.html")]
+    targets = [results("reports", "edger_dge.html")]
     if as_bool(RMATS["enabled"], "splicing.rmats.enabled"):
-        targets.append(op.join(RESULTS, "reports", "integration.html"))
-        targets.append(op.join(RESULTS, "reports", "questions.html"))
+        targets.append(results("reports", "integration.html"))
+        targets.append(results("reports", "questions.html"))
     return targets
 
 

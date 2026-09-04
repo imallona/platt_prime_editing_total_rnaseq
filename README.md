@@ -14,7 +14,9 @@ Three questions, in order of how well the data can answer them:
 
 Run end to end on all 54 libraries: download, two-pass alignment, coverage tracks, the UCSC hub, IGV slices, allele fractions, rMATS and its reports, the gene count matrix, edgeR with camera, and the QC and integration reports.
 
-Added on 2026-08-25, not yet run end to end: the cryptic acceptor sequence report, the single cell cNMF diagnostic, and the reanalysis of E-MTAB-4097 and the CLL supplement.
+Run on 2026-08-28: the cryptic acceptor sequence report, the single cell cNMF diagnostic, the gene level concordance and the reanalysis of E-MTAB-4097 and the CLL supplement.
+
+Added on 2026-09-04, not yet run on the cluster: the logo information null, the event sharing between edits, the junction level acceptors against rMATS, the cNMF provenance check, and the split of outputs across scratch and project storage. ADR 0024 to 0027.
 
 Not written: LeafCutter and LeafCutter2, PAPA, the intronic coverage ratio, and candidate junction enumeration with decoys. Those are the dashed boxes below.
 
@@ -36,12 +38,17 @@ flowchart TB
   counts --> matrix[gene count matrix<br/>edgeR, camera]
 
   rmats --> contrast[each edit against<br/>the 6 intergenic libraries]
-  contrast --> shared[shared events<br/>between edits]
-  matrix --> integrated[expression against splicing<br/>per edit and per gene]
+  contrast --> shared[shared events between edits<br/>Jaccard and overlap, clustered]
+  matrix --> integrated[expression against splicing<br/>per edit and per gene, against editing dose]
   contrast --> integrated
 
-  contrast --> cryptic[A3SS gaining the upstream acceptor<br/>10 to 30 nt, sequence and logo]
+  contrast --> cryptic[A3SS gaining the upstream acceptor<br/>10 to 30 nt, logo against its window count]
   cryptic --> compare[same acceptors in the published data?]
+  junctions --> versus[junction level acceptors<br/>against rMATS A3SS, on coordinates]
+  cryptic --> versus
+
+  screen[single cell screen<br/>cNMF programs, per variant DE] --> concordance[screen against bulk<br/>per gene and per program, edits clustered]
+  matrix --> concordance
   pub[E-MTAB-4097 junction counts<br/>74 uveal melanomas, hg19] --> lifted[competing pairs, lifted to hg38] --> compare
   cll[CLL supplement<br/>38 acceptor events, hg38] --> compare
 
@@ -75,7 +82,7 @@ flowchart TB
   star_index_pass1 --> star_pass1
   star_pass1 --> filter_pass1_junctions --> star_index_pass2 --> star_pass2
   star_pass2 --> merge_bam --> index_bam
-  star_pass2 --> collect_star_stats
+  star_pass2 --> star_log_copy --> collect_star_stats
   star_pass2 --> collect_junction_stats --> event_windows
 
   merge_bam --> star_signal --> bigwig --> ucsc_track_hub
@@ -94,6 +101,7 @@ flowchart TB
   rmats_event_stats --> collect_rmats
   rmats_run --> collect_rmats --> rmats_report
   rmats_manifest --> rmats_report
+  rmats_run --> event_sharing --> rmats_sharing_report
   rmats_run --> rmats_sharing_report
   rmats_manifest --> rmats_sharing_report
 
@@ -106,13 +114,15 @@ flowchart TB
   collect_rmats --> questions_report
 
   fastqc --> multiqc
-  collect_star_stats --> multiqc
+  star_log_copy --> multiqc
   rnaseq_metrics --> multiqc
   infer_strandedness --> multiqc
   collect_star_stats --> qc_report
   collect_junction_stats --> qc_report
   allele_fraction --> qc_report
   literature_gene_signal --> qc_report
+  collect_junction_stats --> acceptor_rmats_overlap --> qc_report
+  cryptic_acceptor_sites --> acceptor_rmats_overlap
   rmats_run --> sashimi_events --> sashimi_plots --> sashimi_report
   event_windows --> sashimi_report
   merge_bam --> sashimi_plots
@@ -120,6 +130,7 @@ flowchart TB
   rmats_run --> cryptic_acceptor_sites --> cryptic_acceptor_sequences
   rmats_event_stats --> cryptic_acceptor_sites
   genome_fasta --> cryptic_acceptor_sequences --> cryptic_acceptor_distances
+  cryptic_acceptor_sequences --> cryptic_acceptor_information --> cryptic_acceptor_report
   cryptic_acceptor_sequences --> cryptic_acceptor_report
   cryptic_acceptor_distances --> cryptic_acceptor_report
 
@@ -129,12 +140,19 @@ flowchart TB
   cnmf_top_genes --> cnmf_program_labels --> cnmf_program_report
   collect_gene_counts --> program_bulk_scores --> cnmf_program_report
   gene_symbols --> program_bulk_scores
+  cnmf_top_genes --> cnmf_provenance --> cnmf_program_report
+  screen_de --> gene_concordance --> gene_concordance_report
+  edger_dge --> gene_concordance
+  allele_fraction --> gene_concordance_report
+  allele_fraction --> integration_report
 
   uveal_sdrf --> uveal_junctions --> uveal_acceptor_pairs --> uveal_liftover
   liftover_chain --> uveal_liftover --> uv_cll_report
   cll_supplement --> cll_events --> acceptor_overlap --> uv_cll_report
   cryptic_acceptor_sites --> acceptor_overlap
 ```
+
+`star_log_copy`, `event_sharing`, `acceptor_rmats_overlap`, `cryptic_acceptor_information` and `cnmf_provenance` were added on 2026-09-04 for the follow-up questions in `docs/answers/`; each writes one or two small tables that a report reads, so the report never recomputes them. `star_log_copy` exists so the two QC reports read the STAR logs from project storage rather than from beside the BAMs, which ADR 0027 leaves on scratch.
 
 The three arms added on 2026-08-25 are the last three blocks. `cryptic_acceptor_sites` selects the A3SS events whose gained acceptor is upstream and writes a window around each; `cryptic_acceptor_sequences` extracts the sequence and fails on the AG rate, which is what catches a coordinate or strand error. The single cell rules read the screen's own outputs and produce nothing the workflow can regenerate. The literature rules reanalyse E-MTAB-4097 from its junction counts and read the CLL supplement, both pinned by accession rather than by a call set someone published.
 
@@ -200,9 +218,10 @@ sbatch slurm/00_probe.sh          # once per cluster: can a batch job submit, wh
 sbatch slurm/01_prototype.sh      # 24 library priority subset
 sbatch slurm/02_full_run.sh       # all 54
 sbatch slurm/03_splicing_rerun.sh # the splicing stage again, over existing BAMs
+sbatch slurm/07_full_rerun_durable.sh # all 54 from the fastq, outputs split across scratch and project storage
 ```
 
-First time through, `docs/euler.md` covers the setup: `make openbis-login`, `make datasets`, `make euler-envs`. `make help` lists every target and knob, `make euler-dry` plans without submitting, `make publish` copies the outputs worth keeping to project storage.
+First time through, `docs/euler.md` covers the setup: `make openbis-login`, `make datasets`, `make euler-envs`. `make help` lists every target and knob, `make euler-dry` plans without submitting. The durable subtrees write straight to project storage, ADR 0027.
 
 The priority subset is K700E, T358A, L747W and A1076V, the two synonymous conditions and the two intergenic controls, 24 of 54 libraries. `make FULL=1` runs all of them, which is what the results on the cluster come from.
 
@@ -211,8 +230,10 @@ The priority subset is K700E, T358A, L747W and A1076V, the two synonymous condit
 - `results/align/merged/<sample>.bam` one BAM per library, a read group per pool, unmapped reads included
 - `results/coverage/` stranded bigwigs, RPM, `coverage.bin_size` bp bins, and `results/hub/` the UCSC track hub. `docs/track_hub.md` covers serving it
 - `results/igv/<sample>.bam` the merged BAM cut to the literature loci, for browsing without moving tens of GB
-- `results/splicing/rmats/` event tables per contrast and read set
-- `results/reports/` `alignment_qc.html`, `multiqc.html`, `splicing_sashimi.html`, `splicing_rmats.html`, `splicing_event_overlaps_across_edits.html`, `splicing_calibration.html`, `edger_dge.html`, `integration.html`, `questions.html`, `cnmf_programs.html`, `gene_concordance.html`
+- `results/splicing/rmats/` event tables per contrast and read set, the event sharing between edits, and under `cryptic/` the acceptor windows, logos, their information null and the comparison against the junction level readout
+- `results/reports/` `alignment_qc.html`, `multiqc.html`, `splicing_sashimi.html`, `splicing_rmats.html`, `splicing_event_overlaps_across_edits.html`, `splicing_calibration.html`, `cryptic_acceptor_logos.html`, `edger_dge.html`, `integration.html`, `questions.html`, `cnmf_programs.html`, `gene_concordance.html`, `uv_cll_comparison.html`
+
+On the cluster the subtrees listed under `paths.durable_paths` are written to project storage and the rest to scratch, so every report is rebuildable after the 15 day purge. ADR 0027.
 
 ### IGV slices
 

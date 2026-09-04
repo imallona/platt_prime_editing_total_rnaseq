@@ -165,7 +165,6 @@ theme_set(markdown_theme)
 significance_colours <- setNames(palette_scope(palette_table, "significance"),
                                  c("TRUE", "FALSE"))
 
-square <- theme(aspect.ratio = 1)
 ```
 
 ## Load counts

@@ -14,7 +14,7 @@ memory, threads and $TMPDIR arrive as intended.
 
 rule slurm_probe:
     output:
-        report=op.join(RESULTS, "probe", "slurm_probe.txt"),
+        report=results("probe", "slurm_probe.txt"),
     threads: 2
     resources:
         mem_mb_per_cpu=1000,

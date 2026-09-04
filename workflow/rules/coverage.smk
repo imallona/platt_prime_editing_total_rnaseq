@@ -34,8 +34,8 @@ rule star_signal:
     selected, since STAR gives a unique alignment MAPQ 255.
     """
     input:
-        bam=op.join(RESULTS, "align", "merged", "{sample}.bam"),
-        bai=op.join(RESULTS, "align", "merged", "{sample}.bam.bai"),
+        bam=results("align", "merged", "{sample}.bam"),
+        bai=results("align", "merged", "{sample}.bam.bai"),
     output:
         bedgraphs=temp(expand(
             op.join(SCRATCH, "coverage", "{{sample}}",
@@ -79,7 +79,7 @@ rule bigwig:
             f"Signal.Unique.{STAR_SIGNAL_STRAND[w.strand]}.out.bg"),
         sizes=op.join(REFERENCE_DIR, "chrom.sizes"),
     output:
-        bigwig=op.join(RESULTS, "coverage", "{sample}.{strand}.bw"),
+        bigwig=results("coverage", "{sample}.{strand}.bw"),
     params:
         bin_size=config["coverage"]["bin_size"],
     threads: 4
@@ -120,13 +120,13 @@ rule literature_gene_signal:
     """
     input:
         bigwigs=expand_samples(
-            op.join(RESULTS, "coverage", "{sample}.{strand}.bw"),
+            results("coverage", "{sample}.{strand}.bw"),
             strand=["forward", "reverse"],
         ),
         bed=op.join(REFERENCE_DIR, "literature_genes.bed"),
     output:
-        matrix=op.join(RESULTS, "coverage", "literature_genes.matrix.npz"),
-        table=op.join(RESULTS, "coverage", "literature_genes.signal.tsv"),
+        matrix=results("coverage", "literature_genes.matrix.npz"),
+        table=results("coverage", "literature_genes.signal.tsv"),
     threads: 8
     resources:
         mem_mb_per_cpu=4000,
@@ -157,16 +157,16 @@ rule ucsc_track_hub:
     """
     input:
         bigwigs=expand_samples(
-            op.join(RESULTS, "coverage", "{sample}.{strand}.bw"),
+            results("coverage", "{sample}.{strand}.bw"),
             strand=["forward", "reverse"],
         ),
         samples=config["samples"],
         palette=config["palette"],
     output:
-        hub=op.join(RESULTS, "hub", "hub.txt"),
-        genomes=op.join(RESULTS, "hub", "genomes.txt"),
-        description=op.join(RESULTS, "hub", "description.html"),
-        trackdb=op.join(RESULTS, "hub", REFERENCE["ucsc_db"], "trackDb.txt"),
+        hub=results("hub", "hub.txt"),
+        genomes=results("hub", "genomes.txt"),
+        description=results("hub", "description.html"),
+        trackdb=results("hub", REFERENCE["ucsc_db"], "trackDb.txt"),
     params:
         directory=lambda w, output: op.dirname(output.hub),
         ucsc_db=REFERENCE["ucsc_db"],
@@ -207,10 +207,10 @@ rule hub_check:
     error is reported.
     """
     input:
-        hub=op.join(RESULTS, "hub", "hub.txt"),
-        trackdb=op.join(RESULTS, "hub", REFERENCE["ucsc_db"], "trackDb.txt"),
+        hub=results("hub", "hub.txt"),
+        trackdb=results("hub", REFERENCE["ucsc_db"], "trackDb.txt"),
     output:
-        report=op.join(RESULTS, "hub", "hubCheck.txt"),
+        report=results("hub", "hubCheck.txt"),
     threads: 1
     conda:
         "../envs/hubcheck.yaml"
@@ -243,7 +243,7 @@ rule igv_regions:
     input:
         bed=op.join(REFERENCE_DIR, "literature_genes.bed"),
     output:
-        bed=op.join(RESULTS, "igv", "regions.bed"),
+        bed=results("igv", "regions.bed"),
     params:
         flank=config["coverage"]["igv_flank"],
     threads: 1
@@ -271,12 +271,12 @@ rule igv_bam:
     without it a read overlapping two regions is written twice.
     """
     input:
-        bam=op.join(RESULTS, "align", "merged", "{sample}.bam"),
-        bai=op.join(RESULTS, "align", "merged", "{sample}.bam.bai"),
-        bed=op.join(RESULTS, "igv", "regions.bed"),
+        bam=results("align", "merged", "{sample}.bam"),
+        bai=results("align", "merged", "{sample}.bam.bai"),
+        bed=results("igv", "regions.bed"),
     output:
-        bam=op.join(RESULTS, "igv", "{sample}.bam"),
-        bai=op.join(RESULTS, "igv", "{sample}.bam.bai"),
+        bam=results("igv", "{sample}.bam"),
+        bai=results("igv", "{sample}.bam.bai"),
     threads: 4
     resources:
         mem_mb_per_cpu=2000,
@@ -296,15 +296,15 @@ rule igv_bam:
 
 rule coverage_all:
     input:
-        expand_samples(op.join(RESULTS, "coverage", "{sample}.{strand}.bw"),
+        expand_samples(results("coverage", "{sample}.{strand}.bw"),
                        strand=["forward", "reverse"]),
-        op.join(RESULTS, "coverage", "literature_genes.signal.tsv"),
-        op.join(RESULTS, "hub", "hub.txt"),
-        op.join(RESULTS, "hub", "hubCheck.txt"),
+        results("coverage", "literature_genes.signal.tsv"),
+        results("hub", "hub.txt"),
+        results("hub", "hubCheck.txt"),
 
 
 # Named separately from coverage_all so the slices can be asked for on their
 # own, but reached by all.
 rule igv_all:
     input:
-        expand_samples(op.join(RESULTS, "igv", "{sample}.bam.bai")),
+        expand_samples(results("igv", "{sample}.bam.bai")),

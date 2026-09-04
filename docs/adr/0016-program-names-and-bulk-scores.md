@@ -31,6 +31,10 @@ On the 2026-08-25 tables all 15 programs are named. Seven are general cell state
 
 Program numbers are matched to the top gene columns by position: the usage table numbers from 0 and the top gene table from 1. `program_labels.py` refuses to run when the two disagree in count, which catches a mismatch in length and not one in order.
 
+The order is checked by `cnmf_provenance.py`, added 2026-09-04. cNMF writes two matrices beside the top gene table and the file records neither which one it was ranked on nor which column is which program. On the 2026-05-06 run the top genes are the `spectra_scores` rows, the z-scored spectra, in order, for all 15 programs at depth 30. The raw `loadings` give a different list, sharing at most 15 of the top 30 and as few as 4, because ranking on them ranks on absolute expression and returns the housekeeping genes. The rule fails rather than writing a verdict, since every program name and every bulk score rests on it.
+
+The usages are that run's per cell matrix unchanged; `cnmf_usage.py` only averages it over the moi 1 cells carrying one tested guide. Its 88,443 rows sum to 1, which the same rule checks, so a raw usage matrix substituted for the normalised one does not pass silently. The 30 gene depth applies to the bulk score alone: the usage side is the full model.
+
 A name carries the confidence of a gene set overlap and no more, and less than that where the set was padded with the program's own top genes, which every set was to some degree. `iron and lipid handling`, `transcription and splicing regulators` and `membrane transport and adhesion` name no recognised cell state and restate their program's top genes, so those three are circular. The report says so above each figure that uses a name. `hits` and `score` are reported, and nothing downstream branches on a name.
 
 The bulk score is a mean over 30 genes, not a test. Programs that share genes give correlated scores and the two cell cycle programs do share several, so the fifteen are overlapping views rather than fifteen independent ones.

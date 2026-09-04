@@ -8,15 +8,36 @@ signature visible in the priority variants.
 
 
 
+rule star_log_copy:
+    """One STAR log under qc, where it survives the purge that takes its BAM.
+
+    The align/pass/sample/pool layout is kept: parse_star_logs.py and the
+    multiqc staging both read the sample, pool and pass off the path.
+    """
+    input:
+        results("align", "{star_pass}", "{sample}", "{pool}", "Log.final.out"),
+    output:
+        results("qc", "star_logs", "{star_pass}", "{sample}", "{pool}",
+                "Log.final.out"),
+    wildcard_constraints:
+        star_pass="pass1|pass2",
+    localrule: True
+    shell:
+        "cp {input} {output}"
+
+
+def star_logs(star_pass):
+    return expand_sample_pools(results("qc", "star_logs", star_pass,
+                                       "{sample}", "{pool}", "Log.final.out"))
+
+
 rule collect_star_stats:
     input:
-        pass1=expand_sample_pools(op.join(RESULTS, "align", "pass1",
-                                          "{sample}", "{pool}", "Log.final.out")),
-        pass2=expand_sample_pools(op.join(RESULTS, "align", "pass2",
-                                          "{sample}", "{pool}", "Log.final.out")),
+        pass1=star_logs("pass1"),
+        pass2=star_logs("pass2"),
     output:
-        long=op.join(RESULTS, "qc", "star_metrics.long.tsv"),
-        wide=op.join(RESULTS, "qc", "star_metrics.wide.tsv"),
+        long=results("qc", "star_metrics.long.tsv"),
+        wide=results("qc", "star_metrics.wide.tsv"),
     threads: 1
     conda:
         "../envs/utils.yaml"
@@ -35,14 +56,14 @@ rule collect_star_stats:
 rule collect_junction_stats:
     """Junction summaries and the alternative acceptor candidates."""
     input:
-        sj=expand_sample_pools(op.join(RESULTS, "align", "pass2", "{sample}",
+        sj=expand_sample_pools(results("align", "pass2", "{sample}",
                                        "{pool}", "SJ.out.tab")),
         gtf=ANNOTATION_GTF,
     output:
-        summary=op.join(RESULTS, "qc", "junction_summary.tsv"),
-        summary_library=op.join(RESULTS, "qc", "junction_summary.library.tsv"),
-        candidates=op.join(RESULTS, "qc", "cryptic_acceptor_candidates.tsv"),
-        competing=op.join(RESULTS, "qc", "competing_acceptors.tsv"),
+        summary=results("qc", "junction_summary.tsv"),
+        summary_library=results("qc", "junction_summary.library.tsv"),
+        candidates=results("qc", "cryptic_acceptor_candidates.tsv"),
+        competing=results("qc", "competing_acceptors.tsv"),
     threads: 1
     resources:
         mem_mb_per_cpu=8000,
@@ -76,14 +97,14 @@ rule allele_fraction:
     be none.
     """
     input:
-        bams=expand_samples(op.join(RESULTS, "align", "merged", "{sample}.bam")),
-        bais=expand_samples(op.join(RESULTS, "align", "merged",
+        bams=expand_samples(results("align", "merged", "{sample}.bam")),
+        bais=expand_samples(results("align", "merged",
                                     "{sample}.bam.bai")),
         fasta=GENOME_FASTA,
         conditions=config["conditions"],
         samples=config["samples"],
     output:
-        table=op.join(RESULTS, "qc", "allele_fraction.tsv"),
+        table=results("qc", "allele_fraction.tsv"),
     threads: 1
     resources:
         mem_mb_per_cpu=4000,
@@ -112,12 +133,12 @@ rule event_windows:
     annotation here keeps a 1.6 GB GTF import out of R.
     """
     input:
-        competing=op.join(RESULTS, "qc", "competing_acceptors.tsv"),
+        competing=results("qc", "competing_acceptors.tsv"),
         samples=config["samples"],
         gtf=ANNOTATION_GTF,
     output:
-        windows=op.join(RESULTS, "qc", "event_windows.tsv"),
-        gtf=op.join(RESULTS, "qc", "event_loci.gtf"),
+        windows=results("qc", "event_windows.tsv"),
+        gtf=results("qc", "event_loci.gtf"),
     params:
         top=config["coverage"]["max_event_figures"],
         flank=config["coverage"]["event_flank"],
@@ -150,11 +171,11 @@ rule infer_strandedness:
     prime end assignment, and it is invisible unless it is measured.
     """
     input:
-        bam=op.join(RESULTS, "align", "merged", "{sample}.bam"),
-        bai=op.join(RESULTS, "align", "merged", "{sample}.bam.bai"),
+        bam=results("align", "merged", "{sample}.bam"),
+        bai=results("align", "merged", "{sample}.bam.bai"),
         bed=op.join(REFERENCE_DIR, "annotation.bed12"),
     output:
-        report=op.join(RESULTS, "qc", "strandedness", "{sample}.txt"),
+        report=results("qc", "strandedness", "{sample}.txt"),
     threads: 1
     resources:
         mem_mb_per_cpu=4000,
@@ -184,12 +205,12 @@ rule fastqc:
     input:
         unpack(star_input_fastq),
     output:
-        r1_zip=op.join(RESULTS, "qc", "fastqc", "{sample}",
+        r1_zip=results("qc", "fastqc", "{sample}",
                        "{sample}_{pool}_R1_fastqc.zip"),
-        r2_zip=op.join(RESULTS, "qc", "fastqc", "{sample}",
+        r2_zip=results("qc", "fastqc", "{sample}",
                        "{sample}_{pool}_R2_fastqc.zip"),
     params:
-        directory=op.join(RESULTS, "qc", "fastqc", "{sample}"),
+        directory=results("qc", "fastqc", "{sample}"),
     threads: 2
     resources:
         mem_mb_per_cpu=2000,
@@ -225,12 +246,12 @@ rule rnaseq_metrics:
     rnaseq_metrics_subsample in config.yaml for why sampling is free here.
     """
     input:
-        bam=op.join(RESULTS, "align", "merged", "{sample}.bam"),
-        bai=op.join(RESULTS, "align", "merged", "{sample}.bam.bai"),
+        bam=results("align", "merged", "{sample}.bam"),
+        bai=results("align", "merged", "{sample}.bam.bai"),
         refflat=op.join(REFERENCE_DIR, "annotation.refFlat"),
         intervals=op.join(REFERENCE_DIR, "rrna.interval_list"),
     output:
-        metrics=op.join(RESULTS, "qc", "rnaseq_metrics", "{sample}.RNA_Metrics"),
+        metrics=results("qc", "rnaseq_metrics", "{sample}.RNA_Metrics"),
     params:
         # dUTP libraries put read 2 on the transcription strand. config
         # strandedness is measured by infer_strandedness, not assumed.
@@ -287,25 +308,23 @@ rule multiqc:
     Picard half of the same problem is in config/multiqc_config.yaml.
     """
     input:
-        fastqc=expand_sample_pools(op.join(RESULTS, "qc", "fastqc", "{sample}",
+        fastqc=expand_sample_pools(results("qc", "fastqc", "{sample}",
                                            "{sample}_{pool}_R{mate}_fastqc.zip"),
                                    mate=["1", "2"]),
-        pass1=expand_sample_pools(op.join(RESULTS, "align", "pass1",
-                                          "{sample}", "{pool}", "Log.final.out")),
-        pass2=expand_sample_pools(op.join(RESULTS, "align", "pass2",
-                                          "{sample}", "{pool}", "Log.final.out")),
-        strandedness=expand_samples(op.join(RESULTS, "qc", "strandedness",
+        pass1=star_logs("pass1"),
+        pass2=star_logs("pass2"),
+        strandedness=expand_samples(results("qc", "strandedness",
                                             "{sample}.txt")),
-        rnaseq_metrics=expand_samples(op.join(RESULTS, "qc", "rnaseq_metrics",
+        rnaseq_metrics=expand_samples(results("qc", "rnaseq_metrics",
                                               "{sample}.RNA_Metrics")),
         multiqc_config=config["multiqc_config"],
     output:
-        html=op.join(RESULTS, "reports", "multiqc.html"),
-        data=directory(op.join(RESULTS, "reports", "multiqc_data")),
-        staging=temp(directory(op.join(RESULTS, "qc", "multiqc_star_logs"))),
+        html=results("reports", "multiqc.html"),
+        data=directory(results("reports", "multiqc_data")),
+        staging=temp(directory(results("qc", "multiqc_star_logs"))),
     params:
         directory=lambda w, output: op.dirname(output.html),
-        file_list=op.join(RESULTS, "qc", "multiqc_file_list.txt"),
+        file_list=results("qc", "multiqc_file_list.txt"),
     threads: 1
     resources:
         mem_mb_per_cpu=4000,
@@ -338,22 +357,22 @@ rule multiqc:
 
 rule qc_report:
     input:
-        star_long=op.join(RESULTS, "qc", "star_metrics.long.tsv"),
-        star_wide=op.join(RESULTS, "qc", "star_metrics.wide.tsv"),
-        junctions=op.join(RESULTS, "qc", "junction_summary.library.tsv"),
-        junctions_pool=op.join(RESULTS, "qc", "junction_summary.tsv"),
-        candidates=op.join(RESULTS, "qc", "cryptic_acceptor_candidates.tsv"),
-        competing=op.join(RESULTS, "qc", "competing_acceptors.tsv"),
-        alleles=op.join(RESULTS, "qc", "allele_fraction.tsv"),
-        pooled=op.join(RESULTS, "align", "pooled_junctions.summary.tsv"),
-        fastqc=expand_sample_pools(op.join(RESULTS, "qc", "fastqc", "{sample}",
+        star_long=results("qc", "star_metrics.long.tsv"),
+        star_wide=results("qc", "star_metrics.wide.tsv"),
+        junctions=results("qc", "junction_summary.library.tsv"),
+        junctions_pool=results("qc", "junction_summary.tsv"),
+        candidates=results("qc", "cryptic_acceptor_candidates.tsv"),
+        competing=results("qc", "competing_acceptors.tsv"),
+        alleles=results("qc", "allele_fraction.tsv"),
+        pooled=results("align", "pooled_junctions.summary.tsv"),
+        fastqc=expand_sample_pools(results("qc", "fastqc", "{sample}",
                                            "{sample}_{pool}_R{mate}_fastqc.zip"),
                                    mate=["1", "2"]),
-        strandedness=expand_samples(op.join(RESULTS, "qc", "strandedness",
+        strandedness=expand_samples(results("qc", "strandedness",
                                             "{sample}.txt")),
-        rnaseq_metrics=expand_samples(op.join(RESULTS, "qc", "rnaseq_metrics",
+        rnaseq_metrics=expand_samples(results("qc", "rnaseq_metrics",
                                               "{sample}.RNA_Metrics")),
-        literature=op.join(RESULTS, "coverage", "literature_genes.signal.tsv"),
+        literature=results("coverage", "literature_genes.signal.tsv"),
         literature_table=op.join(REFERENCE_DIR, "literature_genes.tsv"),
         samples=config["samples"],
         conditions=config["conditions"],
@@ -364,8 +383,17 @@ rule qc_report:
         outliers="workflow/report/outliers.R",
         rmd="workflow/report/alignment_qc.Rmd",
     output:
-        html=op.join(RESULTS, "reports", "alignment_qc.html"),
+        html=results("reports", "alignment_qc.html"),
     params:
+        # Written by the splicing arm, which runs after this report. Passed as a
+        # path rather than an input so the QC report does not wait on rMATS; the
+        # report renders a message when the file is not there.
+        rmats_overlap=results("splicing", "rmats", "cryptic",
+                              "configured", "acceptor_rmats_overlap.tsv"),
+        rmats_offsets=results("splicing", "rmats", "cryptic",
+                              "configured", "acceptor_rmats_offsets.tsv"),
+        min_shift=config["splicing"]["rmats"]["cryptic"]["min_shift_nt"],
+        max_shift=config["splicing"]["rmats"]["cryptic"]["max_shift_nt"],
         strandedness_dir=lambda w, input: op.dirname(input.strandedness[0]),
         rnaseq_metrics_dir=lambda w, input: op.dirname(input.rnaseq_metrics[0]),
         fastqc_dir=lambda w, input: op.dirname(op.dirname(input.fastqc[0])),
@@ -394,6 +422,10 @@ rule qc_report:
                 junctions_pool = '{input.junctions_pool}',
                 candidates = '{input.candidates}',
                 competing = '{input.competing}',
+                rmats_overlap = '{params.rmats_overlap}',
+                rmats_offsets = '{params.rmats_offsets}',
+                min_shift_nt = {params.min_shift},
+                max_shift_nt = {params.max_shift},
                 alleles = '{input.alleles}',
                 pooled = '{input.pooled}',
                 strandedness_dir = '{params.strandedness_dir}',
@@ -413,5 +445,5 @@ rule qc_report:
 
 rule qc_all:
     input:
-        op.join(RESULTS, "reports", "alignment_qc.html"),
-        op.join(RESULTS, "reports", "multiqc.html"),
+        results("reports", "alignment_qc.html"),
+        results("reports", "multiqc.html"),

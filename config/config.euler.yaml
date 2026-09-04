@@ -9,19 +9,34 @@
 # group's project share out of it matters because that share is about 80 percent
 # full.
 #
-# Only `make publish` writes to project storage, and only the small outputs.
+# The durable subtrees write to project storage; everything else to scratch.
 
 paths:
   resources: /cluster/scratch/$USER/sf3b1/resources
+  # Regenerable outputs: BAMs, coverage, rMATS prep. Purged at 15 days.
   results: /cluster/scratch/$USER/sf3b1/results
-  logs: /cluster/scratch/$USER/sf3b1/logs
+  # Backed up, not purged. Every subtree named below is written here directly;
+  # the rest of the tree stays on scratch. ADR 0027.
+  durable: /cluster/project/platt/$USER/sf3b1/results
+  # A subtree, or one file, matched on a path boundary. What is here is what a
+  # report reads; tests/test_durable_paths.py checks that no report reads
+  # anything else.
+  durable_paths:
+    - expression
+    - qc
+    - single_cell
+    - reports
+    - hub
+    - splicing/rmats
+    - splicing/sashimi
+    - align/pooled_junctions.summary.tsv
+    - coverage/literature_genes.signal.tsv
+  # Logs are the one output that cannot be reconstructed, so they sit beside
+  # the durable tree.
+  logs: /cluster/project/platt/$USER/sf3b1/logs
   # Crosses a job boundary but is deleted within the run: concatenated fastq
   # and per pool BAMs.
   scratch: /cluster/scratch/$USER/sf3b1/tmp
-
-# Where `make publish` copies the outputs worth keeping: coverage, reports, QC
-# tables and the track hub. Backed up weekly, not purged.
-publish_dir: /cluster/project/platt/$USER/sf3b1/published
 
 # The single cell screen, analysed elsewhere on this cluster. Off in
 # config/config.yaml because none of these paths resolves on a laptop, and the
@@ -35,6 +50,8 @@ single_cell:
   day: d6
   cnmf_usage: /cluster/project/platt/rick_melanie/output_notebooks/cnmf_module_analysis_d4d6d9/cnmf/usage.k_15.dt_0_35.tsv
   cnmf_top_genes: /cluster/project/platt/rick_melanie/output_notebooks/cnmf_module_analysis_d4d6d9/cnmf/top_genes.k_15.dt_0_35.tsv
+  cnmf_spectra_scores: /cluster/project/platt/rick_melanie/output_notebooks/cnmf_module_analysis_d4d6d9/cnmf/spectra_scores.k_15.dt_0_35.tsv
+  cnmf_loadings: /cluster/project/platt/rick_melanie/output_notebooks/cnmf_module_analysis_d4d6d9/cnmf/loadings.k_15.dt_0_35.tsv
   guide_assignments: /cluster/project/platt/rick_melanie/output/crispr_d6/assignments/output.assignments.tsv
   pegrna_names: /cluster/project/platt/rick_melanie/metadata/pegRNA_names.csv
   h5ad: /cluster/project/platt/rick_melanie/output_notebooks/3_perturbation_effect_analysis/combined_moi1_with_mixscape_annotations.h5ad

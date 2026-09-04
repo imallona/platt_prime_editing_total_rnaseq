@@ -17,6 +17,10 @@ params:
   junctions_pool: "results/qc/junction_summary.tsv"
   candidates: "results/qc/cryptic_acceptor_candidates.tsv"
   competing: "results/qc/competing_acceptors.tsv"
+  rmats_overlap: "results/splicing/rmats/cryptic/configured/acceptor_rmats_overlap.tsv"
+  rmats_offsets: "results/splicing/rmats/cryptic/configured/acceptor_rmats_offsets.tsv"
+  min_shift_nt: 10
+  max_shift_nt: 30
   alleles: "results/qc/allele_fraction.tsv"
   pooled: "results/align/pooled_junctions.summary.tsv"
   strandedness_dir: "results/qc/strandedness"
@@ -58,9 +62,6 @@ palette_table <- read_palette(params$palette)
 
 theme_set(markdown_theme)
 
-# ggplot refuses to mix a fixed aspect ratio with free scales, so this is added
-# per plot rather than set as a default.
-square <- theme(aspect.ratio = 1)
 
 # The literature hotspot red, the other three missense variants each their own
 # colour, and the two synonymous edits in muted tones since they are the
@@ -371,7 +372,7 @@ An edit-driven signature should rise with editing efficiency.
 
 ### Competing acceptors
 
-Counting novel junctions misses most of the signature, because the shifted acceptor is usually already in the annotation: in DYNLL1 the acceptor 14 nt upstream of the canonical one carries thousands of reads and is annotated. What separates mutant from control is not whether the site exists but how much of the donor's output goes to it, so this section measures the ratio. rMATS does not cover these either, since it tests annotated event classes rather than acceptor pairs.
+Counting novel junctions misses most of the signature, because the shifted acceptor is usually already in the annotation: in DYNLL1 the acceptor 14 nt upstream of the canonical one carries thousands of reads and is annotated. What separates mutant from control is not whether the site exists but how much of the donor's output goes to it, so this section measures the ratio. The section below counts how much of this rMATS also reaches.
 
 `competing_acceptors.tsv` holds every pair of acceptors sharing a donor where the minor one sits upstream of the major one, with the reads each took in each library. Pairs are kept per library only when the two acceptors carry three reads between them.
 
@@ -438,6 +439,70 @@ p1 + p2
 ```
 
 A global shift is small by construction, since most competing pairs are not SF3B1 targets and dilute the average. A real effect shows in the per pair view below.
+
+### Against the rMATS A3SS calls
+
+Two readouts of a shifted 3 prime splice site are in this workflow and they are
+not the same measurement. rMATS tests A3SS events, which are two acceptors
+sharing a donor inside its transcriptome-derived event set, and reports a dPSI
+with an FDR per event. The table above reads the STAR SJ files and reports, per
+library, the share of a donor's reads the upstream acceptor took, with no test.
+
+`acceptor_rmats_overlap.py` counts the overlap on coordinates. STAR writes
+intron bases and rMATS writes exon bounds, so the constant relating them differs
+by strand; it is measured by counting matches at every offset in a small range
+rather than assumed, and the mode is reported.
+
+```{r acceptor-rmats-load}
+# The two tables come from the splicing arm of the workflow, which is a later
+# stage than this report. Absent means rMATS has not run in this tree, which is
+# a state to render rather than to fail on.
+rmats_overlap_present <- file.exists(params$rmats_overlap) &&
+  file.exists(params$rmats_offsets)
+if (rmats_overlap_present) {
+  rmats_offsets <- read_tsv(params$rmats_offsets, show_col_types = FALSE)
+  rmats_overlap <- read_tsv(params$rmats_overlap, show_col_types = FALSE)
+}
+```
+
+```{r acceptor-rmats-missing, eval = !rmats_overlap_present, results = "asis"}
+cat(sprintf("`%s` is not in this results tree, so the comparison against rMATS is not drawn. It is written by `acceptor_rmats_overlap`, which needs the A3SS tables.\n",
+            params$rmats_overlap))
+```
+
+```{r acceptor-rmats-offsets, eval = rmats_overlap_present}
+rmats_offsets %>%
+  group_by(strand) %>%
+  summarise(best_offset = offset[which.max(matched)],
+            matched_at_best = max(matched),
+            next_best = sort(matched, decreasing = TRUE)[2],
+            sites = first(sites), .groups = "drop")
+```
+
+A mode this sharp is one convention, not a coincidence. The counts below rest on
+it.
+
+```{r acceptor-rmats-overlap, eval = rmats_overlap_present}
+rmats_overlap %>%
+  mutate(fraction_matched = round(fraction_matched, 3))
+```
+
+```{r acceptor-rmats-verdict, eval = rmats_overlap_present, results = "asis"}
+called <- rmats_overlap %>% filter(contrast == "all contrasts")
+pairs_row <- rmats_overlap %>%
+  filter(contrast == "junction pairs on a tested A3SS acceptor")
+cat(sprintf(
+  "%.0f percent of the acceptors rMATS called are also a junction level pair, so the readout above contains what rMATS finds. Going the other way, %.0f percent of the %s junction level pairs in the %d to %d nt window sit on an acceptor rMATS tested as A3SS, and the other %s are outside its event set entirely.\n",
+  100 * called$fraction_matched, 100 * pairs_row$fraction_matched,
+  format(pairs_row$sites, big.mark = ","), params$min_shift_nt,
+  params$max_shift_nt,
+  format(pairs_row$sites - pairs_row$matched, big.mark = ",")))
+```
+
+The two are worth keeping side by side. rMATS carries a per-event test and this
+does not. This carries a per-library usage fraction on every pair, including the
+quarter rMATS never looks at, and including the annotated sites a novel junction
+count cannot see.
 
 ```{r competing-top, fig.height = 8, fig.width = 14}
 # Only pairs every library measured, so a difference is a change in usage rather

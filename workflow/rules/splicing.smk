@@ -22,7 +22,7 @@ RMATS_LIBTYPE = {
     "unstranded": "fr-unstranded",
 }[config["strandedness"]]
 
-RMATS_DIR = op.join(RESULTS, "splicing", "rmats")
+RMATS_DIR = results("splicing", "rmats")
 
 # Splicing graphs, one directory per library and read set. The expensive part of
 # rMATS and the part the protocol separates out, so a contrast, a cstat value or
@@ -74,6 +74,7 @@ POOL_125NT = pool_125nt() if SAMPLES else None
 RMATS_CONTRASTS = condition_contrasts(RMATS["control_consequences"])
 
 EVENT_FILTER = RMATS["event_filter"]
+SHARING = RMATS["sharing"]
 EVENT_STATS = op.join(RMATS_DIR, "event_stats.tsv")
 CALIBRATION = RMATS["calibration"]
 CSTAT_SWEEP = RMATS["cstat_sweep"]
@@ -163,7 +164,7 @@ def prep_read_set(sample, read_set):
 def read_set_bam(sample, read_set):
     """The BAM a library contributes on this read set."""
     if prep_read_set(sample, read_set) == "all_reads":
-        return op.join(RESULTS, "align", "merged", f"{sample}.bam")
+        return results("align", "merged", f"{sample}.bam")
     return op.join(SCRATCH, "splicing", "reads_125nt", f"{sample}.bam")
 
 
@@ -213,8 +214,8 @@ def rmats_group_paths(wildcards, group):
 rule rmats_125nt_bam:
     """The 125 nt reads of a topped up library, dropping its 150 nt ones."""
     input:
-        bam=op.join(RESULTS, "align", "merged", "{sample}.bam"),
-        bai=op.join(RESULTS, "align", "merged", "{sample}.bam.bai"),
+        bam=results("align", "merged", "{sample}.bam"),
+        bai=results("align", "merged", "{sample}.bam.bai"),
     output:
         bam=temp(op.join(SCRATCH, "splicing", "reads_125nt", "{sample}.bam")),
         bai=temp(op.join(SCRATCH, "splicing", "reads_125nt", "{sample}.bam.bai")),
@@ -475,6 +476,62 @@ rule rmats_run:
             --nthread {threads} \
             --od {params.outdir} \
             --tmp "$linked"
+        """
+
+
+rule event_sharing:
+    """How much of two edits' called event lists is the same event.
+
+    The UpSet panels say most events belong to one edit. This asks whether the
+    overlaps that exist group the edits, on the read set the overlap report
+    draws. ADR 0025.
+    """
+    input:
+        events=expand(
+            op.join(RMATS_DIR, "{read_set}", "{contrast}", "{event}.MATS.JC.txt"),
+            read_set=[RMATS["sharing_read_set"]],
+            contrast=sorted(RMATS_CONTRASTS),
+            event=RMATS_EVENTS,
+        ),
+        stats=EVENT_STATS,
+    output:
+        pairs=op.join(RMATS_DIR, "event_sharing_pairs.tsv"),
+        sets=op.join(RMATS_DIR, "event_sharing_sets.tsv"),
+    params:
+        fdr=RMATS["fdr"],
+        min_delta_psi=RMATS["min_delta_psi"],
+        min_reads=RMATS["min_reads_per_replicate"],
+        psi_floor=EVENT_FILTER["psi_floor"],
+        min_mean_reads=EVENT_FILTER["min_mean_reads"],
+        background=SHARING["control_contrast"],
+        min_events=SHARING["min_events"],
+        draws=SHARING["draws"],
+        seed=SHARING["seed"],
+    threads: 1
+    resources:
+        mem_mb_per_cpu=16000,
+        runtime=240,
+    conda:
+        "../envs/utils.yaml"
+    log:
+        op.join(LOGS, "splicing", "event_sharing.log"),
+    shell:
+        """
+        exec > {log} 2>&1
+        python workflow/scripts/event_sharing.py \
+            --mats {input.events} \
+            --pairs-output {output.pairs} \
+            --sets-output {output.sets} \
+            --fdr {params.fdr} \
+            --min-delta-psi {params.min_delta_psi} \
+            --min-reads-per-replicate {params.min_reads} \
+            --event-stats {input.stats} \
+            --psi-floor {params.psi_floor} \
+            --min-mean-reads {params.min_mean_reads} \
+            --background {params.background} \
+            --min-events {params.min_events} \
+            --draws {params.draws} \
+            --seed {params.seed}
         """
 
 
@@ -847,11 +904,106 @@ rule cryptic_acceptor_distances:
         """
 
 
+rule acceptor_rmats_overlap:
+    """The junction level acceptor readout against rMATS A3SS, on coordinates.
+
+    Both directions: how many acceptors rMATS called are also a junction level
+    pair, and how many junction level pairs sit on an acceptor rMATS tested at
+    all. The offset between the two coordinate conventions is measured rather
+    than assumed. ADR 0026.
+    """
+    input:
+        competing=results("qc", "competing_acceptors.tsv"),
+        sites=op.join(CRYPTIC_SET, "acceptor_sites.tsv"),
+        a3ss=expand(
+            op.join(RMATS_DIR, "{read_set}", "{contrast}", "A3SS.MATS.JC.txt"),
+            read_set=[RMATS["sharing_read_set"]],
+            contrast=sorted(RMATS_CONTRASTS),
+        ),
+    output:
+        overlap=op.join(CRYPTIC_SET, "acceptor_rmats_overlap.tsv"),
+        offsets=op.join(CRYPTIC_SET, "acceptor_rmats_offsets.tsv"),
+    params:
+        min_shift=CRYPTIC["min_shift_nt"],
+        max_shift=CRYPTIC["max_shift_nt"],
+        min_reads=RMATS["min_reads_per_replicate"],
+    threads: 1
+    resources:
+        mem_mb_per_cpu=16000,
+        runtime=60,
+    conda:
+        "../envs/utils.yaml"
+    log:
+        op.join(LOGS, "splicing", "acceptor_rmats_overlap_{stringency}.log"),
+    shell:
+        """
+        exec > {log} 2>&1
+        python workflow/scripts/acceptor_rmats_overlap.py \
+            --competing {input.competing} \
+            --sites {input.sites} \
+            --a3ss {input.a3ss} \
+            --min-shift {params.min_shift} \
+            --max-shift {params.max_shift} \
+            --min-reads-per-replicate {params.min_reads} \
+            --overlap-output {output.overlap} \
+            --offset-output {output.offsets}
+        """
+
+
+rule cryptic_acceptor_information:
+    """Whether a logo carries more information than its window count buys.
+
+    The plug-in information content a logo draws is biased upward at small n, so
+    the edits with the fewest called events draw the most decorated logos. Three
+    answers are written beside it: the Miller-Madow correction, a per position
+    null at that edit's own composition, and a leave-one-out pooled null at the
+    edit's own window count. ADR 0024.
+    """
+    input:
+        windows=op.join(CRYPTIC_SET, "acceptor_windows.tsv"),
+    output:
+        positions=op.join(CRYPTIC_SET, "acceptor_logo_information.tsv"),
+        totals=op.join(CRYPTIC_SET, "acceptor_logo_information_totals.tsv"),
+    params:
+        min_events=CRYPTIC["min_events_for_logo"],
+        upstream=CRYPTIC["upstream_nt"],
+        draws=CRYPTIC["information_draws"],
+        seed=CRYPTIC["information_seed"],
+        q_value=CRYPTIC["information_q"],
+    threads: 1
+    resources:
+        mem_mb_per_cpu=8000,
+        runtime=30,
+    conda:
+        "../envs/utils.yaml"
+    log:
+        op.join(LOGS, "splicing", "cryptic_acceptor_information_{stringency}.log"),
+    shell:
+        """
+        exec > {log} 2>&1
+        python workflow/scripts/logo_information.py \
+            --windows {input.windows} \
+            --positions-output {output.positions} \
+            --totals-output {output.totals} \
+            --min-events {params.min_events} \
+            --upstream {params.upstream} \
+            --draws {params.draws} \
+            --q-value {params.q_value} \
+            --seed {params.seed}
+        """
+
+
 rule cryptic_acceptor_report:
     """Logos on both scales, and the edits placed against the distance floor."""
     input:
         windows=expand(op.join(CRYPTIC_SET, "acceptor_windows.tsv"),
                        stringency=list(CRYPTIC_STRINGENCY)),
+        information=expand(
+            op.join(CRYPTIC_SET, "acceptor_logo_information.tsv"),
+            stringency=list(CRYPTIC_STRINGENCY)),
+        information_totals=expand(
+            op.join(CRYPTIC_SET, "acceptor_logo_information_totals.tsv"),
+            stringency=list(CRYPTIC_STRINGENCY)),
         sites=expand(op.join(CRYPTIC_SET, "acceptor_sites.tsv"),
                      stringency=list(CRYPTIC_STRINGENCY)),
         distances=expand(op.join(CRYPTIC_SET, "acceptor_distances.tsv"),
@@ -864,9 +1016,10 @@ rule cryptic_acceptor_report:
         palette=config["palette"],
         theme="workflow/report/theme.R",
         condition_names="workflow/report/conditions.R",
+        correlations="workflow/report/correlations.R",
         rmd="workflow/report/cryptic_acceptor_logos.Rmd",
     output:
-        html=op.join(RESULTS, "reports", "cryptic_acceptor_logos.html"),
+        html=results("reports", "cryptic_acceptor_logos.html"),
     params:
         upstream=CRYPTIC["upstream_nt"],
         downstream=CRYPTIC["downstream_nt"],
@@ -875,6 +1028,8 @@ rule cryptic_acceptor_report:
         min_events=CRYPTIC["min_events_for_logo"],
         background=CRYPTIC["background_per_contrast"],
         draws=CRYPTIC["distance_draws"],
+        information_draws=CRYPTIC["information_draws"],
+        information_q=CRYPTIC["information_q"],
         cryptic_dir=CRYPTIC_DIR,
         stringency=",".join(CRYPTIC_STRINGENCY),
         commit=report_version("workflow/report/cryptic_acceptor_logos.Rmd"),
@@ -906,6 +1061,8 @@ rule cryptic_acceptor_report:
                 max_shift_nt = {params.max_shift},
                 min_events_for_logo = {params.min_events},
                 background_per_contrast = {params.background},
+                information_draws = {params.information_draws},
+                information_q = {params.information_q},
                 commit = '{params.commit}'))"
         """
 
@@ -962,7 +1119,7 @@ rule rmats_report:
         stats=EVENT_STATS,
         rmd="workflow/report/splicing_rmats.Rmd",
     output:
-        html=op.join(RESULTS, "reports", "splicing_rmats.html"),
+        html=results("reports", "splicing_rmats.html"),
     params:
         rmats_dir=RMATS_DIR,
         fdr=RMATS["fdr"],
@@ -1034,12 +1191,16 @@ rule rmats_sharing_report:
         condition_names="workflow/report/conditions.R",
         rmats_helpers="workflow/report/rmats.R",
         stats=EVENT_STATS,
+        sharing_pairs=op.join(RMATS_DIR, "event_sharing_pairs.tsv"),
+        sharing_sets=op.join(RMATS_DIR, "event_sharing_sets.tsv"),
+        correlations="workflow/report/correlations.R",
         rmd="workflow/report/splicing_event_overlaps_across_edits.Rmd",
     output:
-        html=op.join(RESULTS, "reports", "splicing_event_overlaps_across_edits.html"),
+        html=results("reports", "splicing_event_overlaps_across_edits.html"),
     params:
         rmats_dir=RMATS_DIR,
         read_set=RMATS["sharing_read_set"],
+        sharing_q=SHARING["q_value"],
         fdr=RMATS["fdr"],
         min_delta_psi=RMATS["min_delta_psi"],
         min_reads=RMATS["min_reads_per_replicate"],
@@ -1069,6 +1230,9 @@ rule rmats_sharing_report:
                 literature = '{input.literature}',
                 palette = '{input.palette}',
                 read_set = '{params.read_set}',
+                sharing_pairs = '{input.sharing_pairs}',
+                sharing_sets = '{input.sharing_sets}',
+                sharing_q = {params.sharing_q},
                 fdr = {params.fdr},
                 min_delta_psi = {params.min_delta_psi},
                 min_reads_per_replicate = {params.min_reads},
@@ -1091,7 +1255,7 @@ rule splicing_calibration_report:
         condition_names="workflow/report/conditions.R",
         rmd="workflow/report/splicing_calibration.Rmd",
     output:
-        html=op.join(RESULTS, "reports", "splicing_calibration.html"),
+        html=results("reports", "splicing_calibration.html"),
     params:
         sweep=op.join(RMATS_DIR, "rmats_cstat_calibration.tsv"),
         read_set=CSTAT_SWEEP["read_set"],
@@ -1134,13 +1298,13 @@ def splicing_targets():
     if not as_bool(RMATS["enabled"], "splicing.rmats.enabled"):
         return []
     targets = [
-        op.join(RESULTS, "reports", "splicing_rmats.html"),
-        op.join(RESULTS, "reports", "splicing_event_overlaps_across_edits.html"),
-        op.join(RESULTS, "reports", "splicing_calibration.html"),
+        results("reports", "splicing_rmats.html"),
+        results("reports", "splicing_event_overlaps_across_edits.html"),
+        results("reports", "splicing_calibration.html"),
         op.join(RMATS_DIR, "read_outcomes.txt"),
     ]
     if cryptic_enabled():
-        targets.append(op.join(RESULTS, "reports", "cryptic_acceptor_logos.html"))
+        targets.append(results("reports", "cryptic_acceptor_logos.html"))
     return targets
 
 

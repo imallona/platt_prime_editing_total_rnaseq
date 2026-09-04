@@ -75,6 +75,13 @@ markdown_theme <- theme_classic() +
   )
 
 
+# A square panel, for the figures where x and y are the same kind of quantity or
+# where the reader compares a point against a diagonal. ggplot refuses to mix a
+# fixed aspect ratio with free facet scales, so it is added per plot rather than
+# set as a default.
+square <- theme(aspect.ratio = 1)
+
+
 # Figure heights that grow with the data. A height fixed for the panel count of
 # one run squashes the panels of the next: the same report covers 7 edits today
 # and every edit that clears the floor after a deeper run.

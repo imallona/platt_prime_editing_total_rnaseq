@@ -45,7 +45,6 @@ source("workflow/report/theme.R")
 palette_table <- read_palette(params$palette)
 theme_set(markdown_theme)
 
-square <- theme(aspect.ratio = 1)
 
 # Genotypes are written as the protein change on SF3B1, with the cohort beside
 # them, so every axis names the cohort it belongs to.

@@ -126,6 +126,20 @@ def called_genes(screen_lfc, screen_padj, bulk_lfc, bulk_fdr, edits, cut):
     return pd.concat(frames, ignore_index=True)
 
 
+def responsive_table(screen_lfc, bulk_lfc, responsive):
+    """Both platforms' log fold change per gene and edit, on the fixed set.
+
+    Long rather than two matrices: one file, and the join a reader would have to
+    make is already made. This is what a clustering of the edits rests on, so
+    it is written rather than rebuilt in the report from the same inputs.
+    """
+    bulk = bulk_lfc.loc[responsive].stack().rename("bulk_lfc")
+    screen = screen_lfc.loc[responsive].stack().rename("screen_lfc")
+    table = pd.concat([bulk, screen], axis=1).reset_index()
+    table.columns = ["gene", "condition_id", "bulk_lfc", "screen_lfc"]
+    return table.sort_values(["condition_id", "gene"], ignore_index=True)
+
+
 def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--screen-lfc", required=True)
@@ -139,6 +153,7 @@ def parse_args(argv=None):
     parser.add_argument("--pairs-output", required=True)
     parser.add_argument("--signs-output", required=True)
     parser.add_argument("--genes-output", required=True)
+    parser.add_argument("--responsive-output", required=True)
     return parser.parse_args(argv)
 
 
@@ -183,6 +198,9 @@ def main(argv=None):
 
     called_genes(screen_lfc, screen_padj, bulk_lfc, bulk_fdr, edits,
                  args.fdr).to_csv(args.genes_output, sep="\t", index=False)
+
+    responsive_table(screen_lfc, bulk_lfc, responsive).to_csv(
+        args.responsive_output, sep="\t", index=False)
 
     matched = pairs[(pairs["gene_set"] == "responsive")
                     & (pairs["pair"] == "matched")]

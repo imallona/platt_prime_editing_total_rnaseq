@@ -115,9 +115,9 @@ rule fastq_lists:
     input:
         manifests=pool_manifests,
     output:
-        r1=op.join(RESULTS, "fastq", "{sample}", "{pool}.R1.txt"),
-        r2=op.join(RESULTS, "fastq", "{sample}", "{pool}.R2.txt"),
-        table=op.join(RESULTS, "fastq", "{sample}", "{pool}.files.tsv"),
+        r1=results("fastq", "{sample}", "{pool}.R1.txt"),
+        r2=results("fastq", "{sample}", "{pool}.R2.txt"),
+        table=results("fastq", "{sample}", "{pool}.files.tsv"),
     threads: 1
     conda:
         "../envs/openbis.yaml"

@@ -7,7 +7,7 @@ sit outside this workflow's results tree.
 """
 
 SINGLE_CELL = config.get("single_cell", {})
-SC_DIR = op.join(RESULTS, "single_cell")
+SC_DIR = results("single_cell")
 
 # The intergenic conditions, which the concordance leaves out: their contrast is
 # control against control and has no edit behind it.
@@ -15,11 +15,12 @@ CONTROL_CONDITIONS = sorted(c for c in CONDITIONS
                             if CONDITION_TABLE.loc[c, "group"] == "control")
 
 # Paths written with $USER, as config.euler.yaml does for everything else.
-SC_PATH_KEYS = ("cnmf_usage", "cnmf_top_genes", "guide_assignments",
-                "pegrna_names", "h5ad", "fitness", "mixscape_summary",
-                "screen_de_lfc", "screen_de_padj")
-SC_OPTIONAL = ("h5ad", "fitness", "mixscape_summary", "screen_de_lfc",
-               "screen_de_padj")
+SC_PATH_KEYS = ("cnmf_usage", "cnmf_top_genes", "cnmf_spectra_scores",
+                "cnmf_loadings", "guide_assignments", "pegrna_names", "h5ad",
+                "fitness", "mixscape_summary", "screen_de_lfc",
+                "screen_de_padj")
+SC_OPTIONAL = ("cnmf_spectra_scores", "cnmf_loadings", "h5ad", "fitness",
+               "mixscape_summary", "screen_de_lfc", "screen_de_padj")
 SC_REQUIRED = tuple(k for k in SC_PATH_KEYS if k not in SC_OPTIONAL)
 
 UMBRELLA = config.get("umbrella_metadata", {})
@@ -81,6 +82,16 @@ def screen_de_present():
     """
     return all(sc_path(key) and op.exists(sc_path(key))
                for key in ("screen_de_lfc", "screen_de_padj"))
+
+
+def cnmf_matrices_present():
+    """True when both matrices the top gene table could be ranked on are there.
+
+    They sit beside the top gene table in the cNMF output and are read only to
+    check its provenance, so an absent one drops that rule alone.
+    """
+    return all(sc_path(key) and op.exists(sc_path(key))
+               for key in ("cnmf_spectra_scores", "cnmf_loadings"))
 
 
 def h5ad_path():
@@ -232,6 +243,43 @@ rule cnmf_usage:
         """
 
 
+rule cnmf_provenance:
+    """What the top gene table is ranked on, and which column is which program.
+
+    The workflow names programs from a file that records neither. The check
+    fails the rule rather than writing a verdict, since every program name and
+    every bulk score downstream rests on it. ADR 0016.
+    """
+    input:
+        top_genes=sc_path("cnmf_top_genes"),
+        scores=sc_path("cnmf_spectra_scores"),
+        loadings=sc_path("cnmf_loadings"),
+        usage=sc_path("cnmf_usage"),
+    output:
+        verdict=op.join(SC_DIR, "cnmf_provenance.tsv"),
+    params:
+        depth=SINGLE_CELL.get("label_depth", 30),
+    threads: 1
+    resources:
+        mem_mb_per_cpu=8000,
+        runtime=30,
+    conda:
+        "../envs/utils.yaml"
+    log:
+        op.join(LOGS, "single_cell", "cnmf_provenance.log"),
+    shell:
+        """
+        exec > {log} 2>&1
+        python workflow/scripts/cnmf_provenance.py \
+            --top-genes {input.top_genes} \
+            --spectra-scores {input.scores} \
+            --loadings {input.loadings} \
+            --usage {input.usage} \
+            --depth {params.depth} \
+            --output {output.verdict}
+        """
+
+
 rule cnmf_program_labels:
     """Name each program after the cell state its top genes belong to.
 
@@ -364,6 +412,7 @@ rule gene_concordance:
         pairs=op.join(SC_DIR, "gene_concordance_pairs.tsv"),
         signs=op.join(SC_DIR, "gene_concordance_signs.tsv"),
         genes=op.join(SC_DIR, "gene_concordance_genes.tsv"),
+        responsive=op.join(SC_DIR, "gene_concordance_responsive_lfc.tsv"),
     params:
         fdr=SINGLE_CELL.get("concordance_fdr", 0.05),
         controls=lambda w: " ".join(sorted(CONTROL_CONDITIONS)),
@@ -387,7 +436,8 @@ rule gene_concordance:
             --fdr {params.fdr} \
             --pairs-output {output.pairs} \
             --signs-output {output.signs} \
-            --genes-output {output.genes}
+            --genes-output {output.genes} \
+            --responsive-output {output.responsive}
         """
 
 
@@ -397,15 +447,23 @@ rule gene_concordance_report:
         pairs=op.join(SC_DIR, "gene_concordance_pairs.tsv"),
         signs=op.join(SC_DIR, "gene_concordance_signs.tsv"),
         genes=op.join(SC_DIR, "gene_concordance_genes.tsv"),
+        responsive=op.join(SC_DIR, "gene_concordance_responsive_lfc.tsv"),
         checksums=op.join(SC_DIR, "input_checksums.tsv"),
+        differential=expand(
+            op.join(EXPRESSION_DIR, "edger_dge_results_{contrast}.tsv"),
+            contrast=sorted(EXPRESSION_CONTRASTS)),
+        samples=config["samples"],
+        allele_fraction=results("qc", "allele_fraction.tsv"),
         theme="workflow/report/theme.R",
         condition_names="workflow/report/conditions.R",
+        correlations="workflow/report/correlations.R",
         rmd="workflow/report/gene_concordance.Rmd",
     output:
-        html=op.join(RESULTS, "reports", "gene_concordance.html"),
+        html=results("reports", "gene_concordance.html"),
     params:
         day=lambda w: SINGLE_CELL.get("day", "d6"),
         fdr=SINGLE_CELL.get("concordance_fdr", 0.05),
+        differential_prefix=op.join(EXPRESSION_DIR, "edger_dge_results"),
         commit=report_version("workflow/report/gene_concordance.Rmd"),
     threads: 1
     resources:
@@ -427,6 +485,10 @@ rule gene_concordance_report:
                 pairs = '{input.pairs}',
                 signs = '{input.signs}',
                 genes = '{input.genes}',
+                responsive_lfc = '{input.responsive}',
+                differential = '{params.differential_prefix}',
+                samples = '{input.samples}',
+                allele_fraction = '{input.allele_fraction}',
                 checksums = '{input.checksums}',
                 day = '{params.day}',
                 fdr = {params.fdr},
@@ -440,6 +502,11 @@ rule cnmf_program_report:
         usage=op.join(SC_DIR, "cnmf_usage_by_variant.tsv"),
         spread=op.join(SC_DIR, "cnmf_per_cell_spread.tsv"),
         labels=op.join(SC_DIR, "cnmf_program_labels.tsv"),
+        # Only when the matrices the check needs are configured; the report
+        # renders a note in their absence rather than the DAG failing. The path
+        # itself goes through params so the report always receives it.
+        provenance_table=lambda w: [op.join(SC_DIR, "cnmf_provenance.tsv")]
+                                   if cnmf_matrices_present() else [],
         bulk_scores=op.join(SC_DIR, "program_bulk_scores.tsv"),
         bulk_null=op.join(SC_DIR, "program_bulk_null.tsv"),
         gene_effects=op.join(SC_DIR, "program_gene_effects.tsv"),
@@ -450,10 +517,12 @@ rule cnmf_program_report:
         checksums=op.join(SC_DIR, "input_checksums.tsv"),
         conditions=config["conditions"],
         theme="workflow/report/theme.R",
+        correlations="workflow/report/correlations.R",
         rmd="workflow/report/cnmf_programs.Rmd",
     output:
-        html=op.join(RESULTS, "reports", "cnmf_programs.html"),
+        html=results("reports", "cnmf_programs.html"),
     params:
+        provenance=op.join(SC_DIR, "cnmf_provenance.tsv"),
         day=lambda w: SINGLE_CELL.get("day", "d6"),
         mixscape_day=lambda w: SINGLE_CELL.get("day", "d6").lstrip("d"),
         min_cells=lambda w: SINGLE_CELL.get("min_cells_per_variant", 100),
@@ -479,6 +548,7 @@ rule cnmf_program_report:
                 usage = '{input.usage}',
                 spread = '{input.spread}',
                 labels = '{input.labels}',
+                provenance = '{params.provenance}',
                 bulk_scores = '{input.bulk_scores}',
                 bulk_null = '{input.bulk_null}',
                 gene_effects = '{input.gene_effects}',
@@ -499,9 +569,9 @@ rule cnmf_program_report:
 def single_cell_targets():
     if not single_cell_enabled():
         return []
-    targets = [op.join(RESULTS, "reports", "cnmf_programs.html")]
+    targets = [results("reports", "cnmf_programs.html")]
     if screen_de_present():
-        targets.append(op.join(RESULTS, "reports", "gene_concordance.html"))
+        targets.append(results("reports", "gene_concordance.html"))
     return targets
 
 

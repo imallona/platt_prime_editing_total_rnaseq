@@ -7,14 +7,14 @@ Included last, so the module target functions it reads are already defined.
 def report_index_inputs():
     """Every report html the enabled modules produce."""
     candidates = [
-        op.join(RESULTS, "reports", "alignment_qc.html"),
-        op.join(RESULTS, "reports", "multiqc.html"),
-        op.join(RESULTS, "reports", "splicing_sashimi.html"),
+        results("reports", "alignment_qc.html"),
+        results("reports", "multiqc.html"),
+        results("reports", "splicing_sashimi.html"),
     ]
     for targets in (splicing_targets(), expression_targets(),
                     single_cell_targets(), literature_targets()):
         candidates.extend(targets)
-    reports = op.join(RESULTS, "reports")
+    reports = results("reports")
     return sorted({path for path in candidates
                    if path.endswith(".html") and op.dirname(path) == reports})
 
@@ -26,7 +26,7 @@ rule reports_index:
         metadata=config["reports_index"],
         script="workflow/scripts/build_reports_index.py",
     output:
-        html=op.join(RESULTS, "reports", "index.html"),
+        html=results("reports", "index.html"),
     params:
         commit=report_version("config/reports.tsv"),
     threads: 1

@@ -20,6 +20,7 @@ params:
   gene: "SF3B1"
   read_set: "all_reads"
   samples: "config/samples.tsv"
+  allele_fraction: "results/qc/allele_fraction.tsv"
   conditions: "config/conditions.tsv"
   palette: "config/palette.tsv"
   fdr: 0.05
@@ -42,6 +43,7 @@ library(ggplot2)
 library(patchwork)
 library(ggrepel)
 
+source("workflow/report/correlations.R")
 source("workflow/report/palette.R")
 source("workflow/report/theme.R")
 source("workflow/report/distances.R")
@@ -60,7 +62,6 @@ event_keys <- variable_events(
 palette_table <- read_palette(params$palette)
 theme_set(markdown_theme)
 
-square <- theme(aspect.ratio = 1)
 
 # coord_polar draws every segment as an arc, which on a radar turns the outline
 # into overlapping curves and makes two different profiles look alike. Declaring
@@ -963,6 +964,77 @@ Editing efficiency is the fraction of the population carrying the edit, so it
 caps every effect: at 20 percent editing a change complete in the edited cells
 appears as a fifth of itself. If the measures above tracked it, the ranking
 would be a dilution artefact and the fix would be to model dose.
+
+### Two doses and the depth behind them
+
+`editing_eff` is a gDNA measurement made on the cells. A fold change and a PSI
+are made of reads, so the dose those carry is the share of RNA over the edit's
+own site, which `results/qc/allele_fraction.tsv` reports per library. Both are
+below, in percent, with sequencing depth as the covariate: an edit calling more
+events partly because it was sequenced deeper is the other reading of the same
+panel.
+
+```{r dose-table}
+# samples.tsv again rather than the `samples` above, whose editing_eff the load
+# chunk has already divided by 100. Both doses are percentages here.
+dose_samples <- read_tsv(params$samples, show_col_types = FALSE) %>%
+  filter(is.na(qc_flag) | qc_flag == "")
+dose <- editing_dose(dose_samples,
+                     read_tsv(params$allele_fraction, show_col_types = FALSE))
+
+dose_effects <- per_contrast %>%
+  filter(condition_id %in% edited) %>%
+  select(condition_id, dge_genes, splicing_events, splicing_genes) %>%
+  left_join(dose, by = "condition_id")
+
+dose_table <- dose_correlations(
+  dose_effects, c("dge_genes", "splicing_events", "splicing_genes"),
+  c("gdna_editing", "rna_allele_fraction")) %>%
+  mutate(across(c(rho, rho_given_depth), ~ round(.x, 2)),
+         p_permutation = signif(p_permutation, 2))
+dose_table
+```
+
+```{r dose-both, fig.width = 11, fig.height = 9}
+# Pseudo-log on the counts. They run from 0 to 4855 in one panel, so a linear
+# axis puts G241ter at the top and the other fifteen edits on the baseline; the
+# pseudo-log form takes a zero, which P363P has on both measures.
+dose_effects %>%
+  pivot_longer(c(dge_genes, splicing_events), names_to = "measure",
+               values_to = "value") %>%
+  pivot_longer(c(gdna_editing, rna_allele_fraction), names_to = "dose",
+               values_to = "percent") %>%
+  mutate(measure = recode(measure,
+                          dge_genes = "DE genes called (count)",
+                          splicing_events = "splicing events called (count)"),
+         dose = recode(dose, gdna_editing = "gDNA editing",
+                       rna_allele_fraction = "RNA allele fraction")) %>%
+  ggplot(aes(percent, value)) +
+  geom_point(size = 2, colour = "grey25") +
+  geom_text_repel(aes(label = condition_id), size = 2.8, max.overlaps = 20,
+                  segment.size = 0.2) +
+  scale_y_continuous(trans = scales::pseudo_log_trans(base = 10),
+                     breaks = c(0, 10, 100, 1000, 5000)) +
+  facet_grid(measure ~ dose) +
+  square +
+  labs(x = "edited alleles (percent)", y = "pseudo-log10 scale",
+       title = "Effect size against how much was edited")
+```
+
+Neither measure tracks either dose across the edits, so the ranking of the edits
+is not a dilution artefact and a variant with more calls is not simply a variant
+that was edited more. `splicing_events` against sequencing depth is the larger
+of the two associations, which is why depth sits in the table beside the dose.
+
+```{r dose-divergence}
+dose_effects %>%
+  transmute(condition_id, gdna_editing = round(gdna_editing, 1),
+            rna_allele_fraction = round(rna_allele_fraction, 1),
+            difference = round(gdna_editing - rna_allele_fraction, 1)) %>%
+  arrange(desc(abs(difference)))
+```
+
+The two doses agree except at `G241ter`, whose gDNA number is `r sprintf("%.0f", dose_effects$gdna_editing[dose_effects$condition_id == "G241ter"])` percent and whose RNA carries `r sprintf("%.0f", dose_effects$rna_allele_fraction[dose_effects$condition_id == "G241ter"])`. That is the stop codon: the edited transcript is degraded, so the RNA dose of a nonsense edit is not its gDNA dose and every per-allele effect size for it is against the wrong denominator.
 
 ```{r dose-scatter, fig.width = 11, fig.height = 4.5}
 profile %>%

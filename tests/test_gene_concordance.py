@@ -128,7 +128,7 @@ def run_inputs(tmp_path, names):
         "differential": list(bulk.values()),
         "names": names,
         "outputs": [tmp_path / n for n in ("pairs.tsv", "signs.tsv",
-                                           "genes.tsv")],
+                                           "genes.tsv", "responsive.tsv")],
     }
 
 
@@ -140,7 +140,8 @@ def run(inputs, controls=("chr10",)):
              "--controls", *controls,
              "--pairs-output", str(inputs["outputs"][0]),
              "--signs-output", str(inputs["outputs"][1]),
-             "--genes-output", str(inputs["outputs"][2])])
+             "--genes-output", str(inputs["outputs"][2]),
+             "--responsive-output", str(inputs["outputs"][3])])
     return pd.read_table(inputs["outputs"][0])
 
 
@@ -164,3 +165,31 @@ def test_a_broken_name_join_says_so(run_inputs, tmp_path):
     run_inputs["names"] = empty
     with pytest.raises(SystemExit):
         run(run_inputs)
+
+
+def test_the_responsive_table_carries_both_platforms_per_gene_and_edit(run_inputs):
+    """One row per gene and edit, and the two fold changes side by side."""
+    run(run_inputs)
+    table = pd.read_table(run_inputs["outputs"][3])
+    assert list(table.columns) == ["gene", "condition_id", "bulk_lfc",
+                                   "screen_lfc"]
+    assert set(table["condition_id"]) == {"G241ter", "K700E"}
+    assert len(table) == 2 * table["gene"].nunique()
+    # The fixture copies the bulk fold changes from the screen, so the two
+    # columns agree row for row and a transposed join would show up here.
+    assert table["bulk_lfc"].to_numpy() == pytest.approx(
+        table["screen_lfc"].to_numpy())
+
+
+def test_the_responsive_table_is_the_responsive_set_and_not_every_gene(run_inputs,
+                                                                      tmp_path):
+    """One gene called by nobody drops out of the set the correlation uses."""
+    quiet = pd.read_table(run_inputs["differential"][0])
+    quiet.loc[quiet["gene_name"] == "G0", "FDR"] = 0.9
+    for path in run_inputs["differential"]:
+        table = pd.read_table(path)
+        table.loc[table["gene_name"] == "G0", "FDR"] = 0.9
+        table.to_csv(path, sep="\t", index=False)
+    run(run_inputs)
+    table = pd.read_table(run_inputs["outputs"][3])
+    assert "G0" not in set(table["gene"])

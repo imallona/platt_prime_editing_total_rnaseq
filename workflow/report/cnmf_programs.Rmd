@@ -14,6 +14,7 @@ params:
   usage: "results/single_cell/cnmf_usage_by_variant.tsv"
   spread: "results/single_cell/cnmf_per_cell_spread.tsv"
   labels: "results/single_cell/cnmf_program_labels.tsv"
+  provenance: "results/single_cell/cnmf_provenance.tsv"
   bulk_scores: "results/single_cell/program_bulk_scores.tsv"
   bulk_null: "results/single_cell/program_bulk_null.tsv"
   gene_effects: "results/single_cell/program_gene_effects.tsv"
@@ -43,23 +44,8 @@ library(ggrepel)
 library(patchwork)
 
 source("workflow/report/theme.R")
+source("workflow/report/correlations.R")
 theme_set(markdown_theme)
-square <- theme(aspect.ratio = 1)
-
-# A Spearman over three points is a coincidence with a decimal point.
-spearman_or_na <- function(x, y, minimum = 4) {
-  if (sum(stats::complete.cases(x, y)) < minimum) return(NA_real_)
-  suppressWarnings(cor(x, y, method = "spearman", use = "complete.obs"))
-}
-
-# Partial Spearman: rank all three, regress x and y each on z, correlate the
-# residuals. The agreement left once z accounts for what it can.
-partial_spearman <- function(x, y, z, minimum = 6) {
-  ok <- stats::complete.cases(x, y, z)
-  if (sum(ok) < minimum) return(NA_real_)
-  rz <- rank(z[ok])
-  cor(resid(lm(rank(x[ok]) ~ rz)), resid(lm(rank(y[ok]) ~ rz)))
-}
 ```
 
 ```{r labels}
@@ -137,6 +123,36 @@ read_tsv(params$mixscape, show_col_types = FALSE) %>%
 
 The perturbed call is not the edited fraction, which is why the subset is not used.
 
+### Which loadings, and whose usages
+
+The programs are read from someone else's cNMF output and neither the names nor
+the numbers here are recomputed. Two things the files do not record, checked by
+`cnmf_provenance.py` rather than assumed.
+
+The top genes come from cNMF's `top_genes` table, which ranks on
+`spectra_scores`, the z-scored spectra, not on the raw `loadings`. The two are
+different lists: ranking on the raw loadings ranks on absolute expression and
+returns the housekeeping genes. The check is per program and in order, which
+also pins the column to program mapping the top gene table numbers from 1 and
+the usage table from 0.
+
+The usages are the per cell matrix from the same run, unchanged. `cnmf_usage.py`
+only averages it: the mean over the moi 1 cells carrying one tested guide, per
+variant. Its rows sum to 1 by construction and that is checked, so a raw usage
+matrix substituted for the normalised one does not pass silently. Nothing is
+restricted to the top 30 genes on this side; the 30 gene depth applies only to
+the bulk score below.
+
+```{r provenance, results = "asis"}
+if (nzchar(params$provenance) && file.exists(params$provenance)) {
+  print(knitr::kable(read_tsv(params$provenance, show_col_types = FALSE)))
+} else {
+  cat("`cnmf_spectra_scores` and `cnmf_loadings` are not configured in this tree, so the check has not run here.\n")
+}
+```
+
+`shared_spectra_scores` is how many of the top genes the two rankings share and `shared_loadings` the same against the raw loadings.
+
 ```{r programs}
 labels %>% select(program, label, hits, score, top_genes)
 ```
@@ -161,6 +177,8 @@ separation %>% select(display, variants, observed_sd, noise_sd, ratio) %>%
 If every variant drew its cells from one distribution the means would still scatter by the standard error of a mean of that many cells. The ratio is the observed scatter over that floor.
 
 The floor treats each cell's usage as an independent draw, ignores that a cell's fifteen usages sum to 1, and ignores batch structure within the day. A ratio near 1 is not evidence either way.
+
+What the ratio says is that variants differ in how much they use a program by more than drawing that many cells would give. It says nothing about whether the program is a well-posed program: k, the density threshold and the gene set were fixed in the factorisation upstream, and no figure here tests them. A tall bar means the variants separate on that program's usage, not that the program is supported.
 
 ```{r separation-figure, fig.height = row_height(nrow(labels), each = 0.34)}
 ggplot(separation, aes(reorder(display, ratio), ratio)) +

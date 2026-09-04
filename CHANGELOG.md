@@ -1,5 +1,54 @@
 # Changelog
 
+## 2026-09-04
+
+### Answers to the follow-up questions of 2026-09-03
+
+- docs/answers/2026-09-03-follow-up.md carries the prose per question and points at the report section that holds each figure
+- README analysis and rule diagrams carry the new rules and the screen arm; config/reports.tsv descriptions name the new sections
+
+### Splicing
+
+- logo_information.py: a bits logo's height is biased upward by about (K-1)/(2 n ln 2) per position, so the edits with the fewest events drew the tallest logos; the observed totals rank at Spearman -0.93 against the window count, ADR 0024
+- No edit's acceptor logo clears a leave-one-out pooled null at its own window count; K666R is the smallest at q 0.21
+- Rarefaction to 12 windows takes the Spearman against the window count from -0.93 to -0.36; the Miller-Madow correction alone undercorrects at that n
+- Per position null at each edit's own base composition; outside the AG the positions clearing it run with the window count at 0.78, which is a power ranking and the report says so
+- event_sharing.py: Jaccard, its own size ceiling, and the overlap coefficient per pair of edits, against a null drawn at each edit's observed size, ADR 0025
+- 57 of 105 pooled pairs share more than two lists of their sizes give; the tree separates K700E, K741E, W658C, L747W, R739G, K666R and N626D, cophenetic 0.97
+- The overlap coefficient says that block is nested: K666R's 126 events are 93 percent inside K700E's 947
+- Rarefying both lists to the smaller one is not done and is recorded as wrong here, since it discards the events that could have been shared
+- acceptor_rmats_overlap.py: 86 percent of the acceptors rMATS calls are also a junction level pair, and 75 percent of the 25924 junction level pairs sit on an acceptor rMATS tested as A3SS, ADR 0026
+- The STAR against rMATS coordinate offset is measured per strand rather than assumed, 0 on the plus strand and 2 on the minus, and the script refuses when no offset wins
+
+### Expression and the screen
+
+- Neither the DE gene count nor the splicing event count tracks editing efficiency, Spearman 0.25 and 0.07 against the gDNA number over 16 edits
+- The RNA allele fraction is reported beside the gDNA efficiency; they agree except at G241ter, 29 percent of the DNA and 3 percent of the RNA
+- Sequencing depth sits beside both, since the event count tracks it at 0.39
+- rho against the bulk tracks the size of the edit's response, 0.82 against its DE gene count, and not how much was edited
+- Variant clustering on the responsive gene set, both platforms; the closest pairs are the HEAT 4-8 residues on each
+- gene_concordance.py writes the responsive set's log fold changes on both platforms, so the clustering is not rebuilt in the report
+
+### Single cell
+
+- cnmf_provenance.py checks what the top gene table is ranked on: the z-scored spectra, in order, for all 15 programs at depth 30, where the raw loadings share at most 15 of the top 30, ADR 0016
+- The same rule pins the column to program mapping in order rather than in count, and checks the usage rows sum to 1
+
+### Layout
+
+- slurm/07_full_rerun_durable.sh runs the whole workflow from the fastq download under the split layout, refuses a config whose durable root is the scratch root, and names an earlier run's durable subtrees left on scratch
+- star_log_copy puts each STAR log under qc, so the two QC reports read project storage rather than the BAM directories
+- Outputs split across scratch and project storage by a `durable_paths` list in config, resolved by one `results()` function in the Snakefile; `make publish` and `publish_dir` are gone, ADR 0027
+- Durable: expression, qc, single_cell, reports, hub, splicing/rmats, and the logs. Scratch: BAMs, coverage, rMATS prep
+- test_durable_paths formats the whole plan against a separate durable root and checks every output resolved to the filesystem its subtree names, and that every named subtree is produced
+- A dry run with no BAM and no fastq present plans the four main reports as five jobs and no alignment, so the exposure to the purge was the tables, not the BAMs
+
+### Reports
+
+- correlations.R holds spearman_or_na, partial_spearman, a permutation p and the editing dose; cnmf_programs.Rmd and cryptic_acceptor_logos.Rmd stopped carrying their own copies
+- square moved into theme.R, where five reports had defined it
+
+
 ## 2026-09-02
 
 ### Literature comparison

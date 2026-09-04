@@ -17,6 +17,9 @@ params:
   literature: "resources/reference/human_GRCh38_gencode/literature_genes.tsv"
   palette: "config/palette.tsv"
   read_set: "all_reads"
+  sharing_pairs: "results/splicing/rmats/event_sharing_pairs.tsv"
+  sharing_sets: "results/splicing/rmats/event_sharing_sets.tsv"
+  sharing_q: 0.05
   fdr: 0.05
   min_delta_psi: 0.1
   min_reads_per_replicate: 20
@@ -37,6 +40,7 @@ library(patchwork)
 
 source("workflow/report/palette.R")
 source("workflow/report/theme.R")
+source("workflow/report/correlations.R")
 source("workflow/report/conditions.R")
 # The event filters and the FDR recomputation, shared with the other rMATS
 # reports and with workflow/scripts/rmats_tables.py.
@@ -399,6 +403,133 @@ intersection, so nothing is counted twice across bars.
 Literature means the event's gene is on the list, not that this event is the one
 the paper reported. `config/sf3b1_literature_misspliced_genes.csv` has gene names
 and no coordinates, so the comparison cannot be made at event level. ADR 0013.
+
+## Clustering the edits by what they share
+
+The UpSets say which intersections exist. This turns them into one distance per
+pair, so the edits can be grouped rather than read off nineteen bars.
+
+Two similarities, because neither is enough alone. The **Jaccard index** is
+shared over union: it is bounded above by the ratio of the two list sizes, so an
+edit calling 947 events and one calling 65 cannot exceed 0.07 whatever they
+share. The **overlap coefficient** is shared over the smaller list, which drops
+that bound and asks how much of the shorter list the longer one contains.
+
+The null draws each edit a set of its own observed size out of the events the
+filters left interpretable in that class, so a pair
+is asked whether it shares more than two lists of exactly those two sizes would.
+Size enters the null rather than being corrected out of the statistic.
+
+```{r sharing-load}
+sharing_pairs <- read_tsv(params$sharing_pairs, show_col_types = FALSE)
+sharing_sets <- read_tsv(params$sharing_sets, show_col_types = FALSE)
+pooled <- filter(sharing_pairs, event == "all")
+
+# Long pairs to a full symmetric matrix, with 1 on the diagonal: an edit shares
+# its whole list with itself under both similarities.
+similarity_matrix <- function(table, column) {
+  edits <- sort(unique(c(table$edit_a, table$edit_b)))
+  out <- matrix(NA_real_, length(edits), length(edits),
+                dimnames = list(edits, edits))
+  out[cbind(match(table$edit_a, edits), match(table$edit_b, edits))] <- table[[column]]
+  out[cbind(match(table$edit_b, edits), match(table$edit_a, edits))] <- table[[column]]
+  diag(out) <- 1
+  out
+}
+
+sharing_tree <- function(matrix_in) {
+  distance <- as.dist(1 - matrix_in)
+  list(tree = hclust(distance, method = "average"), distance = distance)
+}
+
+jaccard_matrix <- similarity_matrix(pooled, "jaccard")
+overlap_matrix <- similarity_matrix(pooled, "overlap_coefficient")
+jaccard_tree <- sharing_tree(jaccard_matrix)
+edit_order <- jaccard_tree$tree$labels[jaccard_tree$tree$order]
+```
+
+```{r sharing-size-bound, results = "asis"}
+cat(sprintf(
+  "Across the %d pooled pairs the Jaccard index correlates with its own size ceiling at Spearman %.2f and with the smaller list's length at %.2f, so on these data the bound is real but is not what orders the pairs.\n",
+  nrow(pooled), spearman_or_na(pooled$jaccard, pooled$size_bound),
+  spearman_or_na(pooled$jaccard, pmin(pooled$n_a, pooled$n_b))))
+```
+
+```{r sharing-heatmaps, fig.width = 12, fig.height = 6}
+heat <- function(matrix_in, title, legend) {
+  as.data.frame(as.table(matrix_in)) %>%
+    filter(!is.na(Freq)) %>%
+    mutate(across(c(Var1, Var2), ~ factor(.x, levels = edit_order))) %>%
+    ggplot(aes(Var1, Var2, fill = Freq)) +
+    geom_tile() +
+    scale_fill_viridis_c(name = legend, limits = c(0, 1)) +
+    labs(x = NULL, y = NULL, title = title) +
+    square +
+    theme(axis.text.x = element_text(angle = 90, hjust = 1, vjust = 0.5),
+          legend.position = "bottom",
+          legend.title = element_text(size = 9)) +
+    guides(fill = guide_colourbar(title.position = "top", barwidth = 9))
+}
+
+heat(jaccard_matrix, "Jaccard index",
+     "events shared over events in either edit (fraction)") +
+  heat(overlap_matrix, "Overlap coefficient",
+       "events shared over events in the smaller edit (fraction)")
+```
+
+Both panels carry the same edit order, the average-linkage clustering of
+1 minus the Jaccard index.
+
+```{r sharing-dendrogram, fig.width = 10, fig.height = 5}
+par(mar = c(7, 4, 3, 1))
+plot(jaccard_tree$tree, main = NULL, sub = "", xlab = "",
+     ylab = "1 - Jaccard index (fraction)")
+```
+
+```{r sharing-cophenetic, results = "asis"}
+cat(sprintf(
+  "Cophenetic correlation %.2f: that much of the pairwise distance survives into the tree.\n",
+  cor(cophenetic(jaccard_tree$tree), jaccard_tree$distance)))
+```
+
+```{r sharing-top-pairs}
+pooled %>%
+  arrange(desc(jaccard)) %>%
+  transmute(edit_a, edit_b, n_a, n_b, n_shared,
+            jaccard = round(jaccard, 3),
+            size_bound = round(size_bound, 3),
+            overlap_coefficient = round(overlap_coefficient, 3),
+            null_q95 = round(null_q95, 3),
+            q_value = signif(q_value, 2)) %>%
+  head(12)
+```
+
+```{r sharing-per-class}
+sharing_pairs %>%
+  group_by(event) %>%
+  summarise(edits = n_distinct(c(edit_a, edit_b)),
+            pairs = n(),
+            over_null = sum(q_value <= params$sharing_q),
+            max_jaccard = round(max(jaccard), 3),
+            max_overlap = round(max(overlap_coefficient), 3),
+            .groups = "drop")
+```
+
+`r sum(pooled$q_value <= params$sharing_q)` of the `r nrow(pooled)` pooled pairs
+share more than two lists of their sizes would. The pairs at the top are the
+HEAT 4-8 residues, and the overlap coefficient says the smaller lists there are
+close to subsets of the larger ones: an edit calling few events is calling the
+same events as K700E rather than different ones.
+
+```{r sharing-set-sizes}
+sharing_sets %>%
+  filter(event == "all") %>%
+  transmute(edit, n_events, n_interpretable) %>%
+  arrange(desc(n_events))
+```
+
+`n_interpretable` is the same for every edit: the events the filters left
+testable in this read set, which is what the null draws from.
 
 ## Sharing spectrum
 

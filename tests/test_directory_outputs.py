@@ -60,15 +60,24 @@ def write_config(path, root):
 
 def test_an_emptied_directory_is_reported_and_a_filled_one_is_not(tmp_path):
     config = write_config(tmp_path / "c.yaml", tmp_path)
-    hollow = tmp_path / "resources" / "reference" / "hg38" / "star_index_pass1"
+    preps = tmp_path / "scratch" / "splicing" / "rmats_prep" / "all_reads"
+    hollow = preps / "d6_A3_r1"
     hollow.mkdir(parents=True)
-    filled = tmp_path / "resources" / "reference" / "hg38" / "star_index_pass2"
+    filled = preps / "d6_A3_r2"
     filled.mkdir()
-    (filled / "SAindex").write_text("x")
-    prep = tmp_path / "scratch" / "splicing" / "rmats_prep" / "all_reads" / "d6_A3_r1"
-    prep.mkdir(parents=True)
+    (filled / "2026-09-04.rmats").write_text("x")
+    junctions = tmp_path / "resources" / "literature" / "uveal" / "junctions"
+    junctions.mkdir(parents=True)
     found = chd.hollow_directories(str(config))
-    assert found == [("rMATS prep", str(prep)), ("STAR index", str(hollow))]
+    assert found == [("rMATS prep", str(hollow)),
+                     ("uveal junctions", str(junctions))]
+
+
+def test_the_pattern_list_names_only_directory_outputs():
+    """A file output rebuilds on its own; only directory() outputs need this."""
+    covered = {role for role in ALLOWED.values()
+               if not role.startswith(("durable", "temp"))}
+    assert set(chd.PATTERNS) == covered
 
 
 def test_a_nested_file_counts_as_filled(tmp_path):

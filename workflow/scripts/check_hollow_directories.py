@@ -24,11 +24,12 @@ import yaml
 # Role -> pattern under the configured roots. `{resources}`, `{scratch}` and
 # `{results}` are filled from config paths. A pattern with wildcards names
 # every instance of a rule's directory output.
+# The STAR indices are not here: their rules declare SAindex, a file, so an
+# emptied index is a missing output and Snakemake rebuilds it unasked.
 PATTERNS = {
     "openbis payload": "{resources}/openbis/*",
     "rMATS prep": "{scratch}/splicing/rmats_prep/*/*",
     "uveal junctions": "{resources}/literature/uveal/junctions",
-    "STAR index": "{resources}/reference/*/star_index_pass*",
 }
 
 

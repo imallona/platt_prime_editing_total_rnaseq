@@ -86,6 +86,8 @@ CSTAT_DIR = op.join(SCRATCH, "splicing", "rmats_cstat")
 # Cryptic acceptor tables are kept, unlike the sweep: they are small and the
 # report is read against them.
 CRYPTIC_DIR = op.join(RMATS_DIR, "cryptic")
+TRACT = RMATS.get("tract", {})
+TRACT_DIR = op.join(RMATS_DIR, "tract")
 # The threshold set the rest of the workflow reads. The others exist so the same
 # logos and the same tree can be seen at a larger N. ADR 0019.
 CONFIGURED = "configured"
@@ -1364,7 +1366,116 @@ def splicing_targets():
     ]
     if cryptic_enabled():
         targets.append(results("reports", "cryptic_acceptor_logos.html"))
+    if tract_enabled():
+        targets.append(op.join(TRACT_DIR, "acceptor_tract_summary.tsv"))
     return targets
+
+
+def tract_enabled():
+    return as_bool(TRACT.get("enabled", False), "splicing.rmats.tract.enabled")
+
+
+rule acceptor_tract_sites:
+    """One window per A3SS acceptor the control libraries use, per contrast.
+
+    The anchor does not depend on the call, so a called event and a background
+    event are measured the same way. Windows repeat across contrasts and the
+    BED carries each one once. ADR 0030.
+    """
+    input:
+        mats=expand(
+            op.join(RMATS_DIR, CRYPTIC_READ_SET, "{contrast}", "A3SS.MATS.JC.txt"),
+            contrast=sorted(RMATS_CONTRASTS),
+        ),
+        stats=EVENT_STATS,
+    output:
+        sites=op.join(TRACT_DIR, "acceptor_tract_sites.tsv"),
+        bed=op.join(TRACT_DIR, "acceptor_tract_windows.bed"),
+    params:
+        fdr=RMATS["fdr"],
+        min_delta_psi=RMATS["min_delta_psi"],
+        min_reads=RMATS["min_reads_per_replicate"],
+        psi_floor=EVENT_FILTER["psi_floor"],
+        min_mean_reads=EVENT_FILTER["min_mean_reads"],
+        upstream=TRACT.get("upstream_nt", 50),
+        downstream=TRACT.get("downstream_nt", 3),
+    threads: 1
+    resources:
+        mem_mb_per_cpu=16000,
+        runtime=120,
+    conda:
+        "../envs/utils.yaml"
+    log:
+        op.join(LOGS, "splicing", "acceptor_tract_sites.log"),
+    shell:
+        """
+        exec > {log} 2>&1
+        python workflow/scripts/acceptor_tract.py sites \
+            --mats {input.mats} \
+            --event-stats {input.stats} \
+            --sites {output.sites} \
+            --bed {output.bed} \
+            --fdr {params.fdr} \
+            --min-delta-psi {params.min_delta_psi} \
+            --min-reads-per-replicate {params.min_reads} \
+            --psi-floor {params.psi_floor} \
+            --min-mean-reads {params.min_mean_reads} \
+            --upstream {params.upstream} \
+            --downstream {params.downstream}
+        """
+
+
+rule acceptor_tract_features:
+    """Tract features per acceptor, and the called against background test.
+
+    getfasta -s reverse complements the minus strand windows, so the acceptor
+    AG sits at the same offset in every sequence; the script fails the rule
+    when that rate says otherwise.
+    """
+    input:
+        bed=op.join(TRACT_DIR, "acceptor_tract_windows.bed"),
+        sites=op.join(TRACT_DIR, "acceptor_tract_sites.tsv"),
+        genome=GENOME_FASTA,
+    output:
+        fasta=temp(op.join(TRACT_DIR, "acceptor_tract_windows.fa")),
+        features=op.join(TRACT_DIR, "acceptor_tract_features.tsv"),
+        summary=op.join(TRACT_DIR, "acceptor_tract_summary.tsv"),
+    params:
+        upstream=TRACT.get("upstream_nt", 50),
+        downstream=TRACT.get("downstream_nt", 3),
+        near=TRACT.get("near_nt", 25),
+        far=TRACT.get("far_nt", 40),
+        margin=TRACT.get("margin_nt", 5),
+        permutations=TRACT.get("permutations", 10000),
+        bins=TRACT.get("coverage_bins", 10),
+        seed=TRACT.get("seed", 1),
+    threads: 1
+    resources:
+        mem_mb_per_cpu=16000,
+        runtime=180,
+    conda:
+        "../envs/utils.yaml"
+    log:
+        op.join(LOGS, "splicing", "acceptor_tract_features.log"),
+    shell:
+        """
+        exec > {log} 2>&1
+        bedtools getfasta -s -nameOnly \
+            -fi {input.genome} -bed {input.bed} -fo {output.fasta}
+        python workflow/scripts/acceptor_tract.py test \
+            --sites {input.sites} \
+            --fasta {output.fasta} \
+            --features {output.features} \
+            --summary {output.summary} \
+            --upstream {params.upstream} \
+            --downstream {params.downstream} \
+            --near {params.near} \
+            --far {params.far} \
+            --margin {params.margin} \
+            --permutations {params.permutations} \
+            --bins {params.bins} \
+            --seed {params.seed}
+        """
 
 
 rule splicing_all:

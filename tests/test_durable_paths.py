@@ -37,7 +37,7 @@ def planned_outputs(tmp_path_factory):
     """
     durable = tmp_path_factory.mktemp("durable")
     stand_in = tmp_path_factory.mktemp("sc")
-    for name in ("usage", "top_genes", "assignments", "pegrna"):
+    for name in ("usage", "top_genes", "assignments", "pegrna", "lfc", "padj"):
         (stand_in / f"{name}.tsv").write_text("")
     overlay = tmp_path_factory.mktemp("cfg") / "overlay.yaml"
     overlay.write_text(yaml.safe_dump({
@@ -48,6 +48,8 @@ def planned_outputs(tmp_path_factory):
             "cnmf_top_genes": str(stand_in / "top_genes.tsv"),
             "guide_assignments": str(stand_in / "assignments.tsv"),
             "pegrna_names": str(stand_in / "pegrna.tsv"),
+            "screen_de_lfc": str(stand_in / "lfc.tsv"),
+            "screen_de_padj": str(stand_in / "padj.tsv"),
             "h5ad": ""}}))
     result = subprocess.run(
         ["snakemake", "-n", "-p", "-s", "workflow/Snakefile",

@@ -23,6 +23,18 @@
 - acceptor_rmats_overlap.py: 86 percent of the acceptors rMATS calls are also a junction level pair, and 75 percent of the 25924 junction level pairs sit on an acceptor rMATS tested as A3SS, ADR 0026
 - The STAR against rMATS coordinate offset is measured per strand rather than assumed, 0 on the plus strand and 2 on the minus, and the script refuses when no offset wins
 
+### Structure
+
+- mmcif.py reads mmCIF atoms and chains with no structure library; sf3b1_structure.py places each edit against the branch point adenosine, the RNA and the SF3b partners in the RNA-free core 5IFE and in each RNA-bound entry, 9K1R and 6FF7, with the residue identity at every modelled position checked against UniProt O75533 and the adenosine found from the pocket geometry rather than typed in, ADR 0029
+- A1076V and A1190E line the adenosine pocket at 7.0 and 7.4 A in 9K1R and are middling on every readout; K700E, K741E and N626D contact the intron at 3 to 4 A and K666R and W658C line it, so distance to the intron ranks the edits by effect (Spearman -0.54 to -0.60) and distance to the adenosine ranks them the other way
+- The same HEAT 4-8 edits are 34 to 47 A from RNA in 6FF7, which models 48 nucleotides around the branch point and none of the intron upstream, against 3 to 11 A in 9K1R, which models that face; the report shows both entries rather than one
+- Every pair of edits carries the distance from the midpoint between them to the nearest RNA: G915R and A1076V face each other across 26 A with no modelled RNA between them in either entry
+- acceptor_tract.py measures the polypyrimidine tract under the acceptor each contrast disturbs against the acceptors it tests and leaves alone, as a test of the mechanism Zhang et al. 2025 report, with two backgrounds and a label permutation, ADR 0030
+- The prediction fails: the tract deficit is generic, -0.17 for the truncation G241ter over 427 events and -0.03 for K700E over 363, and the largest values sit on the contrasts with the fewest calls
+- Section 6 of the structure report now says in the text that correlating an edit's distance to the RNA with its event count is close to circular, since the near-RNA edits are the published hotspots
+- sf3b1_structure.html asks nine questions in order, from sequence position to which edits face each other, joined to this run's readouts; sf3b1_pymol.py writes the colouring as a PyMOL script per RNA-bound entry and the report exports a print figure
+- The UniProt entry is committed under config at entry version 227, and the two mmCIFs are fetched pinned by the checksum of the decompressed file
+
 ### Expression and the screen
 
 - Neither the DE gene count nor the splicing event count tracks editing efficiency, Spearman 0.25 and 0.07 against the gDNA number over 16 edits

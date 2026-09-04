@@ -37,7 +37,10 @@ def single_cell_overlay(tmp_path):
     """The arm is off by default, so its report is otherwise never formatted."""
     directory = tmp_path / "sc"
     directory.mkdir()
-    for name in ("usage", "top_genes", "assignments", "pegrna"):
+    # The two screen DE tables as well: gene_concordance_report is forced
+    # below, and on a tree with no results the plan reaches gene_concordance,
+    # whose inputs are empty strings without them.
+    for name in ("usage", "top_genes", "assignments", "pegrna", "lfc", "padj"):
         (directory / f"{name}.tsv").write_text("")
     overlay = tmp_path / "overlay.yaml"
     overlay.write_text("\n".join([
@@ -47,6 +50,8 @@ def single_cell_overlay(tmp_path):
         f"  cnmf_top_genes: {directory / 'top_genes.tsv'}",
         f"  guide_assignments: {directory / 'assignments.tsv'}",
         f"  pegrna_names: {directory / 'pegrna.tsv'}",
+        f"  screen_de_lfc: {directory / 'lfc.tsv'}",
+        f"  screen_de_padj: {directory / 'padj.tsv'}",
         "  h5ad: ''",
     ]) + "\n")
     return overlay

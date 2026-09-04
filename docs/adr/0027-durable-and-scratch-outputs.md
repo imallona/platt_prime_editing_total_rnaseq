@@ -13,7 +13,7 @@ A dry run measured what a purge would cost. With no BAM and no fastq present, `s
 
 Two roots in `paths`, `results` on scratch and `durable` on project storage, and a list `durable_paths` naming what goes to the second. One function in the Snakefile, `results(*parts)`, resolves every output path against that list on a path boundary. On a laptop both roots are one directory.
 
-The durable subtrees are `expression`, `qc`, `single_cell`, `reports`, `hub` and `splicing/rmats`, 84 GB on the 2026-09-04 tree, almost all of it rMATS. `logs` moves to project storage as well, since a purged log is the one output that cannot be reconstructed. `coverage` stays on scratch: the bigwigs are deployed to a web server when needed and are regenerable from the BAMs. `align` stays on scratch at 1.4 TB, regenerable from openBIS.
+The durable subtrees are `expression`, `qc`, `single_cell`, `reports`, `hub`, `splicing/rmats`, `splicing/sashimi` and `structure`, plus two single files, 84 GB on the 2026-09-04 tree, almost all of it rMATS. `logs` moves to project storage as well, since a purged log is the one output that cannot be reconstructed. `coverage` stays on scratch: the bigwigs are deployed to a web server when needed and are regenerable from the BAMs. `align` stays on scratch at 1.4 TB, regenerable from openBIS.
 
 `make publish` and `publish_dir` are gone. There is no migration step: the run is repeated from the fastq download, so every output lands where the config says the first time.
 

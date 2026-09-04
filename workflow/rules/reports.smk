@@ -12,7 +12,8 @@ def report_index_inputs():
         results("reports", "splicing_sashimi.html"),
     ]
     for targets in (splicing_targets(), expression_targets(),
-                    single_cell_targets(), literature_targets()):
+                    single_cell_targets(), literature_targets(),
+                    structure_targets()):
         candidates.extend(targets)
     reports = results("reports")
     return sorted({path for path in candidates

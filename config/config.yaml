@@ -212,6 +212,26 @@ splicing:
     event_filter:
       psi_floor: 0.05
       min_mean_reads: 0
+    # The polypyrimidine tract under the acceptor each contrast disturbs, against
+    # the acceptors it tests and leaves alone. Zhang et al. 2025 report that the
+    # hotspot mutations weaken the SF3b grip on that tract, which predicts weaker
+    # tracts among the called events. ADR 0030.
+    tract:
+      enabled: true
+      # Intronic bases taken upstream of the first exonic base, and exonic bases
+      # after it. The acceptor AG lands at upstream - 2, which is checked.
+      upstream_nt: 50
+      downstream_nt: 3
+      # The two tract windows, counted back from the anchor, and the bases beside
+      # the AG left out of both.
+      near_nt: 25
+      far_nt: 40
+      margin_nt: 5
+      # Label permutations behind each p value, and the coverage bins the second
+      # background is drawn from.
+      permutations: 10000
+      coverage_bins: 10
+      seed: 1
     # The grid rmats_calibration.tsv counts, so the thresholds above can be
     # chosen against the control against control contrast rather than by hand.
     # It is computed from tables rMATS has already written, so exploring it
@@ -601,6 +621,34 @@ single_cell:
   min_cells_per_variant: 100
   # Written by fetch_umbrella_metadata from the pinned commit above, so these
   # are outputs of this workflow rather than paths to fill in.
+
+# Where each edit sits in the SF3B1 structure, against the branch point
+# adenosine and the SF3b partners. Two PDB entries, pinned by the checksum of
+# the decompressed mmCIF, and the UniProt entry committed under config at entry
+# version 227 so the numbering control does not move. ADR 0029.
+structure:
+  enabled: true
+  uniprot: config/sf3b1_uniprot_O75533.json
+  # The RNA-free core: the human SF3b core, 3.1 A crystal. Cretu et al. 2016.
+  apo: 5IFE
+  # RNA-bound entries, each placed against the same core. The first is the one
+  # the report draws from. 9K1R is the SF3b core with the intron and U2 snRNA
+  # at 3.8 A (Zhang et al. 2025, Nucleic Acids Res), and models the intron the
+  # HEAT 4-8 hotspots bind. 6FF7 is the Bact spliceosome at 4.5 A (Haselbach
+  # et al. 2018), with 48 nucleotides around the branch point.
+  bound:
+    - 9K1R
+    - 6FF7
+  entries:
+    5IFE:
+      url: https://files.rcsb.org/download/5IFE.cif.gz
+      sha256: 113b9ee93700d4093bff7705523562b16300dc26621590fbfda56b0531117bbb
+    6FF7:
+      url: https://files.rcsb.org/download/6FF7.cif.gz
+      sha256: 13b5efac75693121ffe14ede912a1452290bb8f2b72107a3888d638d7b8680f2
+    9K1R:
+      url: https://files.rcsb.org/download/9K1R.cif.gz
+      sha256: d33ed448a3a25cbfee3d5ad6af15a961b08bb6079e59b6bbfefe52510a48f509
 
 # Published SF3B1 splicing data, reanalysed here rather than compared against
 # the numbers in the papers. Two pipelines on two datasets cannot be told apart

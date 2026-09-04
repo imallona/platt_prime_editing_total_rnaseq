@@ -15,3 +15,4 @@ cryptic_acceptor_logos.html	Splicing	Cryptic 3 prime acceptors, sequence logos	T
 cnmf_programs.html	Single cell screen	cNMF programs, a screen diagnostic	Program usage per variant at day 6, against the matched bulk, with a gene set null.
 gene_concordance.html	Single cell screen	Gene level concordance, screen against bulk	Screen and bulk log2 fold changes per gene, matched pairs against mismatched, what rho tracks, and the edits clustered on both platforms.
 uv_cll_comparison.html	Published cohorts	Cryptic acceptors against uveal melanoma and CLL	The same pipeline on two published SF3B1 mutant datasets.
+sf3b1_structure.html	Structure	SF3B1 edits in the spliceosome structure	Where each edit sits against the branch point adenosine, the RNA and the SF3b partners, and whether the tract mechanism the structures suggest shows up in this run.

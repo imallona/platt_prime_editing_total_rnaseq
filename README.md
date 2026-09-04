@@ -16,7 +16,7 @@ Run end to end on all 54 libraries: download, two-pass alignment, coverage track
 
 Run on 2026-08-28: the cryptic acceptor sequence report, the single cell cNMF diagnostic, the gene level concordance and the reanalysis of E-MTAB-4097 and the CLL supplement.
 
-Added on 2026-09-04, not yet run on the cluster: the logo information null, the event sharing between edits, the junction level acceptors against rMATS, the cNMF provenance check, and the split of outputs across scratch and project storage. ADR 0024 to 0027.
+Added on 2026-09-04, not yet run on the cluster: the logo information null, the event sharing between edits, the junction level acceptors against rMATS, the direction of the acceptor shift, the cNMF provenance check, the edits placed in three spliceosome structures, and the split of outputs across scratch and project storage. ADR 0024 to 0029.
 
 Not written: LeafCutter and LeafCutter2, PAPA, the intronic coverage ratio, and candidate junction enumeration with decoys. Those are the dashed boxes below.
 
@@ -49,6 +49,9 @@ flowchart TB
 
   screen[single cell screen<br/>cNMF programs, per variant DE] --> concordance[screen against bulk<br/>per gene and per program, edits clustered]
   matrix --> concordance
+
+  pdb[PDB 5IFE, 9K1R and 6FF7<br/>SF3b core, core with intron, Bact spliceosome] --> placement[each edit against the branch point A,<br/>the RNA and the SF3b partners]
+  contrast --> placement
   pub[E-MTAB-4097 junction counts<br/>74 uveal melanomas, hg19] --> lifted[competing pairs, lifted to hg38] --> compare
   cll[CLL supplement<br/>38 acceptor events, hg38] --> compare
 
@@ -151,6 +154,12 @@ flowchart TB
   liftover_chain --> uveal_liftover --> uv_cll_report
   cll_supplement --> cll_events --> acceptor_overlap --> uv_cll_report
   cryptic_acceptor_sites --> acceptor_overlap
+
+  fetch_pdb_entry --> sf3b1_placement --> sf3b1_pymol --> sf3b1_structure_report
+  sf3b1_placement --> sf3b1_structure_report
+  collect_rmats --> sf3b1_structure_report
+  acceptor_direction --> sf3b1_structure_report
+  edger_dge --> sf3b1_structure_report
 ```
 
 `star_log_copy`, `event_sharing`, `acceptor_rmats_overlap`, `cryptic_acceptor_information`, `acceptor_direction` and `cnmf_provenance` were added on 2026-09-04 for the follow-up questions in `docs/answers/`; each writes one or two small tables that a report reads, so the report never recomputes them. `star_log_copy` exists so the two QC reports read the STAR logs from project storage rather than from beside the BAMs, which ADR 0027 leaves on scratch.
@@ -232,7 +241,9 @@ The priority subset is K700E, T358A, L747W and A1076V, the two synonymous condit
 - `results/coverage/` stranded bigwigs, RPM, `coverage.bin_size` bp bins, and `results/hub/` the UCSC track hub. `docs/track_hub.md` covers serving it
 - `results/igv/<sample>.bam` the merged BAM cut to the literature loci, for browsing without moving tens of GB
 - `results/splicing/rmats/` event tables per contrast and read set, the event sharing between edits, and under `cryptic/` the acceptor windows, logos, their information null and the comparison against the junction level readout
-- `results/reports/` `alignment_qc.html`, `multiqc.html`, `splicing_sashimi.html`, `splicing_rmats.html`, `splicing_event_overlaps_across_edits.html`, `splicing_calibration.html`, `cryptic_acceptor_logos.html`, `edger_dge.html`, `integration.html`, `questions.html`, `cnmf_programs.html`, `gene_concordance.html`, `uv_cll_comparison.html`
+- `results/splicing/rmats/tract/` the polypyrimidine tract under the acceptors each edit moves, against the ones it does not, ADR 0030
+- `results/structure/` each edit placed against the branch point adenosine, the RNA and the SF3b partners in PDB 5IFE, 9K1R and 6FF7, every pair of edits with the RNA between them, and a PyMOL script per RNA-bound entry
+- `results/reports/` `alignment_qc.html`, `multiqc.html`, `splicing_sashimi.html`, `splicing_rmats.html`, `splicing_event_overlaps_across_edits.html`, `splicing_calibration.html`, `cryptic_acceptor_logos.html`, `edger_dge.html`, `integration.html`, `questions.html`, `cnmf_programs.html`, `gene_concordance.html`, `uv_cll_comparison.html`, `sf3b1_structure.html`
 
 On the cluster the subtrees listed under `paths.durable_paths` are written to project storage and the rest to scratch, so every report is rebuildable after the 15 day purge. ADR 0027.
 

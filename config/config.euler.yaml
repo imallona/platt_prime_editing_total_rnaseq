@@ -31,6 +31,7 @@ paths:
     - splicing/sashimi
     - align/pooled_junctions.summary.tsv
     - coverage/literature_genes.signal.tsv
+    - structure
   # Logs are the one output that cannot be reconstructed, so they sit beside
   # the durable tree.
   logs: /cluster/project/platt/$USER/sf3b1/logs

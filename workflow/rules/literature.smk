@@ -18,10 +18,14 @@ LITERATURE = config.get("literature", {})
 UVEAL = LITERATURE.get("uveal", {})
 CLL = LITERATURE.get("cll", {})
 PANCAN = LITERATURE.get("pancan", {})
+SPLICESEQ = LITERATURE.get("spliceseq", {})
+SPLADDER = LITERATURE.get("spladder", {})
 LIT_DIR = op.join(RESOURCES, "literature")
 UVEAL_DIR = op.join(LIT_DIR, "uveal")
 CLL_DIR = op.join(LIT_DIR, "cll")
 PANCAN_DIR = op.join(LIT_DIR, "pancan")
+SPLICESEQ_DIR = op.join(PANCAN_DIR, "spliceseq")
+SPLADDER_DIR = op.join(PANCAN_DIR, "spladder")
 SDRF = op.join(UVEAL_DIR, "sdrf.txt")
 
 
@@ -409,6 +413,13 @@ rule cohort_report:
         pancan_pairs=op.join(PANCAN_DIR, "acceptor_pairs.hg19.tsv"),
         direction_profile=op.join(LIT_DIR, "acceptor_direction_profile.tsv"),
         direction_tests=op.join(LIT_DIR, "acceptor_direction_tests.tsv"),
+        composition=op.join(LIT_DIR, "class_composition.tsv"),
+        specificity=op.join(LIT_DIR, "acceptor_specificity.tsv"),
+        sharing_pairs=op.join(LIT_DIR, "cohort_sharing_pairs.tsv"),
+        sharing_sets=op.join(LIT_DIR, "cohort_sharing_sets.tsv"),
+        profile=op.join(LIT_DIR, "class_profile.tsv"),
+        labels=op.join(LIT_DIR, "class_labels.tsv"),
+        embedding=op.join(LIT_DIR, "class_embedding.tsv"),
         conditions=config["conditions"],
         palette=config["palette"],
         theme="workflow/report/theme.R",
@@ -419,6 +430,8 @@ rule cohort_report:
         wild_type=lambda w: UVEAL["wild_type"],
         min_shift=lambda w: LITERATURE["min_shift_nt"],
         max_shift=lambda w: LITERATURE["max_shift_nt"],
+        profile_groups=lambda w: SPLICESEQ.get("profile_groups", 4),
+        lead_margin=lambda w: SPLICESEQ.get("lead_margin", 0.1),
         commit=report_version("workflow/report/cohort_comparison.Rmd"),
     threads: 1
     resources:
@@ -452,11 +465,20 @@ rule cohort_report:
                 pancan_pairs = '{input.pancan_pairs}',
                 direction_profile = '{input.direction_profile}',
                 direction_tests = '{input.direction_tests}',
+                composition = '{input.composition}',
+                specificity = '{input.specificity}',
+                sharing_pairs = '{input.sharing_pairs}',
+                sharing_sets = '{input.sharing_sets}',
+                profile = '{input.profile}',
+                labels = '{input.labels}',
+                embedding = '{input.embedding}',
                 conditions = '{input.conditions}',
                 palette = '{input.palette}',
                 wild_type = '{params.wild_type}',
                 min_shift_nt = {params.min_shift},
                 max_shift_nt = {params.max_shift},
+                profile_groups = {params.profile_groups},
+                lead_margin = {params.lead_margin},
                 commit = '{params.commit}'))"
         """
 
@@ -500,6 +522,7 @@ rule pancan_tables:
     output:
         mutations=op.join(PANCAN_DIR, "sf3b1_mutations.tsv"),
         pairs=op.join(PANCAN_DIR, "acceptor_pairs.hg19.tsv"),
+        bed=op.join(PANCAN_DIR, "acceptor_sites.hg19.bed"),
     params:
         mutations_sheet=lambda w: PANCAN["mutations_sheet"],
         junctions_sheet=lambda w: PANCAN["junctions_sheet"],
@@ -520,7 +543,8 @@ rule pancan_tables:
             --mutations-sheet {params.mutations_sheet} \
             --junctions-sheet {params.junctions_sheet} \
             --mutations-output {output.mutations} \
-            --pairs-output {output.pairs}
+            --pairs-output {output.pairs} \
+            --bed-output {output.bed}
         """
 
 
@@ -567,6 +591,303 @@ rule acceptor_direction_profile:
             --heat-4-8 {params.heat_4_8} \
             --profile-output {output.profile} \
             --tests-output {output.tests}
+        """
+
+
+def spliceseq_checksum(tissue, splice_type):
+    """The pinned checksum of one PSI matrix, from the committed table."""
+    path = SPLICESEQ.get("checksums")
+    if not path or not op.exists(path):
+        return ""
+    with open(path) as handle:
+        for line in handle.read().splitlines()[1:]:
+            fields = line.split("\t")
+            if len(fields) == 3 and fields[0] == tissue and fields[1] == splice_type:
+                return fields[2]
+    return ""
+
+
+rule spliceseq_psi:
+    """One TCGA SpliceSeq PSI matrix, an event by patient table.
+
+    The endpoint answers a form POST with a zip. Omitting any field of the form
+    returns a 500 rather than a smaller file.
+    """
+    output:
+        psi=op.join(SPLICESEQ_DIR, "{tissue}_{splice_type}.txt"),
+    params:
+        url=lambda w: SPLICESEQ["url"],
+        pct=lambda w: SPLICESEQ.get("pct_with_values", 75),
+        sha256=lambda w: spliceseq_checksum(w.tissue, w.splice_type),
+    wildcard_constraints:
+        tissue="|".join(SPLICESEQ.get("tissues", ["none"])),
+        splice_type="|".join(SPLICESEQ.get("splice_types", ["none"])),
+    threads: 1
+    resources:
+        mem_mb_per_cpu=2000,
+        runtime=30,
+    conda:
+        "../envs/utils.yaml"
+    log:
+        op.join(LOGS, "literature", "spliceseq_{tissue}_{splice_type}.log"),
+    shell:
+        """
+        exec > {log} 2>&1
+        archive=$(mktemp)
+        curl --fail --location --retry 3 --max-time 900 --output "$archive" \
+            --data "tissue={wildcards.tissue}&splicetype={wildcards.splice_type}\
+&genes=&pctwithval={params.pct}&psirange=0&psistd=0&avgexppct=0&annotation=off" \
+            "{params.url}"
+        python -c "import sys, zipfile; a = zipfile.ZipFile(sys.argv[1]); \
+sys.stdout.buffer.write(a.read(a.namelist()[0]))" "$archive" > {output.psi}
+        rm -f "$archive"
+        test -n "{params.sha256}" || \
+            {{ echo "no checksum for {wildcards.tissue} {wildcards.splice_type}"; exit 1; }}
+        echo "{params.sha256}  {output.psi}" | sha256sum --check
+        """
+
+
+rule class_fingerprint:
+    """Event class composition and acceptor specificity, per mutation."""
+    input:
+        psi=expand(op.join(SPLICESEQ_DIR, "{tissue}_{splice_type}.txt"),
+                   tissue=SPLICESEQ.get("tissues", []),
+                   splice_type=SPLICESEQ.get("splice_types", [])),
+        mutations=op.join(PANCAN_DIR, "sf3b1_mutations.tsv"),
+        summary=op.join(RMATS_DIR, "rmats_summary.tsv"),
+        cll_events=op.join(CLL_DIR, "splice_events.hg38.tsv"),
+        script="workflow/scripts/class_fingerprint.py",
+    output:
+        composition=op.join(LIT_DIR, "class_composition.tsv"),
+        specificity=op.join(LIT_DIR, "acceptor_specificity.tsv"),
+        profile=op.join(LIT_DIR, "class_profile.tsv"),
+        labels=op.join(LIT_DIR, "class_labels.tsv"),
+        embedding=op.join(LIT_DIR, "class_embedding.tsv"),
+    params:
+        directory=SPLICESEQ_DIR,
+        tissues=",".join(SPLICESEQ.get("tissues", [])),
+        residues=",".join(str(r) for r in SPLICESEQ.get("residues", [])),
+        delta=lambda w: SPLICESEQ.get("delta_psi", 0.10),
+        draws=lambda w: SPLICESEQ.get("permutations", 200),
+        bootstrap=lambda w: SPLICESEQ.get("bootstrap", 200),
+        seed=lambda w: SPLICESEQ.get("seed", 1),
+        read_set=RMATS["sharing_read_set"],
+    threads: 1
+    resources:
+        mem_mb_per_cpu=16000,
+        runtime=120,
+    conda:
+        "../envs/utils.yaml"
+    log:
+        op.join(LOGS, "literature", "class_fingerprint.log"),
+    shell:
+        """
+        exec > {log} 2>&1
+        python workflow/scripts/class_fingerprint.py \
+            --spliceseq-dir {params.directory} \
+            --tissues {params.tissues} \
+            --residues {params.residues} \
+            --mutations {input.mutations} \
+            --rmats-summary {input.summary} \
+            --cll-events {input.cll_events} \
+            --read-set {params.read_set} \
+            --delta-psi {params.delta} \
+            --draws {params.draws} \
+            --bootstrap {params.bootstrap} \
+            --seed {params.seed} \
+            --composition-output {output.composition} \
+            --specificity-output {output.specificity} \
+            --profile-output {output.profile} \
+            --label-output {output.labels} \
+            --embedding-output {output.embedding}
+        """
+
+
+rule pancan_liftover:
+    """The pan-cancer acceptors on hg38, so they can be matched by position.
+
+    Only the acceptor is lifted. Direction and shift come from the GRCh37
+    coordinates and do not depend on the build.
+    """
+    input:
+        bed=op.join(PANCAN_DIR, "acceptor_sites.hg19.bed"),
+        chain=op.join(LIT_DIR, "hg19ToHg38.over.chain.gz"),
+    output:
+        lifted=op.join(PANCAN_DIR, "acceptor_sites.hg38.bed"),
+        unmapped=op.join(PANCAN_DIR, "acceptor_sites.unmapped.bed"),
+    params:
+        min_kept=lambda w: UVEAL["min_kept_fraction"],
+    threads: 1
+    resources:
+        mem_mb_per_cpu=4000,
+        runtime=30,
+    conda:
+        "../envs/liftover.yaml"
+    log:
+        op.join(LOGS, "literature", "pancan_liftover.log"),
+    shell:
+        """
+        exec > {log} 2>&1
+        liftOver {input.bed} {input.chain} {output.lifted} {output.unmapped}
+        before=$(wc -l < {input.bed})
+        after=$(wc -l < {output.lifted})
+        echo "lifted $after of $before acceptors"
+        python -c "import sys; kept = $after / $before; \
+sys.exit(0) if kept >= {params.min_kept} else sys.exit(f'only {{kept:.2f}} lifted')"
+        """
+
+
+rule cohort_sharing:
+    """Which acceptors each cohort and each edit share, and against chance."""
+    input:
+        ours=op.join(CRYPTIC_DIR, CONFIGURED, "acceptor_sites.tsv"),
+        uveal=op.join(UVEAL_DIR, "acceptor_pairs.hg38.tsv"),
+        cll=op.join(CLL_DIR, "acceptor_events.hg38.tsv"),
+        pancan=op.join(PANCAN_DIR, "acceptor_sites.hg38.bed"),
+        spladder=op.join(SPLADDER_DIR, "moved_sites.hg38.bed"),
+        script="workflow/scripts/cohort_sharing.py",
+    output:
+        pairs=op.join(LIT_DIR, "cohort_sharing_pairs.tsv"),
+        sets=op.join(LIT_DIR, "cohort_sharing_sets.tsv"),
+    params:
+        draws=lambda w: LITERATURE.get("sharing_draws", 400),
+        seed=lambda w: LITERATURE.get("sharing_seed", 1),
+        classes=",".join(LITERATURE.get("sharing_classes",
+                                        ["A3SS", "A5SS", "joint"])),
+        min_sites=lambda w: LITERATURE.get("sharing_min_sites", 5),
+    threads: 1
+    resources:
+        mem_mb_per_cpu=8000,
+        runtime=60,
+    conda:
+        "../envs/utils.yaml"
+    log:
+        op.join(LOGS, "literature", "cohort_sharing.log"),
+    shell:
+        """
+        exec > {log} 2>&1
+        python workflow/scripts/cohort_sharing.py \
+            --ours {input.ours} \
+            --uveal {input.uveal} \
+            --cll {input.cll} \
+            --pancan {input.pancan} \
+            --spladder {input.spladder} \
+            --classes {params.classes} \
+            --min-sites {params.min_sites} \
+            --draws {params.draws} \
+            --seed {params.seed} \
+            --pairs-output {output.pairs} \
+            --sets-output {output.sets}
+        """
+
+
+def spladder_checksum(cohort):
+    """The pinned checksum of one PSI matrix, from the committed table."""
+    path = SPLADDER.get("checksums")
+    if not path or not op.exists(path):
+        return ""
+    with open(path) as handle:
+        for line in handle.read().splitlines()[1:]:
+            fields = line.split("\t")
+            if len(fields) == 2 and fields[0] == cohort:
+                return fields[1]
+    return ""
+
+
+rule spladder_psi:
+    """One cohort's SplAdder PSI matrix from OncoSplicing."""
+    output:
+        psi=op.join(SPLADDER_DIR, "{cohort}_PSI.txt.gz"),
+    params:
+        url=lambda w: SPLADDER["url"].format(cohort=w.cohort),
+        sha256=lambda w: spladder_checksum(w.cohort),
+    wildcard_constraints:
+        cohort="|".join(SPLADDER.get("cohorts", ["none"])),
+    threads: 1
+    resources:
+        mem_mb_per_cpu=2000,
+        runtime=60,
+    conda:
+        "../envs/utils.yaml"
+    log:
+        op.join(LOGS, "literature", "spladder_{cohort}.log"),
+    shell:
+        """
+        exec > {log} 2>&1
+        curl --fail --location --retry 3 --max-time 1800 \
+            --output {output.psi} "{params.url}"
+        test -n "{params.sha256}" || \
+            {{ echo "no checksum for {wildcards.cohort}"; exit 1; }}
+        echo "{params.sha256}  {output.psi}" | sha256sum --check
+        """
+
+
+rule spladder_events:
+    """Events one SF3B1 mutation moves in one cohort, with their sites."""
+    input:
+        psi=op.join(SPLADDER_DIR, "{cohort}_PSI.txt.gz"),
+        mutations=op.join(PANCAN_DIR, "sf3b1_mutations.tsv"),
+        script="workflow/scripts/spladder_events.py",
+    output:
+        events=op.join(SPLADDER_DIR, "{cohort}_moved.hg19.tsv"),
+        bed=op.join(SPLADDER_DIR, "{cohort}_sites.hg19.bed"),
+    params:
+        residues=",".join(str(r) for r in SPLADDER.get("residues", [])),
+        delta=lambda w: SPLADDER.get("delta_psi", 0.10),
+    wildcard_constraints:
+        cohort="|".join(SPLADDER.get("cohorts", ["none"])),
+    threads: 1
+    resources:
+        mem_mb_per_cpu=16000,
+        runtime=60,
+    conda:
+        "../envs/utils.yaml"
+    log:
+        op.join(LOGS, "literature", "spladder_events_{cohort}.log"),
+    shell:
+        """
+        exec > {log} 2>&1
+        python workflow/scripts/spladder_events.py \
+            --psi {input.psi} \
+            --cohort {wildcards.cohort} \
+            --mutations {input.mutations} \
+            --residues {params.residues} \
+            --delta-psi {params.delta} \
+            --output {output.events} \
+            --bed-output {output.bed}
+        """
+
+
+rule spladder_liftover:
+    """The moved sites on hg38, so they can be matched against this project."""
+    input:
+        bed=expand(op.join(SPLADDER_DIR, "{cohort}_sites.hg19.bed"),
+                   cohort=SPLADDER.get("cohorts", [])),
+        chain=op.join(LIT_DIR, "hg19ToHg38.over.chain.gz"),
+    output:
+        lifted=op.join(SPLADDER_DIR, "moved_sites.hg38.bed"),
+        unmapped=op.join(SPLADDER_DIR, "moved_sites.unmapped.bed"),
+    params:
+        min_kept=lambda w: UVEAL["min_kept_fraction"],
+    threads: 1
+    resources:
+        mem_mb_per_cpu=8000,
+        runtime=60,
+    conda:
+        "../envs/liftover.yaml"
+    log:
+        op.join(LOGS, "literature", "spladder_liftover.log"),
+    shell:
+        """
+        exec > {log} 2>&1
+        cat {input.bed} > {output.lifted}.hg19
+        liftOver {output.lifted}.hg19 {input.chain} {output.lifted} {output.unmapped}
+        before=$(wc -l < {output.lifted}.hg19)
+        after=$(wc -l < {output.lifted})
+        rm -f {output.lifted}.hg19
+        echo "lifted $after of $before sites"
+        python -c "import sys; kept = $after / $before; \
+sys.exit(0) if kept >= {params.min_kept} else sys.exit(f'only {{kept:.2f}} lifted')"
         """
 
 

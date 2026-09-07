@@ -474,7 +474,7 @@ Their tumours are primary tissue with variable purity and stroma, and the juncti
 - [ ] Build a variant by variant splicing similarity: correlation of dPSI over the events tested in both contrasts, with Jaccard on called sets as the secondary. The fixed event set from ADR 0008 is what makes the first well defined
 - [ ] Build the same on expression: correlation of log2FC over genes tested in both, Jaccard on DEG sets secondary
 - [ ] Compare the two matrices with a Mantel test, permuting variant labels
-- [ ] Check the ordering against `splicing_sharing.html`, which draws the same structure as UpSet panels
+- [ ] Check the ordering against `splicing_event_overlaps_across_edits.html`, which draws the same structure as UpSet panels
 
 Jaccard on called sets is driven by set size, which is driven by power, so the correlation matrices are primary.
 
@@ -568,7 +568,7 @@ Supplementary Data 10 is Source Data, one sheet per figure panel rather than a c
 
 `Fig3b` looks like 73895 CLL events and is not: 73882 of its rows are the GENCODE v24 background of annotated distal acceptors and 13 are CLL. Their distances run from 16 to 76 nt with a median of 27. Read the `Source` column before using that sheet.
 
-`Fig4b` is 38549 retained intron coordinates with a PSI per sample, `Fig4c` is 70 retained introns with a dPSI, and `Fig4f` is 67 sequences 50 bp either side of an acceptor, which is directly comparable with the logos in `cryptic_acceptors.html`. Retained introns are the paper's headline result and RI is enriched 1.5 fold in our K700E calls, so `Fig4b` and `Fig4c` are the parts of this supplement with enough rows to carry a comparison.
+`Fig4b` is 38549 retained intron coordinates with a PSI per sample, `Fig4c` is 70 retained introns with a dPSI, and `Fig4f` is 67 sequences 50 bp either side of an acceptor, which is directly comparable with the logos in `cryptic_acceptor_logos.html`. Retained introns are the paper's headline result and RI is enriched 1.5 fold in our K700E calls, so `Fig4b` and `Fig4c` are the parts of this supplement with enough rows to carry a comparison.
 
 GENCODE v24 is GRCh38, so this dataset needs no liftover. That step is for Alsafadi alone.
 
@@ -585,23 +585,46 @@ These are CLL patient samples, so the reads are unlikely to be openly deposited 
 
 Agreed on 2026-08-25. Two are written, the rest are not.
 
-- [x] `cryptic_acceptors.Rmd` with `cryptic_acceptor_sites`, `cryptic_acceptor_sequences` and `cryptic_acceptor_report`. Early A3SS events, logos against canonical and background acceptors, the edit clustering
+- [x] `cryptic_acceptor_logos.Rmd` with `cryptic_acceptor_sites`, `cryptic_acceptor_sequences` and `cryptic_acceptor_report`. Early A3SS events, logos against canonical and background acceptors, the edit clustering
 - [x] `cnmf_programs.Rmd` with `single_cell_checksums`, `sc_cell_annotations`, `cnmf_usage` and `cnmf_programme_report`. Programme separation against sampling noise and against fitness, both cell subsets
-- [ ] `variant_metadata`, a rule and no report. One loader for the two umbrella tables, stamping the repository commit and each file's sha256, so every downstream report reads one file and says which version
-- [ ] `variant_covariates.Rmd`, questions 1 and 2 together with the allele fraction evidence for hemizygosity. Needs `variant_scalars.py` to assemble the per contrast table. This takes the dose section out of `integration.Rmd`
-- [ ] `sc_bulk_concordance.Rmd`, bulk against single cell differential expression, day 6 both sides, the two cell subsets reported separately, the universe restricted to the intersection. Carries the Flex probe confound and the mismatched variant and control sets
-- [ ] `literature_comparison.Rmd`, the E-MTAB-4097 reanalysis with the liftover, the Tang comparison, and the gene level hit rate as the secondary table
-- [ ] `variant_similarity.Rmd`, question 4. dPSI and log2FC correlation matrices, Jaccard secondary, Mantel test
+- [x] `variant_metadata`, a rule and no report. Done as `fetch_umbrella_metadata`: the commit is pinned in config, each file's sha256 is checked, and the commit is in the path
+- [x] `variant_covariates.Rmd`, questions 1 and 2 with the allele fraction. Done inside `integration.Rmd` instead, 2026-09-04: the dose section carries both doses and depth, and `correlations.R` holds the join. No separate report, no `variant_scalars.py`
+- [x] `sc_bulk_concordance.Rmd`, done as `gene_concordance.Rmd`, ADR 0021. All moi 1 cells only; the perturbed subset is not reported there
+- [x] `literature_comparison.Rmd`, done as `uv_cll_comparison.Rmd`, ADR 0023
+- [x] `variant_similarity.Rmd`, question 4. Done in place, 2026-09-04: log2FC correlation and clustering on both platforms in `gene_concordance.Rmd`, Jaccard and overlap coefficient on the called events in `splicing_event_overlaps_across_edits.Rmd`, ADR 0025. No Mantel test and no dPSI matrix; the event sharing stands in for it
 - [ ] `flex_splicing.Rmd`, question 5, staged. The first rule maps the 54580 probes to GRCh38 and counts how many cross an intron near a called event; the rest is built only if that number is usable
 - [ ] Report the expression side with `glmTreat` at log2 0.585 beside the plain FDR count. A config change and a panel in `edger_dge.Rmd`, not a new report
 
 ### Publishing, when the run is settled
 
-Not yet. The thresholds are still open, so publishing now would copy a set of calls that is about to be replaced, and the run is reproducible from openBIS if scratch purges first.
+Closed by ADR 0027 on 2026-09-04. There is no publish step: the durable subtrees are written to project storage, the BAMs and coverage stay on scratch, and `docs/euler.md` carries the layout and the 15 day purge.
 
-Two things need fixing before it runs. `make publish` does not copy `results/splicing/`, so the rMATS event tables, which are the primary splicing result, would be left behind. And `align/merged` is 1.4 TB against a project share at 44.07 of 50 TB soft quota, which is about a quarter of the headroom.
+- [x] `results/splicing/rmats` on project storage
+- [x] The BAMs stay on scratch; realignment from openBIS is the insurance
+- [x] Thresholds settled (ADR 0009) and the run repeated from the fastq on 2026-09-04
+- [x] `docs/euler.md` records the purge and what survives it
 
-- [ ] Add `results/splicing/rmats/` to the publish target, excluding the stale `uniform/` and `merged/` directories and the per contrast `tmp/`
-- [ ] Decide separately whether the 1.4 TB of BAMs go, or whether realignment from openBIS is the cheaper insurance
-- [ ] Publish once the cstat and read threshold are settled and rMATS has been rerun at them
-- [ ] Record in `docs/euler.md` that scratch deletes at 15 days and publish is what stands between a run and that
+## Reports without the BAMs, measured 2026-09-04
+
+Snakemake does not reach back past the tables. `snakemake -n --rerun-triggers mtime` for `splicing_rmats.html`, `integration.html`, `alignment_qc.html` and `cryptic_acceptor_logos.html`, in a tree with no BAM and no fastq, plans five jobs: the four reports and `edger_dge`. No `star_pass2`, no `download_dataset`, no `rmats_prep`. An intermediate that is gone is pruned as long as the file the report reads is there.
+
+So the exposure is not the BAMs. It is the tables the reports read, and the largest of those is the raw rMATS output.
+
+Measured on scratch the same day: `results/splicing` is 83 GB, of which `all_reads` is 36 GB, `reads_125nt` 36 GB and `event_set` 11 GB. `results/align` is 1.4 TB and `results/coverage` 28 GB. `results/expression` is 101 MB and `results/qc` 160 MB. Nothing had ever been published, and the oldest file in the results tree was dated 2026-08-08.
+
+Settled the same afternoon by ADR 0027: the durable subtrees are written to project storage directly and `make publish` is gone, so the three publish-and-restore items that stood here are closed. Every report reads durable inputs only, which `tests/test_durable_paths.py` asserts.
+
+The purge also empties a directory and leaves it, and Snakemake counts an existing directory as an existing output. Both STAR indices were found that way, empty since 2026-08-29, and the index rules now declare `SAindex` rather than the directory. Any other `directory()` output on scratch has the same exposure; none is left today.
+
+- [ ] Optional. `splicing_rmats.Rmd`, `integration.Rmd` and `splicing_event_overlaps_across_edits.Rmd` read the 72 GB of MATS files and apply the filters and the FDR recomputation in R, so each render reads 26M rows. Two derived tables would carry what they draw: one row per called event across contrasts, a few thousand rows, and the PSI per library and gene behind the distance figures, about a million. That would cut the render from tens of minutes to seconds and take the 72 GB off project storage, at the cost of rewriting the load chunk of three reports. Not needed for purge safety any more; worth doing when those reports are next touched
+
+
+## Structure arm, 2026-09-04
+
+`sf3b1_structure.html`, ADR 0029. Each edit placed in the RNA-free core 5IFE and in each RNA-bound entry, 9K1R and 6FF7, against the branch point adenosine, the RNA and the SF3b partners, with the numbering checked against UniProt at every modelled residue and the adenosine found from the pocket geometry. A1076V and A1190E line the pocket and are middling on every readout; in 9K1R the HEAT 4-8 edits are 3 to 11 A from the intron, and distance to the intron ranks the edits by effect while distance to the adenosine ranks them the other way. SUGP1 is in neither entry.
+
+- [x] A third entry with the intron modelled along the HEAT 4-8 face: 9K1R (Zhang et al. 2025, NAR), not Cretu et al. 2021. The placement rule now runs per bound entry and the report reads both
+- [ ] A pairwise table exists, and no deposited entry with RNA puts anything between G915 and A1076 (12 entries scanned by hand, closest midpoint 13.2 A in 8I0R). That scan is not in the workflow; decide whether it should be
+- [ ] 9K1W and 9K1Y are 9K1R with K700E and R625H. A mutant against wild type comparison of the intron path is possible and is not done
+- [ ] A SUGP1 interface distance, from Zhang et al. 2023's model if it is deposited; not from a predicted complex
+- [ ] Decide whether the E902K table from Seiler et al. 2018 (49 junctions, six tumours, downstream shifts of 30 to 4500 nt) is worth a section; it does not describe a 10 to 30 nt phenomenon

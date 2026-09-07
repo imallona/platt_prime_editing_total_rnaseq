@@ -675,6 +675,14 @@ literature:
   # splicing.rmats.cryptic so both sides are selected the same way.
   min_shift_nt: 10
   max_shift_nt: 30
+  # Shared splice sites between every pair of edits, cohorts and TCGA mutation
+  # groups. "joint" pools the classes of a set, so the same sites are read once
+  # per class and once together. ADR 0034.
+  sharing_classes: [A3SS, A5SS, joint]
+  sharing_draws: 400
+  sharing_seed: 1
+  # A set smaller than this carries too few sites for the shifted null.
+  sharing_min_sites: 5
   # Alsafadi et al. 2016, Nat Commun 7:10615. 74 primary uveal melanomas,
   # TopHat 2.0.6 on hg19, one junctions.bed per tumour. 58 wild type against 16
   # SF3B1 mutants: 14 at R625 and 2 at K666. No K700E, and no R625 anywhere in
@@ -731,3 +739,42 @@ literature:
   # the CLL column read as the direction of the gain.
   min_delta_psi: 0.1
   dpsi_column: short_read_dpsi
+  # TCGA SpliceSeq, Ryan et al. NAR 2016, one PSI matrix per tumour type and
+  # splice class from bioinformatics.mdanderson.org. One pipeline over every
+  # cohort, which is what lets a tumour type be compared with another. The
+  # download is a form POST; the zip it returns is not byte stable, so the file
+  # inside it is what config/spliceseq_checksums.tsv pins. ADR 0033.
+  spliceseq:
+    url: https://bioinformatics.mdanderson.org/TCGASpliceSeq/PSIDownload
+    # Events below this share of samples with a value are not served.
+    pct_with_values: 75
+    checksums: config/spliceseq_checksums.tsv
+    # AA and AD are the alternative acceptor and donor, ES exon skipping, RI
+    # retained intron. AP and AT are alternative promoter and terminator, which
+    # rMATS does not call, and ME is too small to carry a rate.
+    splice_types: [AA, AD, ES, RI]
+    # Every cohort holding a carrier of a residue below, from Table S2.
+    tissues: [UVM, BRCA, BLCA, SKCM, LAML, THYM, PRAD, SARC, LIHC, CESC]
+    # SF3B1 residues with enough carriers anywhere to be worth an arm.
+    residues: [625, 666, 700, 902]
+    # A tumour event counts as moved at this PSI difference; PSI is 0 to 1 here.
+    delta_psi: 0.10
+    permutations: 200
+    bootstrap: 200
+    seed: 1
+    # Groups the profile tree is cut into for the rank figure.
+    profile_groups: 4
+    # A class leads a mutation only if it beats the next by this much.
+    lead_margin: 0.1
+  # OncoSplicing serves the SplAdder quantification of TCGA, one PSI matrix per
+  # cohort, and unlike SpliceSeq its events carry coordinates, so they can be
+  # matched base for base once lifted. Zhang et al. NAR 50:D1340 (2022).
+  # Coordinates are GRCh37. LAML has no SplAdder matrix; the paper covers 32 of
+  # the 33 cohorts. ADR 0034.
+  spladder:
+    url: http://47.98.127.64:8080/beta/download?fileName=SplAdder_TCGA_{cohort}_PSI.txt.gz
+    checksums: config/spladder_checksums.tsv
+    cohorts: [UVM, BRCA, BLCA, LIHC, THYM, PRAD, SARC, SKCM, CESC]
+    residues: [625, 666, 700, 902]
+    # A tumour event counts as moved at this PSI difference; PSI is 0 to 1.
+    delta_psi: 0.10

@@ -147,6 +147,27 @@ def acceptor_pairs(path, sheet):
     return kept
 
 
+def write_bed(path, pairs, gene=SF3B1):
+    """One line per aberrant acceptor of the gene's comparisons, zero based.
+
+    The name carries everything the lifted file has to be joined back on, since
+    liftOver keeps only the name column.
+    """
+    with open(path, "w") as handle:
+        for pair in pairs:
+            if pair["factor"] != gene:
+                continue
+            site = pair["acceptor_aberrant"]
+            # No spaces: liftOver splits a BED line on whitespace, and the
+            # comparison string carries several.
+            name = "|".join(str(pair[key]).replace(" ", "_") for key in
+                            ("group", "cohort", "gene", "donor",
+                             "acceptor_canonical", "acceptor_aberrant",
+                             "direction", "a3ss_called"))
+            handle.write(f"{pair['chrom']}\t{site - 1}\t{site}\t{name}\t0\t"
+                         f"{pair['strand']}\n")
+
+
 def write(path, rows, columns):
     with open(path, "w", newline="") as handle:
         writer = csv.DictWriter(handle, fieldnames=columns, delimiter="\t",
@@ -164,6 +185,8 @@ def parse_args(argv=None):
     parser.add_argument("--gene", default=SF3B1)
     parser.add_argument("--mutations-output", required=True)
     parser.add_argument("--pairs-output", required=True)
+    parser.add_argument("--bed-output", default="",
+                        help="the aberrant acceptors, for a liftover")
     return parser.parse_args(argv)
 
 
@@ -177,6 +200,8 @@ def main(argv=None):
         raise SystemExit(f"no {args.gene} comparison in {args.junctions_sheet}")
     write(args.mutations_output, calls, MUTATION_COLUMNS)
     write(args.pairs_output, pairs, PAIR_COLUMNS)
+    if args.bed_output:
+        write_bed(args.bed_output, pairs)
 
     single = {call["patient"] for call in calls if call["single_mutator"]}
     print(f"{len(calls)} {args.gene} calls in "

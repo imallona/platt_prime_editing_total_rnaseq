@@ -26,6 +26,15 @@ params:
   pancan_pairs: "resources/literature/pancan/acceptor_pairs.hg19.tsv"
   direction_profile: "resources/literature/acceptor_direction_profile.tsv"
   direction_tests: "resources/literature/acceptor_direction_tests.tsv"
+  composition: "resources/literature/class_composition.tsv"
+  specificity: "resources/literature/acceptor_specificity.tsv"
+  profile: "resources/literature/class_profile.tsv"
+  labels: "resources/literature/class_labels.tsv"
+  embedding: "resources/literature/class_embedding.tsv"
+  sharing_pairs: "resources/literature/cohort_sharing_pairs.tsv"
+  sharing_sets: "resources/literature/cohort_sharing_sets.tsv"
+  profile_groups: 4
+  lead_margin: 0.1
   conditions: "config/conditions.tsv"
   palette: "config/palette.tsv"
   wild_type: "wild type genotype"
@@ -42,6 +51,7 @@ library(dplyr)
 library(tidyr)
 library(readr)
 library(ggplot2)
+library(patchwork)
 
 source("workflow/report/palette.R")
 source("workflow/report/theme.R")
@@ -765,8 +775,11 @@ Seiler M, Peng S, Agrawal AA, et al. Somatic mutational landscape of splicing fa
 ```{r pancan-mutations}
 mutations <- read_tsv(params$pancan_mutations, show_col_types = FALSE) %>%
   filter(single_mutator)
-panel <- read_tsv(params$conditions, show_col_types = FALSE) %>%
+conditions_table <- read_tsv(params$conditions, show_col_types = FALSE) %>%
   filter(group == "edited") %>%
+  mutate(residue = as.integer(gsub("\\D", "", protein_change)),
+         heat_4_8 = residue >= 643 & residue <= 840)
+panel <- conditions_table %>%
   transmute(protein_change,
             residue = as.integer(gsub("\\D", "", protein_change)),
             allele = sub("^[A-Za-z]\\d+", "", protein_change))
@@ -853,7 +866,165 @@ percent <- function(x) sprintf("%.0f", 100 * x)
 
 **Outcome:** the HEAT 4-8 hotspots gain acceptors upstream in every source that carries them. Pooled over this project's edits it is `r percent(pooled_heat)` percent of `r sum(heat$n_total)` pairs, and `r percent(min(countable$fraction_upstream))` to `r percent(max(countable$fraction_upstream))` percent across the `r nrow(countable)` edits with at least ten pairs. Uveal melanoma gives `r percent(profile$fraction_upstream[profile$group == "R625"])` percent and CLL `r percent(profile$fraction_upstream[profile$source == "CLL"])` percent. E902K, the HEAT 9-12 hotspot, goes the other way at `r percent(profile$fraction_upstream[grepl("E902K", profile$group)])` percent, and the same pipeline's other splicing factors sit at `r percent(profile$fraction_upstream[profile$kind == "background"])` percent, so the direction is a property of the mutation rather than of the caller.
 
-Three measurements went into that figure and none of them is a PSI: an acceptor pair is counted once, on which side of its competitor the gained site sits. Magnitudes are not compared, since a dPSI from rMATS, one from FLAIR and a tumour average from a TCGA pipeline are different quantities. The tumour arms are small, 49 pairs for E902K and 17 for CLL, so they carry direction rather than power.
+Three measurements went into that figure and none of them is a PSI: an acceptor pair is counted once, on which side of its competitor the gained site sits. Magnitudes are not compared, since a dPSI from rMATS, one from FLAIR and a tumour average from a TCGA pipeline are different quantities. The tumour groups are small, 49 pairs for E902K and 17 for CLL, so they carry direction rather than power.
+
+## Shared splicing events
+
+Positions are the one thing four pipelines agree on, so this asks a question no normalisation is needed for: do the same splicing events move. Every set is the splicing events one mutation disturbs, keyed on contig, strand and base. The tumour sets come from the SplAdder quantification of TCGA served by OncoSplicing, one mutation in one cohort over single mutation carriers, lifted from GRCh37. Zhang Y, et al. Nucleic Acids Res 50:D1340 (2022). ADR 0034.
+
+The fill is the overlap coefficient, shared events over the size of the smaller set. Set sizes here run from 11 events to tens of thousands, and the Jaccard index of an 11 event set against a 30000 event set cannot exceed 0.0004, so a Jaccard heatmap would be a picture of set size. The overlap coefficient has the opposite failure: it reaches 1 whenever the small set is contained in the large one, which is easy to reach by chance for a small set. That is what the shifted null in the table below controls for, and both indices are in `cohort_sharing_pairs.tsv`.
+
+```{r sharing-load}
+sharing <- read_tsv(params$sharing_pairs, show_col_types = FALSE)
+sharing_sets <- read_tsv(params$sharing_sets, show_col_types = FALSE)
+set_size <- sharing_sets %>% count(class, set, name = "sites")
+```
+
+```{r sharing-figures}
+kind_colours <- c(`HEAT 4-8 edit` = "#6f42a3", `other edit` = "#b5700a",
+                  `published cohort` = "#1f6f8b", `TCGA mutation` = "#2c8c7f")
+heat_edits <- conditions_table$protein_change[conditions_table$heat_4_8]
+kind_of <- function(name) {
+  case_when(grepl("\\(", name) ~ "published cohort",
+            grepl(",", name) ~ "TCGA mutation",
+            name %in% heat_edits ~ "HEAT 4-8 edit",
+            TRUE ~ "other edit")
+}
+
+# hclust to segments, as in the structure report: a leaf sits at its position in
+# the ordering, a node at the mean of its children.
+dendrogram_segments <- function(tree) {
+  position <- numeric(nrow(tree$merge))
+  height <- numeric(nrow(tree$merge))
+  leaf_at <- order(tree$order)
+  out <- list()
+  for (k in seq_len(nrow(tree$merge))) {
+    child <- tree$merge[k, ]
+    ends <- vapply(child, function(i) if (i < 0) leaf_at[-i] else position[i], numeric(1))
+    bases <- vapply(child, function(i) if (i < 0) 0 else height[i], numeric(1))
+    position[k] <- mean(ends)
+    height[k] <- tree$height[k]
+    out[[length(out) + 1]] <- data.frame(
+      x = c(bases[1], bases[2], tree$height[k]), xend = rep(tree$height[k], 3),
+      y = c(ends[1], ends[2], ends[1]), yend = c(ends[1], ends[2], ends[2]))
+  }
+  do.call(rbind, out)
+}
+
+sharing_panel <- function(klass, label_size = 2.1) {
+  pairs <- sharing %>% filter(class == klass)
+  sizes <- bind_rows(
+    pairs %>% transmute(set = a, sites = n_a),
+    pairs %>% transmute(set = b, sites = n_b)) %>%
+    distinct(set, .keep_all = TRUE)
+  # rename swaps the two columns at once; a sequential transmute(a = b, b = a)
+  # would read the already replaced a.
+  one_way <- pairs %>% transmute(a, b, overlap = overlap_coefficient, shared = n_shared,
+                                 significant = p_empirical < 0.05)
+  observed <- bind_rows(one_way, one_way %>% rename(a = b, b = a))
+  # The full grid, so a pair that was never compared reads as a blank cell
+  # rather than as a zero.
+  square <- tidyr::expand_grid(a = sizes$set, b = sizes$set) %>%
+    left_join(observed, by = c("a", "b")) %>%
+    left_join(sizes %>% rename(a = set), by = "a") %>%
+    mutate(overlap = ifelse(a == b, 1, overlap),
+           shared = ifelse(a == b, sites, shared))
+  wide <- square %>%
+    transmute(a, b, value = coalesce(overlap, 0)) %>%
+    pivot_wider(names_from = b, values_from = value, values_fn = max) %>%
+    tibble::column_to_rownames("a")
+  wide <- as.matrix(wide[sort(rownames(wide)), sort(colnames(wide))])
+  tree <- hclust(as.dist(1 - wide), method = "average")
+  order_by <- rownames(wide)[tree$order]
+  square <- square %>%
+    mutate(a = factor(a, levels = order_by), b = factor(b, levels = rev(order_by)))
+  annotation <- tibble::tibble(set = factor(order_by, levels = rev(order_by)),
+                               kind = kind_of(order_by))
+  # This project's K700E is the edit every cohort has a counterpart for, so it
+  # is picked out in the labels. A colour vector on an axis follows the level
+  # order, which on y runs from the bottom up.
+  highlight <- function(names) ifelse(names == "K700E", "#c0392b", "grey25")
+  # Set sizes reach five digits on the diagonal and collide at this cell width.
+  compact <- function(x) {
+    ifelse(is.na(x), "",
+           ifelse(x >= 10000, paste0(round(x / 1000), "k"),
+                  ifelse(x >= 1000, paste0(round(x / 1000, 1), "k"),
+                         as.character(x))))
+  }
+
+  tiles <- ggplot(square, aes(a, b, fill = overlap)) +
+    geom_tile(colour = "white", linewidth = 0.3) +
+    geom_tile(data = square %>% filter(!is.na(significant) & significant),
+              fill = NA, colour = "black", linewidth = 0.7) +
+    geom_text(aes(label = compact(shared),
+                  colour = ifelse(!is.na(overlap) & overlap > 0.55,
+                                  "white", "grey20")),
+              size = label_size) +
+    scale_colour_identity() +
+    scale_fill_gradient(low = "grey97", high = "#1f6f8b", limits = c(0, 1),
+                        breaks = c(0, 0.5, 1), na.value = "grey88",
+                        name = "overlap coefficient\n(shared / smaller set)") +
+    labs(x = NULL, y = NULL) +
+    coord_fixed() +
+    theme(axis.text.x = element_text(angle = 45, hjust = 1,
+                                     colour = highlight(order_by)),
+          axis.text.y = element_text(colour = highlight(rev(order_by))),
+          panel.grid = element_blank(), legend.position = "bottom")
+  side <- ggplot(annotation, aes(x = 1, y = set, fill = kind)) +
+    geom_tile(colour = "white", linewidth = 0.3) +
+    scale_fill_manual(values = kind_colours, name = NULL) +
+    labs(x = NULL, y = NULL) +
+    theme(axis.text = element_blank(), axis.ticks = element_blank(),
+          panel.grid = element_blank(), legend.position = "bottom")
+  branches <- ggplot(dendrogram_segments(tree)) +
+    geom_segment(aes(x = x, xend = xend, y = y, yend = yend), linewidth = 0.3,
+                 colour = "grey35") +
+    scale_x_reverse() +
+    scale_y_continuous(limits = c(0.5, nrow(wide) + 0.5), expand = c(0, 0)) +
+    theme_void()
+  branches + tiles + side +
+    patchwork::plot_layout(widths = c(1, 8, 0.4), guides = "collect") &
+    theme(legend.position = "bottom")
+}
+```
+
+```{r sharing-joint, fig.height = 10, fig.width = 11}
+sharing_panel("joint") + patchwork::plot_annotation(
+  title = "Splicing events shared between every pair, any modality",
+  subtitle = paste("cell: shared events, and their fraction of the smaller of the two sets.",
+                   "\nblack border: p < 0.05 against the shifted null. diagonal: set size.",
+                   "grey: not compared. average linkage"))
+```
+
+```{r sharing-a3ss, fig.height = 10, fig.width = 11}
+sharing_panel("A3SS") + patchwork::plot_annotation(
+  title = "Shared alternative acceptor events",
+  subtitle = "alternative 3 prime splice sites only")
+```
+
+```{r sharing-a5ss, fig.height = 7, fig.width = 9}
+sharing_panel("A5SS", label_size = 2.4) + patchwork::plot_annotation(
+  title = "Shared alternative donor events",
+  subtitle = paste("alternative 5 prime splice sites, carried by this project's edits",
+                   "and the TCGA mutations alone"))
+```
+
+```{r sharing-cohorts}
+sharing %>%
+  filter(grepl(",", a) | grepl(",", b) | a %in% c("uveal melanoma", "CLL", "pan-cancer") |
+         b %in% c("uveal melanoma", "CLL", "pan-cancer")) %>%
+  filter(a == "all edits" | b == "all edits") %>%
+  transmute(class, cohort = ifelse(a == "all edits", b, a),
+            ours = ifelse(a == "all edits", n_a, n_b),
+            theirs = ifelse(a == "all edits", n_b, n_a),
+            shared = n_shared, `overlap` = round(overlap_coefficient, 3),
+            `expected` = round(null_mean, 2), p = signif(p_empirical, 2)) %>%
+  arrange(class, desc(overlap))
+```
+
+**Outcome:** every cohort shares more splicing events with this project's edits than the shifted null gives, except the Seiler junction set, which carries only E902K in bladder and shares none. The alternative donor panel holds fewer sets, since uveal melanoma, CLL and the Seiler junctions supply acceptor events alone.
+
+Set size is not corrected out of the statistic, it is built into the null: every draw keeps the observed sizes and shuffles the positions, so a large set is asked whether it shares more than a large random set would. That is why the sets built on one or two carriers, which move two to three times more events than the twelve carrier breast set, are kept rather than dropped. A shared base is a shared base; what the carrier count changes is what the set means, not whether the overlap is real.
 
 # Accessory
 

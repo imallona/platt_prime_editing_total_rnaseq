@@ -1,5 +1,27 @@
 # Changelog
 
+## 2026-09-07
+
+### Published cohorts
+
+- xlsx.py holds the spreadsheet reader the published supplements share; tang_supplement.py imports it and seiler_supplement.py is the second caller
+- seiler_supplement.py reads Seiler et al. 2018, Cell Rep 23:282-296: 302 SF3B1 calls in 268 patients with the tumour type and the residue, and the competing acceptor pairs of all eight junction comparisons, ADR 0032
+- A pair is two junctions sharing a donor, not a row the table flags as alternative 3 prime: a junction carries several class flags because it has several canonical partners, and every flagged row has to yield a donor-sharing partner or the rule fails
+- Coordinates stay GRCh37 with no liftover, since only direction and shift distance are read and neither depends on the assembly
+- acceptor_direction_profile.py puts every source on one scale: the fraction of gained acceptors sitting upstream, with a Wilson interval, and Fisher tests without scipy
+- The HEAT 4-8 edits gain upstream in 82 percent of 403 window pairs, uveal melanoma 71 percent at R625 and 68 at K666, CLL 88 percent at K700E; E902K goes the other way at 33 percent of 49 pairs against 50 percent for the four other splicing factors of the same pipeline
+- Seven of the 16 edited residues are mutated in no patient of the pan-cancer catalogue, and where a residue is mutated the allele often differs: all 17 calls at K700 are K to E, none of the 8 at K666 is K to R
+- Only patients with a single SF3B1 call are read, 241 of 268, since one stomach tumour carries five scattered missense changes
+- uv_cll_comparison is renamed cohort_comparison and gains a pan-cancer section; the rule, the report index, the README and three slurm scripts move with it
+
+### Structure
+
+- sf3b1_mutant_shift.py superposes a mutant entry on the wild type 9K1R on the shared SF3B1 C-alpha atoms, Kabsch in mmcif.py, and writes every residue and nucleotide's displacement, every SF3B1 residue's and every edit's distance to the intron and to the tract in both entries, and the tract exit angle; the mutant has to match UniProt everywhere but the declared substitution, the wild type branch point has to sit in the pocket of the mutant too, and the RMSD has to stay under a ceiling, ADR 0031
+- The branch point is searched for in the wild type only: A36 and A38 of the construct both lie within 4 A of K1071 and the search flips between them, while PHF5A Y36 stacks on A36 alone
+- K700E (9K1W) superposes at 0.91 A over 808 residues and R625H (9K1Y) at 1.02; the branch point moves under 0.5 A; the tract moves 1.7 to 7.9 A and its exit turns 44 degrees in K700E, 24 in R625H, over the last three tract steps
+- In K700E the tract leaves K700, T703 and I704 and gains E783 and R828 in HEAT 6 to 8; K741 keeps its contact and K666 comes closer; in R625H the same end moves onto the HEAT 4 face around K666 instead
+- sf3b1_mutant_structures.html reads only the PDB files, UniProt and the conditions table, so it renders on a laptop
+
 ## 2026-09-04
 
 ### Answers to the follow-up questions of 2026-09-03
@@ -29,7 +51,7 @@
 - A1076V and A1190E line the adenosine pocket at 7.0 and 7.4 A in 9K1R and are middling on every readout; K700E, K741E and N626D contact the intron at 3 to 4 A and K666R and W658C line it, so distance to the intron ranks the edits by effect (Spearman -0.54 to -0.60) and distance to the adenosine ranks them the other way
 - The same HEAT 4-8 edits are 34 to 47 A from RNA in 6FF7, which models 48 nucleotides around the branch point and none of the intron upstream, against 3 to 11 A in 9K1R, which models that face; the report shows both entries rather than one
 - Every pair of edits carries the distance from the midpoint between them to the nearest RNA: G915R and A1076V face each other across 26 A with no modelled RNA between them in either entry
-- acceptor_tract.py measures the polypyrimidine tract under the acceptor each contrast disturbs against the acceptors it tests and leaves alone, as a test of the mechanism Zhang et al. 2025 report, with two backgrounds and a label permutation, ADR 0030
+- acceptor_tract.py measures the polypyrimidine tract under the acceptor each contrast disturbs against the acceptors it tests and leaves alone, as a test of the mechanism Zhang et al. 2025 report, with two backgrounds and a label permutation, ADR 0031
 - The prediction fails: the tract deficit is generic, -0.17 for the truncation G241ter over 427 events and -0.03 for K700E over 363, and the largest values sit on the contrasts with the fewest calls
 - Section 6 of the structure report now says in the text that correlating an edit's distance to the RNA with its event count is close to circular, since the near-RNA edits are the published hotspots
 - sf3b1_structure.html asks nine questions in order, from sequence position to which edits face each other, joined to this run's readouts; sf3b1_pymol.py writes the colouring as a PyMOL script per RNA-bound entry and the report exports a print figure

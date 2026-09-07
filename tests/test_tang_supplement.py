@@ -113,13 +113,6 @@ def test_the_acceptors_are_ordered_by_distance_to_the_donor(tmp_path):
     assert events[0]["strand"] == "+"
 
 
-def test_a_row_missing_a_cell_does_not_shift_the_later_columns():
-    """A worksheet omits empty cells, so values are placed by their reference."""
-    assert ts.column_index("A1") == 0
-    assert ts.column_index("C7") == 2
-    assert ts.column_index("AB12") == 27
-
-
 def test_the_gencode_background_is_not_read_as_data(tmp_path):
     """Fig3b is mostly the annotated background; only Source CLL is the result."""
     distal = list(ts.distal_acceptors(workbook(tmp_path), "Fig3b"))

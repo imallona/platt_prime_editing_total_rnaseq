@@ -192,10 +192,111 @@ rule sf3b1_structure_report:
         """
 
 
+MUTANTS = STRUCTURE.get("mutants", {})
+
+
+rule sf3b1_mutant_shift:
+    """One mutant entry superposed on the wild type: what moved. ADR 0031."""
+    input:
+        conditions=config["conditions"],
+        uniprot=STRUCTURE["uniprot"],
+        wild_type=op.join(STRUCTURE_DIR, STRUCTURE.get("wild_type", "none") + ".cif"),
+        mutant=op.join(STRUCTURE_DIR, "{mutant}.cif"),
+    output:
+        residues=op.join(STRUCTURE_OUT, "sf3b1_shift_residues_{mutant}.tsv"),
+        nucleotides=op.join(STRUCTURE_OUT, "sf3b1_shift_nucleotides_{mutant}.tsv"),
+        edits=op.join(STRUCTURE_OUT, "sf3b1_shift_edits_{mutant}.tsv"),
+        meta=op.join(STRUCTURE_OUT, "sf3b1_shift_meta_{mutant}.tsv"),
+    params:
+        wild_type=STRUCTURE.get("wild_type", "none"),
+        substitution=lambda w: MUTANTS[w.mutant],
+        rmsd_ceiling=STRUCTURE.get("rmsd_ceiling_A", 2.0),
+        heat_4_8=lambda w: "{} {}".format(*config["sf3b1"]["windows"]["heat_4_8"]),
+    wildcard_constraints:
+        mutant="|".join(MUTANTS or ["none"]),
+    threads: 1
+    resources:
+        mem_mb_per_cpu=8000,
+        runtime=30,
+    conda:
+        "../envs/utils.yaml"
+    log:
+        op.join(LOGS, "structure", "sf3b1_mutant_shift_{mutant}.log"),
+    shell:
+        """
+        exec > {log} 2>&1
+        python workflow/scripts/sf3b1_mutant_shift.py \
+            --conditions {input.conditions} \
+            --uniprot {input.uniprot} \
+            --wild-type {input.wild_type} --wild-type-entry {params.wild_type} \
+            --mutant {input.mutant} --mutant-entry {wildcards.mutant} \
+            --substitution {params.substitution} \
+            --rmsd-ceiling {params.rmsd_ceiling} \
+            --heat-4-8 {params.heat_4_8} \
+            --residues-output {output.residues} \
+            --nucleotides-output {output.nucleotides} \
+            --edits-output {output.edits} \
+            --meta-output {output.meta}
+        """
+
+
+rule sf3b1_mutant_structures_report:
+    """Reads nothing from the run, so it renders on a laptop from the PDB files."""
+    input:
+        residues=expand(op.join(STRUCTURE_OUT, "sf3b1_shift_residues_{mutant}.tsv"),
+                        mutant=sorted(MUTANTS)),
+        nucleotides=expand(op.join(STRUCTURE_OUT, "sf3b1_shift_nucleotides_{mutant}.tsv"),
+                           mutant=sorted(MUTANTS)),
+        edits=expand(op.join(STRUCTURE_OUT, "sf3b1_shift_edits_{mutant}.tsv"),
+                     mutant=sorted(MUTANTS)),
+        meta=expand(op.join(STRUCTURE_OUT, "sf3b1_shift_meta_{mutant}.tsv"),
+                    mutant=sorted(MUTANTS)),
+        palette=config["palette"],
+        theme="workflow/report/theme.R",
+        rmd="workflow/report/sf3b1_mutant_structures.Rmd",
+    output:
+        html=results("reports", "sf3b1_mutant_structures.html"),
+    params:
+        residues=lambda w, input: ",".join(input.residues),
+        nucleotides=lambda w, input: ",".join(input.nucleotides),
+        edits=lambda w, input: ",".join(input.edits),
+        meta=lambda w, input: ",".join(input.meta),
+        heat_4_8=lambda w: "{}-{}".format(*config["sf3b1"]["windows"]["heat_4_8"]),
+        commit=report_version("workflow/report/sf3b1_mutant_structures.Rmd"),
+    threads: 1
+    resources:
+        mem_mb_per_cpu=8000,
+        runtime=30,
+    conda:
+        "../envs/qc-report.yaml"
+    log:
+        op.join(LOGS, "structure", "sf3b1_mutant_structures_report.log"),
+    shell:
+        """
+        exec > {log} 2>&1
+        Rscript -e "rmarkdown::render(
+            input = normalizePath('{input.rmd}'),
+            output_file = basename('{output.html}'),
+            output_dir = normalizePath(dirname('{output.html}')),
+            knit_root_dir = getwd(),
+            params = list(
+                residues = '{params.residues}',
+                nucleotides = '{params.nucleotides}',
+                edits = '{params.edits}',
+                meta = '{params.meta}',
+                palette = '{input.palette}',
+                heat_4_8 = '{params.heat_4_8}',
+                commit = '{params.commit}'))"
+        """
+
+
 def structure_targets():
     if not structure_enabled():
         return []
-    return [results("reports", "sf3b1_structure.html")]
+    targets = [results("reports", "sf3b1_structure.html")]
+    if MUTANTS:
+        targets.append(results("reports", "sf3b1_mutant_structures.html"))
+    return targets
 
 
 rule structure_all:

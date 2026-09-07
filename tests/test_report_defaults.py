@@ -92,7 +92,11 @@ def formatted(tmp_path_factory):
         ["snakemake", "-n", "-p", "-s", "workflow/Snakefile",
          "--configfile", "config/config.yaml",
          "--configfile", str(single_cell_overlay(tmp_path)),
-         "--forcerun", "cnmf_program_report", "gene_concordance_report",
+         # sf3b1_mutant_structures_report renders on a laptop from the PDB
+        # files alone, so its output is often already up to date locally and
+        # would otherwise be planned on a clean tree only.
+        "--forcerun", "cnmf_program_report", "gene_concordance_report",
+        "sf3b1_mutant_structures_report",
          "--", "all", "literature_all", "single_cell_all"],
         cwd=ROOT, capture_output=True, text=True, timeout=1800)
     assert result.returncode == 0, (result.stdout + result.stderr)[-2500:]

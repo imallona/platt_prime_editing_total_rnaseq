@@ -14,5 +14,6 @@ splicing_event_overlaps_across_edits.html	Splicing	Splicing event overlaps acros
 cryptic_acceptor_logos.html	Splicing	Cryptic 3 prime acceptors, sequence logos	The sequence around the acceptors each edit gains, its information against the window count, the direction of the shift, and the edit clustering built on it.
 cnmf_programs.html	Single cell screen	cNMF programs, a screen diagnostic	Program usage per variant at day 6, against the matched bulk, with a gene set null.
 gene_concordance.html	Single cell screen	Gene level concordance, screen against bulk	Screen and bulk log2 fold changes per gene, matched pairs against mismatched, what rho tracks, and the edits clustered on both platforms.
-uv_cll_comparison.html	Published cohorts	Cryptic acceptors against uveal melanoma and CLL	The same pipeline on two published SF3B1 mutant datasets.
+cohort_comparison.html	Published cohorts	Cryptic acceptors across cohorts	Uveal melanoma, CLL and a pan-cancer call set against this project's edits, with the direction of the acceptor gain profiled per cohort and mutation.
 sf3b1_structure.html	Structure	SF3B1 edits in the spliceosome structure	Where each edit sits against the branch point adenosine, the RNA and the SF3b partners, and whether the tract mechanism the structures suggest shows up in this run.
+sf3b1_mutant_structures.html	Structure	The K700E and R625H structures against the wild type	K700E (9K1W) and R625H (9K1Y) superposed on 9K1R: residue and nucleotide displacement, the tract exit angle, and each edit's distance to the tract in both entries.

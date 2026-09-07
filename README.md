@@ -54,6 +54,7 @@ flowchart TB
   contrast --> placement
   pub[E-MTAB-4097 junction counts<br/>74 uveal melanomas, hg19] --> lifted[competing pairs, lifted to hg38] --> compare
   cll[CLL supplement<br/>38 acceptor events, hg38] --> compare
+  pancan[Seiler 2018 supplement<br/>302 SF3B1 calls, 134 junctions, hg19] --> compare
 
   junctions --> q1{cryptic 3' acceptor?}
   contrast --> q1
@@ -151,8 +152,9 @@ flowchart TB
   allele_fraction --> integration_report
 
   uveal_sdrf --> uveal_junctions --> uveal_acceptor_pairs --> uveal_liftover
-  liftover_chain --> uveal_liftover --> uv_cll_report
-  cll_supplement --> cll_events --> acceptor_overlap --> uv_cll_report
+  liftover_chain --> uveal_liftover --> cohort_report
+  cll_supplement --> cll_events --> acceptor_overlap --> cohort_report
+  pancan_supplement --> pancan_tables --> acceptor_direction_profile --> cohort_report
   cryptic_acceptor_sites --> acceptor_overlap
 
   fetch_pdb_entry --> sf3b1_placement --> sf3b1_pymol --> sf3b1_structure_report
@@ -160,6 +162,7 @@ flowchart TB
   collect_rmats --> sf3b1_structure_report
   acceptor_direction --> sf3b1_structure_report
   edger_dge --> sf3b1_structure_report
+  fetch_pdb_entry --> sf3b1_mutant_shift --> sf3b1_mutant_structures_report
 ```
 
 `star_log_copy`, `event_sharing`, `acceptor_rmats_overlap`, `cryptic_acceptor_information`, `acceptor_direction` and `cnmf_provenance` were added on 2026-09-04 for the follow-up questions in `docs/answers/`; each writes one or two small tables that a report reads, so the report never recomputes them. `star_log_copy` exists so the two QC reports read the STAR logs from project storage rather than from beside the BAMs, which ADR 0027 leaves on scratch.
@@ -242,8 +245,8 @@ The priority subset is K700E, T358A, L747W and A1076V, the two synonymous condit
 - `results/igv/<sample>.bam` the merged BAM cut to the literature loci, for browsing without moving tens of GB
 - `results/splicing/rmats/` event tables per contrast and read set, the event sharing between edits, and under `cryptic/` the acceptor windows, logos, their information null and the comparison against the junction level readout
 - `results/splicing/rmats/tract/` the polypyrimidine tract under the acceptors each edit moves, against the ones it does not, ADR 0030
-- `results/structure/` each edit placed against the branch point adenosine, the RNA and the SF3b partners in PDB 5IFE, 9K1R and 6FF7, every pair of edits with the RNA between them, and a PyMOL script per RNA-bound entry
-- `results/reports/` `alignment_qc.html`, `multiqc.html`, `splicing_sashimi.html`, `splicing_rmats.html`, `splicing_event_overlaps_across_edits.html`, `splicing_calibration.html`, `cryptic_acceptor_logos.html`, `edger_dge.html`, `integration.html`, `questions.html`, `cnmf_programs.html`, `gene_concordance.html`, `uv_cll_comparison.html`, `sf3b1_structure.html`
+- `results/structure/` each edit placed against the branch point adenosine, the RNA and the SF3b partners in PDB 5IFE, 9K1R and 6FF7, every pair of edits with the RNA between them, and a PyMOL script per RNA-bound entry, plus the K700E (9K1W) and R625H (9K1Y) entries superposed on 9K1R: every residue and nucleotide's displacement and each edit's distance to the tract in both
+- `results/reports/` `alignment_qc.html`, `multiqc.html`, `splicing_sashimi.html`, `splicing_rmats.html`, `splicing_event_overlaps_across_edits.html`, `splicing_calibration.html`, `cryptic_acceptor_logos.html`, `edger_dge.html`, `integration.html`, `questions.html`, `cnmf_programs.html`, `gene_concordance.html`, `cohort_comparison.html`, `sf3b1_structure.html`, `sf3b1_mutant_structures.html`
 
 On the cluster the subtrees listed under `paths.durable_paths` are written to project storage and the rest to scratch, so every report is rebuildable after the 15 day purge. ADR 0027.
 

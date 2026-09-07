@@ -118,3 +118,28 @@ def nearest(points, targets):
         delta = block[:, None, :] - targets[None, :, :]
         out[start:start + 512] = np.sqrt((delta ** 2).sum(axis=2)).min(axis=1)
     return out
+
+
+def superposition(mobile, reference):
+    """Rotation and translation that fit `mobile` onto `reference`, Kabsch.
+
+    Both are n by 3 arrays of paired points. Returns a function applying the fit
+    to any m by 3 array, and the RMSD of the paired points after it.
+    """
+    mobile = np.asarray(mobile, dtype=float)
+    reference = np.asarray(reference, dtype=float)
+    if mobile.shape != reference.shape or len(mobile) < 3:
+        raise SystemExit("superposition needs at least three paired points")
+    mobile_centre, reference_centre = mobile.mean(axis=0), reference.mean(axis=0)
+    covariance = (mobile - mobile_centre).T @ (reference - reference_centre)
+    u, _, vt = np.linalg.svd(covariance)
+    # A reflection would fit a mirror image; force a proper rotation.
+    handedness = np.sign(np.linalg.det(vt.T @ u.T))
+    rotation = vt.T @ np.diag([1.0, 1.0, handedness]) @ u.T
+
+    def apply(points):
+        points = np.asarray(points, dtype=float)
+        return (points - mobile_centre) @ rotation.T + reference_centre
+
+    residual = apply(mobile) - reference
+    return apply, float(np.sqrt((residual ** 2).sum(axis=1).mean()))

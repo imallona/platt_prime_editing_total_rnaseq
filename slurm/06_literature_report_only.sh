@@ -174,7 +174,7 @@ echo
 echo "=================== render ==================="
 mkdir -p "$RESULTS/reports"
 commit=$(git rev-parse --short HEAD 2>/dev/null || echo unknown)
-if ! git diff --quiet HEAD -- workflow/report/uv_cll_comparison.Rmd 2>/dev/null; then
+if ! git diff --quiet HEAD -- workflow/report/cohort_comparison.Rmd 2>/dev/null; then
     commit="$commit-dirty"
 fi
 
@@ -185,8 +185,8 @@ export PATH="$REPORT_ENV/bin:$PATH"
 export RSTUDIO_PANDOC="$REPORT_ENV/bin"
 
 "$REPORT_ENV/bin/Rscript" -e "rmarkdown::render(
-    input = normalizePath('workflow/report/uv_cll_comparison.Rmd'),
-    output_file = 'uv_cll_comparison.html',
+    input = normalizePath('workflow/report/cohort_comparison.Rmd'),
+    output_file = 'cohort_comparison.html',
     output_dir = normalizePath('$RESULTS/reports'),
     knit_root_dir = getwd(),
     params = list(
@@ -201,7 +201,11 @@ export RSTUDIO_PANDOC="$REPORT_ENV/bin"
         sites = '$SITES',
         overlap = '$CRYPTIC/acceptor_overlap.tsv',
         literature = '$RESOURCES/reference/human_GRCh38_gencode/literature_genes.tsv',
-        conditions = 'config/conditions.tsv',
+        pancan_mutations = '$RESOURCES/literature/pancan/sf3b1_mutations.tsv',
+    pancan_pairs = '$RESOURCES/literature/pancan/acceptor_pairs.hg19.tsv',
+    direction_profile = '$RESOURCES/literature/acceptor_direction_profile.tsv',
+    direction_tests = '$RESOURCES/literature/acceptor_direction_tests.tsv',
+    conditions = 'config/conditions.tsv',
         palette = 'config/palette.tsv',
         wild_type = '$WILD_TYPE',
         min_shift_nt = $MIN_SHIFT,
@@ -209,6 +213,6 @@ export RSTUDIO_PANDOC="$REPORT_ENV/bin"
         commit = '$commit'))"
 
 echo
-echo "$RESULTS/reports/uv_cll_comparison.html"
-ls -la "$RESULTS/reports/uv_cll_comparison.html"
+echo "$RESULTS/reports/cohort_comparison.html"
+ls -la "$RESULTS/reports/cohort_comparison.html"
 echo "finished, $(date -Is)"

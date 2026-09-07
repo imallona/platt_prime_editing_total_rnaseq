@@ -136,7 +136,7 @@ done
 # The parsers added on 2026-09-02 are absent from a plan once they have run, so
 # this reports rather than stops. An empty plan means literature.enabled is off
 # or the cll urls are unset in config/config.yaml.
-for rule in cll_isoform_acceptors cll_splice_events acceptor_overlap uv_cll_report; do
+for rule in cll_isoform_acceptors cll_splice_events acceptor_overlap cohort_report; do
     planned=$(printf '%s\n' "$plan" | grep -cE "^${rule}[[:space:]]" || true)
     if [ "$planned" = "0" ]; then
         echo "  built already  $rule"

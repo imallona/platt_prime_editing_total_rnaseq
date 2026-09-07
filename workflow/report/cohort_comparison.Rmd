@@ -1,6 +1,6 @@
 ---
-title: "Cryptic acceptors against uveal melanoma and CLL"
-subtitle: "SF3B1 prime editing, HAP1 day 6, against two published SF3B1 mutant cohorts"
+title: "Cryptic acceptors across cohorts"
+subtitle: "SF3B1 prime editing, HAP1 day 6, against uveal melanoma, CLL and a pan-cancer call set"
 author: "Izaskun Mallona"
 date: "`r paste(format(Sys.time(), '%Y-%m-%d %H:%M %Z'), '| report commit', params$commit)`"
 output:
@@ -22,6 +22,10 @@ params:
   sites: "results/splicing/rmats/cryptic/configured/acceptor_sites.tsv"
   overlap: "results/splicing/rmats/cryptic/acceptor_overlap.tsv"
   literature: "resources/reference/human_GRCh38_gencode/literature_genes.tsv"
+  pancan_mutations: "resources/literature/pancan/sf3b1_mutations.tsv"
+  pancan_pairs: "resources/literature/pancan/acceptor_pairs.hg19.tsv"
+  direction_profile: "resources/literature/acceptor_direction_profile.tsv"
+  direction_tests: "resources/literature/acceptor_direction_tests.tsv"
   conditions: "config/conditions.tsv"
   palette: "config/palette.tsv"
   wild_type: "wild type genotype"
@@ -751,6 +755,105 @@ ggplot(shared_usage, aes(delta_psi, delta_usage, label = gene_symbol)) +
 **Outcome:** `r sum(shared_usage$delta_usage > 0)` of the `r nrow(shared_usage)` shared acceptors take a larger share of their gene in the CLL mutants and `r sum(shared_usage$delta_usage < 0)` a smaller one. Gaining an acceptor in HAP1 does not predict which way it moves in CLL.
 
 The two quantities are not the same measurement, and one acceptor shows how far apart they are. `r shared_usage$gene_symbol[shared_usage$acceptor == 73893775]` at chr14:73893775 is among the published CLL events, where the reported long read dPSI is positive, and its share of its gene here is negative. A PSI is set against the competing acceptor; a share of the gene falls whenever another isoform of that gene rises.
+
+# Pan-cancer
+
+Seiler M, Peng S, Agrawal AA, et al. Somatic mutational landscape of splicing factor genes and their functional consequences across 33 cancer types. Cell Rep 23:282-296 (2018), <https://doi.org/10.1016/j.celrep.2018.01.088>. Table S2 is the mutation catalogue read below; Table S3 is a junction call set whose only SF3B1 comparison is E902K against wild type in bladder carcinoma, with four other splicing factors from the same pipeline as the background. ADR 0032.
+
+## SF3B1 mutations by residue and tumour type
+
+```{r pancan-mutations}
+mutations <- read_tsv(params$pancan_mutations, show_col_types = FALSE) %>%
+  filter(single_mutator)
+panel <- read_tsv(params$conditions, show_col_types = FALSE) %>%
+  filter(group == "edited") %>%
+  transmute(protein_change,
+            residue = as.integer(gsub("\\D", "", protein_change)),
+            allele = sub("^[A-Za-z]\\d+", "", protein_change))
+coverage <- panel %>%
+  left_join(mutations %>%
+              mutate(residue = suppressWarnings(as.integer(position))) %>%
+              group_by(residue) %>%
+              summarise(patients = n(),
+                        alleles = paste(sort(unique(amino_acids)), collapse = " "),
+                        tumour_types = n_distinct(cohort), .groups = "drop"),
+            by = "residue") %>%
+  mutate(across(c(patients, tumour_types), ~ replace_na(.x, 0L))) %>%
+  arrange(desc(patients), residue)
+coverage
+```
+
+Patients carrying one SF3B1 call, so a residue is unambiguous. `r nrow(filter(coverage, patients == 0))` of the `r nrow(coverage)` edited residues are mutated in no patient of this cohort. Where a residue is mutated the allele often differs from the one edited here, which the `alleles` column carries as the reference and variant amino acids the tumours show.
+
+```{r pancan-tumour-types, fig.height = 4.5}
+top <- mutations %>% count(cohort, sort = TRUE) %>% slice_head(n = 12)
+mutations %>%
+  filter(cohort %in% top$cohort) %>%
+  mutate(cohort = factor(cohort, levels = rev(top$cohort)),
+         hotspot = ifelse(position %in% c("625", "666", "700", "902"),
+                          paste0("residue ", position), "other residue")) %>%
+  count(cohort, hotspot) %>%
+  ggplot(aes(n, cohort, fill = hotspot)) +
+  geom_col() +
+  labs(x = "patients with an SF3B1 mutation (count)", y = NULL,
+       title = "SF3B1 mutations by tumour type",
+       subtitle = "single mutation carriers, twelve largest tumour types")
+```
+
+## Direction of the acceptor gain
+
+```{r direction-profile-table}
+profile <- read_tsv(params$direction_profile, show_col_types = FALSE)
+direction_tests <- read_tsv(params$direction_tests, show_col_types = FALSE)
+profile %>%
+  transmute(source, group, kind, cohort, upstream = n_upstream, n = n_total,
+            `fraction upstream` = round(fraction_upstream, 2),
+            `95 percent` = sprintf("%.2f to %.2f", ci_low, ci_high))
+```
+
+```{r direction-profile-figure, fig.height = 6}
+ordered <- profile %>%
+  mutate(label = ifelse(source == "this project", group,
+                        paste0(group, ", ", cohort)),
+         label = factor(label, levels = rev(unique(label[order(source, -fraction_upstream)]))),
+         kind = factor(kind, levels = c("HEAT 4-8 edit", "other edit", "cohort",
+                                        "background")))
+kind_colours <- c(`HEAT 4-8 edit` = "#6f42a3", `other edit` = "#b5700a",
+                  cohort = "#1f6f8b", background = "grey35")
+ggplot(ordered, aes(fraction_upstream, label, colour = kind)) +
+  geom_vline(xintercept = 0.5, linetype = "dashed", linewidth = 0.3,
+             colour = "grey50") +
+  geom_errorbarh(aes(xmin = ci_low, xmax = ci_high), height = 0, linewidth = 0.5) +
+  geom_point(aes(size = n_total)) +
+  facet_grid(source ~ ., scales = "free_y", space = "free_y",
+             labeller = label_wrap_gen(10)) +
+  scale_x_continuous(labels = scales::percent, limits = c(0, 1)) +
+  scale_colour_manual(values = kind_colours, name = NULL) +
+  scale_size_area(max_size = 4, name = "acceptor pairs (count)") +
+  labs(x = "gained acceptors that are upstream (percent)", y = NULL,
+       title = "Direction of the acceptor gain, per cohort and mutation",
+       subtitle = paste("Wilson intervals. dashed: no preference.",
+                        "\nThe background is the same pipeline on four other splicing factors")) +
+  theme(legend.position = "bottom", strip.text.y = element_text(angle = 0))
+```
+
+```{r direction-tests}
+direction_tests %>%
+  transmute(contrast, a_upstream, a_total, b_upstream, b_total,
+            `odds ratio` = round(odds_ratio, 2),
+            p = signif(p_value, 2))
+```
+
+```{r direction-outcome, include = FALSE}
+heat <- profile %>% filter(kind == "HEAT 4-8 edit")
+countable <- heat %>% filter(n_total >= 10)
+pooled_heat <- sum(heat$n_upstream) / sum(heat$n_total)
+percent <- function(x) sprintf("%.0f", 100 * x)
+```
+
+**Outcome:** the HEAT 4-8 hotspots gain acceptors upstream in every source that carries them. Pooled over this project's edits it is `r percent(pooled_heat)` percent of `r sum(heat$n_total)` pairs, and `r percent(min(countable$fraction_upstream))` to `r percent(max(countable$fraction_upstream))` percent across the `r nrow(countable)` edits with at least ten pairs. Uveal melanoma gives `r percent(profile$fraction_upstream[profile$group == "R625"])` percent and CLL `r percent(profile$fraction_upstream[profile$source == "CLL"])` percent. E902K, the HEAT 9-12 hotspot, goes the other way at `r percent(profile$fraction_upstream[grepl("E902K", profile$group)])` percent, and the same pipeline's other splicing factors sit at `r percent(profile$fraction_upstream[profile$kind == "background"])` percent, so the direction is a property of the mutation rather than of the caller.
+
+Three measurements went into that figure and none of them is a PSI: an acceptor pair is counted once, on which side of its competitor the gained site sits. Magnitudes are not compared, since a dPSI from rMATS, one from FLAIR and a tumour average from a TCGA pipeline are different quantities. The tumour arms are small, 49 pairs for E902K and 17 for CLL, so they carry direction rather than power.
 
 # Accessory
 

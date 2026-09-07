@@ -649,6 +649,22 @@ structure:
     9K1R:
       url: https://files.rcsb.org/download/9K1R.cif.gz
       sha256: d33ed448a3a25cbfee3d5ad6af15a961b08bb6079e59b6bbfefe52510a48f509
+    9K1W:
+      url: https://files.rcsb.org/download/9K1W.cif.gz
+      sha256: 4c4c1810d619b0f0a2e36759d5c419f2eb4f46e7f1e510ba89f8c182c282a9bd
+    9K1Y:
+      url: https://files.rcsb.org/download/9K1Y.cif.gz
+      sha256: a4ff9fa8d103ec9024bf9a78548095c9526e3746746f847d265e0ae8e362485d
+  # Mutant entries of the same complex on the same RNA construct as 9K1R, each
+  # superposed on it and read for where the tract goes. Zhang et al. 2025:
+  # 9K1W is K700E at 3.5 A, 9K1Y is R625H at 3.1 A. ADR 0030.
+  wild_type: 9K1R
+  mutants:
+    9K1W: K700E
+    9K1Y: R625H
+  # A superposition worse than this means the two entries are not the same
+  # complex and no per-residue displacement is readable.
+  rmsd_ceiling_A: 2.0
 
 # Published SF3B1 splicing data, reanalysed here rather than compared against
 # the numbers in the papers. Two pipelines on two datasets cannot be told apart
@@ -695,3 +711,23 @@ literature:
     # detected, which is the denominator the acceptor comparison needs.
     isoforms_url: https://media.springernature.com/original/springer-static/esm/art%3A10.1038%2Fs41467-020-15171-6/MediaObjects/41467_2020_15171_MOESM6_ESM.txt
     assembly: hg38
+  # Seiler et al. 2018, Cell Rep 23:282-296, a TCGA analysis over 33 cancer
+  # types. Two supplementary tables, served by the publisher as mmc3 and mmc4.
+  # Table S2 is 302 SF3B1 somatic calls with the tumour type and the residue.
+  # Table S3 is a junction call set over eight comparisons of five splicing
+  # factors, of which one is SF3B1, E902K against wild type in bladder. The
+  # other four are the background, since they come from the same pipeline.
+  # Coordinates are GRCh37 and are not lifted: only direction and shift
+  # distance are read, and neither depends on the assembly. ADR 0032.
+  pancan:
+    mutations_url: https://ars.els-cdn.com/content/image/1-s2.0-S2211124718301529-mmc3.xlsx
+    mutations_sha256: 5a498c90649eb1007b8cbb5fe55fa99d8e880e9eb94aab1806b46bea4881592f
+    mutations_sheet: Table_S2
+    junctions_url: https://ars.els-cdn.com/content/image/1-s2.0-S2211124718301529-mmc4.xlsx
+    junctions_sha256: 87586323deae299da0664ffac39bf4f873f75c68de3fb16aa802f68248197c03
+    junctions_sheet: Table_S3
+    assembly: hg19
+  # The uveal minor acceptor gain that counts as the mutants using it more, and
+  # the CLL column read as the direction of the gain.
+  min_delta_psi: 0.1
+  dpsi_column: short_read_dpsi

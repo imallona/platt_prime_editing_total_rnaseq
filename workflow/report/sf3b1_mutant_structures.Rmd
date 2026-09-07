@@ -1,0 +1,310 @@
+---
+title: "The K700E and R625H structures against the wild type"
+subtitle: "SF3B1 prime editing: displacement of the protein, the branch point and the polypyrimidine tract in 9K1W and 9K1Y against 9K1R, and each edit's distance to the tract in both"
+author: "Izaskun Mallona"
+date: "`r paste(format(Sys.time(), '%Y-%m-%d %H:%M %Z'), '| report commit', params$commit)`"
+output:
+  html_document:
+    toc: true
+    toc_float: true
+    toc_depth: 3
+    code_folding: hide
+    df_print: paged
+params:
+  residues: "results/structure/sf3b1_shift_residues_9K1W.tsv,results/structure/sf3b1_shift_residues_9K1Y.tsv"
+  nucleotides: "results/structure/sf3b1_shift_nucleotides_9K1W.tsv,results/structure/sf3b1_shift_nucleotides_9K1Y.tsv"
+  edits: "results/structure/sf3b1_shift_edits_9K1W.tsv,results/structure/sf3b1_shift_edits_9K1Y.tsv"
+  meta: "results/structure/sf3b1_shift_meta_9K1W.tsv,results/structure/sf3b1_shift_meta_9K1Y.tsv"
+  palette: "config/palette.tsv"
+  heat_4_8: "643-840"
+  commit: "unknown"
+---
+
+```{r setup, include = FALSE}
+knitr::opts_chunk$set(echo = TRUE, warning = FALSE, message = FALSE,
+                      fig.width = 9, fig.height = 5, dpi = 110)
+
+library(dplyr)
+library(tidyr)
+library(readr)
+library(ggplot2)
+library(ggrepel)
+
+source("workflow/report/palette.R")
+source("workflow/report/theme.R")
+theme_set(markdown_theme)
+
+# The same hues as sf3b1_structure.Rmd, after Seiler et al. 2018.
+group_colours <- c(`HEAT 4-8` = "#6f42a3", `other HEAT` = "#b5700a")
+entry_colours <- c(`wild type` = "grey35", mutant = "#c0392b")
+heat_window <- as.integer(strsplit(params$heat_4_8, "-")[[1]])
+contact_A <- 4.5
+near_A <- 8
+```
+
+```{r load}
+read_all <- function(paths) {
+  bind_rows(lapply(strsplit(paths, ",")[[1]], read_tsv, show_col_types = FALSE))
+}
+meta <- read_all(params$meta)
+mutant_label <- setNames(sprintf("%s (%s)", meta$substitution, meta$mutant_entry),
+                         meta$mutant_entry)
+with_label <- function(table) {
+  mutate(table, mutant = factor(mutant_label[mutant_entry], levels = mutant_label))
+}
+residues <- with_label(read_all(params$residues))
+nucleotides <- with_label(read_all(params$nucleotides))
+edits <- with_label(read_all(params$edits)) %>%
+  mutate(group = ifelse(heat_4_8, "HEAT 4-8", "other HEAT"))
+wild_type <- meta$wild_type_entry[1]
+sf3b1 <- residues %>% filter(protein == "SF3B1")
+```
+
+# Sources
+
+Zhang Y, Yin C, Wang Y, et al. A common structural mechanism for RNA recognition by the SF3B complex. Nucleic Acids Res 53 (2025), <https://doi.org/10.1093/nar/gkaf759>. The SF3b core on one intron and U2 snRNA construct, solved as wild type (9K1R, 3.8 A), K700E (9K1W, 3.5 A) and R625H (9K1Y, 3.1 A). Both mutants repel the polypyrimidine tract at the mutation site, so it leaves through HEAT repeats 6 to 8 instead, turned by about 35 degrees, with the protein and the branch point unchanged.
+
+Cretu C, Schmitzova J, Ponce-Salvatierra A, et al. Molecular architecture of SF3b and structural consequences of its cancer-related mutations. Mol Cell 64:307-319 (2016), <https://doi.org/10.1016/j.molcel.2016.08.036>. The branch point pocket, PHF5A Y36 and SF3B1 K1071, used as the control here.
+
+The wild type placement of every edit is in `sf3b1_structure.html`. This report is the difference: one mutant entry at a time superposed on the wild type on the shared SF3B1 C-alpha atoms. ADR 0031.
+
+# The superposition
+
+```{r meta-table}
+meta %>%
+  transmute(mutant = mutant_label[mutant_entry], `on` = wild_type_entry,
+            `SF3B1 residues (wild, mutant)` = sprintf("%d, %d", sf3b1_residues_wild, sf3b1_residues_mutant),
+            `shared C-alpha` = shared_ca, `RMSD (A)` = rmsd_A,
+            `RMSD, HEAT 4-8 (A)` = rmsd_heat_4_8_A,
+            `branch point` = branch_point, `tract nucleotides` = tract_nucleotides,
+            `exit angle (degrees)` = exit_angle_deg)
+```
+
+The tract is the intron downstream of the branch point that lies more than `r near_A` A from U2 snRNA in the wild type, the unpaired 3' stretch. The exit angle is between the wild type and the mutant direction of the last `r meta$exit_window[1]` tract steps, after superposition, and changes with that window.
+
+# Findings
+
+```{r findings, include = FALSE}
+k700e <- meta %>% filter(substitution == "K700E")
+r625h <- meta %>% filter(substitution == "R625H")
+bp_shift <- nucleotides %>% filter(branch_point) %>% select(mutant_entry, shift_A)
+tract_shift <- nucleotides %>% filter(tract) %>%
+  group_by(mutant_entry) %>% summarise(low = min(shift_A), high = max(shift_A))
+edit_700 <- edits %>% filter(protein_change == "K700E") %>%
+  select(mutant_entry, intron_wild_A, intron_mutant_A)
+fmt <- function(x, digits = 1) sprintf(paste0("%.", digits, "f"), x)
+```
+
+The protein does not move: `r fmt(k700e$rmsd_A, 2)` A RMSD over `r k700e$shared_ca` C-alpha atoms for K700E and `r fmt(r625h$rmsd_A, 2)` for R625H, under the resolution of either map, and the HEAT 4-8 window no more than the rest. The branch point adenosine moves `r fmt(bp_shift$shift_A[bp_shift$mutant_entry == k700e$mutant_entry])` A in K700E. The tract end moves `r fmt(tract_shift$low[tract_shift$mutant_entry == k700e$mutant_entry])` to `r fmt(tract_shift$high[tract_shift$mutant_entry == k700e$mutant_entry])` A, and its exit turns by `r fmt(k700e$exit_angle_deg, 0)` degrees in K700E and `r fmt(r625h$exit_angle_deg, 0)` in R625H. Residue 700 goes from `r fmt(edit_700$intron_wild_A[1])` A from the intron in the wild type to `r fmt(edit_700$intron_mutant_A[edit_700$mutant_entry == k700e$mutant_entry])` A in K700E. Every number on the tract rests on B factors three to four times those of the branch point.
+
+# Limits
+
+One construct, one tract sequence, one conformation per entry. The tract end is the least ordered part of every entry, so a displacement of a few angstrom there is at the edge of what the maps support, and the exit angle changes with the window it is taken over. SUGP1, the partner the HEAT 4-8 hotspots lose, is in none of the three entries. The superposition is on SF3B1 alone, so a partner that moved as a body would show as displaced here; the paper reports none. R625H is not in this panel and stands as the second instance of the same experiment.
+
+# Main
+
+## 1. Protein displacement
+
+Question. After superposition on SF3B1, how far did each residue's C-alpha move, and is any of it in the HEAT 4-8 window?
+
+```{r protein-figure, fig.height = 5.5}
+ggplot(sf3b1, aes(position, ca_shift_A)) +
+  annotate("rect", xmin = heat_window[1], xmax = heat_window[2],
+           ymin = -Inf, ymax = Inf, fill = group_colours[["HEAT 4-8"]], alpha = 0.08) +
+  geom_line(colour = "grey40", linewidth = 0.4) +
+  geom_point(data = edits %>% filter(modelled), aes(colour = group), size = 2.6) +
+  geom_text_repel(data = edits %>% filter(modelled), aes(label = protein_change),
+                  size = 3, max.overlaps = 30, segment.size = 0.2) +
+  facet_wrap(~ mutant, ncol = 1) +
+  scale_colour_manual(values = group_colours, name = NULL) +
+  scale_x_continuous(breaks = seq(500, 1300, 100)) +
+  labs(x = "SF3B1 residue (UniProt numbering)", y = "C-alpha displacement (A)",
+       title = "How far each SF3B1 residue moved in the mutant",
+       subtitle = sprintf("superposed on %s. shaded: the HEAT 4-8 window, residues %s",
+                          wild_type, params$heat_4_8)) +
+  theme(legend.position = "bottom")
+```
+
+```{r partner-table}
+residues %>%
+  group_by(mutant, protein) %>%
+  summarise(residues = n(), `median shift (A)` = round(median(ca_shift_A), 2),
+            `max shift (A)` = round(max(ca_shift_A), 2),
+            `over 2 A` = sum(ca_shift_A > 2), .groups = "drop")
+```
+
+Answer. Nothing moves beyond the noise of two maps at 3 to 4 A. The residues over 2 A are the N-terminus and a few loops, and the HEAT 4-8 window moves no more than the rest of the solenoid. The partners move as little as SF3B1 does. The substitution does not change the fold, which is what the paper reports.
+
+## 2. Branch point and duplex displacement
+
+Question. Does the intron around the branch point adenosine, and the U2 duplex holding it, move?
+
+```{r rna-figure, fig.height = 5.5}
+rna <- nucleotides %>%
+  mutate(rna = factor(rna, levels = c("pre-mRNA", "U2 snRNA")),
+         part = case_when(branch_point ~ "branch point", tract ~ "tract",
+                          TRUE ~ "duplex or upstream"))
+ggplot(rna, aes(position, shift_A, colour = part)) +
+  geom_line(aes(group = 1), colour = "grey60", linewidth = 0.4) +
+  geom_point(size = 2.6) +
+  facet_grid(mutant ~ rna, scales = "free_x", space = "free_x") +
+  scale_colour_manual(values = c(`branch point` = "#c0392b", tract = "#1f6f8b",
+                                 `duplex or upstream` = "grey35"), name = NULL) +
+  labs(x = "nucleotide (construct numbering)", y = "displacement (A)",
+       title = "How far each nucleotide moved in the mutant",
+       subtitle = "centroid of the nucleotide's heavy atoms, after superposition on SF3B1") +
+  theme(legend.position = "bottom")
+```
+
+Answer. The branch point adenosine moves 0.3 A in K700E and 0.5 in R625H, and the nucleotides paired to U2 on either side of it under 1 A. Displacement rises toward both chain ends: the 5' end of the modelled intron at 2 to 3 A, which is its least ordered part, and the tract from its first nucleotide on, to 8 A at the 3' end in K700E. The pocket and the branch site duplex are intact; what changes is downstream of them.
+
+## 3. The tract path
+
+Question. Which SF3B1 residues line the tract in the wild type, which line it in the mutant, and where along the solenoid is each set?
+
+```{r lining-table}
+lining <- sf3b1 %>%
+  filter(tract_wild_A <= contact_A | tract_mutant_A <= contact_A) %>%
+  mutate(edit = ifelse(position %in% edits$position, "yes", ""),
+         change = case_when(
+           tract_wild_A <= contact_A & tract_mutant_A > near_A ~ "lost",
+           tract_wild_A > near_A & tract_mutant_A <= contact_A ~ "gained",
+           tract_mutant_A - tract_wild_A >= 2 ~ "farther",
+           tract_wild_A - tract_mutant_A >= 2 ~ "closer",
+           TRUE ~ "same"))
+lining %>%
+  transmute(mutant, position, resname, region, `HEAT 4-8` = heat_4_8, edit,
+            `tract, wild (A)` = round(tract_wild_A, 1),
+            `tract, mutant (A)` = round(tract_mutant_A, 1), change) %>%
+  arrange(mutant, position)
+```
+
+```{r lining-figure, fig.height = 6}
+lining_long <- lining %>%
+  pivot_longer(c(tract_wild_A, tract_mutant_A), names_to = "entry", values_to = "A") %>%
+  mutate(entry = ifelse(entry == "tract_wild_A", "wild type", "mutant"),
+         entry = factor(entry, levels = names(entry_colours)),
+         label = paste0(resname, position))
+ggplot(lining_long, aes(position, A, colour = entry)) +
+  annotate("rect", xmin = heat_window[1], xmax = heat_window[2],
+           ymin = -Inf, ymax = Inf, fill = group_colours[["HEAT 4-8"]], alpha = 0.08) +
+  geom_hline(yintercept = c(contact_A, near_A), linetype = "dashed", linewidth = 0.3) +
+  geom_line(aes(group = position), colour = "grey70", linewidth = 0.4) +
+  geom_point(size = 2.4) +
+  geom_text_repel(data = lining_long %>% filter(entry == "mutant"),
+                  aes(label = label), size = 2.7, max.overlaps = 40,
+                  segment.size = 0.2, show.legend = FALSE) +
+  facet_wrap(~ mutant, ncol = 1) +
+  scale_colour_manual(values = entry_colours, name = NULL) +
+  labs(x = "SF3B1 residue (UniProt numbering)", y = "distance to the tract (A)",
+       title = "Residues in contact with the tract in either entry",
+       subtitle = sprintf("residues under %s A in either entry. dashed: contact %s A, near %s A",
+                          contact_A, contact_A, near_A)) +
+  theme(legend.position = "bottom")
+```
+
+Answer. In the wild type the tract end sits on E585, R590, N626, R630, K700, T703, I704, K741 and E783, the HEAT 2 to 6 face. In K700E residue 700 loses it, from 3.3 to 11.7 A, and so do I704 and N626; K741 and E783 keep their contacts and R828, past HEAT 7, gains one at 2.7 A. The tract leaves one repeat later, which is the paper's reading in residue numbers. In R625H the same end moves onto the HEAT 4 face instead, K666, Q669, Q670, A672 and I673, keeps I704, and loosens K741 and E783. Whether either new path is a binding mode or the least bad place for a tract that has lost its site is not answerable from one conformation each.
+
+## 4. Edit distances to the tract
+
+Question. For each edit in this panel, how far is the residue from the intron in the wild type and in the mutant, and which nucleotide is nearest?
+
+```{r edits-table}
+edits %>%
+  filter(modelled) %>%
+  transmute(mutant, edit = protein_change, region, `HEAT 4-8` = heat_4_8,
+            `intron, wild (A)` = round(intron_wild_A, 1),
+            `intron, mutant (A)` = round(intron_mutant_A, 1),
+            `nearest, wild` = nucleotide_wild, `nearest, mutant` = nucleotide_mutant,
+            `class, wild` = class_wild, `class, mutant` = class_mutant) %>%
+  arrange(mutant, edit)
+```
+
+```{r edits-figure, fig.height = 6}
+edits_long <- edits %>%
+  filter(modelled) %>%
+  pivot_longer(c(intron_wild_A, intron_mutant_A), names_to = "entry", values_to = "A") %>%
+  mutate(entry = ifelse(entry == "intron_wild_A", "wild type", "mutant"),
+         entry = factor(entry, levels = names(entry_colours)),
+         protein_change = factor(protein_change,
+                                 levels = edits %>% filter(modelled) %>%
+                                   distinct(protein_change, position) %>%
+                                   arrange(position) %>% pull(protein_change)))
+ggplot(edits_long, aes(A, protein_change, colour = entry)) +
+  geom_vline(xintercept = c(contact_A, near_A), linetype = "dashed", linewidth = 0.3) +
+  geom_line(aes(group = protein_change), colour = "grey70", linewidth = 0.5) +
+  geom_point(size = 2.8) +
+  facet_wrap(~ mutant) +
+  scale_colour_manual(values = entry_colours, name = NULL) +
+  labs(x = "distance to the intron (A)", y = NULL,
+       title = "Each edit's distance to the intron, wild type against mutant",
+       subtitle = "nearest heavy atom. dashed: contact 4.5 A, near 8 A") +
+  theme(legend.position = "bottom")
+```
+
+Answer. In K700E four HEAT 4-8 edits lose the intron: K700 itself, from contact to `r fmt(edit_700$intron_mutant_A[edit_700$mutant_entry == k700e$mutant_entry])` A, N626 from contact to near, and K666 and W658 from near to away. K741 keeps its contact, since the rerouted tract still passes the K741 loop on its way past HEAT 7. The pocket edits A1076V and A1190E and the far edits G915R, L544P and I641I do not change, because nothing near them moved. R739G and L747W touch no RNA in either entry. In R625H the pattern differs: K666 gains a contact and A708 comes near, while K700 and K741 loosen to near and N626 keeps its contact.
+
+## 5. K700E against R625H
+
+Question. Do K700E and R625H reroute the tract the same way?
+
+```{r both-figure, fig.height = 4.5}
+# In contact in at least one mutant, then both its distances kept, so a
+# residue the other mutant pushes away is still a point rather than dropped.
+in_contact <- sf3b1 %>% filter(tract_mutant_A <= contact_A) %>% pull(position)
+both <- sf3b1 %>%
+  filter(position %in% in_contact) %>%
+  select(mutant, position, resname, tract_mutant_A) %>%
+  pivot_wider(names_from = mutant, values_from = tract_mutant_A)
+if (ncol(both) == 4) {
+  names(both)[3:4] <- c("a", "b")
+  both <- both %>% filter(is.finite(a), is.finite(b))
+  ggplot(both, aes(a, b)) +
+    geom_abline(linetype = "dashed", linewidth = 0.3, colour = "grey60") +
+    geom_hline(yintercept = contact_A, linetype = "dotted", linewidth = 0.3) +
+    geom_vline(xintercept = contact_A, linetype = "dotted", linewidth = 0.3) +
+    geom_point(size = 2.4, colour = "grey25") +
+    geom_text_repel(aes(label = paste0(resname, position)), size = 2.8,
+                    max.overlaps = 40, segment.size = 0.2) +
+    square +
+    labs(x = sprintf("distance to the tract in %s (A)", levels(sf3b1$mutant)[1]),
+         y = sprintf("distance to the tract in %s (A)", levels(sf3b1$mutant)[2]),
+         title = "Residues in contact with the tract in either mutant, one against the other",
+         subtitle = "residues under 4.5 A in at least one mutant. dotted: contact at 4.5 A")
+}
+```
+
+Answer. Not the same way. Both move the tract off K700 and both keep R590, R630 and I673. K700E keeps K741 and E783 and sends the end past HEAT 7 to R828; R625H loosens K741 and E783 and lays the end on the HEAT 4 face, K666 to I673. The paper's summary, repulsion at the mutation site, fits both; where the tract goes next differs, and with one conformation each that difference is a description rather than a mechanism.
+
+## 6. Order along the intron
+
+Question. How well ordered is each nucleotide in each entry, and are the displaced ones the poorly ordered ones?
+
+```{r b-factor-figure, fig.height = 5}
+b_long <- nucleotides %>%
+  filter(rna == "pre-mRNA") %>%
+  pivot_longer(c(b_factor_wild, b_factor_mutant), names_to = "entry", values_to = "b") %>%
+  mutate(entry = ifelse(entry == "b_factor_wild", "wild type", "mutant"),
+         entry = factor(entry, levels = names(entry_colours)))
+ggplot(b_long, aes(position, b, colour = entry)) +
+  geom_line(linewidth = 0.5) +
+  geom_point(aes(shape = tract), size = 2.4) +
+  geom_vline(data = distinct(nucleotides %>% filter(branch_point), mutant, position),
+             aes(xintercept = position), linetype = "dashed", linewidth = 0.3) +
+  facet_wrap(~ mutant) +
+  scale_colour_manual(values = entry_colours, name = NULL) +
+  scale_shape_manual(values = c(`TRUE` = 17, `FALSE` = 16), name = NULL,
+                     labels = c(`TRUE` = "tract", `FALSE` = "duplex or upstream")) +
+  labs(x = "intron nucleotide (construct numbering)", y = "mean B factor (A squared)",
+       title = "Order along the intron in each entry",
+       subtitle = "dashed: the branch point adenosine. triangles: the tract") +
+  theme(legend.position = "bottom")
+```
+
+Answer. The branch point sits at B factors around 40 in every entry and the tract at three to four times that, in the mutants as in the wild type. The displacements in section 2 rise where the order falls, so the tract reroute is real at the level of where the density goes, but the residue by residue distances at its end, sections 3 to 5, are the least firm numbers in this report.
+
+# Session info
+
+```{r session}
+sessionInfo()
+```

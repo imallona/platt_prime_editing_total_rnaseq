@@ -6,7 +6,9 @@ supports the same competing acceptor measurement this workflow makes on its own
 data. Tang 2020 is CLL patient RNA, so the reads are not openly deposited and
 its supplementary files are the ceiling. Three of them are used: the Source Data
 workbook, the published call set, and the isoform models whose exon blocks give
-the acceptors the CLL long reads detected. ADR 0023.
+the acceptors the CLL long reads detected. ADR 0023. Seiler 2018 is a TCGA
+analysis whose supplement carries SF3B1 mutations across 33 cancer types and one
+junction call set, E902K in bladder. ADR 0032.
 
 Downloads land in resources/ rather than results/, since they are inputs.
 ADR 0013.
@@ -15,9 +17,11 @@ ADR 0013.
 LITERATURE = config.get("literature", {})
 UVEAL = LITERATURE.get("uveal", {})
 CLL = LITERATURE.get("cll", {})
+PANCAN = LITERATURE.get("pancan", {})
 LIT_DIR = op.join(RESOURCES, "literature")
 UVEAL_DIR = op.join(LIT_DIR, "uveal")
 CLL_DIR = op.join(LIT_DIR, "cll")
+PANCAN_DIR = op.join(LIT_DIR, "pancan")
 SDRF = op.join(UVEAL_DIR, "sdrf.txt")
 
 
@@ -387,8 +391,8 @@ rule acceptor_overlap:
         """
 
 
-rule uv_cll_report:
-    """Our cryptic acceptors against the uveal melanoma and CLL ones."""
+rule cohort_report:
+    """Our cryptic acceptors against the uveal melanoma, CLL and pan-cancer ones."""
     input:
         uveal_pairs=op.join(UVEAL_DIR, "acceptor_pairs.hg38.tsv"),
         uveal_usage=op.join(UVEAL_DIR, "acceptor_usage.tsv"),
@@ -401,17 +405,21 @@ rule uv_cll_report:
         sites=CRYPTIC_SITES,
         overlap=op.join(CRYPTIC_DIR, "acceptor_overlap.tsv"),
         literature=op.join(REFERENCE_DIR, "literature_genes.tsv"),
+        pancan_mutations=op.join(PANCAN_DIR, "sf3b1_mutations.tsv"),
+        pancan_pairs=op.join(PANCAN_DIR, "acceptor_pairs.hg19.tsv"),
+        direction_profile=op.join(LIT_DIR, "acceptor_direction_profile.tsv"),
+        direction_tests=op.join(LIT_DIR, "acceptor_direction_tests.tsv"),
         conditions=config["conditions"],
         palette=config["palette"],
         theme="workflow/report/theme.R",
-        rmd="workflow/report/uv_cll_comparison.Rmd",
+        rmd="workflow/report/cohort_comparison.Rmd",
     output:
-        html=results("reports", "uv_cll_comparison.html"),
+        html=results("reports", "cohort_comparison.html"),
     params:
         wild_type=lambda w: UVEAL["wild_type"],
         min_shift=lambda w: LITERATURE["min_shift_nt"],
         max_shift=lambda w: LITERATURE["max_shift_nt"],
-        commit=report_version("workflow/report/uv_cll_comparison.Rmd"),
+        commit=report_version("workflow/report/cohort_comparison.Rmd"),
     threads: 1
     resources:
         mem_mb_per_cpu=16000,
@@ -419,7 +427,7 @@ rule uv_cll_report:
     conda:
         "../envs/qc-report.yaml"
     log:
-        op.join(LOGS, "literature", "uv_cll_report.log"),
+        op.join(LOGS, "literature", "cohort_report.log"),
     shell:
         """
         exec > {log} 2>&1
@@ -440,6 +448,10 @@ rule uv_cll_report:
                 sites = '{input.sites}',
                 overlap = '{input.overlap}',
                 literature = '{input.literature}',
+                pancan_mutations = '{input.pancan_mutations}',
+                pancan_pairs = '{input.pancan_pairs}',
+                direction_profile = '{input.direction_profile}',
+                direction_tests = '{input.direction_tests}',
                 conditions = '{input.conditions}',
                 palette = '{input.palette}',
                 wild_type = '{params.wild_type}',
@@ -449,10 +461,119 @@ rule uv_cll_report:
         """
 
 
+rule pancan_supplement:
+    """Tables S2 and S3 of Seiler et al. 2018, Cell Rep 23:282-296."""
+    output:
+        mutations=op.join(PANCAN_DIR, "table_s2_mutations.xlsx"),
+        junctions=op.join(PANCAN_DIR, "table_s3_junctions.xlsx"),
+    params:
+        mutations_url=lambda w: PANCAN["mutations_url"],
+        junctions_url=lambda w: PANCAN["junctions_url"],
+        mutations_sha256=lambda w: PANCAN["mutations_sha256"],
+        junctions_sha256=lambda w: PANCAN["junctions_sha256"],
+    threads: 1
+    resources:
+        mem_mb_per_cpu=2000,
+        runtime=30,
+    conda:
+        "../envs/utils.yaml"
+    log:
+        op.join(LOGS, "literature", "pancan_supplement.log"),
+    shell:
+        """
+        exec > {log} 2>&1
+        curl --fail --location --retry 3 --max-time 600 \
+            --output {output.mutations} "{params.mutations_url}"
+        curl --fail --location --retry 3 --max-time 600 \
+            --output {output.junctions} "{params.junctions_url}"
+        echo "{params.mutations_sha256}  {output.mutations}" | sha256sum --check
+        echo "{params.junctions_sha256}  {output.junctions}" | sha256sum --check
+        """
+
+
+rule pancan_tables:
+    """SF3B1 calls per patient, and competing acceptor pairs per comparison."""
+    input:
+        mutations=op.join(PANCAN_DIR, "table_s2_mutations.xlsx"),
+        junctions=op.join(PANCAN_DIR, "table_s3_junctions.xlsx"),
+        script="workflow/scripts/seiler_supplement.py",
+    output:
+        mutations=op.join(PANCAN_DIR, "sf3b1_mutations.tsv"),
+        pairs=op.join(PANCAN_DIR, "acceptor_pairs.hg19.tsv"),
+    params:
+        mutations_sheet=lambda w: PANCAN["mutations_sheet"],
+        junctions_sheet=lambda w: PANCAN["junctions_sheet"],
+    threads: 1
+    resources:
+        mem_mb_per_cpu=4000,
+        runtime=30,
+    conda:
+        "../envs/utils.yaml"
+    log:
+        op.join(LOGS, "literature", "pancan_tables.log"),
+    shell:
+        """
+        exec > {log} 2>&1
+        python workflow/scripts/seiler_supplement.py \
+            --mutations-xlsx {input.mutations} \
+            --junctions-xlsx {input.junctions} \
+            --mutations-sheet {params.mutations_sheet} \
+            --junctions-sheet {params.junctions_sheet} \
+            --mutations-output {output.mutations} \
+            --pairs-output {output.pairs}
+        """
+
+
+rule acceptor_direction_profile:
+    """Upstream against downstream acceptor gain, per cohort and mutation."""
+    input:
+        direction=op.join(CRYPTIC_DIR, CONFIGURED,
+                          "acceptor_direction_summary.tsv"),
+        conditions=config["conditions"],
+        uveal_pairs=op.join(UVEAL_DIR, "acceptor_pairs.hg38.tsv"),
+        uveal_usage=op.join(UVEAL_DIR, "acceptor_usage.tsv"),
+        uveal_sdrf=SDRF,
+        cll_events=op.join(CLL_DIR, "acceptor_events.hg38.tsv"),
+        pancan_pairs=op.join(PANCAN_DIR, "acceptor_pairs.hg19.tsv"),
+        script="workflow/scripts/acceptor_direction_profile.py",
+    output:
+        profile=op.join(LIT_DIR, "acceptor_direction_profile.tsv"),
+        tests=op.join(LIT_DIR, "acceptor_direction_tests.tsv"),
+    params:
+        heat_4_8=lambda w: "{} {}".format(*config["sf3b1"]["windows"]["heat_4_8"]),
+        min_delta=lambda w: LITERATURE.get("min_delta_psi", 0.1),
+        dpsi_column=lambda w: LITERATURE.get("dpsi_column", "short_read_dpsi"),
+    threads: 1
+    resources:
+        mem_mb_per_cpu=16000,
+        runtime=60,
+    conda:
+        "../envs/utils.yaml"
+    log:
+        op.join(LOGS, "literature", "acceptor_direction_profile.log"),
+    shell:
+        """
+        exec > {log} 2>&1
+        python workflow/scripts/acceptor_direction_profile.py \
+            --direction {input.direction} \
+            --conditions {input.conditions} \
+            --uveal-pairs {input.uveal_pairs} \
+            --uveal-usage {input.uveal_usage} \
+            --uveal-sdrf {input.uveal_sdrf} \
+            --cll-events {input.cll_events} \
+            --pancan-pairs {input.pancan_pairs} \
+            --min-delta-psi {params.min_delta} \
+            --dpsi-column {params.dpsi_column} \
+            --heat-4-8 {params.heat_4_8} \
+            --profile-output {output.profile} \
+            --tests-output {output.tests}
+        """
+
+
 def literature_targets():
     if not literature_enabled():
         return []
-    return [results("reports", "uv_cll_comparison.html")]
+    return [results("reports", "cohort_comparison.html")]
 
 
 rule literature_all:

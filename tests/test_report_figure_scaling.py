@@ -24,7 +24,7 @@ SCALED = {
     "cnmf_programs.Rmd": ["separation-figure", "transfer-figure"],
     "gene_concordance.Rmd": ["matrix-figure", "per-edit-figure",
                              "sign-figure"],
-    "uv_cll_comparison.Rmd": ["liftover-figure", "genotype-figure"],
+    "cohort_comparison.Rmd": ["liftover-figure", "genotype-figure"],
     "splicing_calibration.Rmd": ["counts", "false-rate", "cstat-tradeoff"],
     "splicing_sashimi.Rmd": ["competing"],
 }

@@ -1111,6 +1111,10 @@ residue_shape <- function(residue) {
             TRUE ~ "other residue")
 }
 shape_values <- c(K700 = 21, R625 = 22, K666 = 23, E902 = 24, `other residue` = 25)
+residue_colours <- c(K700 = "#c0392b", R625 = "#1f6f8b", K666 = "#2c8c7f", E902 = "#b5700a",
+                     `other residue` = "#6f42a3", `wild type` = "grey90", control = "grey70",
+                     `other SF3B1` = "grey40", edit = "grey20")
+yes_no_colours <- c(yes = "#c0392b", no = "grey92")
 heat_residues <- function(residue) {
   number <- suppressWarnings(as.integer(gsub("\\D", "", residue)))
   !is.na(number) & number >= 643 & number <= 840
@@ -1182,105 +1186,195 @@ patchwork::wrap_plots(panels, ncol = 2, guides = "collect") +
 
 ## Sample distances
 
-Cosine distance between the standardized vectors, over every class at once, for a subset that can be read: every prime editing library, every carrier of any source, the other SF3B1 calls, and five wild type tumours per cohort drawn with a fixed seed. Distance 0 is the same direction, 1 orthogonal, 2 opposite. The matrix is symmetric by construction and checked before drawing; both dendrograms are the same tree. The tree is Ward linkage on that distance, cut into `r 4` clusters drawn as gaps, and the composition of each cluster is tabulated below the map. Two annotation rows mark the biology the map is read for: whether the sample carries K700E, as an edit or as a mutation, and whether its residue lies in HEAT repeats 4 to 8, residues 643 to 840, where the hotspots sit.
-
-```{r embedding-distance, fig.height = 14, fig.width = 15}
-set.seed(20260908)
-n_clusters <- 4
+```{r embedding-space}
+source("workflow/report/cohort_distances.R")
+retained_cohorts <- c("BLCA", "BRCA", "LIHC", "SKCM", "UVM")
+alsafadi <- "UVM (Alsafadi)"
+min_quantified <- 0.95
+max_missing <- 0.1
 matrix_of <- function(klass) {
   block <- if (klass == joint_class) standardized else standardized %>% filter(class == klass)
   values <- as.matrix(block %>% select(-class, -key))
   rownames(values) <- paste(block$class, block$key, sep = "|")
   values
 }
+joint_values <- matrix_of(joint_class)
+sample_cohorts <- setNames(emb_samples$cohort, emb_samples$sample_id)[colnames(joint_values)]
+shared_events <- common_events(joint_values, sample_cohorts, retained_cohorts, min_quantified)
+alsafadi_events <- common_events(joint_values, sample_cohorts, alsafadi, min_quantified)
+k700e_ids <- emb_samples$sample_id[emb_samples$status == "edit" & emb_samples$change == "K700E"]
+event_id <- paste(emb_events$class, emb_events$key, sep = "|")
+k700e_in_space <- sum(shared_events %in% event_id[grepl("K700E", emb_events$edits)])
+```
+
+Cosine distance between standardized vectors, over every class at once. Two steps keep a cohort's own batch out of the distance: the deviations are standardized within each cohort against its own wild type, and every sample is scored on one common event space, the `r length(shared_events)` events quantified in at least `r 100 * min_quantified` percent of the samples of each of the five TCGA cohorts with ten or more carriers, `r k700e_in_space` of them called by the K700E edit. A sample missing more than `r 100 * max_missing` percent of those events is dropped and the rest of its gaps read as 0, the wild type median. Panel A is each sample's distance to the mean vector of the three K700E libraries, carriers against wild type per cohort, with a two sided Wilcoxon p. Panels B and C are the carriers of those cohorts only: a distance heatmap ordered by Ward clustering, and its first two principal coordinates.
+
+The uveal cohort of Alsafadi et al. quantifies `r length(alsafadi_events)` of the `r nrow(standardized)` events, all alternative acceptors, so with missing values read as 0 its samples share one sparse support and sit near each other and far from every TCGA tumour whatever their genotype. It appears in panel A on its own events, marked in the strip, and is left out of panels B and C. CLL (Tang) carries four events and is left out.
+
+```{r embedding-distance, fig.height = 11, fig.width = 15}
+# Distance of every carrier and wild type sample of one cohort to the K700E edit
+# mean, over `events`.
+distance_to_k700e <- function(cohort, events) {
+  ids <- emb_samples$sample_id[emb_samples$cohort == cohort &
+                                 emb_samples$status %in% c("carrier", "wild type")]
+  block <- joint_values[events, ids, drop = FALSE]
+  block <- block[, colMeans(is.na(block)) <= max_missing, drop = FALSE]
+  tibble(sample_id = colnames(block),
+         distance = cosine_to(block, rowMeans(joint_values[events, k700e_ids, drop = FALSE])),
+         events = length(events))
+}
+distance_points <- bind_rows(
+  lapply(retained_cohorts, distance_to_k700e, events = shared_events),
+  distance_to_k700e(alsafadi, alsafadi_events)) %>%
+  inner_join(emb_samples, by = "sample_id") %>%
+  mutate(residue_group = ifelse(status == "carrier", residue_shape(residue), status),
+         status = factor(status, levels = c("carrier", "wild type")))
+distance_tests <- distance_points %>%
+  group_by(cohort, events) %>%
+  summarise(carriers = sum(status == "carrier"), `wild type` = sum(status == "wild type"),
+            carrier_median = median(distance[status == "carrier"]),
+            wild_type_median = median(distance[status == "wild type"]),
+            p = wilcox.test(distance[status == "carrier"], distance[status == "wild type"])$p.value,
+            .groups = "drop") %>%
+  mutate(strip = sprintf("%s\n%d carriers\n%d wild type%s", cohort, carriers, `wild type`,
+                         ifelse(cohort == alsafadi, sprintf("\n%d acceptor events", events), "")),
+         strip = factor(strip, levels = strip[match(c(retained_cohorts, alsafadi), cohort)]))
+distance_points <- distance_points %>% inner_join(distance_tests %>% select(cohort, strip), by = "cohort")
+
+panel_a <- ggplot(distance_points, aes(status, distance)) +
+  geom_violin(data = distance_points %>% filter(status == "wild type"),
+              fill = "grey90", colour = "grey60", width = 0.8) +
+  geom_jitter(data = distance_points %>% filter(status == "carrier"),
+              aes(fill = residue_group, shape = residue_group), width = 0.2, height = 0,
+              size = 2.2, colour = "black", stroke = 0.4) +
+  geom_text(data = distance_tests, aes(x = 1.5, y = 1.6, label = p_label(p)), size = 3.4) +
+  facet_wrap(~ strip, nrow = 1) +
+  scale_fill_manual(values = residue_colours, limits = names(shape_values), name = "carrier residue") +
+  scale_shape_manual(values = shape_values, limits = names(shape_values), name = "carrier residue") +
+  scale_y_continuous(limits = c(0, 1.7)) +
+  labs(x = NULL, y = "cosine distance to the K700E edit mean\n(0 same direction, 1 orthogonal)",
+       title = "A. Distance to the K700E edit") +
+  square + theme(strip.text = element_text(size = 10))
+
+carriers <- emb_samples %>%
+  filter(cohort %in% retained_cohorts, status == "carrier",
+         sample_id %in% distance_points$sample_id) %>%
+  mutate(residue_group = residue_shape(residue), K700E = ifelse(change == "K700E", "yes", "no"))
+carrier_distance <- cosine_distance(joint_values[shared_events, carriers$sample_id])
+stopifnot(isSymmetric(carrier_distance, tol = 1e-8))
+carrier_order <- carriers$sample_id[hclust(as.dist(carrier_distance), method = "ward.D2")$order]
+carriers <- carriers %>% mutate(sample_id = factor(sample_id, levels = carrier_order))
+carrier_pairs <- as.data.frame(as.table(carrier_distance)) %>%
+  setNames(c("row", "column", "distance")) %>%
+  mutate(row = factor(row, levels = carrier_order), column = factor(column, levels = carrier_order))
+bar_theme <- theme(axis.text = element_blank(), axis.ticks = element_blank(), axis.title = element_blank(),
+                   axis.line = element_blank(), plot.margin = margin(0, 0, 0, 0))
+annotation_bar <- function(column, colours, name, legend = TRUE) {
+  ggplot(carriers, aes(sample_id, name, fill = .data[[column]])) +
+    geom_tile() +
+    scale_fill_manual(values = colours, name = name, guide = if (legend) "legend" else "none") +
+    scale_y_discrete(expand = c(0, 0)) +
+    scale_x_discrete(expand = c(0, 0)) +
+    bar_theme + theme(axis.text.y = element_text(size = 9))
+}
+heat_tiles <- ggplot(carrier_pairs, aes(column, row, fill = distance)) +
+  geom_tile() +
+  scale_fill_gradient(low = "#1f6f8b", high = "white", limits = c(0, max(carrier_distance)),
+                      name = "cosine distance\n(0 same, 1 orthogonal)") +
+  scale_x_discrete(expand = c(0, 0)) + scale_y_discrete(expand = c(0, 0)) +
+  labs(x = sprintf("%d carriers on %d events, Ward order", nrow(carriers), length(shared_events)), y = NULL) +
+  bar_theme + theme(axis.title.x = element_text(size = 11))
+# The residue legend comes from panel A and the cohort legend from the top bar,
+# so each appears once after patchwork collects them.
+panel_b <- (annotation_bar("cohort", cohort_colours, "cohort") + labs(title = "B. Carriers")) /
+  annotation_bar("residue_group", residue_colours, "carrier residue", legend = FALSE) /
+  annotation_bar("K700E", yes_no_colours, "K700E") /
+  heat_tiles +
+  plot_layout(heights = c(1, 1, 1, 40))
+
+coordinates <- cmdscale(as.dist(carrier_distance), k = 2, eig = TRUE)
+explained <- 100 * coordinates$eig[1:2] / sum(pmax(coordinates$eig, 0))
+mds_points <- carriers %>% mutate(mds1 = coordinates$points[, 1], mds2 = coordinates$points[, 2])
+panel_c <- ggplot(mds_points, aes(mds1, mds2, fill = cohort, shape = K700E)) +
+  geom_point(size = 2.6, colour = "black", stroke = 0.4, alpha = 0.9) +
+  scale_fill_manual(values = cohort_colours, guide = "none") +
+  scale_shape_manual(values = c(yes = 24, no = 21), name = "K700E, shape") +
+  labs(x = sprintf("coordinate 1 (%.0f%% of the distance variance)", explained[1]),
+       y = sprintf("coordinate 2 (%.0f%% of the distance variance)", explained[2]),
+       title = "C. Carrier coordinates") +
+  square
+
+(panel_a / (panel_b | panel_c)) +
+  plot_layout(heights = c(1, 2), guides = "collect") &
+  theme(legend.position = "right")
+```
+
+```{r embedding-distance-tables}
+distance_tests %>% select(-strip) %>%
+  mutate(across(c(carrier_median, wild_type_median), ~ round(., 3)), p = signif(p, 2))
+
+# The same test for every edit whose called events reach the common space, so
+# K700E is read against the other edits rather than alone.
+edit_events <- emb_events %>%
+  mutate(id = event_id) %>%
+  filter(id %in% shared_events) %>%
+  separate_rows(edits, sep = ",") %>%
+  count(edit = trimws(edits), name = "called_in_space") %>%
+  filter(called_in_space >= 10)
+tcga_ids <- distance_points %>% filter(cohort != alsafadi) %>% pull(sample_id)
+tcga_block <- zero_missing(joint_values[shared_events, tcga_ids])
+edit_mean <- function(edit) {
+  library_ids <- emb_samples$sample_id[emb_samples$status == "edit" & emb_samples$change == edit]
+  rowMeans(joint_values[shared_events, library_ids, drop = FALSE])
+}
+edit_tests <- edit_events %>%
+  mutate(scores = lapply(edit, function(e) tibble(sample_id = tcga_ids,
+                                                  distance = cosine_to(tcga_block, edit_mean(e))))) %>%
+  unnest(scores) %>%
+  inner_join(emb_samples %>% select(sample_id, cohort, status), by = "sample_id") %>%
+  group_by(edit, called_in_space, cohort) %>%
+  summarise(shift = median(distance[status == "carrier"]) - median(distance[status == "wild type"]),
+            p = wilcox.test(distance[status == "carrier"], distance[status == "wild type"])$p.value,
+            .groups = "drop") %>%
+  mutate(cell = sprintf("%+.2f, %s", shift, sub("p = ", "p ", p_label(p)))) %>%
+  select(edit, called_in_space, cohort, cell) %>%
+  pivot_wider(names_from = cohort, values_from = cell) %>%
+  arrange(desc(called_in_space))
+edit_tests
+```
+
+```{r embedding-distance-outcome, include = FALSE}
+separated <- distance_tests %>% filter(p < 0.05)
+brca <- distance_tests %>% filter(cohort == "BRCA")
+```
+
+**Outcome:** carriers sit closer than wild type to the K700E edit mean in `r nrow(separated)` of the `r nrow(distance_tests)` cohorts at p below 0.05: `r paste(separated$cohort, collapse = ", ")`. In BRCA, the cohort with ten K700E tumours, the carrier median is `r sprintf("%.2f", brca$carrier_median)` against a wild type median of `r sprintf("%.2f", brca$wild_type_median)`. The second table gives the same shift, carrier median minus wild type median, for every edit with at least ten called events in the space; a shift of the same size across the HEAT 4-8 edits says the carriers follow the shared hotspot direction rather than the K700E edit in particular.
+
+## Deviations on the acceptor events
+
+The standardized deviations themselves on the alternative acceptor universe, for a subset that can be read: every prime editing library, every carrier of any source, the other SF3B1 calls, and five wild type tumours per cohort drawn with a fixed seed. Rows are events, annotated by how many edits call them; columns are samples, annotated by cohort, status, residue and K700E. Both orderings are correlation clusterings. The Alsafadi and CLL columns are white wherever their publications quantify no event, which is what draws them into one block. The universe here is `r sum(emb_events$class == "A3SS" & emb_events$kept)` events, which is what SplAdder quantifies widely enough of the `r sum(emb_events$class == "A3SS")` acceptor events the edits call, so this map is a read of the shared cryptic acceptors rather than of the whole acceptor phenotype; the block that separates the carriers from the wild type is the one the events table lists as called in several edits.
+
+```{r embedding-heatmap, fig.height = 12, fig.width = 15}
+set.seed(20260908)
 shown <- emb_samples %>%
   group_by(cohort) %>%
   filter(status != "wild type" | row_number(sample_id) %in%
            sample(seq_len(sum(status == "wild type")), min(5, sum(status == "wild type")))) %>%
-  ungroup()
-joint_values <- matrix_of(joint_class)
-shown <- shown %>% filter(sample_id %in% colnames(joint_values))
-block <- joint_values[, shown$sample_id, drop = FALSE]
-block[is.na(block)] <- 0
-block <- block[, sqrt(colSums(block^2)) > 0, drop = FALSE]
-shown <- shown %>% filter(sample_id %in% colnames(block))
-unit <- sweep(block, 2, sqrt(colSums(block^2)), "/")
-distance <- 1 - crossprod(unit)
-distance <- (distance + t(distance)) / 2
-stopifnot(isSymmetric(distance, tol = 1e-8), all(abs(diag(distance)) < 1e-8))
-# Ward linkage for the cut: average linkage on these distances peels off
-# single samples before it splits the hotspot block.
-clustering <- hclust(as.dist(distance), method = "ward.D2")
-cluster_of <- cutree(clustering, k = n_clusters)
+  ungroup() %>%
+  filter(sample_id %in% colnames(joint_values))
+acceptor_block <- zero_missing(matrix_of("A3SS")[, shown$sample_id, drop = FALSE])
+shown <- shown %>% filter(sample_id %in% colnames(acceptor_block)[colSums(acceptor_block^2) > 0])
+acceptor_block <- pmin(pmax(acceptor_block[, shown$sample_id, drop = FALSE], -4), 4)
 annotation <- data.frame(
-  cluster = factor(cluster_of[shown$sample_id]),
   K700E = ifelse(shown$change == "K700E", "yes", "no"),
-  `HEAT 4-8` = ifelse(heat_residues(shown$residue), "yes", "no"),
   residue = ifelse(shown$status == "carrier", residue_shape(shown$residue), shown$status),
-  edit = ifelse(shown$source == "prime editing", shown$group, "tumour"),
   status = shown$status, cohort = shown$cohort,
-  row.names = shown$sample_id, check.names = FALSE)
-edit_levels <- sort(unique(annotation$edit))
-edit_colours <- setNames(
-  grDevices::colorRampPalette(RColorBrewer::brewer.pal(12, "Paired"))(length(edit_levels)),
-  edit_levels)
-edit_colours[c("tumour", "control")] <- c("grey92", "grey60")
-yes_no <- c(yes = "#c0392b", no = "grey92")
+  row.names = shown$sample_id)
 annotation_colours <- list(
-  cluster = setNames(RColorBrewer::brewer.pal(max(3, n_clusters), "Set1")[seq_len(n_clusters)],
-                     seq_len(n_clusters)),
-  K700E = yes_no, `HEAT 4-8` = yes_no,
-  cohort = cohort_colours[cohort_levels %in% annotation$cohort],
-  residue = c(K700 = "#c0392b", R625 = "#1f6f8b", K666 = "#2c8c7f", E902 = "#b5700a",
-              `other residue` = "#6f42a3", `wild type` = "grey90", control = "grey70",
-              `other SF3B1` = "grey40", edit = "grey20"),
-  edit = edit_colours,
+  K700E = yes_no_colours, residue = residue_colours,
   status = c(carrier = "#c0392b", edit = "#6f42a3", `wild type` = "grey85",
-             control = "grey60", `other SF3B1` = "grey30"))
-legend_breaks <- c(0, 0.5, 1, 1.5, max(distance))
-pheatmap::pheatmap(
-  distance, cluster_rows = clustering, cluster_cols = clustering,
-  cutree_rows = n_clusters, cutree_cols = n_clusters,
-  annotation_col = annotation, annotation_row = annotation[, c("cluster", "K700E", "HEAT 4-8")],
-  annotation_colors = annotation_colours, show_rownames = FALSE, show_colnames = FALSE,
-  color = grDevices::colorRampPalette(c("#1f6f8b", "white"))(50),
-  legend_breaks = legend_breaks,
-  legend_labels = c("0", "0.5", "1", "1.5", "cosine distance"),
-  main = "Cosine distance between samples on the standardized deviations, all classes",
-  fontsize = 8)
-```
-
-```{r embedding-clusters}
-cluster_table <- annotation %>%
-  tibble::rownames_to_column("sample_id") %>%
-  count(cluster, cohort, status, K700E, `HEAT 4-8`) %>%
-  arrange(cluster, desc(n))
-cluster_summary <- annotation %>%
-  group_by(cluster) %>%
-  summarise(samples = n(), carriers = sum(status == "carrier"), edits = sum(status == "edit"),
-            `wild type` = sum(status == "wild type"), K700E = sum(K700E == "yes"),
-            `HEAT 4-8` = sum(`HEAT 4-8` == "yes"),
-            cohorts = paste(names(sort(table(cohort), decreasing = TRUE))[1:min(4, n_distinct(cohort))],
-                            collapse = ", "), .groups = "drop")
-cluster_summary
-cluster_table
-```
-
-```{r embedding-clusters-outcome, include = FALSE}
-largest <- cluster_summary %>% arrange(desc(`HEAT 4-8`)) %>% slice_head(n = 1)
-```
-
-**Outcome:** the cluster carrying most HEAT 4-8 samples, cluster `r largest$cluster`, holds `r largest$samples` samples, of which `r largest$carriers` are carriers, `r largest$edits` prime editing libraries and `r largest[["wild type"]]` wild type tumours; `r largest[["HEAT 4-8"]]` of its members sit in HEAT 4-8. The cluster table gives its cohort and status composition.
-
-## Deviations on the acceptor events
-
-The standardized deviations themselves, for the same samples, on the alternative acceptor universe. Rows are events, annotated by how many edits call them; columns are samples, annotated as above. Both orderings are correlation clusterings. The universe here is `r sum(emb_events$class == "A3SS" & emb_events$kept)` events, which is what SplAdder quantifies widely enough of the `r sum(emb_events$class == "A3SS")` acceptor events the edits call, so this map is a read of the shared cryptic acceptors rather than of the whole acceptor phenotype; the block that separates the carriers from the wild type is the one the events table lists as called in several edits.
-
-```{r embedding-heatmap, fig.height = 12, fig.width = 15}
-acceptor_values <- matrix_of("A3SS")
-acceptor_block <- acceptor_values[, colnames(block), drop = FALSE]
-acceptor_block[is.na(acceptor_block)] <- 0
-acceptor_block <- pmin(pmax(acceptor_block, -4), 4)
+             control = "grey60", `other SF3B1` = "grey30"),
+  cohort = cohort_colours[cohort_levels %in% annotation$cohort])
 acceptor_block <- acceptor_block[apply(acceptor_block, 1, sd) > 0, , drop = FALSE]
 event_annotation <- emb_events %>%
   filter(class == "A3SS") %>%
@@ -1293,8 +1387,7 @@ pheatmap::pheatmap(
   acceptor_block[event_annotation$id, ],
   clustering_distance_rows = "correlation", clustering_distance_cols = "correlation",
   clustering_method = "average",
-  annotation_col = annotation[, c("cluster", "K700E", "HEAT 4-8", "status", "cohort")],
-  annotation_row = row_annotation,
+  annotation_col = annotation, annotation_row = row_annotation,
   annotation_colors = c(annotation_colours,
                         list(edits_calling = c(`1` = "grey90", `2` = "grey70", `3-4` = "grey45", `5+` = "grey15"))),
   show_rownames = FALSE, show_colnames = FALSE,

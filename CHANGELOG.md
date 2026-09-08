@@ -2,6 +2,14 @@
 
 ## 2026-09-08
 
+### Assembled figures
+
+- assembled_figures.Rmd draws figures 3 and 4 and a supplement to each at A4 width and the print theme, lowercase panel tags, and writes each as PDF, SVG and PNG under results/reports/figures; the page shows the PNG with a caption and links to the vector files
+- figures.R holds the panels: perturbed fraction against gDNA editing, DE genes up and down, screen against bulk concordance, the five event classes drawn, called events per class on a pseudo-log axis and their share, cropped rmats2sashimiplot rasters, the literature heatmap with per edit bubbles, cohort sharing, the Jaccard matrix, the acceptor shift direction, and the distances to the RNA and PHF5A in 9K1R. Arms that are off pass an empty path and get a placeholder
+- qc-report.yaml gains svglite and ggrastr
+- The cohort report's sample distance section is rewritten: the Alsafadi block was support, not biology, since those tumours carry 20 of the 319 events and read as zero elsewhere. Distances are now computed on the 194 events quantified in the five TCGA cohorts with at least ten carriers, as the distance to the K700E mean per cohort, a carrier heatmap with cohort, residue and K700E annotations and legends, and the carrier MDS; cohort_distances.R holds the helpers
+- README cut to the diagrams and the essentials; docs on the cluster and openBIS reduced to a paragraph or two, with paths, hostnames, quotas and personal names removed from docs/ and the ADRs
+
 ### Every sample on the shared splicing events
 
 - sample_embedding.py places every TCGA tumour, uveal tumour, CLL sample and HAP1 library on the splicing events the edits call and SplAdder quantifies, as standardized PSI deviations from each cohort's own wild type, ADR 0035

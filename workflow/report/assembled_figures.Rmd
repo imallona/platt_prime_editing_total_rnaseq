@@ -1,0 +1,386 @@
+---
+title: "Assembled figures"
+subtitle: "SF3B1 prime editing, HAP1 day 6: figures 3 and 4 and their supplements"
+author: "Izaskun Mallona"
+date: "`r paste(format(Sys.time(), '%Y-%m-%d %H:%M %Z'), '| report commit', params$commit)`"
+output:
+  html_document:
+    toc: true
+    toc_float: true
+    toc_depth: 2
+    code_folding: hide
+params:
+  summary: "results/splicing/rmats/rmats_summary.tsv"
+  rmats_dir: "results/splicing/rmats"
+  event_stats: "results/splicing/rmats/event_stats.tsv"
+  read_set: "all_reads"
+  expression_dir: "results/expression"
+  samples: "config/samples.tsv"
+  conditions: "config/conditions.tsv"
+  palette: "config/palette.tsv"
+  literature: "resources/reference/human_GRCh38_gencode/literature_genes.tsv"
+  mixscape: ""
+  mixscape_day: 6
+  concordance_pairs: "results/single_cell/gene_concordance_pairs.tsv"
+  allele_fraction: "results/qc/allele_fraction.tsv"
+  sharing_pairs: "results/splicing/rmats/event_sharing_pairs.tsv"
+  direction: "results/splicing/rmats/cryptic/configured/acceptor_direction_summary.tsv"
+  cohort_pairs: "resources/literature/cohort_sharing_pairs.tsv"
+  placement: "results/structure/sf3b1_placement_9K1R.tsv"
+  background: "results/structure/sf3b1_background_9K1R.tsv"
+  calibration: "results/splicing/rmats/rmats_calibration.tsv"
+  sashimi_dir: "results/splicing/sashimi"
+  figure_dir: "results/reports/figures"
+  fdr: 0.05
+  min_delta_psi: 0.1
+  min_reads_per_replicate: 20
+  psi_floor: 0.05
+  min_mean_reads: 0
+  expression_fdr: 0.05
+  sharing_q: 0.05
+  min_shift_nt: 10
+  max_shift_nt: 30
+  heat_4_8: "643-840"
+  commit: "unknown"
+---
+
+```{r setup, include = FALSE}
+knitr::opts_chunk$set(echo = TRUE, warning = FALSE, message = FALSE)
+
+library(dplyr)
+library(readr)
+library(tidyr)
+library(ggplot2)
+library(patchwork)
+
+source("workflow/report/palette.R")
+source("workflow/report/theme.R")
+source("workflow/report/conditions.R")
+source("workflow/report/outliers.R")
+source("workflow/report/rmats.R")
+source("workflow/report/figures.R")
+palette_table <- read_palette(params$palette)
+dir.create(params$figure_dir, showWarnings = FALSE, recursive = TRUE)
+
+# Relative to the html, which sits one directory above the figures.
+figure_link <- function(name) {
+  sprintf("[PDF](figures/%s.pdf), [SVG](figures/%s.svg)", name, name)
+}
+```
+
+Manuscript figures from the tables of the current run, 180 mm wide and under 185 mm tall so the caption fits the page, print theme. Each is written as PDF, SVG and PNG under `figures/`; the page shows the PNG. Alignment and white space are left to the assembler.
+
+```{r load}
+samples <- read_tsv(params$samples, show_col_types = FALSE) %>%
+  mutate(qc_flag = coalesce(qc_flag, ""), editing_eff = as.numeric(editing_eff)) %>%
+  filter(qc_flag == "")
+conditions <- read_tsv(params$conditions, show_col_types = FALSE)
+edited <- conditions$condition_id[conditions$group == "edited"]
+consequence_of <- setNames(conditions$consequence, conditions$condition_id)
+consequence_colours <- palette_scope(palette_table, "consequence")
+event_colours <- palette_scope(palette_table, "event")
+ramp <- palette_scope(palette_table, "ramp")
+event_levels <- c("SE", "A5SS", "A3SS", "MXE", "RI")
+
+condition_of <- function(contrast) sub("_vs_.*$", "", contrast)
+
+editing <- samples %>%
+  group_by(condition_id) %>%
+  summarise(editing = mean(editing_eff), .groups = "drop")
+
+# rMATS counts per class and edit, from the shared summary table.
+event_counts <- read_tsv(params$summary, show_col_types = FALSE) %>%
+  filter(read_set == params$read_set) %>%
+  mutate(condition_id = condition_of(contrast),
+         event = factor(event, levels = event_levels))
+control_contrast <- setdiff(unique(event_counts$contrast),
+                            paste0(edited, "_vs_intergenic"))
+
+# Edits along the protein, N terminus first, restricted to the ones tested.
+edit_levels <- by_residue(intersect(edited, event_counts$condition_id))
+along_protein <- function(x) factor(x, levels = edit_levels)
+# For a horizontal axis the first level sits at the bottom, so it is reversed
+# to read N terminus first from the top.
+along_protein_down <- function(x) factor(x, levels = rev(edit_levels))
+
+dge <- bind_rows(lapply(
+  list.files(params$expression_dir, pattern = "^edger_dge_results_.*\\.tsv$",
+             full.names = TRUE),
+  function(path) {
+    read_tsv(path, show_col_types = FALSE) %>%
+      mutate(contrast = sub("^edger_dge_results_(.*)\\.tsv$", "\\1", basename(path)))
+  })) %>%
+  mutate(condition_id = condition_of(contrast))
+
+literature_symbols <- read_tsv(params$literature, show_col_types = FALSE) %>%
+  pull(gencode_symbol) %>% toupper() %>% unique()
+```
+
+```{r calls}
+# Every called event of the read set, through the same call rule as the other
+# reports. One row per significant event with its gene and signed deltaPSI.
+event_keys <- variable_events(read_tsv(params$event_stats, show_col_types = FALSE),
+                              params$psi_floor, params$min_mean_reads)
+mats_files <- list.files(file.path(params$rmats_dir, params$read_set),
+                         pattern = "\\.MATS\\.JC\\.txt$", recursive = TRUE,
+                         full.names = TRUE)
+calls <- bind_rows(lapply(mats_files, function(path) {
+  table <- read_tsv(path, show_col_types = FALSE, progress = FALSE,
+                    name_repair = "minimal",
+                    col_types = cols(.default = col_character()))
+  table <- table[, !duplicated(names(table))]
+  called <- rmats_call_table(table, params$fdr, params$min_delta_psi,
+                             params$min_reads_per_replicate, event_keys)
+  if (!any(called$significant)) return(NULL)
+  tibble(condition_id = condition_of(basename(dirname(path))),
+         event = sub("\\.MATS\\.JC\\.txt$", "", basename(path)),
+         gene = table$geneSymbol[called$significant],
+         delta_psi = as.numeric(table$IncLevelDifference)[called$significant])
+})) %>%
+  filter(condition_id %in% edit_levels)
+
+# The strongest called event per gene and edit.
+gene_calls <- calls %>%
+  group_by(condition_id, gene) %>%
+  slice_max(abs(delta_psi), n = 1, with_ties = FALSE) %>%
+  ungroup()
+```
+
+# Figure 3
+
+```{r figure-3-panels}
+per_edit <- event_counts %>%
+  filter(condition_id %in% edit_levels) %>%
+  group_by(condition_id) %>%
+  summarise(events = sum(n_significant), .groups = "drop") %>%
+  left_join(dge %>%
+              group_by(condition_id) %>%
+              summarise(dge_up = sum(FDR <= params$expression_fdr & logFC > 0),
+                        dge_down = sum(FDR <= params$expression_fdr & logFC < 0),
+                        .groups = "drop"),
+            by = "condition_id") %>%
+  left_join(editing, by = "condition_id") %>%
+  mutate(consequence = consequence_of[condition_id])
+
+mixscape <- read_optional(params$mixscape)
+panel_3a <- if (is.null(mixscape)) {
+  placeholder_panel("single cell screen\nnot available")
+} else {
+  mixscape %>%
+    filter(day == params$mixscape_day, !is.na(mixscape_percent)) %>%
+    transmute(condition_id = sub("\\*$", "ter", variant),
+              editing, mixscape_percent) %>%
+    filter(condition_id %in% edit_levels) %>%
+    mutate(consequence = consequence_of[condition_id]) %>%
+    panel_mixscape(consequence_colours)
+}
+
+panel_3b <- panel_dge_counts(per_edit, along_protein_down, ramp)
+
+concordance <- read_optional(params$concordance_pairs)
+panel_3c <- if (is.null(concordance)) {
+  placeholder_panel("single cell screen\nnot available")
+} else {
+  panel_concordance(concordance, along_protein_down)
+}
+
+panel_3d <- panel_splicing_schematic(event_colours)
+
+panel_3e <- event_counts %>%
+  filter(condition_id %in% edit_levels | contrast %in% control_contrast) %>%
+  mutate(condition_id = ifelse(contrast %in% control_contrast,
+                               "control vs control", condition_id)) %>%
+  panel_event_counts(c("control vs control", rev(edit_levels)), event_colours)
+
+panel_3f <- event_counts %>%
+  filter(condition_id %in% edit_levels) %>%
+  panel_event_shares(along_protein_down, event_colours)
+
+sashimi_main <- choose_sashimi(params$sashimi_dir, calls, literature_symbols,
+                               prefer_edits = c("K700E", "W658C", "K741E"),
+                               prefer_genes = c("TMEM14C", "MAP3K7", "SEPTIN6",
+                                                "ABCB7", "DLST", "BRD9"),
+                               n = 3)
+panel_3g <- sashimi_column(sashimi_main)
+sashimi_vectors <- copy_sashimi_vectors(sashimi_main, params$figure_dir)
+
+panel_3h <- panel_literature_heatmap(gene_calls, calls, literature_symbols,
+                                     along_protein, ramp, event_colours)
+
+cohort_pairs <- read_optional(params$cohort_pairs)
+panel_3i <- if (is.null(cohort_pairs)) {
+  placeholder_panel("published cohorts\nnot available")
+} else {
+  panel_cohort_sharing(cohort_pairs, "A3SS", along_protein_down, params$sharing_q)
+}
+```
+
+```{r figure-3, fig.width = 7.09, fig.height = 7.3, out.width = "100%"}
+layout <- "
+AAAABBBBCCCC
+DDDDEEEEFFFF
+GGGHHHHHIIII
+"
+figure_3 <- wrap_plots(A = panel_3a, B = panel_3b, C = panel_3c,
+                       D = panel_3d, E = panel_3e, F = panel_3f,
+                       G = panel_3g, H = panel_3h, I = panel_3i,
+                       design = layout, heights = c(1, 0.95, 1.35)) +
+  plot_annotation(tag_levels = "a") &
+  print_tags
+
+figure_3_png <- save_figure(figure_3, "figure_3", params$figure_dir,
+                            width = 7.09, height = 7.3)
+knitr::include_graphics(figure_3_png, rel_path = FALSE)
+```
+
+Figure 3. Prime edits in SF3B1 move splicing more than expression. (a) Perturbed cells in the single cell screen (mixscape, day `r params$mixscape_day`) against edited alleles in gDNA (percent), one point per edit. (b) Differentially expressed genes per edit against the pooled intergenic controls, up and down (edgeR, FDR `r params$expression_fdr`). (c) Spearman rho of per gene fold changes, screen against bulk; point, matched edit; bar, range over mismatched edits. (d) rMATS event classes; coloured arcs the inclusion form, grey the alternative. (e) Called events per class and edit (FDR `r params$fdr`, |deltaPSI| >= `r params$min_delta_psi`, >= `r params$min_reads_per_replicate` reads per replicate); bottom row, control against control; colour, log1p count. (f) Class share per edit; number, called events. (g) Sashimi plots, edit against pooled controls; the rmats2sashimiplot vector PDFs sit beside this figure as `figures/sashimi_*.pdf`. (h) Signed deltaPSI of the strongest called event per literature gene; grey, not called; bubbles, called events per edit coloured by the commonest class. (i) A3SS events shared with published SF3B1 mutant cohorts, shared over the smaller set; number, shared events; outline, hypergeometric FDR < `r params$sharing_q`. `r figure_link("figure_3")`.
+
+# Figure 4
+
+```{r figure-4-panels}
+sharing <- read_tsv(params$sharing_pairs, show_col_types = FALSE)
+panel_4a <- panel_jaccard(sharing, "jaccard", params$sharing_q,
+                          "events shared over events\nin either edit (Jaccard)")
+
+panel_4b <- placeholder_panel("structure")
+
+direction <- read_tsv(params$direction, show_col_types = FALSE) %>%
+  mutate(condition_id = condition_of(contrast)) %>%
+  filter(condition_id %in% edit_levels)
+panel_4c <- panel_shift_direction(direction, along_protein_down, ramp,
+                                  params$min_shift_nt, params$max_shift_nt)
+
+placement <- read_optional(params$placement)
+panel_4d <- if (is.null(placement)) {
+  placeholder_panel("structure distances\nnot available")
+} else {
+  panel_structure_distances(placement, along_protein_down)
+}
+```
+
+```{r figure-4, fig.width = 7.09, fig.height = 4.6, out.width = "100%"}
+layout <- "
+AABBCC
+DDDDDD
+"
+figure_4 <- wrap_plots(A = panel_4a, B = panel_4b, C = panel_4c, D = panel_4d,
+                       design = layout, heights = c(1.2, 0.8)) +
+  plot_annotation(tag_levels = "a") &
+  print_tags
+
+figure_4_png <- save_figure(figure_4, "figure_4", params$figure_dir,
+                            width = 7.09, height = 4.6)
+knitr::include_graphics(figure_4_png, rel_path = FALSE)
+```
+
+Figure 4. Shared events and the direction of the acceptor shift. (a) Jaccard index of called events between edits, all classes, average linkage order. (b) Structure, to be provided. (c) A3SS events whose gained acceptor lies `r params$min_shift_nt` to `r params$max_shift_nt` nt from the lost one, by direction and annotation. (d) Nearest atom distance (Angstrom) from each modelled edit to the branch point A, the pre-mRNA, the U2 snRNA and PHF5A in PDB 9K1R; dashed lines, 4.5 and 8 Angstrom. `r figure_link("figure_4")`.
+
+# Supplementary figure to figure 3
+
+```{r supplementary-3-panels}
+alleles <- read_tsv(params$allele_fraction, show_col_types = FALSE) %>%
+  filter(own_site) %>%
+  inner_join(samples %>% select(sample_id, condition_id, editing_eff),
+             by = "sample_id") %>%
+  mutate(consequence = consequence_of[condition_id])
+panel_s3a <- panel_allele_agreement(alleles, consequence_colours)
+
+panel_s3b <- panel_counts_scatter(per_edit, consequence_colours)
+
+joint <- gene_calls %>%
+  inner_join(dge %>%
+               filter(FDR <= params$expression_fdr) %>%
+               select(condition_id, gene = gene_name, logFC),
+             by = c("condition_id", "gene"))
+panel_s3c <- panel_gene_concordance(joint, along_protein, literature_symbols,
+                                    palette_scope(palette_table, "literature"),
+                                    min_genes = 20, facets = 4)
+
+calibration <- read_tsv(params$calibration, show_col_types = FALSE) %>%
+  filter(read_set == params$read_set)
+panel_s3d <- panel_false_rate(calibration, control_contrast, edit_levels,
+                              consequence_of, consequence_colours,
+                              params$min_delta_psi, params$min_reads_per_replicate)
+panel_s3e <- panel_null_curve(calibration, control_contrast,
+                              params$min_reads_per_replicate)
+
+panel_s3f <- panel_pipeline_schematic()
+
+sashimi_extra <- choose_sashimi(params$sashimi_dir, calls, literature_symbols,
+                                prefer_edits = c("K700E", "K741E", "W658C", "L747W"),
+                                prefer_genes = setdiff(
+                                  c("SEPTIN6", "DLST", "BRD9", "ANKHD1", "ZDHHC16",
+                                    "TTI1", "DYNLL1", "CRNDE", "SUGP1"),
+                                  sashimi_main$gene),
+                                n = 4, exclude = sashimi_main$path)
+panel_s3g <- sashimi_row(sashimi_extra)
+sashimi_vectors <- c(sashimi_vectors, copy_sashimi_vectors(sashimi_extra, params$figure_dir))
+```
+
+```{r supplementary-3, fig.width = 7.09, fig.height = 7.3, out.width = "100%"}
+layout <- "
+AABBCC
+DDEEFF
+GGGGGG
+"
+supplementary_3 <- wrap_plots(A = panel_s3a, B = panel_s3b, C = panel_s3c,
+                              D = panel_s3d, E = panel_s3e, F = panel_s3f,
+                              G = panel_s3g,
+                              design = layout, heights = c(1, 1, 0.6)) +
+  plot_annotation(tag_levels = "a") &
+  print_tags
+
+supplementary_3_png <- save_figure(supplementary_3, "supplementary_figure_3",
+                                   params$figure_dir, width = 7.09, height = 7.3)
+knitr::include_graphics(supplementary_3_png, rel_path = FALSE)
+```
+
+Supplementary figure 3. (a) Edited allele in RNA reads at the edit site against edited alleles in gDNA (percent), one point per library; dashed, identity. (b) Called splicing events against differentially expressed genes per edit, log1p; size, edited alleles in gDNA. (c) Expression fold change (log2) against the deltaPSI of the strongest called event in the same gene, edits with at least 20 genes called by both readouts; label, gene count and same sign fraction. (d) Calls in the control against control contrast as a percentage of each edit's calls, per read support threshold, |deltaPSI| >= `r params$min_delta_psi`; outline, the chosen `r params$min_reads_per_replicate` reads; grey, no edit call. (e) Control against control calls along the same threshold, one line per |deltaPSI| threshold. (f) Analysis steps. (g) Further sashimi plots of literature genes. `r figure_link("supplementary_figure_3")`.
+
+# Supplementary figure to figure 4
+
+```{r supplementary-4-panels}
+panel_s4a <- panel_jaccard(sharing, "overlap_coefficient", params$sharing_q,
+                           "events shared over events\nin the smaller edit (overlap)")
+
+panel_s4b <- panel_window_fraction(direction, along_protein_down,
+                                   params$min_shift_nt, params$max_shift_nt)
+
+panel_s4c <- if (is.null(cohort_pairs)) {
+  placeholder_panel("published cohorts\nnot available")
+} else {
+  panel_cohort_sharing(cohort_pairs, "joint", along_protein_down, params$sharing_q)
+}
+
+background <- read_optional(params$background)
+panel_s4d <- if (is.null(background) || is.null(placement)) {
+  placeholder_panel("structure\nnot available")
+} else {
+  heat <- as.integer(strsplit(params$heat_4_8, "-", fixed = TRUE)[[1]])
+  panel_branch_point_along(background, placement, heat, consequence_colours)
+}
+```
+
+```{r supplementary-4, fig.width = 7.09, fig.height = 5.2, out.width = "100%"}
+layout <- "
+AABBCC
+DDDDDD
+"
+supplementary_4 <- wrap_plots(A = panel_s4a, B = panel_s4b, C = panel_s4c,
+                              D = panel_s4d,
+                              design = layout, heights = c(1.2, 0.8)) +
+  plot_annotation(tag_levels = "a") &
+  print_tags
+
+supplementary_4_png <- save_figure(supplementary_4, "supplementary_figure_4",
+                                   params$figure_dir, width = 7.09, height = 5.2)
+knitr::include_graphics(supplementary_4_png, rel_path = FALSE)
+```
+
+Supplementary figure 4. (a) Overlap coefficient (shared over the smaller edit) between edits, order and outline as in figure 4a. (b) Share of called A3SS events with the gained acceptor upstream, and with a shift of `r params$min_shift_nt` to `r params$max_shift_nt` nt; number, called A3SS events. (c) Called events of each edit, all classes, shared with the published cohorts; number, shared events; outline, hypergeometric FDR < `r params$sharing_q`. (d) Nearest atom distance (Angstrom) to the branch point A for every modelled SF3B1 residue in PDB 9K1R; points, edits; shaded, HEAT 4-8. `r figure_link("supplementary_figure_4")`.
+
+# Session
+
+```{r session}
+sessionInfo()
+```

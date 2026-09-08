@@ -15,11 +15,11 @@ Select A3SS calls whose gained acceptor is the upstream one and whose shift fall
 
 Direction comes from the sign of `IncLevelDifference`, since rMATS scores A3SS by inclusion of the long exon, so a positive difference is the upstream acceptor gaining.
 
-The window is anchored on the first exonic base rather than on the exon boundary as rMATS reports it, and `bedtools getfasta -s` returns it in transcript orientation. The acceptor AG then lands at the same offset in every row whatever the strand, which turns a coordinate or strand error into a measurable AG rate rather than a shifted logo. `acceptor_windows.py` fails the rule when the cryptic or canonical rate falls below 0.9, the same guard `allele_fraction.py` uses on its reference base.
-
-The window is 50 nt upstream and 5 into the exon. The branch point sits 20 to 40 nt from a 3 prime splice site and the polypyrimidine tract lies between it and the AG.
+The window is anchored on the first exonic base rather than on the exon boundary as rMATS reports it, and `bedtools getfasta -s` returns it in transcript orientation, so the acceptor AG lands at the same offset in every row whatever the strand and a coordinate or strand error becomes a measurable AG rate rather than a shifted logo. `acceptor_windows.py` fails the rule when the cryptic or canonical rate falls below 0.9, the same guard `allele_fraction.py` uses on its reference base. The window is 50 nt upstream and 5 into the exon, since the branch point sits 20 to 40 nt from a 3 prime splice site and the polypyrimidine tract lies between it and the AG.
 
 Two comparison sets are extracted alongside the cryptic acceptor: the canonical acceptor of the same events, and the upstream acceptors of tested but uncalled events in the same shift range. A logo of 3 prime splice sites looks alike whatever the biology, so a single panel would show the generic consensus and nothing else.
+
+Lifting the PSI floor for these events was rejected: the floor removes acceptors that are never used in any library, which is what a cryptic site is not.
 
 ## Consequences
 
@@ -28,7 +28,3 @@ Seven edits clear a 10 event floor: K700E 140, W658C 88, K741E 47, L747W 31, N62
 Events outside the shift window are excluded as a different phenotype without being tested, so nothing in this report bounds the SF3B1 signature to 10 to 30 nt. `splicing_rmats.html` carries the full distribution.
 
 The logos show base composition, which is weaker than running a branch point model over the same sequences. Reproducing Alsafadi's branch point claim needs that model.
-
-## Alternatives
-
-Lifting the PSI floor for these events was considered and rejected: the floor removes acceptors that are never used in any library, which is what a cryptic site is not.

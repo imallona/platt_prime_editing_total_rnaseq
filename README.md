@@ -1,6 +1,6 @@
 # SF3B1 prime editing, total RNA-seq
 
-Splicing analysis of HAP1 populations carrying prime edits in SF3B1. 54 stranded, rRNA depleted libraries, day 6, 18 conditions in triplicate.
+Splicing analysis of HAP1 populations carrying prime edits in SF3B1. 54 stranded, rRNA depleted libraries, day 6, 18 conditions in triplicate. Part of the umbrella repository https://github.com/plattlab/platt_sf3b1_prime_editing, which holds the other SF3B1 prime editing analyses.
 
 Three questions, in order of how well the data can answer them:
 
@@ -8,17 +8,9 @@ Three questions, in order of how well the data can answer them:
 - do those introns tend to be last introns, which needs a 3 prime end readout rather than a junction one
 - how the event class breakdown compares with the published SF3B1 studies, which all used rMATS-turbo
 
-`docs/plan.md` holds the design and the to-do list. `docs/adr/` holds the decisions that are expensive to reverse. `docs/euler.md` is the cluster runbook. `docs/track_hub.md` covers serving the UCSC hub.
+`docs/plan.md` is the design and the to-do list, `docs/adr/` the decisions that are expensive to reverse, `docs/euler.md` the Slurm cluster, `docs/track_hub.md` the UCSC hub.
 
-## Status
-
-Run end to end on all 54 libraries: download, two-pass alignment, coverage tracks, the UCSC hub, IGV slices, allele fractions, rMATS and its reports, the gene count matrix, edgeR with camera, and the QC and integration reports.
-
-Run on 2026-08-28: the cryptic acceptor sequence report, the single cell cNMF diagnostic, the gene level concordance and the reanalysis of E-MTAB-4097 and the CLL supplement.
-
-Added on 2026-09-04, not yet run on the cluster: the logo information null, the event sharing between edits, the junction level acceptors against rMATS, the direction of the acceptor shift, the cNMF provenance check, the edits placed in three spliceosome structures, and the split of outputs across scratch and project storage. ADR 0024 to 0029.
-
-Not written: LeafCutter and LeafCutter2, PAPA, the intronic coverage ratio, and candidate junction enumeration with decoys. Those are the dashed boxes below.
+Part of the coding was automated with Claude Opus and Claude Fable (Anthropic) and reviewed by the authors.
 
 ## Analysis
 
@@ -74,7 +66,7 @@ flowchart TB
   class leaf,papa todo
 ```
 
-The cryptic branch is the one the thresholds were settled for. A3SS is 13.5 percent of the events tested and 38.3 percent of the K700E calls, and the control against control contrast returns none, so that class is where the signal is and where the call rule was tuned. ADR 0009.
+The call rule was tuned on the A3SS branch, where the signal is and where the control against control contrast returns nothing. ADR 0009. Dashed boxes are not written.
 
 ## Rules
 
@@ -133,7 +125,7 @@ flowchart TB
 
   rmats_run --> cryptic_acceptor_sites --> cryptic_acceptor_sequences
   rmats_event_stats --> cryptic_acceptor_sites
-  genome_fasta --> cryptic_acceptor_sequences --> cryptic_acceptor_distances
+  download_genome --> cryptic_acceptor_sequences --> cryptic_acceptor_distances
   cryptic_acceptor_sequences --> cryptic_acceptor_information --> cryptic_acceptor_report
   rmats_run --> acceptor_direction --> cryptic_acceptor_report
   cryptic_acceptor_sequences --> cryptic_acceptor_report
@@ -142,11 +134,11 @@ flowchart TB
   fetch_umbrella_metadata --> cnmf_program_report
   single_cell_checksums --> cnmf_program_report
   sc_cell_annotations --> cnmf_usage --> cnmf_program_report
-  cnmf_top_genes --> cnmf_program_labels --> cnmf_program_report
+  cnmf_program_labels --> cnmf_program_report
   collect_gene_counts --> program_bulk_scores --> cnmf_program_report
   gene_symbols --> program_bulk_scores
-  cnmf_top_genes --> cnmf_provenance --> cnmf_program_report
-  screen_de --> gene_concordance --> gene_concordance_report
+  cnmf_provenance --> cnmf_program_report
+  gene_concordance --> gene_concordance_report
   edger_dge --> gene_concordance
   allele_fraction --> gene_concordance_report
   allele_fraction --> integration_report
@@ -168,13 +160,20 @@ flowchart TB
   acceptor_direction --> sf3b1_structure_report
   edger_dge --> sf3b1_structure_report
   fetch_pdb_entry --> sf3b1_mutant_shift --> sf3b1_mutant_structures_report
+
+  collect_rmats --> assembled_figures
+  rmats_run --> assembled_figures
+  edger_dge --> assembled_figures
+  gene_concordance --> assembled_figures
+  event_sharing --> assembled_figures
+  acceptor_direction --> assembled_figures
+  allele_fraction --> assembled_figures
+  sashimi_plots --> assembled_figures
+  cohort_sharing --> assembled_figures
+  sf3b1_placement --> assembled_figures
 ```
 
-`star_log_copy`, `event_sharing`, `acceptor_rmats_overlap`, `cryptic_acceptor_information`, `acceptor_direction` and `cnmf_provenance` were added on 2026-09-04 for the follow-up questions in `docs/answers/`; each writes one or two small tables that a report reads, so the report never recomputes them. `star_log_copy` exists so the two QC reports read the STAR logs from project storage rather than from beside the BAMs, which ADR 0027 leaves on scratch.
-
-The three arms added on 2026-08-25 are the last three blocks. `cryptic_acceptor_sites` selects the A3SS events whose gained acceptor is upstream and writes a window around each; `cryptic_acceptor_sequences` extracts the sequence and fails on the AG rate, which is what catches a coordinate or strand error. The single cell rules read the screen's own outputs and produce nothing the workflow can regenerate. The literature rules reanalyse E-MTAB-4097 from its junction counts and read the CLL supplement, both pinned by accession rather than by a call set someone published.
-
-The two manifests are written from `config/samples.tsv` and `config/conditions.tsv`, which are their declared inputs. They carry the contrast definition, so a report reading a manifest older than the definition sees contrast names that no longer exist; ADR 0002 records what that broke.
+Each report reads the tables the rules before it write and recomputes nothing. `assembled_figures` renders the manuscript figures to `results/reports/assembled_figures.html` and to PDF and SVG under `results/reports/figures/`. The single cell rules read the screen's own outputs, which this workflow cannot regenerate. The cohort rules reanalyse published data pinned by accession.
 
 ## Contrasts and readouts
 
@@ -208,17 +207,11 @@ flowchart LR
   class bg note
 ```
 
-Both readouts test the same contrasts, built once by `condition_contrasts()`, so the integration report joins them on the contrast name. The control against control contrast is not part of the analysis; it is the floor everything else is read against, because two independently edited populations with no SF3B1 change between them already differ by 310 significant A3SS events. What the two readouts are adjusted for differs: edgeR blocks on the preparation plate, rMATS has no covariate slot and cannot.
-
-Downloads are jobs in this graph, not a separate stage: `align_all` alone plans 200 of them for the priority subset and the scheduler interleaves them with the alignments. The fastq are `temp()`, so each dataset is deleted once the alignments have read it and re-downloaded if a later run needs it. STAR reads the per-run files as a comma separated list, so no read is ever stored twice. `rmats_125nt_bam` runs only for the eight libraries carrying 150 nt reads; for the other 46 the merged BAM is already the 125 nt set.
+Both readouts test the same contrasts. The control against control contrast is the floor the others are read against.
 
 ## Inputs
 
-`config/metadata_total_rnaseq.csv` is the wet lab and facility annotation, one row per library, a snapshot of the lab Dropbox folder named in `docs/plan.md`.
-
-`config/samples.tsv` and `config/conditions.tsv` are derived from it by `make samples` and committed, because the Snakefile parses them before any rule can run. `make test` regenerates them into a temporary directory and fails if the committed copies differ.
-
-`config/sf3b1_literature_misspliced_genes.csv` is the positive control gene set. `config/palette.tsv` gives one colour per category, shared by every report and the track hub.
+`config/metadata_total_rnaseq.csv` is the library annotation; `make samples` derives `config/samples.tsv` and `config/conditions.tsv` from it. `config/sf3b1_literature_misspliced_genes.csv` is the positive control gene set, compiled by Melanie. `config/palette.tsv` is the colour scheme. The fastq come from openBIS, `docs/openbis.md`; the single cell inputs are named in `config/config.euler.yaml`.
 
 ## Running
 
@@ -227,64 +220,19 @@ make test              # unit suite and DAG checks
 make test-integration  # end to end on a synthetic genome, needs STAR
 ```
 
-Running these locally is optional. `.github/workflows/ci.yml` runs both suites, the linter and the non-ASCII check on every push and pull request, which is [continuous integration and delivery](https://en.wikipedia.org/wiki/CI/CD). Install what follows only to run the pipeline itself on data.
+CI runs both on every push.
 
-On Euler, one job for the whole run:
-
-```
-sbatch slurm/00_probe.sh          # once per cluster: can a batch job submit, where is TMPDIR
-sbatch slurm/01_prototype.sh      # 24 library priority subset
-sbatch slurm/02_full_run.sh       # all 54
-sbatch slurm/03_splicing_rerun.sh # the splicing stage again, over existing BAMs
-sbatch slurm/07_full_rerun_durable.sh # all 54 from the fastq, outputs split across scratch and project storage
-sbatch slurm/08_reports_incremental.sh # every report and the index over existing BAMs, only what is missing
-```
-
-First time through, `docs/euler.md` covers the setup: `make openbis-login`, `make datasets`, `make euler-envs`. `make help` lists every target and knob, `make euler-dry` plans without submitting. The durable subtrees write straight to project storage, ADR 0027.
-
-The priority subset is K700E, T358A, L747W and A1076V, the two synonymous conditions and the two intergenic controls, 24 of 54 libraries. `make FULL=1` runs all of them, which is what the results on the cluster come from.
+On a Slurm cluster one batch job drives the run: `sbatch slurm/00_probe.sh` once, then `sbatch slurm/01_prototype.sh` for the 24 library priority subset or `sbatch slurm/07_full_rerun_durable.sh` for all 54. `sbatch slurm/08_reports_incremental.sh` rebuilds the missing reports. `make help` lists the targets. `docs/euler.md` has the rest.
 
 ## Outputs
 
-- `results/align/merged/<sample>.bam` one BAM per library, a read group per pool, unmapped reads included
-- `results/coverage/` stranded bigwigs, RPM, `coverage.bin_size` bp bins, and `results/hub/` the UCSC track hub. `docs/track_hub.md` covers serving it
-- `results/igv/<sample>.bam` the merged BAM cut to the literature loci, for browsing without moving tens of GB
-- `results/splicing/rmats/` event tables per contrast and read set, the event sharing between edits, and under `cryptic/` the acceptor windows, logos, their information null and the comparison against the junction level readout
-- `results/splicing/rmats/tract/` the polypyrimidine tract under the acceptors each edit moves, against the ones it does not, ADR 0030
-- `results/structure/` each edit placed against the branch point adenosine, the RNA and the SF3b partners in PDB 5IFE, 9K1R and 6FF7, every pair of edits with the RNA between them, and a PyMOL script per RNA-bound entry, plus the K700E (9K1W) and R625H (9K1Y) entries superposed on 9K1R: every residue and nucleotide's displacement and each edit's distance to the tract in both
-- `results/reports/` `alignment_qc.html`, `multiqc.html`, `splicing_sashimi.html`, `splicing_rmats.html`, `splicing_event_overlaps_across_edits.html`, `splicing_calibration.html`, `cryptic_acceptor_logos.html`, `edger_dge.html`, `integration.html`, `questions.html`, `cnmf_programs.html`, `gene_concordance.html`, `cohort_comparison.html`, `sf3b1_structure.html`, `sf3b1_mutant_structures.html`
-
-On the cluster the subtrees listed under `paths.durable_paths` are written to project storage and the rest to scratch, so every report is rebuildable after the 15 day purge. ADR 0027.
-
-### IGV slices
-
-`results/igv/` is the only output meant to be copied whole to a laptop, about 8 GB against tens of GB per merged BAM.
-
-```
-rsync -a --info=progress2 euler:/cluster/scratch/$USER/sf3b1/results/igv/ results/igv/
-python workflow/scripts/build_igv_session.py
-igv results/igv/session.xml
-```
-
-Tracks are coloured by condition and ordered along the protein. The attribute panel carries variant, consequence, fitness and editing efficiency. The literature loci and the 18 edit sites are regions of interest.
-
-The default session covers all 54 libraries with the reads hidden, since three read tracks fill a screen. `snpThreshold` is 0.02, so an edit still reads off the coverage bar. For the reads:
-
-```
-python workflow/scripts/build_igv_session.py --alignments \
-    --only K700E,G241ter,chr10,chr6a --session results/igv/session_reads.xml
-```
-
-Track ids are absolute paths, so moving `results/igv/` needs the script run again.
-
-Each report splits into a `Main` section, the readouts worth reading first, and an `Accessory` one, the per library diagnostics behind them. In `edger_dge.html` the accessory section comes first, because the ARMOR pipeline it wraps runs in order and each step feeds the next.
+- `results/align/merged/` one BAM per library, a read group per pool
+- `results/coverage/` stranded bigwigs, `results/hub/` the UCSC hub, `results/igv/` the BAMs cut to the literature loci
+- `results/splicing/rmats/` event tables per contrast and read set, sharing between edits, `cryptic/` acceptor windows and logos
+- `results/expression/` gene counts and edgeR results
+- `results/structure/` each edit placed in PDB 5IFE, 9K1R and 6FF7
+- `results/reports/` one html per report, `figures/` the manuscript figures as pdf and svg
 
 ## Caveats
 
-Editing efficiency runs from 3 to 62 percent. These are mixed populations, so every effect size is diluted by the unedited fraction, by a different amount per condition.
-
-Each condition is one edited population, so the variant effect and the population effect cannot be separated. chr10 against chr6a gives 1977 significant rMATS events and 0 differentially expressed genes with no SF3B1 change between them. Each edit is tested against both intergenic controls pooled rather than one at a time, and read against that contrast. ADR 0002 and ADR 0006.
-
-Eight libraries were topped up in a second pool at 150 bp rather than 125 bp. Every rMATS contrast therefore runs twice, on all reads and on the 125 nt subset.
-
-`d6_C2_r3` yielded 49.8M clusters against a median of 113.6M, and 2 reads at its own edit site. It is excluded from every readout by `exclude_qc_flagged`, leaving I641I with two replicates. `alignment_qc.html` still draws it, marked. ADR 0005.
+Editing efficiency runs from 3 to 62 percent, so every effect size is diluted by the unedited fraction, by a different amount per condition. Each condition is one edited population, so variant and population effects cannot be separated; the two intergenic controls differ by 1977 rMATS events with no SF3B1 change between them, and each edit is tested against both pooled. ADR 0002 and 0006. Eight libraries were topped up at 150 bp, so every rMATS contrast also runs on the 125 nt subset. `d6_C2_r3` is excluded for low yield, ADR 0005.

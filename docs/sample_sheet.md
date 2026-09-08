@@ -14,10 +14,10 @@ One row per sequencing library, 54 rows.
 - `consequence` missense, nonsense, synonymous or intergenic
 - `group` `control` for synonymous and intergenic, `edited` otherwise
 - `priority` `TRUE` for K700E, T358A, L747W, A1076V and all controls, which is what `priority_only` selects
-- `pools` comma separated openBIS experiment identifiers. Two entries means the library was topped up and its fastq must be concatenated
-- `read_length` the shorter read of its pools, since that sets junction overhang sensitivity
+- `pools` comma separated openBIS experiment identifiers; two entries means the library was topped up and its fastq must be concatenated
+- `read_length` the shorter read of its pools, which is what sets junction overhang sensitivity
 - `editing_eff`, `pf_clusters` as measured
-- `fitness_day9`, `fitness_day19` TRUE means the variant is **detrimental** at that timepoint, so a fitness cost rather than a fitness advantage. Six conditions are detrimental by day 19: A1190E, G241ter, K700E, K741E, L747W and T358A. No control is, which is the expected direction.
+- `fitness_day9`, `fitness_day19` TRUE means the variant is detrimental at that timepoint, a fitness cost rather than an advantage. Six conditions are detrimental by day 19: A1190E, G241ter, K700E, K741E, L747W and T358A, and no control is
 - `qc_flag` `low_yield` below 0.6 of the median cluster count. Flagged, not dropped
 
 ## conditions.tsv
@@ -34,4 +34,4 @@ SF3B1 is on the minus strand of chr2, so the genomic alleles are the complements
 
 ## fastq locations
 
-Not in either table. `config/datasets.tsv` maps each library to its openBIS datasets, and the download rules derive paths from it, so a library with two pools resolves to two datasets without a schema change.
+Not in either table. `config/datasets.tsv` maps each library to its openBIS datasets and the download rules derive paths from it, so a library with two pools resolves to two datasets without a schema change.

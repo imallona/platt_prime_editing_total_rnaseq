@@ -5,11 +5,7 @@ Date: 2026-08-26
 
 ## Context
 
-At the configured thresholds the cryptic arm has 355 events across 16 edits, and 7 edits clear the 10 event floor a logo needs. K666R has 12, which puts the sampling error of a base frequency at 0.125, half the axis at two standard errors. The distance is rarefied to the smallest usable edit, so the whole tree is estimated at that depth and sits under its own resampling floor.
-
-The funnel says where the events go. For K700E: 220259 A3SS events tested, 45454 with at least 20 informative reads in every replicate, 363 called at FDR 0.05 and dPSI 0.1, 171 gaining the upstream acceptor, 140 inside the 10 to 30 nt window. The reduction is at the calling step.
-
-Three filters apply after rMATS has run and can be changed without rerunning it: the FDR, the effect size and the read floor. `cstat` cannot, since it sits inside the likelihood ratio test.
+At the configured thresholds the cryptic arm has 355 events across 16 edits, and 7 edits clear the 10 event floor a logo needs. K666R has 12, which puts the sampling error of a base frequency at 0.125, half the axis at two standard errors, and the distance is rarefied to the smallest usable edit, so the whole tree is estimated at that depth. Three filters apply after rMATS has run and can be changed without rerunning it, the FDR, the effect size and the read floor; `cstat` cannot, since it sits inside the likelihood ratio test.
 
 ## Decision
 
@@ -25,7 +21,7 @@ The configured set is taken from the run's own thresholds rather than repeated u
 
 The event floor for a logo stays at 10 in every set, so the same edits appear in each and the sets are comparable. Raising it with the looser sets would deepen the rarefaction, at the cost of dropping edits.
 
-Do not rerun rMATS at a lower cstat for now. On A3SS at 20 reads, K700E calls against control calls are 363 against 0 at cstat 0.05, 606 against 11 at 0.02 and 774 against 36 at 0.01, so it is the larger lever, and the prep output on scratch means no BAM would be read again. The post hoc sweep goes first because it costs minutes rather than a submission.
+Do not rerun rMATS at a lower cstat for now. On A3SS at 20 reads, K700E calls against control calls are 363 against 0 at cstat 0.05, 606 against 11 at 0.02 and 774 against 36 at 0.01, so it is the larger lever, but the post hoc sweep goes first because it costs minutes rather than a submission.
 
 ## Consequences
 

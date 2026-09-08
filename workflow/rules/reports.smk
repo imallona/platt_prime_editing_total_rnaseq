@@ -4,6 +4,153 @@ Included last, so the module target functions it reads are already defined.
 """
 
 
+FIGURES_DIR = results("reports", "figures")
+FIGURE_NAMES = ["figure_3", "figure_4", "supplementary_figure_3",
+                "supplementary_figure_4"]
+
+
+def figures_enabled():
+    """The assembled figures need both readouts."""
+    return (as_bool(RMATS["enabled"], "splicing.rmats.enabled")
+            and as_bool(EXPRESSION["enabled"], "expression.enabled"))
+
+
+def optional_table(path, present):
+    """A table an arm off in this configuration does not write.
+
+    The report draws a placeholder where the path is empty.
+    """
+    return path if present else ""
+
+
+FIGURE_CONCORDANCE = optional_table(
+    op.join(SC_DIR, "gene_concordance_pairs.tsv"),
+    single_cell_enabled() and screen_de_present())
+FIGURE_COHORT_PAIRS = optional_table(
+    op.join(LIT_DIR, "cohort_sharing_pairs.tsv"), literature_enabled())
+FIGURE_BOUND = STRUCTURE.get("bound", ["9K1R"])[0]
+FIGURE_PLACEMENT = optional_table(
+    op.join(STRUCTURE_OUT, f"sf3b1_placement_{FIGURE_BOUND}.tsv"),
+    structure_enabled())
+FIGURE_BACKGROUND = optional_table(
+    op.join(STRUCTURE_OUT, f"sf3b1_background_{FIGURE_BOUND}.tsv"),
+    structure_enabled())
+
+
+rule assembled_figures:
+    """The manuscript figures, as PDF and SVG beside the page that shows them.
+
+    Every panel is redrawn from the tables the other reports read, at the
+    print theme. The sashimi panels are the rmats2sashimiplot rasters, taken
+    from the sashimi directory when they exist.
+    """
+    input:
+        summary=op.join(RMATS_DIR, "rmats_summary.tsv"),
+        events=expand(
+            op.join(RMATS_DIR, "{read_set}", "{contrast}", "{event}.MATS.JC.txt"),
+            read_set=[EXPRESSION["integration_read_set"]],
+            contrast=sorted(RMATS_CONTRASTS),
+            event=RMATS_EVENTS,
+        ),
+        stats=EVENT_STATS,
+        differential=expand(
+            op.join(EXPRESSION_DIR, "edger_dge_results_{contrast}.tsv"),
+            contrast=sorted(RMATS_CONTRASTS)),
+        samples=config["samples"],
+        conditions=config["conditions"],
+        palette=config["palette"],
+        literature=op.join(REFERENCE_DIR, "literature_genes.tsv"),
+        mixscape=umbrella_file("mixscape_summary"),
+        allele_fraction=results("qc", "allele_fraction.tsv"),
+        sharing_pairs=op.join(RMATS_DIR, "event_sharing_pairs.tsv"),
+        direction=op.join(CRYPTIC_DIR, CONFIGURED, "acceptor_direction_summary.tsv"),
+        calibration=op.join(RMATS_DIR, "rmats_calibration.tsv"),
+        optional=[path for path in (FIGURE_CONCORDANCE, FIGURE_COHORT_PAIRS,
+                                    FIGURE_PLACEMENT, FIGURE_BACKGROUND) if path],
+        theme="workflow/report/theme.R",
+        condition_names="workflow/report/conditions.R",
+        outliers="workflow/report/outliers.R",
+        rmats_helpers="workflow/report/rmats.R",
+        panels="workflow/report/figures.R",
+        rmd="workflow/report/assembled_figures.Rmd",
+    output:
+        html=results("reports", "assembled_figures.html"),
+        figures=expand(op.join(FIGURES_DIR, "{name}.{extension}"),
+                       name=FIGURE_NAMES, extension=["pdf", "svg", "png"]),
+    params:
+        rmats_dir=RMATS_DIR,
+        read_set=EXPRESSION["integration_read_set"],
+        expression_dir=EXPRESSION_DIR,
+        mixscape_day=SINGLE_CELL.get("day", "d6").lstrip("d"),
+        concordance_pairs=FIGURE_CONCORDANCE,
+        cohort_pairs=FIGURE_COHORT_PAIRS,
+        placement=FIGURE_PLACEMENT,
+        background=FIGURE_BACKGROUND,
+        sashimi_dir=SASHIMI_DIR,
+        figure_dir=FIGURES_DIR,
+        fdr=RMATS["fdr"],
+        min_delta_psi=RMATS["min_delta_psi"],
+        min_reads=RMATS["min_reads_per_replicate"],
+        psi_floor=EVENT_FILTER["psi_floor"],
+        min_mean_reads=EVENT_FILTER["min_mean_reads"],
+        expression_fdr=EXPRESSION["fdr"],
+        sharing_q=SHARING["q_value"],
+        min_shift=CRYPTIC["min_shift_nt"],
+        max_shift=CRYPTIC["max_shift_nt"],
+        heat_4_8="{}-{}".format(*config["sf3b1"]["windows"]["heat_4_8"]),
+        commit=report_version("workflow/report/assembled_figures.Rmd"),
+    threads: 1
+    resources:
+        mem_mb_per_cpu=16000,
+        runtime=60,
+    conda:
+        "../envs/qc-report.yaml"
+    log:
+        op.join(LOGS, "reports", "assembled_figures.log"),
+    shell:
+        """
+        exec > {log} 2>&1
+        Rscript -e "rmarkdown::render(
+            input = normalizePath('{input.rmd}'),
+            output_file = basename('{output.html}'),
+            output_dir = normalizePath(dirname('{output.html}')),
+            knit_root_dir = getwd(),
+            params = list(
+                summary = '{input.summary}',
+                rmats_dir = '{params.rmats_dir}',
+                event_stats = '{input.stats}',
+                read_set = '{params.read_set}',
+                expression_dir = '{params.expression_dir}',
+                samples = '{input.samples}',
+                conditions = '{input.conditions}',
+                palette = '{input.palette}',
+                literature = '{input.literature}',
+                mixscape = '{input.mixscape}',
+                mixscape_day = {params.mixscape_day},
+                concordance_pairs = '{params.concordance_pairs}',
+                allele_fraction = '{input.allele_fraction}',
+                sharing_pairs = '{input.sharing_pairs}',
+                direction = '{input.direction}',
+                cohort_pairs = '{params.cohort_pairs}',
+                placement = '{params.placement}',
+                background = '{params.background}',
+                calibration = '{input.calibration}',
+                sashimi_dir = '{params.sashimi_dir}',
+                figure_dir = '{params.figure_dir}',
+                fdr = {params.fdr},
+                min_delta_psi = {params.min_delta_psi},
+                min_reads_per_replicate = {params.min_reads},
+                psi_floor = {params.psi_floor},
+                min_mean_reads = {params.min_mean_reads},
+                expression_fdr = {params.expression_fdr},
+                sharing_q = {params.sharing_q},
+                min_shift_nt = {params.min_shift},
+                max_shift_nt = {params.max_shift},
+                heat_4_8 = '{params.heat_4_8}',
+                commit = '{params.commit}'))"
+        """
+
+
 def report_index_inputs():
     """Every report html the enabled modules produce."""
     candidates = [
@@ -11,6 +158,8 @@ def report_index_inputs():
         results("reports", "multiqc.html"),
         results("reports", "splicing_sashimi.html"),
     ]
+    if figures_enabled():
+        candidates.append(results("reports", "assembled_figures.html"))
     for targets in (splicing_targets(), expression_targets(),
                     single_cell_targets(), literature_targets(),
                     structure_targets()):

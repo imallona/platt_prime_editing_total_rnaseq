@@ -289,11 +289,11 @@ def main(argv=None):
         enrichment = dict(zip(CLASSES, rate, strict=True))
         for name, n_called, n_tested in zip(CLASSES, called, tested, strict=True):
             composition.append({
-                "source": "this project", "mutation": mutation, "caller": "rMATS",
+                "source": "prime editing", "mutation": mutation, "caller": "rMATS",
                 "class": name, "n_called": int(n_called), "n_tested": int(n_tested),
                 "share": n_called / called.sum(), "enrichment": enrichment[name]})
         low, high = edit_bootstrap(called, tested, args.bootstrap, rng)
-        scores.append({"source": "this project", "mutation": mutation, "caller": "rMATS",
+        scores.append({"source": "prime editing", "mutation": mutation, "caller": "rMATS",
                        "group": "edit", "n_patients": None, "specificity": specificity(enrichment),
                        "ci_low": low, "ci_high": high, "n_events": int(called.sum())})
 

@@ -156,6 +156,11 @@ flowchart TB
   cll_supplement --> cll_events --> acceptor_overlap --> cohort_report
   pancan_supplement --> pancan_tables --> acceptor_direction_profile --> cohort_report
   cryptic_acceptor_sites --> acceptor_overlap
+  spladder_psi --> spladder_catalogue --> spladder_catalogue_liftover --> sample_embedding
+  spladder_catalogue_liftover --> spladder_events --> cohort_sharing --> cohort_report
+  rmats_run --> cohort_sharing
+  rmats_run --> sample_embedding --> embedding_power --> cohort_report
+  sample_embedding --> cohort_report
 
   fetch_pdb_entry --> sf3b1_placement --> sf3b1_pymol --> sf3b1_structure_report
   sf3b1_placement --> sf3b1_structure_report
@@ -232,6 +237,7 @@ sbatch slurm/01_prototype.sh      # 24 library priority subset
 sbatch slurm/02_full_run.sh       # all 54
 sbatch slurm/03_splicing_rerun.sh # the splicing stage again, over existing BAMs
 sbatch slurm/07_full_rerun_durable.sh # all 54 from the fastq, outputs split across scratch and project storage
+sbatch slurm/08_reports_incremental.sh # every report and the index over existing BAMs, only what is missing
 ```
 
 First time through, `docs/euler.md` covers the setup: `make openbis-login`, `make datasets`, `make euler-envs`. `make help` lists every target and knob, `make euler-dry` plans without submitting. The durable subtrees write straight to project storage, ADR 0027.

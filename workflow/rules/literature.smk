@@ -20,12 +20,17 @@ CLL = LITERATURE.get("cll", {})
 PANCAN = LITERATURE.get("pancan", {})
 SPLICESEQ = LITERATURE.get("spliceseq", {})
 SPLADDER = LITERATURE.get("spladder", {})
+EMBEDDING = LITERATURE.get("embedding", {})
+POWER = EMBEDDING.get("power", {})
 LIT_DIR = op.join(RESOURCES, "literature")
 UVEAL_DIR = op.join(LIT_DIR, "uveal")
 CLL_DIR = op.join(LIT_DIR, "cll")
 PANCAN_DIR = op.join(LIT_DIR, "pancan")
 SPLICESEQ_DIR = op.join(PANCAN_DIR, "spliceseq")
 SPLADDER_DIR = op.join(PANCAN_DIR, "spladder")
+EMBEDDING_DIR = op.join(LIT_DIR, "embedding")
+EMBEDDING_TABLES = ["samples", "events", "signatures", "embedding", "variance",
+                    "loadings", "scores", "tests", "checks"]
 SDRF = op.join(UVEAL_DIR, "sdrf.txt")
 
 
@@ -417,9 +422,14 @@ rule cohort_report:
         specificity=op.join(LIT_DIR, "acceptor_specificity.tsv"),
         sharing_pairs=op.join(LIT_DIR, "cohort_sharing_pairs.tsv"),
         sharing_sets=op.join(LIT_DIR, "cohort_sharing_sets.tsv"),
+        sharing_members=op.join(LIT_DIR, "cohort_sharing_members.tsv"),
         profile=op.join(LIT_DIR, "class_profile.tsv"),
         labels=op.join(LIT_DIR, "class_labels.tsv"),
         embedding=op.join(LIT_DIR, "class_embedding.tsv"),
+        sample_tables=expand(op.join(EMBEDDING_DIR, "{table}.tsv"),
+                             table=EMBEDDING_TABLES),
+        standardized=op.join(EMBEDDING_DIR, "standardized.tsv.gz"),
+        power=op.join(EMBEDDING_DIR, "power.tsv"),
         conditions=config["conditions"],
         palette=config["palette"],
         theme="workflow/report/theme.R",
@@ -432,6 +442,7 @@ rule cohort_report:
         max_shift=lambda w: LITERATURE["max_shift_nt"],
         profile_groups=lambda w: SPLICESEQ.get("profile_groups", 4),
         lead_margin=lambda w: SPLICESEQ.get("lead_margin", 0.1),
+        embedding_dir=EMBEDDING_DIR,
         commit=report_version("workflow/report/cohort_comparison.Rmd"),
     threads: 1
     resources:
@@ -469,9 +480,11 @@ rule cohort_report:
                 specificity = '{input.specificity}',
                 sharing_pairs = '{input.sharing_pairs}',
                 sharing_sets = '{input.sharing_sets}',
+                sharing_members = '{input.sharing_members}',
                 profile = '{input.profile}',
                 labels = '{input.labels}',
                 embedding = '{input.embedding}',
+                embedding_dir = '{params.embedding_dir}',
                 conditions = '{input.conditions}',
                 palette = '{input.palette}',
                 wild_type = '{params.wild_type}',
@@ -737,50 +750,6 @@ sys.exit(0) if kept >= {params.min_kept} else sys.exit(f'only {{kept:.2f}} lifte
         """
 
 
-rule cohort_sharing:
-    """Which acceptors each cohort and each edit share, and against chance."""
-    input:
-        ours=op.join(CRYPTIC_DIR, CONFIGURED, "acceptor_sites.tsv"),
-        uveal=op.join(UVEAL_DIR, "acceptor_pairs.hg38.tsv"),
-        cll=op.join(CLL_DIR, "acceptor_events.hg38.tsv"),
-        pancan=op.join(PANCAN_DIR, "acceptor_sites.hg38.bed"),
-        spladder=op.join(SPLADDER_DIR, "moved_sites.hg38.bed"),
-        script="workflow/scripts/cohort_sharing.py",
-    output:
-        pairs=op.join(LIT_DIR, "cohort_sharing_pairs.tsv"),
-        sets=op.join(LIT_DIR, "cohort_sharing_sets.tsv"),
-    params:
-        draws=lambda w: LITERATURE.get("sharing_draws", 400),
-        seed=lambda w: LITERATURE.get("sharing_seed", 1),
-        classes=",".join(LITERATURE.get("sharing_classes",
-                                        ["A3SS", "A5SS", "joint"])),
-        min_sites=lambda w: LITERATURE.get("sharing_min_sites", 5),
-    threads: 1
-    resources:
-        mem_mb_per_cpu=8000,
-        runtime=60,
-    conda:
-        "../envs/utils.yaml"
-    log:
-        op.join(LOGS, "literature", "cohort_sharing.log"),
-    shell:
-        """
-        exec > {log} 2>&1
-        python workflow/scripts/cohort_sharing.py \
-            --ours {input.ours} \
-            --uveal {input.uveal} \
-            --cll {input.cll} \
-            --pancan {input.pancan} \
-            --spladder {input.spladder} \
-            --classes {params.classes} \
-            --min-sites {params.min_sites} \
-            --draws {params.draws} \
-            --seed {params.seed} \
-            --pairs-output {output.pairs} \
-            --sets-output {output.sets}
-        """
-
-
 def spladder_checksum(cohort):
     """The pinned checksum of one PSI matrix, from the committed table."""
     path = SPLADDER.get("checksums")
@@ -823,17 +792,23 @@ rule spladder_psi:
 
 
 rule spladder_events:
-    """Events one SF3B1 mutation moves in one cohort, with their sites."""
+    """Events one SF3B1 mutation group moves in one cohort, on GRCh38 class
+    keys, and the events the cohort quantifies. ADR 0034."""
     input:
         psi=op.join(SPLADDER_DIR, "{cohort}_PSI.txt.gz"),
         mutations=op.join(PANCAN_DIR, "sf3b1_mutations.tsv"),
+        catalogue=op.join(SPLADDER_DIR, "catalogue.hg19.tsv"),
+        lifted=op.join(SPLADDER_DIR, "catalogue.hg38.bed"),
         script="workflow/scripts/spladder_events.py",
+        helper="workflow/scripts/sample_embedding.py",
     output:
-        events=op.join(SPLADDER_DIR, "{cohort}_moved.hg19.tsv"),
-        bed=op.join(SPLADDER_DIR, "{cohort}_sites.hg19.bed"),
+        events=op.join(SPLADDER_DIR, "{cohort}_moved.hg38.tsv"),
+        universe=op.join(SPLADDER_DIR, "{cohort}_universe.hg38.tsv"),
     params:
         residues=",".join(str(r) for r in SPLADDER.get("residues", [])),
         delta=lambda w: SPLADDER.get("delta_psi", 0.10),
+        min_present=lambda w: SPLADDER.get("min_present", 10),
+        min_carriers=lambda w: SPLADDER.get("min_carriers", 1),
     wildcard_constraints:
         cohort="|".join(SPLADDER.get("cohorts", ["none"])),
     threads: 1
@@ -847,26 +822,136 @@ rule spladder_events:
     shell:
         """
         exec > {log} 2>&1
-        python workflow/scripts/spladder_events.py \
+        PYTHONPATH=workflow/scripts python workflow/scripts/spladder_events.py \
             --psi {input.psi} \
             --cohort {wildcards.cohort} \
             --mutations {input.mutations} \
-            --residues {params.residues} \
+            --catalogue {input.catalogue} \
+            --lifted {input.lifted} \
+            --residues '{params.residues}' \
             --delta-psi {params.delta} \
+            --min-present {params.min_present} \
+            --min-carriers {params.min_carriers} \
             --output {output.events} \
+            --universe-output {output.universe}
+        """
+
+
+rule cohort_sharing:
+    """Events each edit and each mutation group share, against a
+    hypergeometric null over the events both pipelines quantify. ADR 0034."""
+    input:
+        mats=expand(
+            op.join(RMATS_DIR, "{read_set}", "{contrast}", "{event}.MATS.JC.txt"),
+            read_set=[RMATS["sharing_read_set"]],
+            contrast=sorted(RMATS_CONTRASTS),
+            event=EMBEDDING.get("classes", ["A3SS", "A5SS", "SE", "RI"]),
+        ),
+        stats=EVENT_STATS,
+        spladder=expand(op.join(SPLADDER_DIR, "{cohort}_moved.hg38.tsv"),
+                        cohort=SPLADDER.get("cohorts", [])),
+        universes=expand(op.join(SPLADDER_DIR, "{cohort}_universe.hg38.tsv"),
+                         cohort=SPLADDER.get("cohorts", [])),
+        uveal_pairs=op.join(UVEAL_DIR, "acceptor_pairs.hg38.tsv"),
+        uveal_usage=op.join(UVEAL_DIR, "acceptor_usage.tsv"),
+        sdrf=SDRF,
+        cll_events=op.join(CLL_DIR, "splice_events.hg38.tsv"),
+        script="workflow/scripts/cohort_sharing.py",
+        helper="workflow/scripts/sample_embedding.py",
+    output:
+        pairs=op.join(LIT_DIR, "cohort_sharing_pairs.tsv"),
+        sets=op.join(LIT_DIR, "cohort_sharing_sets.tsv"),
+        members=op.join(LIT_DIR, "cohort_sharing_members.tsv"),
+    params:
+        fdr=RMATS["fdr"],
+        min_delta_psi=RMATS["min_delta_psi"],
+        min_reads=RMATS["min_reads_per_replicate"],
+        psi_floor=EVENT_FILTER["psi_floor"],
+        min_mean_reads=EVENT_FILTER["min_mean_reads"],
+        background=SHARING["control_contrast"],
+        wild_type=lambda w: UVEAL["wild_type"],
+        classes=",".join(EMBEDDING.get("classes", ["A3SS", "A5SS", "SE", "RI"])),
+        min_events=lambda w: LITERATURE.get("sharing_min_events", 5),
+        uveal_min_reads=EMBEDDING.get("uveal_min_reads", 10),
+        uveal_min_delta=lambda w: LITERATURE.get("min_delta_psi", 0.1),
+        uveal_min_wild_type=EMBEDDING.get("min_wild_type", 10),
+    threads: 1
+    resources:
+        mem_mb_per_cpu=16000,
+        runtime=120,
+    conda:
+        "../envs/utils.yaml"
+    log:
+        op.join(LOGS, "literature", "cohort_sharing.log"),
+    shell:
+        """
+        exec > {log} 2>&1
+        PYTHONPATH=workflow/scripts python workflow/scripts/cohort_sharing.py \
+            --mats {input.mats} \
+            --event-stats {input.stats} \
+            --fdr {params.fdr} \
+            --min-delta-psi {params.min_delta_psi} \
+            --min-reads-per-replicate {params.min_reads} \
+            --psi-floor {params.psi_floor} \
+            --min-mean-reads {params.min_mean_reads} \
+            --background {params.background} \
+            --spladder {input.spladder} \
+            --spladder-universes {input.universes} \
+            --uveal-pairs {input.uveal_pairs} \
+            --uveal-usage {input.uveal_usage} \
+            --sdrf {input.sdrf} \
+            --wild-type '{params.wild_type}' \
+            --uveal-min-reads {params.uveal_min_reads} \
+            --uveal-min-delta {params.uveal_min_delta} \
+            --uveal-min-wild-type {params.uveal_min_wild_type} \
+            --cll-events {input.cll_events} \
+            --classes {params.classes} \
+            --min-events {params.min_events} \
+            --pairs-output {output.pairs} \
+            --sets-output {output.sets} \
+            --members-output {output.members}
+        """
+
+
+rule spladder_catalogue:
+    """Every SplAdder event of the four classes as six boundaries, GRCh37.
+
+    One graph quantifies every cohort, so the union over the matrices is read
+    and each event written once. ADR 0035.
+    """
+    input:
+        psi=expand(op.join(SPLADDER_DIR, "{cohort}_PSI.txt.gz"),
+                   cohort=SPLADDER.get("cohorts", [])),
+        script="workflow/scripts/spladder_catalogue.py",
+    output:
+        table=op.join(SPLADDER_DIR, "catalogue.hg19.tsv"),
+        bed=op.join(SPLADDER_DIR, "catalogue.hg19.bed"),
+    threads: 1
+    resources:
+        mem_mb_per_cpu=16000,
+        runtime=60,
+    conda:
+        "../envs/utils.yaml"
+    log:
+        op.join(LOGS, "literature", "spladder_catalogue.log"),
+    shell:
+        """
+        exec > {log} 2>&1
+        python workflow/scripts/spladder_catalogue.py \
+            --psi {input.psi} \
+            --table-output {output.table} \
             --bed-output {output.bed}
         """
 
 
-rule spladder_liftover:
-    """The moved sites on hg38, so they can be matched against this project."""
+rule spladder_catalogue_liftover:
+    """The catalogue boundaries on GRCh38, one line per boundary."""
     input:
-        bed=expand(op.join(SPLADDER_DIR, "{cohort}_sites.hg19.bed"),
-                   cohort=SPLADDER.get("cohorts", [])),
+        bed=op.join(SPLADDER_DIR, "catalogue.hg19.bed"),
         chain=op.join(LIT_DIR, "hg19ToHg38.over.chain.gz"),
     output:
-        lifted=op.join(SPLADDER_DIR, "moved_sites.hg38.bed"),
-        unmapped=op.join(SPLADDER_DIR, "moved_sites.unmapped.bed"),
+        lifted=op.join(SPLADDER_DIR, "catalogue.hg38.bed"),
+        unmapped=op.join(SPLADDER_DIR, "catalogue.unmapped.bed"),
     params:
         min_kept=lambda w: UVEAL["min_kept_fraction"],
     threads: 1
@@ -876,18 +961,180 @@ rule spladder_liftover:
     conda:
         "../envs/liftover.yaml"
     log:
-        op.join(LOGS, "literature", "spladder_liftover.log"),
+        op.join(LOGS, "literature", "spladder_catalogue_liftover.log"),
     shell:
         """
         exec > {log} 2>&1
-        cat {input.bed} > {output.lifted}.hg19
-        liftOver {output.lifted}.hg19 {input.chain} {output.lifted} {output.unmapped}
-        before=$(wc -l < {output.lifted}.hg19)
+        liftOver {input.bed} {input.chain} {output.lifted} {output.unmapped}
+        before=$(wc -l < {input.bed})
         after=$(wc -l < {output.lifted})
-        rm -f {output.lifted}.hg19
-        echo "lifted $after of $before sites"
+        echo "lifted $after of $before boundaries"
         python -c "import sys; kept = $after / $before; \
 sys.exit(0) if kept >= {params.min_kept} else sys.exit(f'only {{kept:.2f}} lifted')"
+        """
+
+
+rule sample_embedding:
+    """Every tumour and library on the shared splicing events. ADR 0035.
+
+    Reads the MATS tables of the sharing read set for the calls and the per
+    library PSI, the nine SplAdder matrices, the uveal usage and the CLL call
+    set. The guards inside the script fail the rule.
+    """
+    input:
+        mats=expand(
+            op.join(RMATS_DIR, "{read_set}", "{contrast}", "{event}.MATS.JC.txt"),
+            read_set=[RMATS["sharing_read_set"]],
+            contrast=sorted(RMATS_CONTRASTS),
+            event=EMBEDDING.get("classes", ["A3SS", "A5SS", "SE", "RI"]),
+        ),
+        contrasts=op.join(RMATS_DIR, "contrasts.tsv"),
+        stats=EVENT_STATS,
+        catalogue=op.join(SPLADDER_DIR, "catalogue.hg19.tsv"),
+        lifted=op.join(SPLADDER_DIR, "catalogue.hg38.bed"),
+        psi=expand(op.join(SPLADDER_DIR, "{cohort}_PSI.txt.gz"),
+                   cohort=SPLADDER.get("cohorts", [])),
+        mutations=op.join(PANCAN_DIR, "sf3b1_mutations.tsv"),
+        uveal_pairs=op.join(UVEAL_DIR, "acceptor_pairs.hg38.tsv"),
+        uveal_usage=op.join(UVEAL_DIR, "acceptor_usage.tsv"),
+        sdrf=SDRF,
+        cll_events=op.join(CLL_DIR, "splice_events.hg38.tsv"),
+        script="workflow/scripts/sample_embedding.py",
+        helper="workflow/scripts/rmats_tables.py",
+    output:
+        tables=expand(op.join(EMBEDDING_DIR, "{table}.tsv"), table=EMBEDDING_TABLES),
+        deviations=op.join(EMBEDDING_DIR, "deviations.tsv.gz"),
+        standardized=op.join(EMBEDDING_DIR, "standardized.tsv.gz"),
+    params:
+        outdir=EMBEDDING_DIR,
+        cohorts=" ".join(SPLADDER.get("cohorts", [])),
+        fdr=RMATS["fdr"],
+        min_delta_psi=RMATS["min_delta_psi"],
+        min_reads=RMATS["min_reads_per_replicate"],
+        psi_floor=EVENT_FILTER["psi_floor"],
+        min_mean_reads=EVENT_FILTER["min_mean_reads"],
+        background=SHARING["control_contrast"],
+        wild_type=lambda w: UVEAL["wild_type"],
+        classes=",".join(EMBEDDING.get("classes", ["A3SS", "A5SS", "SE", "RI"])),
+        min_events=EMBEDDING.get("min_events", 10),
+        min_quantified=EMBEDDING.get("min_quantified_fraction", 0.8),
+        max_fill=EMBEDDING.get("max_fill_fraction", 0.5),
+        min_wild_type=EMBEDDING.get("min_wild_type", 10),
+        min_carriers=EMBEDDING.get("min_carriers", 3),
+        min_signature=EMBEDDING.get("min_signature_events", 5),
+        sd_floor=EMBEDDING.get("sd_floor", 0.02),
+        components=EMBEDDING.get("components", 3),
+        draws=EMBEDDING.get("draws", 1000),
+        sign_draws=EMBEDDING.get("sign_draws", 200),
+        seed=EMBEDDING.get("seed", 1),
+        offset_ratio=EMBEDDING.get("offset_ratio", 10),
+        rho_floor=EMBEDDING.get("baseline_rho_floor", 0.3),
+        uveal_min_reads=EMBEDDING.get("uveal_min_reads", 10),
+    threads: 1
+    resources:
+        mem_mb_per_cpu=32000,
+        runtime=240,
+    conda:
+        "../envs/utils.yaml"
+    log:
+        op.join(LOGS, "literature", "sample_embedding.log"),
+    shell:
+        """
+        exec > {log} 2>&1
+        PYTHONPATH=workflow/scripts python workflow/scripts/sample_embedding.py \
+            --mats {input.mats} \
+            --contrasts {input.contrasts} \
+            --event-stats {input.stats} \
+            --fdr {params.fdr} \
+            --min-delta-psi {params.min_delta_psi} \
+            --min-reads-per-replicate {params.min_reads} \
+            --psi-floor {params.psi_floor} \
+            --min-mean-reads {params.min_mean_reads} \
+            --background {params.background} \
+            --spladder-catalogue {input.catalogue} \
+            --spladder-lifted {input.lifted} \
+            --spladder-psi {input.psi} \
+            --cohorts {params.cohorts} \
+            --mutations {input.mutations} \
+            --uveal-pairs {input.uveal_pairs} \
+            --uveal-usage {input.uveal_usage} \
+            --sdrf {input.sdrf} \
+            --wild-type '{params.wild_type}' \
+            --uveal-min-reads {params.uveal_min_reads} \
+            --cll-events {input.cll_events} \
+            --classes {params.classes} \
+            --min-events {params.min_events} \
+            --min-quantified-fraction {params.min_quantified} \
+            --max-fill-fraction {params.max_fill} \
+            --min-wild-type {params.min_wild_type} \
+            --min-carriers {params.min_carriers} \
+            --min-signature-events {params.min_signature} \
+            --sd-floor {params.sd_floor} \
+            --components {params.components} \
+            --draws {params.draws} \
+            --sign-draws {params.sign_draws} \
+            --seed {params.seed} \
+            --offset-ratio {params.offset_ratio} \
+            --baseline-rho-floor {params.rho_floor} \
+            --samples-output {params.outdir}/samples.tsv \
+            --events-output {params.outdir}/events.tsv \
+            --signatures-output {params.outdir}/signatures.tsv \
+            --deviations-output {output.deviations} \
+            --standardized-output {output.standardized} \
+            --embedding-output {params.outdir}/embedding.tsv \
+            --variance-output {params.outdir}/variance.tsv \
+            --loadings-output {params.outdir}/loadings.tsv \
+            --scores-output {params.outdir}/scores.tsv \
+            --tests-output {params.outdir}/tests.tsv \
+            --checks-output {params.outdir}/checks.tsv
+        """
+
+
+rule embedding_power:
+    """Recovery of a planted edit pattern in wild type tumours. ADR 0035."""
+    input:
+        deviations=op.join(EMBEDDING_DIR, "deviations.tsv.gz"),
+        samples=op.join(EMBEDDING_DIR, "samples.tsv"),
+        signatures=op.join(EMBEDDING_DIR, "signatures.tsv"),
+        script="workflow/scripts/embedding_power.py",
+        helper="workflow/scripts/sample_embedding.py",
+    output:
+        power=op.join(EMBEDDING_DIR, "power.tsv"),
+    params:
+        cohorts=" ".join(POWER.get("cohorts", ["BRCA"])),
+        planted=" ".join(POWER.get("planted_edits", ["K700E"])),
+        strengths=",".join(str(x) for x in POWER.get("strengths", [0, 0.25])),
+        sizes=",".join(str(x) for x in POWER.get("sizes", [5])),
+        replicates=POWER.get("replicates", 20),
+        min_wild_type=POWER.get("min_wild_type", 50),
+        sd_floor=EMBEDDING.get("sd_floor", 0.02),
+        min_signature=EMBEDDING.get("min_signature_events", 5),
+        seed=EMBEDDING.get("seed", 1),
+    threads: 1
+    resources:
+        mem_mb_per_cpu=16000,
+        runtime=120,
+    conda:
+        "../envs/utils.yaml"
+    log:
+        op.join(LOGS, "literature", "embedding_power.log"),
+    shell:
+        """
+        exec > {log} 2>&1
+        PYTHONPATH=workflow/scripts python workflow/scripts/embedding_power.py \
+            --deviations {input.deviations} \
+            --samples {input.samples} \
+            --signatures {input.signatures} \
+            --cohorts {params.cohorts} \
+            --planted-edits {params.planted} \
+            --strengths {params.strengths} \
+            --sizes {params.sizes} \
+            --replicates {params.replicates} \
+            --min-wild-type {params.min_wild_type} \
+            --sd-floor {params.sd_floor} \
+            --min-signature-events {params.min_signature} \
+            --seed {params.seed} \
+            --output {output.power}
         """
 
 

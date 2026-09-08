@@ -1,6 +1,6 @@
 ---
 title: "Cryptic acceptors across cohorts"
-subtitle: "SF3B1 prime editing, HAP1 day 6, against uveal melanoma, CLL and a pan-cancer call set"
+subtitle: "SF3B1 prime editing, HAP1 day 6, against uveal melanoma, CLL and TCGA"
 author: "Izaskun Mallona"
 date: "`r paste(format(Sys.time(), '%Y-%m-%d %H:%M %Z'), '| report commit', params$commit)`"
 output:
@@ -33,6 +33,8 @@ params:
   embedding: "resources/literature/class_embedding.tsv"
   sharing_pairs: "resources/literature/cohort_sharing_pairs.tsv"
   sharing_sets: "resources/literature/cohort_sharing_sets.tsv"
+  sharing_members: "resources/literature/cohort_sharing_members.tsv"
+  embedding_dir: "resources/literature/embedding"
   profile_groups: 4
   lead_margin: 0.1
   conditions: "config/conditions.tsv"
@@ -131,7 +133,7 @@ ours_cryptic_dpsi <- ours %>%
 
 ## UV coordinate liftover
 
-The UV coordinates are hg19 and this project's are GRCh38. Each splice site was lifted on its own. A pair is kept only when all three sites land on one contig and one strand with the distances unchanged. A pair that fails is missing from everything below rather than absent from the tumours.
+The UV coordinates are hg19 and the prime editing are GRCh38. Each splice site was lifted on its own. A pair is kept only when all three sites land on one contig and one strand with the distances unchanged. A pair that fails is missing from everything below rather than absent from the tumours.
 
 ```{r liftover}
 liftover
@@ -329,9 +331,9 @@ Usage is the acceptor's share of its gene's expression, not a splice site PSI, s
 
 ## Shared acceptor enrichment
 
-**Tested:** whether the acceptors this project gains are also acceptors reported by a cohort, more often than their position alone would give. **How:** an exact match on contig, strand and base, against a null that shifts each of this project's acceptors by its own random offset of 200 to 20000 bases inside its contig and recounts. 2000 draws. **Outcome:** the table.
+**Tested:** whether the acceptors prime editing gains are also acceptors reported by a cohort, more often than their position alone would give. **How:** an exact match on contig, strand and base, against a null that shifts each of the prime editing acceptors by its own random offset of 200 to 20000 bases inside its contig and recounts. 2000 draws. **Outcome:** the table.
 
-The three cohorts are not three versions of one list. `uveal melanoma` and `CLL events` are competing acceptor calls, restricted the same way this project's are: the upstream acceptor of an A3SS event whose two sites lie `r params$min_shift_nt` to `r params$max_shift_nt` nt apart. `CLL transcriptome` is not a call set at all. It is every 3 prime splice site in the CLL isoform models, of any event type and any spacing, so a match there says the CLL long reads read through that base and not that CLL called it cryptic.
+The three cohorts are not three versions of one list. `uveal melanoma` and `CLL events` are competing acceptor calls, restricted the same way the prime editing are: the upstream acceptor of an A3SS event whose two sites lie `r params$min_shift_nt` to `r params$max_shift_nt` nt apart. `CLL transcriptome` is not a call set at all. It is every 3 prime splice site in the CLL isoform models, of any event type and any spacing, so a match there says the CLL long reads read through that base and not that CLL called it cryptic.
 
 Each cohort is tested against every edit's acceptors and against the pooled set. The pooled row is not a summary over edits: K700E supplies `r overlap$ours[overlap$cohort == "CLL transcriptome" & overlap$condition_id == "K700E"]` of the `r overlap$ours[overlap$cohort == "CLL transcriptome" & overlap$condition_id == "all edits"]` pooled acceptors, so it sits close to that one edit.
 
@@ -382,7 +384,7 @@ A shared acceptor is the same base in both datasets, which two studies naming th
 
 The `CLL transcriptome` row and the per edit test further down answer different questions and can both hold. Sixteen matches against a shifted null of near zero says these are real splice sites in both datasets rather than positional coincidence. The per edit test asks the next question, whether being gained by an edit raises the chance of that, and compares against acceptors of the same shape rather than against shifted positions.
 
-The unit is this project's acceptor, counted once. One of them can be the upstream acceptor of several UV pairs, one per donor that shares it, so counting the rows of the join would put more shared acceptors on an edit than it has. `percent_shared` is the share of that edit's cryptic acceptors that UV also reports.
+The unit is the prime editing acceptor, counted once. One of them can be the upstream acceptor of several UV pairs, one per donor that shares it, so counting the rows of the join would put more shared acceptors on an edit than it has. `percent_shared` is the share of that edit's cryptic acceptors that UV also reports.
 
 ```{r overlap-per-edit, fig.height = 5}
 shared_uveal <- uveal_pairs %>%
@@ -392,7 +394,7 @@ shared_uveal <- uveal_pairs %>%
 
 # One HAP1 acceptor can be the upstream acceptor of several UV pairs, one per
 # donor sharing it, so the join has more rows than acceptors. The unit here is
-# this project's acceptor, counted once.
+# the prime editing acceptor, counted once.
 matched_acceptors <- shared_uveal %>%
   distinct(condition_id, chrom, strand, acceptor_minor) %>%
   count(condition_id, name = "shared_with_uv")
@@ -422,7 +424,7 @@ ggplot(per_edit, aes(cryptic_acceptors, shared_with_uv, label = condition_id)) +
 
 ## UV movement at shared acceptors
 
-**Tested:** whether the shared acceptors are the ones that move in the tumours, or simply the ones both pipelines could see. **How:** the UV pairs are split by whether this project also gains that acceptor, and the two dPSI distributions compared with a Mann-Whitney test, with the Hodges-Lehmann shift and its interval.
+**Tested:** whether the shared acceptors are the ones that move in the tumours, or simply the ones both pipelines could see. **How:** the UV pairs are split by whether prime editing also gains that acceptor, and the two dPSI distributions compared with a Mann-Whitney test, with the Hodges-Lehmann shift and its interval.
 
 ```{r shared-dpsi}
 shared_ids <- shared_uveal %>% distinct(pair_id) %>% pull(pair_id)
@@ -476,7 +478,7 @@ ggplot(by_pair, aes(dpsi, colour = in_hap1)) +
        title = "UV dPSI, cumulative distribution")
 ```
 
-**Outcome:** the pairs this project also gains sit at a median dPSI of `r sprintf("%+.3f", median(by_pair$dpsi[by_pair$in_hap1 == "gained in HAP1"]))` against `r sprintf("%+.3f", median(by_pair$dpsi[by_pair$in_hap1 == "not called in HAP1"]))` for the rest. The pairs were selected by the edits they are being compared against, so this describes two distributions rather than testing a hypothesis fixed in advance.
+**Outcome:** the pairs prime editing also gains sit at a median dPSI of `r sprintf("%+.3f", median(by_pair$dpsi[by_pair$in_hap1 == "gained in HAP1"]))` against `r sprintf("%+.3f", median(by_pair$dpsi[by_pair$in_hap1 == "not called in HAP1"]))` for the rest. The pairs were selected by the edits they are being compared against, so this describes two distributions rather than testing a hypothesis fixed in advance.
 
 ## Residue matched concordance
 
@@ -667,13 +669,13 @@ cll_per_edit %>%
                           background_rate))
 ```
 
-**Outcome:** `r counts[1, 1]` of the `r nrow(cryptic_sites)` acceptors this project gains are 3 prime splice sites in the CLL transcriptome, `r sprintf("%.1f", 100 * counts[1, 1] / nrow(cryptic_sites))` percent, against `r sprintf("%.1f", background_rate)` percent for the acceptors rMATS tested and did not call. The odds ratio is `r sprintf("%.2f", unname(cll_enrichment$estimate))` with a one sided p of `r sprintf("%.3f", cll_enrichment$p.value)`. K700E is the edit matching the CLL hotspot and it carries `r cll_per_edit$cryptic_acceptors[cll_per_edit$condition_id == "K700E"]` of the acceptors, more than any other edit, without standing out on the rate.
+**Outcome:** `r counts[1, 1]` of the `r nrow(cryptic_sites)` acceptors prime editing gains are 3 prime splice sites in the CLL transcriptome, `r sprintf("%.1f", 100 * counts[1, 1] / nrow(cryptic_sites))` percent, against `r sprintf("%.1f", background_rate)` percent for the acceptors rMATS tested and did not call. The odds ratio is `r sprintf("%.2f", unname(cll_enrichment$estimate))` with a one sided p of `r sprintf("%.3f", cll_enrichment$p.value)`. K700E is the edit matching the CLL hotspot and it carries `r cll_per_edit$cryptic_acceptors[cll_per_edit$condition_id == "K700E"]` of the acceptors, more than any other edit, without standing out on the rate.
 
 An enrichment would say the HAP1 cryptic acceptors are the sites CLL long reads also reach. The rate is no higher than the tested background.
 
 ### K700E against the other edits
 
-**Tested:** the CLL counterpart of the UV residue matched question. Every CLL mutant in the cohort is K700E, so there is no second residue group to contrast within it, and the contrast has to be made on this project's side instead: whether the acceptors the K700E edit gains are detected in CLL more often than the acceptors the other edits gain.
+**Tested:** the CLL counterpart of the UV residue matched question. Every CLL mutant in the cohort is K700E, so there is no second residue group to contrast within it, and the contrast has to be made on the prime editing side instead: whether the acceptors the K700E edit gains are detected in CLL more often than the acceptors the other edits gain.
 
 ```{r cll-hotspot-test}
 hotspot <- cll_per_edit %>% filter(condition_id == "K700E")
@@ -716,7 +718,7 @@ cll_hits %>%
          condition_id, delta_psi, long_read_dpsi)
 ```
 
-`r n_distinct(cll_hits$acceptor_upstream)` of the `r nrow(cll_acceptors)` published CLL acceptors inside the window are a base this project also gains. K700E gains all of them.
+`r n_distinct(cll_hits$acceptor_upstream)` of the `r nrow(cll_acceptors)` published CLL acceptors inside the window are a base prime editing also gains. K700E gains all of them.
 
 ## CLL usage change at the shared acceptors
 
@@ -782,13 +784,13 @@ conditions_table <- read_tsv(params$conditions, show_col_types = FALSE) %>%
 panel <- conditions_table %>%
   transmute(protein_change,
             residue = as.integer(gsub("\\D", "", protein_change)),
-            allele = sub("^[A-Za-z]\\d+", "", protein_change))
+            variant = sub("^[A-Za-z]\\d+", "", protein_change))
 coverage <- panel %>%
   left_join(mutations %>%
               mutate(residue = suppressWarnings(as.integer(position))) %>%
               group_by(residue) %>%
               summarise(patients = n(),
-                        alleles = paste(sort(unique(amino_acids)), collapse = " "),
+                        variants = paste(sort(unique(amino_acids)), collapse = " "),
                         tumour_types = n_distinct(cohort), .groups = "drop"),
             by = "residue") %>%
   mutate(across(c(patients, tumour_types), ~ replace_na(.x, 0L))) %>%
@@ -796,7 +798,7 @@ coverage <- panel %>%
 coverage
 ```
 
-Patients carrying one SF3B1 call, so a residue is unambiguous. `r nrow(filter(coverage, patients == 0))` of the `r nrow(coverage)` edited residues are mutated in no patient of this cohort. Where a residue is mutated the allele often differs from the one edited here, which the `alleles` column carries as the reference and variant amino acids the tumours show.
+Patients carrying one SF3B1 call, so a residue is unambiguous. `r nrow(filter(coverage, patients == 0))` of the `r nrow(coverage)` edited residues are mutated in no patient of this cohort. Where a residue is mutated the variant often differs from the one edited here, which the `variants` column carries as the reference and variant amino acids the tumours show.
 
 ```{r pancan-tumour-types, fig.height = 4.5}
 top <- mutations %>% count(cohort, sort = TRUE) %>% slice_head(n = 12)
@@ -826,7 +828,7 @@ profile %>%
 
 ```{r direction-profile-figure, fig.height = 6}
 ordered <- profile %>%
-  mutate(label = ifelse(source == "this project", group,
+  mutate(label = ifelse(source == "prime editing", group,
                         paste0(group, ", ", cohort)),
          label = factor(label, levels = rev(unique(label[order(source, -fraction_upstream)]))),
          kind = factor(kind, levels = c("HEAT 4-8 edit", "other edit", "cohort",
@@ -864,20 +866,23 @@ pooled_heat <- sum(heat$n_upstream) / sum(heat$n_total)
 percent <- function(x) sprintf("%.0f", 100 * x)
 ```
 
-**Outcome:** the HEAT 4-8 hotspots gain acceptors upstream in every source that carries them. Pooled over this project's edits it is `r percent(pooled_heat)` percent of `r sum(heat$n_total)` pairs, and `r percent(min(countable$fraction_upstream))` to `r percent(max(countable$fraction_upstream))` percent across the `r nrow(countable)` edits with at least ten pairs. Uveal melanoma gives `r percent(profile$fraction_upstream[profile$group == "R625"])` percent and CLL `r percent(profile$fraction_upstream[profile$source == "CLL"])` percent. E902K, the HEAT 9-12 hotspot, goes the other way at `r percent(profile$fraction_upstream[grepl("E902K", profile$group)])` percent, and the same pipeline's other splicing factors sit at `r percent(profile$fraction_upstream[profile$kind == "background"])` percent, so the direction is a property of the mutation rather than of the caller.
+**Outcome:** the HEAT 4-8 hotspots gain acceptors upstream in every source that carries them. Pooled over the prime editing edits it is `r percent(pooled_heat)` percent of `r sum(heat$n_total)` pairs, and `r percent(min(countable$fraction_upstream))` to `r percent(max(countable$fraction_upstream))` percent across the `r nrow(countable)` edits with at least ten pairs. Uveal melanoma gives `r percent(profile$fraction_upstream[profile$group == "R625"])` percent and CLL `r percent(profile$fraction_upstream[profile$source == "CLL"])` percent. E902K, the HEAT 9-12 hotspot, goes the other way at `r percent(profile$fraction_upstream[grepl("E902K", profile$group)])` percent, and the same pipeline's other splicing factors sit at `r percent(profile$fraction_upstream[profile$kind == "background"])` percent, so the direction is a property of the mutation rather than of the caller.
 
 Three measurements went into that figure and none of them is a PSI: an acceptor pair is counted once, on which side of its competitor the gained site sits. Magnitudes are not compared, since a dPSI from rMATS, one from FLAIR and a tumour average from a TCGA pipeline are different quantities. The tumour groups are small, 49 pairs for E902K and 17 for CLL, so they carry direction rather than power.
 
 ## Shared splicing events
 
-Positions are the one thing four pipelines agree on, so this asks a question no normalisation is needed for: do the same splicing events move. Every set is the splicing events one mutation disturbs, keyed on contig, strand and base. The tumour sets come from the SplAdder quantification of TCGA served by OncoSplicing, one mutation in one cohort over single mutation carriers, lifted from GRCh37. Zhang Y, et al. Nucleic Acids Res 50:D1340 (2022). ADR 0034.
+Events are matched on exact splice site coordinates after liftover, with one key per class, so an event is the same event whatever pipeline reported it. Each set is the events one edit calls, minus the control against control calls, or the events one mutation group moves: a TCGA amino acid change over its single missense carriers, a uveal residue group over the wild type tumours, and the CLL K700E call set. Each set carries the universe its pipeline could have reported, the tested rMATS events for an edit and the quantified catalogue events for a tumour group, and a pair is compared inside the intersection of the two universes. The null is hypergeometric there: the expected count is what two random sets of those sizes share among the events both pipelines quantify. ADR 0034.
 
-The fill is the overlap coefficient, shared events over the size of the smaller set. Set sizes here run from 11 events to tens of thousands, and the Jaccard index of an 11 event set against a 30000 event set cannot exceed 0.0004, so a Jaccard heatmap would be a picture of set size. The overlap coefficient has the opposite failure: it reaches 1 whenever the small set is contained in the large one, which is easy to reach by chance for a small set. That is what the shifted null in the table below controls for, and both indices are in `cohort_sharing_pairs.tsv`.
+The fill is the overlap coefficient, shared events over the smaller set, inside the shared universe. A cell is outlined when the hypergeometric p is below 0.05 after Benjamini-Hochberg across the pairs of the class. The number in a cell is the shared count, the diagonal the set size in the shared universe of that row against the pooled edits.
 
 ```{r sharing-load}
-sharing <- read_tsv(params$sharing_pairs, show_col_types = FALSE)
+sharing <- read_tsv(params$sharing_pairs, show_col_types = FALSE) %>%
+  group_by(class) %>%
+  mutate(fdr = p.adjust(p_hypergeometric, method = "BH")) %>%
+  ungroup()
 sharing_sets <- read_tsv(params$sharing_sets, show_col_types = FALSE)
-set_size <- sharing_sets %>% count(class, set, name = "sites")
+sharing_members <- read_tsv(params$sharing_members, show_col_types = FALSE)
 ```
 
 ```{r sharing-figures}
@@ -913,17 +918,13 @@ dendrogram_segments <- function(tree) {
 
 sharing_panel <- function(klass, label_size = 2.1) {
   pairs <- sharing %>% filter(class == klass)
-  sizes <- bind_rows(
-    pairs %>% transmute(set = a, sites = n_a),
-    pairs %>% transmute(set = b, sites = n_b)) %>%
-    distinct(set, .keep_all = TRUE)
+  if (nrow(pairs) == 0) return(NULL)
+  sizes <- sharing_sets %>% filter(class == klass) %>% transmute(set, sites = n_events)
   # rename swaps the two columns at once; a sequential transmute(a = b, b = a)
   # would read the already replaced a.
   one_way <- pairs %>% transmute(a, b, overlap = overlap_coefficient, shared = n_shared,
-                                 significant = p_empirical < 0.05)
+                                 significant = fdr < 0.05)
   observed <- bind_rows(one_way, one_way %>% rename(a = b, b = a))
-  # The full grid, so a pair that was never compared reads as a blank cell
-  # rather than as a zero.
   square <- tidyr::expand_grid(a = sizes$set, b = sizes$set) %>%
     left_join(observed, by = c("a", "b")) %>%
     left_join(sizes %>% rename(a = set), by = "a") %>%
@@ -934,17 +935,14 @@ sharing_panel <- function(klass, label_size = 2.1) {
     pivot_wider(names_from = b, values_from = value, values_fn = max) %>%
     tibble::column_to_rownames("a")
   wide <- as.matrix(wide[sort(rownames(wide)), sort(colnames(wide))])
+  stopifnot(isSymmetric(wide))
   tree <- hclust(as.dist(1 - wide), method = "average")
   order_by <- rownames(wide)[tree$order]
   square <- square %>%
     mutate(a = factor(a, levels = order_by), b = factor(b, levels = rev(order_by)))
   annotation <- tibble::tibble(set = factor(order_by, levels = rev(order_by)),
                                kind = kind_of(order_by))
-  # This project's K700E is the edit every cohort has a counterpart for, so it
-  # is picked out in the labels. A colour vector on an axis follows the level
-  # order, which on y runs from the bottom up.
   highlight <- function(names) ifelse(names == "K700E", "#c0392b", "grey25")
-  # Set sizes reach five digits on the diagonal and collide at this cell width.
   compact <- function(x) {
     ifelse(is.na(x), "",
            ifelse(x >= 10000, paste0(round(x / 1000), "k"),
@@ -986,47 +984,515 @@ sharing_panel <- function(klass, label_size = 2.1) {
     patchwork::plot_layout(widths = c(1, 8, 0.4), guides = "collect") &
     theme(legend.position = "bottom")
 }
+sharing_subtitle <- paste("cell: shared events, and their fraction of the smaller set,",
+                          "inside the events both pipelines quantify.",
+                          "\nblack border: hypergeometric FDR < 0.05. diagonal: set size.",
+                          "grey: not compared. average linkage")
 ```
 
-```{r sharing-joint, fig.height = 10, fig.width = 11}
+```{r sharing-joint, fig.height = 11, fig.width = 12}
 sharing_panel("joint") + patchwork::plot_annotation(
-  title = "Splicing events shared between every pair, any modality",
-  subtitle = paste("cell: shared events, and their fraction of the smaller of the two sets.",
-                   "\nblack border: p < 0.05 against the shifted null. diagonal: set size.",
-                   "grey: not compared. average linkage"))
+  title = "Splicing events shared between every pair, all classes", subtitle = sharing_subtitle)
 ```
 
-```{r sharing-a3ss, fig.height = 10, fig.width = 11}
+```{r sharing-a3ss, fig.height = 11, fig.width = 12}
 sharing_panel("A3SS") + patchwork::plot_annotation(
-  title = "Shared alternative acceptor events",
-  subtitle = "alternative 3 prime splice sites only")
+  title = "Shared alternative acceptor events", subtitle = sharing_subtitle)
 ```
 
-```{r sharing-a5ss, fig.height = 7, fig.width = 9}
-sharing_panel("A5SS", label_size = 2.4) + patchwork::plot_annotation(
-  title = "Shared alternative donor events",
-  subtitle = paste("alternative 5 prime splice sites, carried by this project's edits",
-                   "and the TCGA mutations alone"))
+```{r sharing-a5ss, fig.height = 10, fig.width = 11}
+sharing_panel("A5SS") + patchwork::plot_annotation(
+  title = "Shared alternative donor events", subtitle = sharing_subtitle)
+```
+
+```{r sharing-se, fig.height = 11, fig.width = 12}
+sharing_panel("SE") + patchwork::plot_annotation(
+  title = "Shared exon skipping events", subtitle = sharing_subtitle)
+```
+
+```{r sharing-ri, fig.height = 10, fig.width = 11}
+sharing_panel("RI") + patchwork::plot_annotation(
+  title = "Shared retained intron events", subtitle = sharing_subtitle)
 ```
 
 ```{r sharing-cohorts}
 sharing %>%
-  filter(grepl(",", a) | grepl(",", b) | a %in% c("uveal melanoma", "CLL", "pan-cancer") |
-         b %in% c("uveal melanoma", "CLL", "pan-cancer")) %>%
   filter(a == "all edits" | b == "all edits") %>%
   transmute(class, cohort = ifelse(a == "all edits", b, a),
-            ours = ifelse(a == "all edits", n_a, n_b),
-            theirs = ifelse(a == "all edits", n_b, n_a),
-            shared = n_shared, `overlap` = round(overlap_coefficient, 3),
-            `expected` = round(null_mean, 2), p = signif(p_empirical, 2)) %>%
-  arrange(class, desc(overlap))
+            universe,
+            `pooled edits` = ifelse(a == "all edits", n_a, n_b),
+            `their set` = ifelse(a == "all edits", n_b, n_a),
+            shared = n_shared, expected = round(expected, 1), fold = round(fold, 2),
+            p = signif(p_hypergeometric, 2), FDR = signif(fdr, 2)) %>%
+  arrange(class, FDR, desc(fold))
 ```
 
-**Outcome:** every cohort shares more splicing events with this project's edits than the shifted null gives, except the Seiler junction set, which carries only E902K in bladder and shares none. The alternative donor panel holds fewer sets, since uveal melanoma, CLL and the Seiler junctions supply acceptor events alone.
+```{r sharing-outcome, include = FALSE}
+pooled_cohorts <- sharing %>%
+  filter(class == "joint", a == "all edits" | b == "all edits") %>%
+  mutate(cohort = ifelse(a == "all edits", b, a))
+cleared_sharing <- pooled_cohorts %>% filter(fdr < 0.05)
+```
 
-Set size is not corrected out of the statistic, it is built into the null: every draw keeps the observed sizes and shuffles the positions, so a large set is asked whether it shares more than a large random set would. That is why the sets built on one or two carriers, which move two to three times more events than the twelve carrier breast set, are kept rather than dropped. A shared base is a shared base; what the carrier count changes is what the set means, not whether the overlap is real.
+```{r sharing-cll, include = FALSE}
+cll_sets <- sharing_sets %>% filter(grepl("Tang", set), class != "joint")
+```
+
+**Outcome:** `r nrow(cleared_sharing)` of the `r nrow(pooled_cohorts)` mutation groups share more events with the pooled edits than the hypergeometric null gives, at FDR 0.05 over all classes: `r paste(cleared_sharing$cohort, collapse = ", ")`. The expected column is what two random sets of those sizes would share among the events both pipelines quantify. The TCGA groups are the amino acid changes with at least three single missense carriers; a group of one or two carriers moves two to three times more events than the ten carrier breast K700E group, which is noise, so those enter the per sample section below as points rather than as sets. The CLL set is the published call set of Tang et al., 337 events at p below 0.1 from three K700E against three wild type samples, of which `r sum(cll_sets$n_events)` resolve to an event key: `r paste(sprintf("%d %s", cll_sets$n_events, cll_sets$class), collapse = ", ")`. It publishes no universe, so it borrows the tested rMATS events, and its p values read against that.
+
+# Every sample on the shared events
+
+The sharing panels above compare sets of coordinates, and a set built from one or two carriers is a list of noise. This section changes the unit to the sample. Each TCGA tumour, uveal tumour, CLL sample and HAP1 library becomes one vector of PSI deviations from the wild type of its own cohort, over the events the prime editing edits call and SplAdder also quantifies, and the vectors are compared. Carriers are every TCGA patient with a single missense SF3B1 call, at any residue, so a rare change still appears as a point. ADR 0035.
+
+Deviation is PSI minus the median PSI of the cohort's wild type samples, per event, then divided by their standard deviation, floored at `r 0.02`. The subtraction removes the tissue and the caller; the division measures a shift in units of that event's own noise. The origin of every panel is the wild type baseline. HAP1 libraries are standardized against the control libraries the same way.
+
+Three readouts. An uncentred PCA of that matrix, fitted on the prime editing libraries alone so the axes are the edit directions, with the tumours projected. Three scores between each sample and each edit: the rank correlation between the sample's deviations and the edit's mean vector over every event, the cosine between the same two vectors, and a signature score, the mean deviation over the edit's called events signed by the edit's own direction. The rank correlation is the headline: a handful of cryptic acceptors move by ten to twenty wild type standard deviations in a mutant tumour and dominate a cosine whatever the other three hundred events do, so the cosine reaches 1 for any edit with a faintly positive weight on them, while the ranks ask whether the whole profile agrees. And per TCGA mutation group and edit, the AUC of carriers against wild type on each score, against a label permutation null and a sign flip null. The sign flip keeps the events and the sample labels and randomises the direction the edit moves each event, so a separation that survives it rests on direction rather than on carriers having noisier splicing.
+
+```{r embedding-load}
+emb_dir <- params$embedding_dir
+read_emb <- function(name) read_tsv(file.path(emb_dir, name), show_col_types = FALSE,
+                                    na = c("", "NA"))
+emb_samples <- read_emb("samples.tsv") %>%
+  mutate(across(c(change, residue), ~ coalesce(., "")))
+emb_events <- read_emb("events.tsv")
+emb_points <- read_emb("embedding.tsv") %>% inner_join(emb_samples, by = "sample_id")
+emb_variance <- read_emb("variance.tsv")
+emb_scores <- read_emb("scores.tsv")
+emb_tests <- read_emb("tests.tsv")
+emb_checks <- read_emb("checks.tsv")
+emb_power <- read_emb("power.tsv")
+standardized <- read_emb("standardized.tsv.gz")
+joint_class <- "joint"
+headline <- "rank correlation to edit"
+```
+
+## Guards
+
+Every check the script ran, with its value and the threshold. A failed row stops the rule, so a rendered report means each one with a threshold passed; the informational rows carry counts worth reading, such as carriers without an RNA sample.
+
+```{r embedding-checks}
+emb_checks %>% mutate(passed = ifelse(is.na(passed), "not assessed", passed))
+```
+
+## The universe
+
+```{r embedding-universe}
+universe_summary <- emb_events %>%
+  group_by(class) %>%
+  summarise(events = n(), in_one_edit = sum(n_edits == 1),
+            in_three_or_more = sum(n_edits >= 3), .groups = "drop")
+universe_summary
+sample_summary <- emb_samples %>%
+  count(source, cohort, status) %>%
+  pivot_wider(names_from = status, values_from = n, values_fill = 0)
+sample_summary
+```
+
+**What the sizes mean:** `r sum(universe_summary$events)` events over `r nrow(universe_summary)` classes are quantified on both sides. Most are called in one edit only, which is what the UpSet panels of the sharing report show for the calls themselves. A tumour's position rests on `r min(universe_summary$events)` to `r max(universe_summary$events)` events per class, and the joint panel weighs each class the same whatever its count.
+
+## Embedding
+
+Tumours are semi-transparent points coloured by cohort. Carriers of a single missense SF3B1 call are drawn on top with a black outline, shaped by residue; other SF3B1 calls, truncations and double mutants, are crosses. The prime editing libraries are dark diamonds and every edit is labelled at the mean of its three. Uveal and CLL samples carry only the events their publications quantify, so they are drawn hollow and their position rests on a fraction of the universe, given in the samples table. The axes come from a PCA fitted on the prime editing libraries alone, so a tumour moves along an axis only in so far as it follows an edit's direction; the same panels fitted on every sample are in the accessory section.
+
+Status names, used in every panel below: `edit`, a prime editing library carrying one edit; `control`, an intergenic or synonymous prime editing library; `carrier`, a tumour or CLL sample with one missense SF3B1 call; `other SF3B1`, a TCGA patient with a truncating call or with two calls; `wild type`, everything else.
+
+```{r embedding-palettes}
+cohort_levels <- emb_samples %>% distinct(cohort) %>% pull(cohort) %>% sort()
+cohort_colours <- setNames(
+  c(RColorBrewer::brewer.pal(8, "Dark2"), RColorBrewer::brewer.pal(8, "Set2"))[seq_along(cohort_levels)],
+  cohort_levels)
+cohort_colours["prime editing"] <- "grey15"
+cohort_colours["UVM (Alsafadi)"] <- "#e7298a"
+cohort_colours["CLL (Tang)"] <- "#7570b3"
+stopifnot(!any(is.na(cohort_colours)))
+residue_shape <- function(residue) {
+  case_when(residue == "K700" ~ "K700", residue == "R625" ~ "R625",
+            residue == "K666" ~ "K666", residue == "E902" ~ "E902",
+            TRUE ~ "other residue")
+}
+shape_values <- c(K700 = 21, R625 = 22, K666 = 23, E902 = 24, `other residue` = 25)
+heat_residues <- function(residue) {
+  number <- suppressWarnings(as.integer(gsub("\\D", "", residue)))
+  !is.na(number) & number >= 643 & number <= 840
+}
+
+plot_embedding <- function(klass, fit, label_size = 2.6) {
+  pts <- emb_points %>% filter(class == klass, fit == !!fit) %>%
+    mutate(shape_group = residue_shape(residue),
+           cohort = factor(cohort, levels = cohort_levels))
+  spread <- emb_variance %>% filter(class == klass, fit == !!fit) %>% arrange(pc)
+  if (nrow(pts) == 0 || nrow(spread) < 2) return(NULL)
+  full <- pts %>% filter(source == "TCGA")
+  partial <- pts %>% filter(!source %in% c("TCGA", "prime editing"))
+  ours <- pts %>% filter(source == "prime editing")
+  centroids <- ours %>% filter(status == "edit") %>%
+    group_by(change) %>% summarise(pc1 = mean(pc1), pc2 = mean(pc2), .groups = "drop")
+  axis_label <- function(k) sprintf("PC%d (%.0f%% of the fit)", k, 100 * spread$variance_fraction[k])
+  ggplot() +
+    geom_hline(yintercept = 0, colour = "grey85") +
+    geom_vline(xintercept = 0, colour = "grey85") +
+    geom_point(data = full %>% filter(status == "wild type"),
+               aes(pc1, pc2, colour = cohort), alpha = 0.25, size = 1.1, show.legend = FALSE) +
+    geom_point(data = full %>% filter(status == "other SF3B1"),
+               aes(pc1, pc2, colour = cohort), shape = 4, alpha = 0.8, size = 1.8,
+               show.legend = FALSE) +
+    geom_point(data = partial %>% filter(status == "wild type"),
+               aes(pc1, pc2, colour = cohort), shape = 1, alpha = 0.5, size = 1.4,
+               show.legend = FALSE) +
+    geom_point(data = partial %>% filter(status == "carrier"),
+               aes(pc1, pc2, colour = cohort, shape = shape_group), fill = NA,
+               size = 2.2, stroke = 0.7, show.legend = FALSE) +
+    geom_point(data = full %>% filter(status == "carrier"),
+               aes(pc1, pc2, fill = cohort, shape = shape_group), colour = "black",
+               size = 2.4, stroke = 0.5, show.legend = FALSE) +
+    geom_point(data = ours, aes(pc1, pc2, colour = cohort), shape = 18, size = 1.7,
+               alpha = 0.8, show.legend = FALSE) +
+    # The legends are drawn from two empty layers carrying every level, so
+    # every panel yields the same legend and patchwork collects one.
+    geom_point(data = tibble::tibble(pc1 = NA_real_, pc2 = NA_real_,
+                                     cohort = factor(cohort_levels, levels = cohort_levels)),
+               aes(pc1, pc2, colour = cohort), na.rm = TRUE, size = 2.5) +
+    geom_point(data = tibble::tibble(pc1 = NA_real_, pc2 = NA_real_,
+                                     shape_group = names(shape_values)),
+               aes(pc1, pc2, shape = shape_group), na.rm = TRUE, fill = "grey60", size = 2.4) +
+    ggrepel::geom_text_repel(data = centroids, aes(pc1, pc2, label = change),
+                             size = label_size, colour = "grey10", fontface = "bold",
+                             max.overlaps = Inf, min.segment.length = 0, seed = 1) +
+    scale_colour_manual(values = cohort_colours, limits = cohort_levels, drop = FALSE,
+                        name = "cohort") +
+    scale_fill_manual(values = cohort_colours, limits = cohort_levels, drop = FALSE,
+                      guide = "none") +
+    scale_shape_manual(values = shape_values, limits = names(shape_values), drop = FALSE,
+                       name = "carrier residue") +
+    labs(x = axis_label(1), y = axis_label(2), title = klass) +
+    theme(legend.position = "right")
+}
+```
+
+```{r embedding-edits-fit, fig.height = 14, fig.width = 12}
+panels <- Filter(Negate(is.null), lapply(c(joint_class, "A3SS", "A5SS", "SE", "RI"),
+                                         plot_embedding, fit = "edits"))
+patchwork::wrap_plots(panels, ncol = 2, guides = "collect") +
+  patchwork::plot_annotation(
+    title = "Every sample on the shared events, axes fitted on the prime editing libraries",
+    subtitle = paste("standardized PSI deviation from each cohort's wild type; origin: wild type baseline.",
+                     "\nfilled: TCGA tumours; hollow: uveal (Alsafadi) and CLL, on the events they carry;",
+                     "diamonds: prime editing libraries, edits labelled at their mean"))
+```
+
+## Sample distances
+
+Cosine distance between the standardized vectors, over every class at once, for a subset that can be read: every prime editing library, every carrier of any source, the other SF3B1 calls, and five wild type tumours per cohort drawn with a fixed seed. Distance 0 is the same direction, 1 orthogonal, 2 opposite. The matrix is symmetric by construction and checked before drawing; both dendrograms are the same tree. The tree is Ward linkage on that distance, cut into `r 4` clusters drawn as gaps, and the composition of each cluster is tabulated below the map. Two annotation rows mark the biology the map is read for: whether the sample carries K700E, as an edit or as a mutation, and whether its residue lies in HEAT repeats 4 to 8, residues 643 to 840, where the hotspots sit.
+
+```{r embedding-distance, fig.height = 14, fig.width = 15}
+set.seed(20260908)
+n_clusters <- 4
+matrix_of <- function(klass) {
+  block <- if (klass == joint_class) standardized else standardized %>% filter(class == klass)
+  values <- as.matrix(block %>% select(-class, -key))
+  rownames(values) <- paste(block$class, block$key, sep = "|")
+  values
+}
+shown <- emb_samples %>%
+  group_by(cohort) %>%
+  filter(status != "wild type" | row_number(sample_id) %in%
+           sample(seq_len(sum(status == "wild type")), min(5, sum(status == "wild type")))) %>%
+  ungroup()
+joint_values <- matrix_of(joint_class)
+shown <- shown %>% filter(sample_id %in% colnames(joint_values))
+block <- joint_values[, shown$sample_id, drop = FALSE]
+block[is.na(block)] <- 0
+block <- block[, sqrt(colSums(block^2)) > 0, drop = FALSE]
+shown <- shown %>% filter(sample_id %in% colnames(block))
+unit <- sweep(block, 2, sqrt(colSums(block^2)), "/")
+distance <- 1 - crossprod(unit)
+distance <- (distance + t(distance)) / 2
+stopifnot(isSymmetric(distance, tol = 1e-8), all(abs(diag(distance)) < 1e-8))
+# Ward linkage for the cut: average linkage on these distances peels off
+# single samples before it splits the hotspot block.
+clustering <- hclust(as.dist(distance), method = "ward.D2")
+cluster_of <- cutree(clustering, k = n_clusters)
+annotation <- data.frame(
+  cluster = factor(cluster_of[shown$sample_id]),
+  K700E = ifelse(shown$change == "K700E", "yes", "no"),
+  `HEAT 4-8` = ifelse(heat_residues(shown$residue), "yes", "no"),
+  residue = ifelse(shown$status == "carrier", residue_shape(shown$residue), shown$status),
+  edit = ifelse(shown$source == "prime editing", shown$group, "tumour"),
+  status = shown$status, cohort = shown$cohort,
+  row.names = shown$sample_id, check.names = FALSE)
+edit_levels <- sort(unique(annotation$edit))
+edit_colours <- setNames(
+  grDevices::colorRampPalette(RColorBrewer::brewer.pal(12, "Paired"))(length(edit_levels)),
+  edit_levels)
+edit_colours[c("tumour", "control")] <- c("grey92", "grey60")
+yes_no <- c(yes = "#c0392b", no = "grey92")
+annotation_colours <- list(
+  cluster = setNames(RColorBrewer::brewer.pal(max(3, n_clusters), "Set1")[seq_len(n_clusters)],
+                     seq_len(n_clusters)),
+  K700E = yes_no, `HEAT 4-8` = yes_no,
+  cohort = cohort_colours[cohort_levels %in% annotation$cohort],
+  residue = c(K700 = "#c0392b", R625 = "#1f6f8b", K666 = "#2c8c7f", E902 = "#b5700a",
+              `other residue` = "#6f42a3", `wild type` = "grey90", control = "grey70",
+              `other SF3B1` = "grey40", edit = "grey20"),
+  edit = edit_colours,
+  status = c(carrier = "#c0392b", edit = "#6f42a3", `wild type` = "grey85",
+             control = "grey60", `other SF3B1` = "grey30"))
+legend_breaks <- c(0, 0.5, 1, 1.5, max(distance))
+pheatmap::pheatmap(
+  distance, cluster_rows = clustering, cluster_cols = clustering,
+  cutree_rows = n_clusters, cutree_cols = n_clusters,
+  annotation_col = annotation, annotation_row = annotation[, c("cluster", "K700E", "HEAT 4-8")],
+  annotation_colors = annotation_colours, show_rownames = FALSE, show_colnames = FALSE,
+  color = grDevices::colorRampPalette(c("#1f6f8b", "white"))(50),
+  legend_breaks = legend_breaks,
+  legend_labels = c("0", "0.5", "1", "1.5", "cosine distance"),
+  main = "Cosine distance between samples on the standardized deviations, all classes",
+  fontsize = 8)
+```
+
+```{r embedding-clusters}
+cluster_table <- annotation %>%
+  tibble::rownames_to_column("sample_id") %>%
+  count(cluster, cohort, status, K700E, `HEAT 4-8`) %>%
+  arrange(cluster, desc(n))
+cluster_summary <- annotation %>%
+  group_by(cluster) %>%
+  summarise(samples = n(), carriers = sum(status == "carrier"), edits = sum(status == "edit"),
+            `wild type` = sum(status == "wild type"), K700E = sum(K700E == "yes"),
+            `HEAT 4-8` = sum(`HEAT 4-8` == "yes"),
+            cohorts = paste(names(sort(table(cohort), decreasing = TRUE))[1:min(4, n_distinct(cohort))],
+                            collapse = ", "), .groups = "drop")
+cluster_summary
+cluster_table
+```
+
+```{r embedding-clusters-outcome, include = FALSE}
+largest <- cluster_summary %>% arrange(desc(`HEAT 4-8`)) %>% slice_head(n = 1)
+```
+
+**Outcome:** the cluster carrying most HEAT 4-8 samples, cluster `r largest$cluster`, holds `r largest$samples` samples, of which `r largest$carriers` are carriers, `r largest$edits` prime editing libraries and `r largest[["wild type"]]` wild type tumours; `r largest[["HEAT 4-8"]]` of its members sit in HEAT 4-8. The cluster table gives its cohort and status composition.
+
+## Deviations on the acceptor events
+
+The standardized deviations themselves, for the same samples, on the alternative acceptor universe. Rows are events, annotated by how many edits call them; columns are samples, annotated as above. Both orderings are correlation clusterings. The universe here is `r sum(emb_events$class == "A3SS" & emb_events$kept)` events, which is what SplAdder quantifies widely enough of the `r sum(emb_events$class == "A3SS")` acceptor events the edits call, so this map is a read of the shared cryptic acceptors rather than of the whole acceptor phenotype; the block that separates the carriers from the wild type is the one the events table lists as called in several edits.
+
+```{r embedding-heatmap, fig.height = 12, fig.width = 15}
+acceptor_values <- matrix_of("A3SS")
+acceptor_block <- acceptor_values[, colnames(block), drop = FALSE]
+acceptor_block[is.na(acceptor_block)] <- 0
+acceptor_block <- pmin(pmax(acceptor_block, -4), 4)
+acceptor_block <- acceptor_block[apply(acceptor_block, 1, sd) > 0, , drop = FALSE]
+event_annotation <- emb_events %>%
+  filter(class == "A3SS") %>%
+  transmute(id = paste(class, key, sep = "|"),
+            edits_calling = cut(n_edits, c(0, 1, 2, 4, Inf), labels = c("1", "2", "3-4", "5+"))) %>%
+  filter(id %in% rownames(acceptor_block))
+row_annotation <- data.frame(edits_calling = event_annotation$edits_calling,
+                             row.names = event_annotation$id)
+pheatmap::pheatmap(
+  acceptor_block[event_annotation$id, ],
+  clustering_distance_rows = "correlation", clustering_distance_cols = "correlation",
+  clustering_method = "average",
+  annotation_col = annotation[, c("cluster", "K700E", "HEAT 4-8", "status", "cohort")],
+  annotation_row = row_annotation,
+  annotation_colors = c(annotation_colours,
+                        list(edits_calling = c(`1` = "grey90", `2` = "grey70", `3-4` = "grey45", `5+` = "grey15"))),
+  show_rownames = FALSE, show_colnames = FALSE,
+  color = grDevices::colorRampPalette(c("#b35806", "white", "#542788"))(51),
+  breaks = seq(-4, 4, length.out = 52),
+  legend_breaks = c(-4, -2, 0, 2, 4),
+  legend_labels = c("-4", "-2", "0", "2", "deviation (wild type SD)"),
+  main = "Standardized PSI deviation, alternative acceptor events",
+  fontsize = 8)
+```
+
+## Nearest edit per mutation group
+
+Per TCGA mutation group with at least three carriers, the AUC of carriers against the cohort's wild type on each edit's score. Groups are formed four ways: one amino acid change, one residue pooling its changes, every single missense carrier of the cohort pooled, and the other SF3B1 calls, truncations and double mutants, as a reference that should not follow any edit. A cell is outlined when both nulls are cleared at p below 0.05, the label permutation and the sign flip. The sign flip null is bimodal when the carriers move far beyond the noise: any random direction that agrees with the edit on the few dominant events separates them as well, so a strong match can show an unconvincing sign flip p while the label permutation is at its floor. Read the two together. The rank correlation panel comes first, then the cosine and the signature score.
+
+```{r embedding-auc-panel}
+auc_panel <- function(klass, statistic) {
+  cells <- emb_tests %>%
+    filter(class == klass, statistic == !!statistic) %>%
+    mutate(group = paste0(ifelse(grouping %in% c("any", "other"), grouping, change), ", ", cohort,
+                          " (", n_carriers, ")"),
+           cleared = p_label_permutation < 0.05 & p_sign_flip < 0.05)
+  if (nrow(cells) == 0) return(NULL)
+  order_groups <- cells %>% group_by(group, grouping) %>% summarise(top = max(auc), .groups = "drop") %>%
+    arrange(grouping, desc(top)) %>% pull(group)
+  order_edits <- cells %>% group_by(edit) %>% summarise(top = mean(auc), .groups = "drop") %>%
+    arrange(desc(top)) %>% pull(edit)
+  cells <- cells %>% mutate(group = factor(group, levels = order_groups),
+                            edit = factor(edit, levels = rev(order_edits)))
+  ggplot(cells, aes(group, edit, fill = auc)) +
+    geom_tile(colour = "white", linewidth = 0.3) +
+    geom_tile(data = cells %>% filter(cleared), fill = NA, colour = "black", linewidth = 0.8) +
+    geom_text(aes(label = sprintf("%.2f", auc),
+                  colour = ifelse(abs(auc - 0.5) > 0.3, "white", "grey15")), size = 2.3) +
+    scale_colour_identity() +
+    scale_fill_gradient2(low = "#b35806", mid = "grey97", high = "#1f6f8b", midpoint = 0.5,
+                         limits = c(0, 1), breaks = c(0, 0.5, 1),
+                         name = "AUC, carriers against wild type") +
+    facet_grid(. ~ grouping, scales = "free_x", space = "free_x") +
+    labs(x = "mutation group, cohort (carriers)", y = "edit",
+         title = paste(klass, "events,", statistic)) +
+    theme(axis.text.x = element_text(angle = 45, hjust = 1), panel.grid = element_blank(),
+          legend.position = "bottom", plot.margin = margin(5, 5, 5, 40))
+}
+```
+
+```{r embedding-scores, fig.height = 7, fig.width = 13}
+score_points <- emb_scores %>%
+  filter(class == joint_class, statistic == headline, edit == "K700E") %>%
+  inner_join(emb_samples, by = "sample_id") %>%
+  filter(cohort != "prime editing", !is.na(score)) %>%
+  mutate(group = case_when(status == "carrier" & residue == "K700" ~ "K700E carrier",
+                           status == "carrier" & heat_residues(residue) ~ "other HEAT 4-8 carrier",
+                           status == "carrier" ~ "carrier outside HEAT 4-8",
+                           TRUE ~ status),
+         group = factor(group, levels = c("wild type", "other SF3B1", "carrier outside HEAT 4-8",
+                                          "other HEAT 4-8 carrier", "K700E carrier")))
+ggplot() +
+  geom_violin(data = score_points %>% filter(group == "wild type"),
+              aes(cohort, score), fill = "grey90", colour = "grey60", width = 0.9) +
+  geom_jitter(data = score_points %>% filter(group != "wild type"),
+              aes(cohort, score, colour = group, shape = group), width = 0.15, height = 0,
+              size = 2, alpha = 0.85) +
+  scale_colour_manual(values = c(`other SF3B1` = "grey30", `carrier outside HEAT 4-8` = "#b5700a",
+                                 `other HEAT 4-8 carrier` = "#1f6f8b", `K700E carrier` = "#c0392b"),
+                      name = NULL) +
+  scale_shape_manual(values = c(`other SF3B1` = 4, `carrier outside HEAT 4-8` = 17,
+                                `other HEAT 4-8 carrier` = 16, `K700E carrier` = 16), name = NULL) +
+  labs(x = "cohort", y = "rank correlation to the prime editing K700E (all classes)",
+       title = "Score distributions behind the AUCs, K700E edit",
+       subtitle = "violin: wild type tumours of the cohort; points: every other sample") +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1), legend.position = "bottom")
+```
+
+```{r embedding-scores-outcome, include = FALSE}
+wt_scores <- score_points %>% filter(group == "wild type")
+wt_ceiling <- wt_scores %>% group_by(cohort) %>% summarise(q99 = quantile(score, 0.99), top = max(score), .groups = "drop")
+k700e_scores <- score_points %>% filter(group == "K700E carrier")
+outside <- score_points %>% filter(group == "carrier outside HEAT 4-8")
+```
+
+**Calibration:** the AUCs saturate because the hotspot carriers sit beyond the whole wild type distribution, not because the test is loose. Across the TCGA cohorts the 99th percentile of the wild type rank correlation to K700E is `r sprintf("%.2f", min(wt_ceiling$q99))` to `r sprintf("%.2f", max(wt_ceiling$q99))` and the maximum `r sprintf("%.2f", max(wt_ceiling$top))`; the `r nrow(k700e_scores)` K700E carriers run from `r sprintf("%.2f", min(k700e_scores$score))` to `r sprintf("%.2f", max(k700e_scores$score))`. The reference groups behave as a calibrated statistic requires: the `r nrow(outside)` missense carriers outside HEAT 4-8 sit at a median of `r sprintf("%.2f", median(outside$score))`, inside the wild type range, the truncations and double mutants likewise, and the recovery of nothing planted, below, sits at 0.5. The label permutation p has a floor of 0.001, one over the 1000 draws plus one, which is what every saturated cell reports.
+
+```{r embedding-auc-joint, fig.height = 8, fig.width = 13}
+auc_panel(joint_class, headline)
+```
+
+```{r embedding-auc-a3ss, fig.height = 8, fig.width = 13}
+auc_panel("A3SS", headline)
+```
+
+```{r embedding-auc-cosine, fig.height = 8, fig.width = 13}
+auc_panel(joint_class, "cosine to edit")
+```
+
+```{r embedding-auc-signature, fig.height = 8, fig.width = 13}
+auc_panel(joint_class, "signature score")
+```
+
+```{r embedding-nearest}
+nearest <- emb_tests %>%
+  filter(class == joint_class, statistic == headline, grouping %in% c("change", "other")) %>%
+  group_by(cohort, change, n_carriers) %>%
+  arrange(desc(auc), .by_group = TRUE) %>%
+  summarise(best_edit = first(edit), best_auc = first(auc),
+            runner_up = nth(edit, 2), margin = first(auc) - nth(auc, 2),
+            cleared = first(p_label_permutation < 0.05 & p_sign_flip < 0.05),
+            .groups = "drop") %>%
+  arrange(desc(best_auc))
+nearest
+edit_labels <- emb_tests %>%
+  filter(class == joint_class, statistic == headline, !grouping %in% c("any", "other")) %>%
+  group_by(edit) %>%
+  arrange(desc(auc), .by_group = TRUE) %>%
+  summarise(best_group = paste0(first(change), ", ", first(cohort)), best_auc = first(auc),
+            margin = first(auc) - nth(auc, 2),
+            cleared = first(p_label_permutation < 0.05 & p_sign_flip < 0.05),
+            .groups = "drop") %>%
+  arrange(desc(best_auc))
+edit_labels
+```
+
+```{r embedding-outcome, include = FALSE}
+k700e_brca <- emb_tests %>%
+  filter(class == joint_class, statistic == headline, grouping == "change",
+         cohort == "BRCA", change == "K700E")
+k700e_self <- k700e_brca %>% filter(edit == "K700E")
+k700e_rank <- if (nrow(k700e_brca)) rank(-k700e_brca$auc)[k700e_brca$edit == "K700E"] else NA
+cleared_groups <- emb_tests %>%
+  filter(class == joint_class, statistic == headline,
+         p_label_permutation < 0.05, p_sign_flip < 0.05) %>%
+  distinct(cohort, change, grouping)
+report_auc <- function(rows) if (nrow(rows)) sprintf("%.2f", rows$auc[1]) else "not tested"
+```
+
+**Outcome:** the K700E carriers of the breast cohort score `r report_auc(k700e_self)` against the prime editing K700E on the rank correlation over every class, which ranks that edit `r if (is.na(k700e_rank)) "untested" else paste0(k700e_rank, " of ", nrow(k700e_brca))` among the edits for that group. `r nrow(cleared_groups)` group tests clear both nulls at p below 0.05. The nearest edit table reads which edit each tumour group follows, and the edit label table which tumour group each edit resembles most; a margin near zero means the HEAT 4-8 edits are not told apart, which the sharing report predicts, since they call many of the same events.
+
+## Recovery of a planted pattern
+
+Whether these statistics would find a group of carriers at a tumour's effect size is not something ten carriers can answer, so it is asked on planted data: a random set of wild type tumours receives a fraction of an edit's own mean deviation pattern on top of their real deviations, and the statistics are asked to tell them from the rest. Strength 1 is the full HAP1 effect; strength 0 plants nothing and has to sit at 0.5, which is the specificity half of the check. The planted tumours leave the baseline the standard deviations come from.
+
+```{r embedding-power, fig.height = 9, fig.width = 12}
+power_curves <- emb_power %>%
+  filter(planted == edit) %>%
+  group_by(cohort, planted, statistic, strength, size) %>%
+  summarise(auc_mean = mean(auc), auc_low = quantile(auc, 0.1), auc_high = quantile(auc, 0.9),
+            power = mean(p_mann_whitney < 0.05), .groups = "drop")
+ggplot(power_curves, aes(strength, auc_mean, colour = factor(size), group = size)) +
+  geom_hline(yintercept = 0.5, colour = "grey80") +
+  geom_ribbon(aes(ymin = auc_low, ymax = auc_high, fill = factor(size)), alpha = 0.15, colour = NA) +
+  geom_line() + geom_point(size = 1.4) +
+  facet_grid(statistic ~ cohort + planted) +
+  scale_y_continuous(limits = c(0, 1)) +
+  scale_x_continuous(breaks = sort(unique(power_curves$strength)),
+                     expand = expansion(mult = 0.08)) +
+  labs(x = "planted strength (fraction of the HAP1 effect)",
+       y = "AUC, planted tumours vs the rest (mean, 10 to 90 percent band)",
+       colour = "planted group size", fill = "planted group size",
+       title = "Recovery of a planted edit pattern in wild type tumours") +
+  theme(legend.position = "bottom")
+```
+
+```{r embedding-power-cross, fig.height = 7, fig.width = 12}
+cross <- emb_power %>%
+  filter(strength == max(strength), size == max(size), statistic == headline) %>%
+  group_by(cohort, planted, edit) %>%
+  summarise(auc_mean = mean(auc), .groups = "drop")
+ggplot(cross, aes(edit, auc_mean, fill = edit == planted)) +
+  geom_col() +
+  geom_hline(yintercept = 0.5, colour = "grey60") +
+  facet_grid(planted ~ cohort) +
+  scale_fill_manual(values = c(`TRUE` = "#1f6f8b", `FALSE` = "grey70"), name = "scored edit is the planted one") +
+  labs(x = "edit scored against", y = "mean AUC",
+       title = sprintf("Which edits respond to a planted pattern, strength %.2f, %d tumours, rank correlation",
+                       max(emb_power$strength), max(emb_power$size))) +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1), legend.position = "bottom")
+```
+
+```{r embedding-power-outcome, include = FALSE}
+specificity <- power_curves %>% filter(strength == 0)
+recovered <- power_curves %>% filter(strength == max(strength), size == max(size))
+```
+
+**Outcome:** at strength 0 the AUC sits between `r sprintf("%.2f", min(specificity$auc_mean))` and `r sprintf("%.2f", max(specificity$auc_mean))`, so nothing is found where nothing was planted. At strength `r max(power_curves$strength)` with `r max(emb_power$size)` tumours the mean AUC is `r sprintf("%.2f", min(recovered$auc_mean))` to `r sprintf("%.2f", max(recovered$auc_mean))` across cohorts, planted edits and statistics. The cross panel shows how far the edits are told apart: a pattern planted from one HEAT 4-8 edit is picked up by the others, which is the shared biology of those edits rather than a failure of the statistic, while the HEAT 9-12 edits stay near 0.5.
+
 
 # Accessory
+
+## Embedding fitted on every sample
+
+The same panels as above with the PCA fitted on every TCGA tumour and HAP1 library carrying enough events, rather than on the libraries alone. The HAP1 libraries dominate the fit, since their deviations are several times a tumour's.
+
+```{r embedding-joint-fit, fig.height = 14, fig.width = 12}
+panels <- Filter(Negate(is.null), lapply(c(joint_class, "A3SS", "A5SS", "SE", "RI"),
+                                         plot_embedding, fit = "joint"))
+patchwork::wrap_plots(panels, ncol = 2, guides = "collect") +
+  patchwork::plot_annotation(title = "Every sample on the shared events, axes fitted on every sample")
+```
 
 ## Cryptic acceptors per edit
 

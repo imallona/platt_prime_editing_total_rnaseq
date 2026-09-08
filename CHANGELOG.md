@@ -1,5 +1,24 @@
 # Changelog
 
+## 2026-09-08
+
+### Every sample on the shared splicing events
+
+- sample_embedding.py places every TCGA tumour, uveal tumour, CLL sample and HAP1 library on the splicing events the edits call and SplAdder quantifies, as standardized PSI deviations from each cohort's own wild type, ADR 0035
+- spladder_catalogue.py writes every SplAdder event of four classes as six boundaries for the liftover; the coordinate conventions were measured before being coded and are re-measured at run time, per source, class and strand
+- Carriers are every single missense SF3B1 mutator of TCGA, at any residue; truncations and double mutants are other SF3B1 and leave the baseline without joining a group
+- Three readouts: an uncentred PCA fitted on every sample, on the tumours alone and on the HAP1 libraries alone; a rank correlation, a cosine and a signature score per sample and edit; and per mutation group and edit the AUC of carriers against wild type with a label permutation null and a sign flip null. The rank correlation is the headline, since a few cryptic acceptors moved by many standard deviations dominate a cosine
+- embedding_power.py plants a fraction of an edit's pattern into random wild type tumours and measures recovery across strengths, group sizes and cohorts
+- Outcome on the laptop: the breast K700E, uveal R625 and skin R625 carriers follow the HEAT 4-8 edits as a block at rank correlation AUC 0.99 to 1.00 with both nulls cleared, sit flat against T358A, G915R and G241ter, and move against A1076V; bladder E902K follows A708V and none of the HEAT 9-12 edits
+- cohort_sharing.py rewritten: every pair is compared inside the intersection of the two pipelines' universes against a hypergeometric null, replacing the shifted null that called every pair with one shared site significant. The edits enter with all four classes from the MATS tables, the TCGA groups through the lifted catalogue with their quantified universe, the uveal set split by residue, and the CLL call set of 337 events; the Seiler junctions are out
+- spladder_events.py keys events on the lifted catalogue and writes each cohort's universe; the per-cohort site BED and its liftover are gone
+- The report's embedding panels label every edit, carry one legend, and name the cohort prime editing; the distance and deviation heat maps annotate K700E and HEAT 4-8 as yes or no, cut the tree into clusters with a composition table, and carry legend units; a score distribution panel and the other SF3B1 reference group show what the saturated AUCs rest on
+- "allele" in the mutation catalogue section is now "variant"; "this project" is "prime editing" throughout the report and the tables
+- The cohort report gains the embedding panels, a symmetric cosine distance heatmap and a deviation heatmap with cohort, mutation and status annotated, the AUC matrices, the nearest edit and nearest group tables, and the recovery curves
+- ADR 0033 and ADR 0034 written for the SpliceSeq fingerprint and the SplAdder sharing arm of 2026-09-07, which the scripts already cited
+- slurm/04 asks for structure_all beside the other arms, so the index on Euler links the two structure reports
+- slurm/08_reports_incremental.sh builds the same targets as 04 with nothing forced, refuses a plan without priority_only=false, and exits at once when the tree is up to date
+
 ## 2026-09-07
 
 ### Published cohorts

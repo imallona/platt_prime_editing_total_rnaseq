@@ -10,6 +10,10 @@
 # was sitting there intact. This runs the six steps of the arm directly and
 # reads that file as it stands.
 #
+# The render now also reads the SpliceSeq, SplAdder and sample embedding tables
+# under resources/literature, which this script does not build: run
+# literature_all through 05 once for those, then this for a render alone.
+#
 # It is therefore outside snakemake's bookkeeping. Nothing it writes is recorded
 # in .snakemake, so a later run may consider these outputs stale and redo them.
 # That is the trade for not realigning 54 libraries.
@@ -205,7 +209,18 @@ export RSTUDIO_PANDOC="$REPORT_ENV/bin"
     pancan_pairs = '$RESOURCES/literature/pancan/acceptor_pairs.hg19.tsv',
     direction_profile = '$RESOURCES/literature/acceptor_direction_profile.tsv',
     direction_tests = '$RESOURCES/literature/acceptor_direction_tests.tsv',
-    conditions = 'config/conditions.tsv',
+        composition = '$RESOURCES/literature/class_composition.tsv',
+        specificity = '$RESOURCES/literature/acceptor_specificity.tsv',
+        sharing_pairs = '$RESOURCES/literature/cohort_sharing_pairs.tsv',
+        sharing_sets = '$RESOURCES/literature/cohort_sharing_sets.tsv',
+        sharing_members = '$RESOURCES/literature/cohort_sharing_members.tsv',
+        profile = '$RESOURCES/literature/class_profile.tsv',
+        labels = '$RESOURCES/literature/class_labels.tsv',
+        embedding = '$RESOURCES/literature/class_embedding.tsv',
+        embedding_dir = '$RESOURCES/literature/embedding',
+        profile_groups = 4,
+        lead_margin = 0.1,
+        conditions = 'config/conditions.tsv',
         palette = 'config/palette.tsv',
         wild_type = '$WILD_TYPE',
         min_shift_nt = $MIN_SHIFT,

@@ -99,7 +99,7 @@ def edit_rows(direction, conditions, heat_4_8):
         if window == 0:
             continue
         inside = heat_4_8[0] <= int(position) <= heat_4_8[1]
-        yield counted("this project", residue[condition],
+        yield counted("prime editing", residue[condition],
                       "HEAT 4-8 edit" if inside else "other edit",
                       "HAP1", row.window_upstream, window)
 

@@ -675,18 +675,15 @@ literature:
   # splicing.rmats.cryptic so both sides are selected the same way.
   min_shift_nt: 10
   max_shift_nt: 30
-  # Shared splice sites between every pair of edits, cohorts and TCGA mutation
-  # groups. "joint" pools the classes of a set, so the same sites are read once
-  # per class and once together. ADR 0034.
-  sharing_classes: [A3SS, A5SS, joint]
-  sharing_draws: 400
-  sharing_seed: 1
-  # A set smaller than this carries too few sites for the shifted null.
-  sharing_min_sites: 5
+  # Shared splicing events between every pair of edits and mutation groups,
+  # per class of literature.embedding.classes and pooled, against a
+  # hypergeometric null over the events both pipelines quantify. ADR 0034.
+  # A set smaller than this is left out of its class.
+  sharing_min_events: 5
   # Alsafadi et al. 2016, Nat Commun 7:10615. 74 primary uveal melanomas,
   # TopHat 2.0.6 on hg19, one junctions.bed per tumour. 58 wild type against 16
   # SF3B1 mutants: 14 at R625 and 2 at K666. No K700E, and no R625 anywhere in
-  # this project, so the comparison is pooled rather than residue matched.
+  # the prime editing panel, so the comparison is pooled rather than residue matched.
   uveal:
     accession: E-MTAB-4097
     base_url: https://ftp.ebi.ac.uk/biostudies/fire/E-MTAB-/097/E-MTAB-4097/Files
@@ -775,6 +772,56 @@ literature:
     url: http://47.98.127.64:8080/beta/download?fileName=SplAdder_TCGA_{cohort}_PSI.txt.gz
     checksums: config/spladder_checksums.tsv
     cohorts: [UVM, BRCA, BLCA, LIHC, THYM, PRAD, SARC, SKCM, CESC]
-    residues: [625, 666, 700, 902]
+    # Empty takes every single missense carrier, at any residue.
+    residues: []
     # A tumour event counts as moved at this PSI difference; PSI is 0 to 1.
     delta_psi: 0.10
+    # Tumours with a value an event needs, among the carriers and among the
+    # wild type, to be compared and to count in the cohort's universe.
+    min_present: 10
+    # A change with fewer carriers is not a set in the sharing; the sample
+    # embedding reads every carrier regardless.
+    min_carriers: 3
+  # Every sample, tumour or HAP1 library, on the splicing events the edits move,
+  # as PSI deviations from its own cohort's wild type. Carriers are the single
+  # missense SF3B1 mutators of every residue. ADR 0035.
+  embedding:
+    classes: [A3SS, A5SS, SE, RI]
+    # A class whose universe, called here and quantified by SplAdder, is
+    # smaller than this is skipped.
+    min_events: 10
+    # An event has to carry a value in this share of the prime editing libraries
+    # and of the TCGA tumours pooled.
+    min_quantified_fraction: 0.8
+    # A sample missing more than this share of a class's universe is projected
+    # but left out of the fit.
+    max_fill_fraction: 0.5
+    # Wild type samples a cohort needs behind an event's baseline and a test.
+    min_wild_type: 10
+    min_carriers: 3
+    # Events a sample has to carry to be scored against an edit.
+    min_signature_events: 5
+    # Smallest wild type standard deviation an event is standardized by.
+    sd_floor: 0.02
+    components: 3
+    # Label permutations behind each group test, and sign flips.
+    draws: 1000
+    sign_draws: 200
+    seed: 1
+    # Coordinate guard: exact matches against the tested rMATS events have to
+    # exceed the matches one base either side by this factor.
+    offset_ratio: 10
+    # The wild type PSI of a cohort has to rank like the control PSI here at
+    # least this well, or one side reports the other isoform.
+    baseline_rho_floor: 0.3
+    uveal_min_reads: 10
+    # Recovery of a planted edit pattern in wild type tumours: cohorts with
+    # enough wild type samples, the edits planted, the fraction of the HAP1
+    # effect, and the planted group sizes.
+    power:
+      cohorts: [BRCA, BLCA, SKCM, UVM]
+      planted_edits: [K700E, K666R, A1076V, G915R]
+      strengths: [0, 0.05, 0.1, 0.25, 0.5]
+      sizes: [3, 5, 10]
+      replicates: 10
+      min_wild_type: 50

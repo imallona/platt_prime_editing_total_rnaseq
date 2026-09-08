@@ -307,6 +307,7 @@ sbatch slurm/01_prototype.sh EULER_CORES=12    # one alignment at a time
 sbatch slurm/02_full_run.sh                    # all 54
 sbatch slurm/03_splicing_rerun.sh              # the splicing stage over existing BAMs
 sbatch slurm/07_full_rerun_durable.sh          # all 54 from the fastq, under the split layout
+sbatch slurm/08_reports_incremental.sh         # every report and the index over existing BAMs, only what is missing
 ```
 
 One job for the whole run. It unsets `TMPDIR`, loads `eth_proxy`, activates the snakemake environment and calls `make euler` at `EULER_CORES=128`, passing any argument through. It asks for 96 hours against a run that is 12 to 20 hours of work when the queue is empty; the margin is queueing, and the run resumes from where it stopped if the wall clock is reached anyway.

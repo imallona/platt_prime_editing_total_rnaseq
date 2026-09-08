@@ -47,8 +47,9 @@ cd "${SLURM_SUBMIT_DIR:-$PWD}"
 # Rule names, not paths. config.euler.yaml moves results/ to scratch, so a
 # literal results/... target matches no rule. tests/test_slurm_scripts.py plans
 # this list. splicing_all carries the cryptic acceptor report, single_cell_all
-# the cNMF one.
-TARGETS="splicing_all sashimi_all expression_all coverage_all single_cell_all literature_all reports_index"
+# the cNMF one, literature_all the cohort report with the sample embedding, and
+# structure_all the two structure reports, so the index links every arm.
+TARGETS="splicing_all sashimi_all expression_all coverage_all single_cell_all literature_all structure_all reports_index"
 
 # The profile reruns on mtime and a script is not a declared input, so an edited
 # script requeues nothing. Every rule here reruns because its inputs are rebuilt,
@@ -133,7 +134,8 @@ echo "no alignment jobs planned, the BAMs are in place"
 
 # The two new reports are the reason this script exists, so a plan without them
 # is a configuration fault rather than an up to date tree.
-for rule in cryptic_acceptor_report cnmf_program_report cohort_report; do
+for rule in cryptic_acceptor_report cnmf_program_report cohort_report sample_embedding \
+            sf3b1_structure_report sf3b1_mutant_structures_report; do
     planned=$(printf '%s\n' "$plan" | grep -cE "^${rule}[[:space:]]" || true)
     if [ "$planned" = "0" ]; then
         echo

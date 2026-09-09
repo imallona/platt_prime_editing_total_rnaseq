@@ -146,8 +146,9 @@ panel_concordance <- function(pairs, gene_set = "responsive") {
     geom_point(aes(x = rho, colour = beats), size = 1.5) +
     geom_text(aes(x = pmax(rho, best), label = sprintf("%.2f", rho)),
               hjust = -0.3, size = label_size * 0.85, family = font) +
-    corner_text(sprintf("grey bar: range over\nthe %d mismatched edits",
-                        nrow(per_edit) - 1)) +
+    corner_text(sprintf("grey bar: range over the %d mismatched edits",
+                        nrow(per_edit) - 1),
+                x = Inf, y = -Inf, hjust = 1.05, vjust = -0.6) +
     scale_x_continuous(expand = expansion(mult = c(0.05, 0.2))) +
     scale_colour_manual(values = c(`TRUE` = "black", `FALSE` = "grey55"),
                         breaks = c("TRUE", "FALSE"),
@@ -195,7 +196,12 @@ panel_splicing_schematic <- function(event_colours) {
   intron_line <- exons %>%
     group_by(class) %>%
     summarise(from = min(from), to = max(to), .groups = "drop")
+  descriptions <- tibble(class = factor(class_levels, levels = class_levels),
+                         label = unname(class_names[class_levels]))
   ggplot() +
+    geom_text(data = descriptions, aes(x = 0, y = 1.02, label = label),
+              hjust = 0, vjust = 0, size = label_size * 0.85, family = font,
+              colour = "grey30") +
     geom_segment(data = intron_line, aes(x = from, xend = to, y = 0, yend = 0),
                  linewidth = 0.3, colour = "grey50") +
     geom_path(data = arcs %>% filter(form == "alternative"),
@@ -208,16 +214,13 @@ panel_splicing_schematic <- function(event_colours) {
     geom_rect(data = exons %>% filter(alternative),
               aes(xmin = from, xmax = to, ymin = -0.28, ymax = 0.28, fill = class),
               alpha = 0.8) +
-    facet_wrap(~ class, ncol = 1, strip.position = "left",
-               labeller = as_labeller(setNames(paste0(class_levels, "\n",
-                                                      class_names[class_levels]),
-                                               class_levels))) +
+    facet_wrap(~ class, ncol = 1, strip.position = "left") +
     scale_colour_manual(values = event_colours, guide = "none") +
     scale_fill_manual(values = event_colours, guide = "none") +
-    scale_y_continuous(limits = c(-1.1, 1.1), expand = c(0, 0)) +
+    scale_y_continuous(limits = c(-1.15, 1.55), expand = c(0, 0)) +
     theme_void() +
     theme(strip.text.y.left = element_text(size = 6, family = font, angle = 0,
-                                           hjust = 1, lineheight = 0.9),
+                                           hjust = 1),
           strip.placement = "outside",
           panel.spacing = unit(0, "pt"),
           plot.margin = margin(3, 3, 3, 3))
@@ -225,10 +228,11 @@ panel_splicing_schematic <- function(event_colours) {
 
 # White on a dark tile, near black on a light one. The fill is recomputed the
 # way the scale maps it, so the two cannot drift apart.
-tile_label_colour <- function(values, transform = log1p) {
+tile_label_colour <- function(values, transform = log1p, span = NULL) {
   scaled <- transform(values)
-  span <- range(scaled, finite = TRUE)
+  if (is.null(span)) span <- range(scaled, finite = TRUE)
   position <- if (diff(span) > 0) (scaled - span[1]) / diff(span) else rep(0.5, length(scaled))
+  position[is.na(position)] <- 0
   fills <- scales::viridis_pal()(256)[1 + round(255 * position)]
   channels <- grDevices::col2rgb(fills) / 255
   luminance <- 0.299 * channels[1, ] + 0.587 * channels[2, ] + 0.114 * channels[3, ]
@@ -386,11 +390,14 @@ sashimi_row <- function(chosen) {
 
 # Literature genes against edits, with a bubble per edit above for the number
 # of called events and the commonest class.
+# One class only: deltaPSI means more inclusion of the long form for an A3SS
+# event and more exon inclusion for a skipped exon, so a scale over several
+# classes has no single reading.
 panel_literature_heatmap <- function(gene_calls, calls, literature_symbols,
                                      order_along, ramp, event_colours,
-                                     min_edits = 1) {
+                                     klass = "A3SS", min_edits = 1) {
   literature_calls <- gene_calls %>%
-    filter(toupper(gene) %in% literature_symbols) %>%
+    filter(event == klass, toupper(gene) %in% literature_symbols) %>%
     mutate(condition_id = order_along(condition_id))
   # Genes called in a single edit are left to the tables, for the row height.
   gene_order <- literature_calls %>%
@@ -411,7 +418,7 @@ panel_literature_heatmap <- function(gene_calls, calls, literature_symbols,
                          high = ramp[["dpsi_high"]], midpoint = 0,
                          na.value = "grey93", limits = c(-1, 1) * limit,
                          oob = scales::squish,
-                         name = "deltaPSI (PSI),\nedit minus control,\n+ more inclusion") +
+                         name = sprintf("%s deltaPSI (PSI),\nedit minus control,\n+ more of the long form", klass)) +
     scale_x_discrete(drop = FALSE) +
     labs(x = NULL, y = "literature misspliced gene") +
     guides(fill = guide_colourbar(barheight = unit(10, "mm"),
@@ -494,8 +501,8 @@ panel_literature_classes <- function(calls, literature_symbols, order_along,
 
   grid <- expand_grid(x = seq_along(edit_levels), y = seq_along(gene_order))
   heat <- ggplot() +
-    geom_tile(data = grid, aes(x, y), fill = "grey96", colour = "white",
-              linewidth = 0.25) +
+    geom_tile(data = grid, aes(x, y), fill = "grey97", colour = "white",
+              linewidth = 0.25, alpha = 0.55) +
     geom_polygon(data = wedges, aes(x, y, group = id, fill = class),
                  colour = NA) +
     scale_fill_manual(values = event_colours, drop = FALSE,
@@ -525,11 +532,14 @@ panel_literature_classes <- function(calls, literature_symbols, order_along,
     labs(x = NULL, y = "called events\n(count, pseudo-log)") +
     print_theme +
     theme(axis.text.x = element_blank(), axis.ticks.x = element_blank(),
-          axis.line.x = element_blank(), plot.margin = margin(0, 3, 0, 3))
+          axis.line.x = element_blank(), axis.text.y = element_text(size = 4.5),
+          axis.title.y = element_text(size = 5), plot.margin = margin(0, 3, 0, 3))
 
   wrap_elements(full = (bars / heat) +
                   plot_layout(heights = c(1, 5), guides = "collect") &
-                  theme(legend.position = "right"))
+                  theme(legend.position = "right",
+                        legend.box.spacing = unit(1, "pt"),
+                        legend.margin = margin(0, 0, 0, 0)))
 }
 
 # Events of each edit shared with the published cohorts, one class.
@@ -563,22 +573,35 @@ panel_cohort_sharing <- function(pairs, klass, order_down, q) {
 }
 
 
-# The called sets as an UpSet: one bar per intersection of edits, the dots
-# below naming the edits it belongs to. Events are keyed with their class, so
-# two classes cannot collide on one coordinate string.
-panel_upset <- function(calls, order_down, n_intersections = 18) {
+# The called sets as an UpSet: one bar per intersection of edits, split by
+# whether the event sits in a literature gene, the dots below naming the edits.
+# The bar on the right is each edit's whole called set. Events are keyed with
+# their class, so two classes cannot collide on one coordinate string.
+panel_upset <- function(calls, order_down, literature_symbols,
+                        literature_colours, n_intersections = 16) {
   edit_levels <- levels(order_down(character(0)))
   events <- calls %>%
     filter(condition_id %in% edit_levels) %>%
-    distinct(condition_id, event_id = paste(event, key))
+    mutate(event_id = paste(event, key))
+  in_literature <- events %>%
+    group_by(event_id) %>%
+    summarise(literature = ifelse(any(toupper(gene) %in% literature_symbols),
+                                  "literature", "other"), .groups = "drop")
   signature_of <- vapply(split(events$condition_id, events$event_id),
                          function(edits) paste(sort(unique(edits)), collapse = "&"),
                          character(1))
-  sizes <- tibble(signature = unname(signature_of)) %>%
+  per_event <- tibble(event_id = names(signature_of),
+                      signature = unname(signature_of)) %>%
+    left_join(in_literature, by = "event_id")
+  sizes <- per_event %>%
     count(signature, name = "events") %>%
     arrange(desc(events)) %>%
     head(n_intersections) %>%
     mutate(rank = row_number())
+  bar_data <- per_event %>%
+    semi_join(sizes, by = "signature") %>%
+    count(signature, literature, name = "n") %>%
+    left_join(sizes, by = "signature")
   members <- sizes %>%
     mutate(condition_id = strsplit(signature, "&", fixed = TRUE)) %>%
     unnest(condition_id) %>%
@@ -589,18 +612,26 @@ panel_upset <- function(calls, order_down, n_intersections = 18) {
               high = max(as.integer(condition_id)), .groups = "drop")
   background <- expand_grid(rank = sizes$rank,
                             condition_id = factor(edit_levels, levels = edit_levels))
+  set_sizes <- events %>%
+    distinct(condition_id, event_id) %>%
+    count(condition_id, name = "events") %>%
+    mutate(condition_id = order_down(condition_id))
 
-  bars <- ggplot(sizes, aes(factor(rank), events)) +
-    geom_col(width = 0.75, fill = "grey45") +
-    geom_text(aes(label = scales::comma(events)), vjust = -0.35,
+  bars <- ggplot(bar_data, aes(factor(rank), n, fill = literature)) +
+    geom_col(width = 0.75) +
+    geom_text(data = sizes, aes(factor(rank), events, label = scales::comma(events)),
+              inherit.aes = FALSE, hjust = -0.15, angle = 90,
               size = label_size * 0.7, family = font) +
+    scale_fill_manual(values = literature_colours, name = NULL) +
     scale_y_continuous(trans = pseudo_log, breaks = c(0, 10, 1000),
                        labels = scales::comma,
-                       expand = expansion(mult = c(0, 0.25))) +
+                       expand = expansion(mult = c(0, 0.6))) +
     labs(x = NULL, y = "events in the intersection\n(count, pseudo-log)") +
     print_theme +
     theme(axis.text.x = element_blank(), axis.ticks.x = element_blank(),
-          axis.line.x = element_blank(), plot.margin = margin(3, 3, 0, 3))
+          axis.line.x = element_blank(), axis.title.y = element_text(size = 5),
+          legend.position = "top", legend.box.spacing = unit(1, "pt"),
+          plot.margin = margin(3, 3, 0, 3))
 
   matrix_panel <- ggplot() +
     geom_point(data = background, aes(factor(rank), condition_id),
@@ -616,42 +647,103 @@ panel_upset <- function(calls, order_down, n_intersections = 18) {
           axis.text.x = element_blank(), axis.text.y = element_text(size = 5),
           plot.margin = margin(0, 3, 3, 3))
 
-  wrap_elements(full = (bars / matrix_panel) + plot_layout(heights = c(1.1, 1.6)))
+  totals <- ggplot(set_sizes, aes(events, condition_id)) +
+    geom_col(width = 0.7, fill = "grey45") +
+    scale_x_continuous(trans = pseudo_log, breaks = c(0, 100),
+                       labels = scales::comma,
+                       expand = expansion(mult = c(0, 0.15))) +
+    labs(x = "events called\n(count, pseudo-log)", y = NULL) +
+    print_theme +
+    theme(axis.text.y = element_blank(), axis.ticks.y = element_blank(),
+          axis.line.y = element_blank(), axis.title.x = element_text(size = 5),
+          axis.text.x = element_text(size = 4.5),
+          plot.margin = margin(0, 3, 3, 0))
+
+  wrap_elements(full = ((bars / matrix_panel) + plot_layout(heights = c(1.1, 1.6)) |
+                          (plot_spacer() / totals) + plot_layout(heights = c(1.1, 1.6))) +
+                  plot_layout(widths = c(3.4, 1)))
 }
 
 # Figure 4 ---------------------------------------------------------------
 
+# A set size that has to fit inside a tile: thousands become 4.9k.
+compact_count <- function(x) {
+  ifelse(is.na(x), "",
+         ifelse(x >= 1000, sprintf("%.1fk", x / 1000), scales::comma(x)))
+}
+
 # Pairwise similarity of the called event sets between edits, clustered.
+#
+# One colour scale, two readouts: the similarity is printed below the diagonal
+# and the shared event count above it. The diagonal is the edit against itself,
+# so it sits at one and carries the size of its own called set.
 panel_jaccard <- function(sharing, column, q, legend) {
   pooled <- sharing %>% filter(event == "all")
   edits <- sort(unique(c(pooled$edit_a, pooled$edit_b)))
-  matrix_values <- matrix(NA_real_, length(edits), length(edits),
-                          dimnames = list(edits, edits))
-  matrix_values[cbind(pooled$edit_a, pooled$edit_b)] <- pooled[[column]]
-  matrix_values[cbind(pooled$edit_b, pooled$edit_a)] <- pooled[[column]]
-  filled <- matrix_values
+  fill_matrix <- function(values) {
+    out <- matrix(NA_real_, length(edits), length(edits),
+                  dimnames = list(edits, edits))
+    out[cbind(pooled$edit_a, pooled$edit_b)] <- values
+    out[cbind(pooled$edit_b, pooled$edit_a)] <- values
+    out
+  }
+  similarity <- fill_matrix(pooled[[column]])
+  shared <- fill_matrix(pooled$n_shared)
+  own_size <- c(setNames(pooled$n_a, pooled$edit_a),
+                setNames(pooled$n_b, pooled$edit_b))
+  own_size <- own_size[!duplicated(names(own_size))][edits]
+
+  filled <- similarity
   filled[is.na(filled)] <- 0
   diag(filled) <- 1
   tree <- hclust(as.dist(1 - filled), method = "average")
   order <- tree$labels[tree$order]
+  # Both orientations of each pair, once: a repeated row would draw every
+  # label of that cell again and thicken the text.
   significant <- pooled %>%
     filter(q_value <= q) %>%
     transmute(edit_a, edit_b) %>%
-    bind_rows(pooled %>% filter(q_value <= q) %>% transmute(edit_a = edit_b, edit_b = edit_a))
-  data <- as.data.frame(as.table(matrix_values)) %>%
-    rename(edit_a = Var1, edit_b = Var2, value = Freq) %>%
-    mutate(across(c(edit_a, edit_b), ~ factor(as.character(.x), levels = order))) %>%
-    left_join(significant %>% mutate(significant = TRUE), by = c("edit_a", "edit_b")) %>%
+    bind_rows(pooled %>% filter(q_value <= q) %>%
+                transmute(edit_a = edit_b, edit_b = edit_a)) %>%
+    distinct()
+
+  as_long <- function(matrix_values, value_name) {
+    as.data.frame(as.table(matrix_values)) %>%
+      rename(edit_a = Var1, edit_b = Var2, !!value_name := Freq)
+  }
+  data <- as_long(similarity, "value") %>%
+    left_join(as_long(shared, "shared"), by = c("edit_a", "edit_b")) %>%
+    mutate(across(c(edit_a, edit_b), ~ factor(as.character(.x), levels = order)),
+           row = as.integer(edit_b), column = as.integer(edit_a),
+           # The diagonal is a set against itself: identical, and worth the
+           # scale's top colour rather than a hole in the matrix.
+           value = ifelse(row == column, 1, value),
+           label = dplyr::case_when(
+             row == column ~ compact_count(own_size[as.character(edit_a)]),
+             # Below 0.01 the two decimals only say "almost nothing shared".
+             row > column ~ ifelse(is.na(value) | value < 0.01, "",
+                                   sub("^0", "", sprintf("%.2f", value))),
+             TRUE ~ ifelse(is.na(shared) | shared == 0, "",
+                           scales::comma(shared)))) %>%
+    left_join(significant %>% mutate(significant = TRUE),
+              by = c("edit_a", "edit_b")) %>%
     mutate(significant = coalesce(significant, FALSE))
+
   ggplot(data, aes(edit_a, edit_b, fill = value)) +
     geom_tile(colour = "white", linewidth = 0.2) +
-    scale_fill_viridis_c(name = legend, na.value = "grey93", limits = c(0, NA)) +
+    geom_tile(data = data %>% filter(significant), fill = NA, colour = "grey20",
+              linewidth = 0.35) +
+    geom_text(aes(label = label, colour = tile_label_colour(value, identity, c(0, 1))),
+              size = label_size * 0.65, family = font) +
+    scale_fill_viridis_c(name = legend, na.value = "grey93", limits = c(0, 1)) +
+    scale_colour_identity() +
     labs(x = NULL, y = NULL) +
     coord_fixed() +
-    guides(fill = guide_colourbar(barheight = unit(2, "mm"), barwidth = unit(28, "mm"),
+    guides(fill = guide_colourbar(barheight = unit(2, "mm"), barwidth = unit(24, "mm"),
                                   title.position = "top")) +
     print_theme + tile_axes + rotated_x +
-    theme(legend.position = "bottom")
+    theme(legend.position = "bottom", legend.box.spacing = unit(1, "pt"),
+          axis.text = element_text(size = 5))
 }
 
 # Where the gained acceptor sits relative to the lost one, per edit.
@@ -733,14 +825,18 @@ panel_counts_scatter <- function(per_edit, consequence_colours) {
   data <- per_edit %>% mutate(dge_genes = dge_up + dge_down)
   ggplot(data, aes(dge_genes, events)) +
     geom_point(aes(colour = consequence, size = editing), alpha = 0.9) +
-    repel_label(data, aes(label = condition_id), size = label_size) +
+    ggrepel::geom_text_repel(data = data, aes(label = condition_id),
+                             size = label_size * 0.9, min.segment.length = 0,
+                             max.overlaps = Inf, box.padding = 0.45,
+                             force = 3, segment.colour = "grey50",
+                             segment.size = 0.25, seed = 1, show.legend = FALSE) +
     corner_text(spearman_label(data$dge_genes, data$events)) +
     scale_colour_manual(values = consequence_colours, name = NULL) +
     scale_size_continuous(range = c(0.8, 3), name = "edited alleles\nin gDNA (percent)") +
     scale_x_continuous(trans = "log1p", breaks = count_breaks, labels = scales::comma) +
     scale_y_continuous(trans = "log1p", breaks = count_breaks, labels = scales::comma) +
-    labs(x = "differentially expressed genes (count, log1p)",
-         y = "called splicing events (count, log1p)") +
+    labs(x = "DE genes (count, log1p)",
+         y = "called events (count, log1p)") +
     print_theme + square +
     theme(legend.position = "right")
 }
@@ -782,8 +878,9 @@ panel_gene_concordance <- function(joint, order_along, literature_symbols,
     scale_colour_manual(values = literature_colours, name = NULL) +
     labs(x = "deltaPSI of the strongest called event (PSI)",
          y = "expression fold change (log2)") +
-    print_theme +
-    theme(legend.position = "bottom", panel.spacing = unit(2, "pt")) +
+    print_theme + square +
+    theme(legend.position = "bottom", panel.spacing = unit(2, "pt"),
+          legend.box.spacing = unit(1, "pt")) +
     guides(colour = guide_legend(override.aes = list(size = 1.4, alpha = 1)))
 }
 
@@ -803,7 +900,7 @@ panel_sign_agreement <- function(signs, edit_levels) {
     scale_size_continuous(trans = "log10", range = c(0.6, 2.6),
                           breaks = c(10, 100), name = "genes called\non both (count)") +
     scale_x_continuous(labels = scales::percent, breaks = c(0, 0.5, 1),
-                       limits = c(0, 1.15), expand = c(0, 0)) +
+                       limits = c(0, 1.45), expand = c(0, 0)) +
     labs(x = "genes moving the same way in both (percent)", y = NULL) +
     print_theme +
     theme(legend.position = "bottom")
@@ -867,8 +964,8 @@ panel_null_curve <- function(calibration, control_contrast, min_reads) {
     labs(x = "minimum reads per replicate (count)",
          y = "calls, control against control (count, log1p)") +
     print_theme + square +
-    theme(legend.position = "bottom") +
-    guides(colour = guide_legend(nrow = 3, byrow = TRUE))
+    theme(legend.position = "bottom", legend.box.spacing = unit(1, "pt")) +
+    guides(colour = guide_legend(nrow = 2, byrow = TRUE, title.position = "top"))
 }
 
 # The design and the analysis steps as boxes: the libraries, then one column
@@ -885,11 +982,13 @@ panel_pipeline_schematic <- function() {
               "rMATS-turbo\nfixed event set, PSI",
               "BH per class, FDR 0.05\n|deltaPSI| >= 0.1\n>= 20 reads per replicate",
               "gene counts\nSTAR GeneCounts",
-              "edgeR quasi-likelihood\nplate blocked, FDR 0.05"))
+              "edgeR quasi-likelihood, FDR 0.05\nblocked on preparation plate\none library per condition and plate"))
   half_height <- 0.32
   arrows <- tibble(
     x = c(1.5, 1.2, 1.8, left, right), y = c(4, 3, 3, 2, 2) - half_height,
     xend = c(1.5, left, right, left, right), yend = c(3, 2, 2, 1, 1) + half_height)
+  # Named beside the arrow that drops one library, which is where 54 becomes 53.
+  steps <- tibble(x = 1.56, y = 3.5, label = "QC: one library dropped,\nlow yield")
   ggplot() +
     geom_segment(data = arrows, aes(x = x, y = y, xend = xend, yend = yend),
                  linewidth = 0.3, colour = "grey40",
@@ -899,6 +998,9 @@ panel_pipeline_schematic <- function() {
                   ymin = y - half_height, ymax = y + half_height),
               fill = "grey96", colour = "grey40", linewidth = 0.3) +
     geom_text(data = boxes, aes(x, y, label = label), size = 1.55, family = font,
+              lineheight = 0.95) +
+    geom_text(data = steps, aes(x, y, label = label), hjust = 0,
+              size = label_size * 0.8, family = font, colour = "grey30",
               lineheight = 0.95) +
     annotate("text", x = c(left, right), y = 2.55,
              label = c("splicing", "expression"), size = label_size * 0.9,
@@ -930,34 +1032,142 @@ panel_window_fraction <- function(direction, order_down, min_shift, max_shift) {
               size = label_size * 0.75, family = font, show.legend = FALSE) +
     geom_text(data = totals, aes(x = 1.06, y = condition_id, label = called),
               hjust = 0, size = label_size, family = font) +
-    corner_text("right: called A3SS events (count)", x = Inf, hjust = 1.05) +
+
     scale_colour_manual(values = c("#08519c", "#d94801"), name = NULL) +
     scale_shape_manual(values = c(16, 17), name = NULL) +
     scale_x_continuous(labels = scales::percent, breaks = c(0, 0.5, 1),
                        limits = c(-0.16, 1.3), expand = c(0, 0)) +
     labs(x = "share of called A3SS events (percent)", y = NULL) +
     print_theme +
-    theme(legend.position = "bottom") +
+    theme(legend.position = "bottom", legend.box.spacing = unit(1, "pt")) +
     guides(colour = guide_legend(ncol = 1), shape = guide_legend(ncol = 1))
 }
 
-# Every modelled residue's distance to the branch point A, edits marked.
-panel_branch_point_along <- function(background, placement, heat, consequence_colours) {
+# Every modelled residue's distance to the branch point A, edits marked, with
+# the stretches that line each RNA marked underneath. The track is drawn only
+# when the background table carries the per residue distances.
+panel_branch_point_along <- function(background, placement, heat, consequence_colours,
+                                     contact_A = 4.5) {
   edits <- placement %>%
     filter(as.logical(modelled_bound)) %>%
     transmute(condition_id, position = as.numeric(position),
               branch_point_A = as.numeric(branch_point_A), consequence)
   heat_label <- sprintf("HEAT 4-8 (%d-%d)", heat[1], heat[2])
-  ggplot(background, aes(position, branch_point_A)) +
+  tracks <- c(pre_mrna_A = "pre-mRNA", u2_snrna_A = "U2 snRNA")
+  present <- intersect(names(tracks), names(background))
+  floor_y <- -0.09 * max(background$branch_point_A, na.rm = TRUE)
+  contacts <- if (length(present)) {
+    background %>%
+      select(position, all_of(present)) %>%
+      pivot_longer(all_of(present), names_to = "target", values_to = "distance") %>%
+      filter(!is.na(distance), distance <= contact_A) %>%
+      mutate(target = factor(tracks[target], levels = unname(tracks)),
+             y = floor_y * (as.integer(target) * 0.55 + 0.6))
+  } else {
+    NULL
+  }
+  figure <- ggplot(background, aes(position, branch_point_A)) +
     geom_rect(data = tibble(xmin = heat[1], xmax = heat[2]), inherit.aes = FALSE,
-              aes(xmin = xmin, xmax = xmax, ymin = 0, ymax = Inf, fill = heat_label)) +
+              aes(xmin = xmin, xmax = xmax, ymin = -Inf, ymax = Inf, fill = heat_label)) +
     scale_fill_manual(values = setNames("grey90", heat_label), name = NULL) +
     geom_line(colour = "grey55", linewidth = 0.3) +
     geom_point(data = edits, aes(colour = consequence), size = 1.6) +
     repel_label(edits, aes(label = condition_id), size = 1.9) +
     scale_colour_manual(values = consequence_colours, name = NULL) +
-    scale_y_continuous(limits = c(0, NA)) +
     labs(x = "residue in SF3B1", y = "distance to the branch point A (Angstrom)") +
     print_theme +
-    theme(legend.position = "bottom")
+    theme(legend.position = "bottom", legend.box.spacing = unit(1, "pt"))
+  if (!is.null(contacts) && nrow(contacts)) {
+    figure <- figure +
+      geom_point(data = contacts, aes(position, y, shape = target),
+                 inherit.aes = FALSE, size = 0.5, colour = "grey20") +
+      scale_shape_manual(values = c(15, 17),
+                         name = sprintf("residue within %s Angstrom of", contact_A)) +
+      guides(shape = guide_legend(override.aes = list(size = 1.2)))
+  }
+  figure
+}
+
+# The structure panel with the run's readouts under it, all on the residue axis:
+# the distance curve and the RNA contacts, then the differentially expressed
+# genes and the called events per class at each edit's residue.
+#
+# An edit outside the modelled stretch keeps its column; the curve is simply
+# absent there.
+panel_protein_tracks <- function(background, placement, heat, consequence_colours,
+                                 per_edit, event_counts, event_colours,
+                                 ramp, bar_width = 12) {
+  positions <- residue_of(per_edit$condition_id)
+  span <- range(c(background$position, positions), na.rm = TRUE)
+  x_scale <- scale_x_continuous(limits = span, expand = expansion(mult = 0.01))
+
+  top <- panel_branch_point_along(background, placement, heat, consequence_colours) +
+    x_scale +
+    labs(x = NULL, y = "branch point A\n(Angstrom)") +
+    theme(axis.text.x = element_blank(), axis.ticks.x = element_blank(),
+          axis.line.x = element_blank(), axis.title.y = element_text(size = 5),
+          legend.position = "right", legend.box.spacing = unit(1, "pt"),
+          plot.margin = margin(3, 3, 0, 3)) +
+    guides(fill = guide_legend(order = 1), shape = guide_legend(order = 2),
+           colour = guide_legend(order = 3))
+
+  editing <- per_edit %>%
+    mutate(position = residue_of(condition_id)) %>%
+    filter(!is.na(position), !is.na(editing))
+  efficiency <- ggplot(editing, aes(position, editing)) +
+    geom_col(width = bar_width, fill = "grey45") +
+    scale_y_continuous(limits = c(0, 100), breaks = c(0, 50, 100),
+                       expand = expansion(mult = c(0, 0.05))) +
+    x_scale +
+    labs(x = NULL, y = "edited\n(percent)") +
+    print_theme +
+    theme(axis.text.x = element_blank(), axis.ticks.x = element_blank(),
+          axis.line.x = element_blank(), axis.title.y = element_text(size = 5),
+          plot.margin = margin(0, 3, 0, 3))
+
+  expression <- per_edit %>%
+    mutate(position = residue_of(condition_id)) %>%
+    filter(!is.na(position)) %>%
+    transmute(position, up = dge_up, down = dge_down) %>%
+    pivot_longer(c(up, down), names_to = "direction", values_to = "genes") %>%
+    mutate(direction = factor(direction, levels = c("up", "down")))
+  genes <- ggplot(expression, aes(position, genes, fill = direction)) +
+    geom_col(width = bar_width) +
+    scale_fill_manual(values = c(up = ramp[["dpsi_high"]], down = ramp[["dpsi_low"]]),
+                      name = NULL) +
+    scale_y_continuous(trans = pseudo_log, breaks = c(0, 1000),
+                       labels = scales::comma,
+                       expand = expansion(mult = c(0, 0.1))) +
+    x_scale +
+    labs(x = NULL, y = "DE genes\n(count)") +
+    print_theme +
+    theme(axis.text.x = element_blank(), axis.ticks.x = element_blank(),
+          axis.line.x = element_blank(), axis.title.y = element_text(size = 5),
+          legend.position = "right", legend.box.spacing = unit(1, "pt"),
+          plot.margin = margin(0, 3, 0, 3))
+
+  events <- event_counts %>%
+    filter(condition_id %in% per_edit$condition_id) %>%
+    mutate(position = residue_of(condition_id)) %>%
+    filter(!is.na(position)) %>%
+    group_by(position, event) %>%
+    summarise(n = sum(n_significant), .groups = "drop")
+  splicing <- ggplot(events, aes(position, n, fill = event)) +
+    geom_col(width = bar_width) +
+    scale_fill_manual(values = event_colours, name = NULL) +
+    scale_y_continuous(trans = pseudo_log, breaks = c(0, 1000),
+                       labels = scales::comma,
+                       expand = expansion(mult = c(0, 0.1))) +
+    x_scale +
+    labs(x = "residue in SF3B1", y = "events\n(count, log)") +
+    print_theme +
+    theme(axis.title.y = element_text(size = 5), legend.position = "right",
+          legend.box.spacing = unit(1, "pt"), plot.margin = margin(0, 3, 3, 3))
+
+  wrap_elements(full = (top / efficiency / genes / splicing) +
+                  plot_layout(heights = c(2.4, 1, 1.2, 1.2)) &
+                  theme(legend.justification = "left",
+                        legend.key.size = unit(0.35, "lines"),
+                        legend.text = element_text(size = 5),
+                        legend.title = element_text(size = 5.5)))
 }

@@ -222,7 +222,7 @@ panel_3i <- if (is.null(cohort_pairs)) {
 ```{r figure-3, fig.width = 7.09, fig.height = 7.3, out.width = "100%"}
 layout <- "
 AAAABBBBCCCC
-DDDDEEEEFFFF
+DDDEEEEEFFFF
 GGGHHHHHIIII
 "
 figure_3 <- wrap_plots(A = panel_3a, B = panel_3b, C = panel_3c,
@@ -237,7 +237,7 @@ figure_3_png <- save_figure(figure_3, "figure_3", params$figure_dir,
 knitr::include_graphics(figure_3_png, rel_path = FALSE)
 ```
 
-Figure 3. Prime edits in SF3B1 move splicing more than expression. (a) Perturbed cells in the single cell screen (mixscape, day `r params$mixscape_day`) against edited alleles in gDNA (percent), one point per edit. (b) Differentially expressed genes per edit against the pooled intergenic controls, up and down (edgeR, FDR `r params$expression_fdr`). (c) Spearman rho of per gene fold changes, screen against bulk; point, matched edit; bar, range over mismatched edits. (d) rMATS event classes; coloured arcs the inclusion form, grey the alternative. (e) Called events per class and edit (FDR `r params$fdr`, |deltaPSI| >= `r params$min_delta_psi`, >= `r params$min_reads_per_replicate` reads per replicate); bottom row, control against control; colour, log1p count. (f) Class share per edit; number, called events. (g) Sashimi plots, edit against pooled controls; the rmats2sashimiplot vector PDFs sit beside this figure as `figures/sashimi_*.pdf`. (h) Class of the events called in each literature gene, one pie per gene and edit, its radius growing with the events in the cell; bars, every event the edit calls. The pie fills its cell, so it is a circle only where the grid is square. Supplementary figure 4f carries the same genes as signed deltaPSI. (i) A3SS events shared with published SF3B1 mutant cohorts, shared over the smaller set; number, shared events; outline, hypergeometric FDR < `r params$sharing_q`. `r figure_link("figure_3")`.
+Figure 3. Prime edits in SF3B1 move splicing more than expression. (a) Perturbed cells in the single cell screen (mixscape, day `r params$mixscape_day`) against edited alleles in gDNA (percent), one point per edit. (b) Differentially expressed genes per edit against the pooled intergenic controls, up and down (edgeR, FDR `r params$expression_fdr`). (c) Spearman rho of per gene fold changes, screen against bulk, strongest first; point, the matched edit, filled where it beats every mismatched pairing; grey bar, the range over those mismatches. (d) The five rMATS event classes; coloured arcs the inclusion form, grey the alternative; the name sits over each drawing. (e) Called events per class and edit (FDR `r params$fdr`, |deltaPSI| >= `r params$min_delta_psi`, >= `r params$min_reads_per_replicate` reads per replicate); bottom row, control against control; colour and number, the count. (f) Class share per edit; n, the edit's called events. (g) Sashimi plots, edit against pooled controls, from rmats2sashimiplot. Shown here as the raster it writes; the vector PDF of each sits beside this figure as `figures/sashimi_*.pdf` for the assembler. (h) Class of the events called in each literature gene, one pie per gene and edit, its radius growing with the events in the cell; bars, every event the edit calls. The pie fills its cell, so it is a circle only where the grid is square. Supplementary figure 4f carries the same genes as signed deltaPSI. (i) A3SS events shared with published SF3B1 mutant cohorts, shared over the smaller set; number, shared events; outline, hypergeometric FDR < `r params$sharing_q`. `r figure_link("figure_3")`.
 
 # Figure 4
 
@@ -277,7 +277,7 @@ figure_4_png <- save_figure(figure_4, "figure_4", params$figure_dir,
 knitr::include_graphics(figure_4_png, rel_path = FALSE)
 ```
 
-Figure 4. Shared events and the direction of the acceptor shift. (a) Jaccard index of called events between edits, all classes, average linkage order. (b) Structure, to be provided. (c) A3SS events whose gained acceptor lies `r params$min_shift_nt` to `r params$max_shift_nt` nt from the lost one, by direction and annotation. (d) Nearest atom distance (Angstrom) from each modelled edit to the branch point A, the pre-mRNA, the U2 snRNA and PHF5A in PDB 9K1R; dashed lines, 4.5 and 8 Angstrom. `r figure_link("figure_4")`.
+Figure 4. Shared events and the direction of the acceptor shift. (a) Jaccard index of called events between edits, all classes, average linkage order; below the diagonal, the index; above it, the shared event count; on it, the edit's own called set. (b) Structure, to be provided. (c) A3SS events whose gained acceptor lies `r params$min_shift_nt` to `r params$max_shift_nt` nt from the lost one, by direction and annotation. (d) Nearest atom distance (Angstrom) from each modelled edit to the branch point A, the pre-mRNA, the U2 snRNA and PHF5A in PDB 9K1R; dashed lines, 4.5 and 8 Angstrom. `r figure_link("figure_4")`.
 
 # Supplementary figure to figure 3
 
@@ -329,73 +329,80 @@ panel_s3h <- sashimi_row(sashimi_extra)
 sashimi_vectors <- c(sashimi_vectors, copy_sashimi_vectors(sashimi_extra, params$figure_dir))
 ```
 
-```{r supplementary-3, fig.width = 7.09, fig.height = 8.4, out.width = "100%"}
+```{r supplementary-3, fig.width = 7.09, fig.height = 9.2, out.width = "100%"}
 layout <- "
 AAAABBBBCCCC
-DDDEEEFFFFFF
+DDDFFFFFFFFF
+EEEFFFFFFFFF
 GGGHHHHHHHHH
 "
 supplementary_3 <- wrap_plots(A = panel_s3a, B = panel_s3b, C = panel_s3c,
                               D = panel_s3d, E = panel_s3e, F = panel_s3f,
                               G = panel_s3g, H = panel_s3h,
-                              design = layout, heights = c(1, 1.5, 0.8)) +
+                              design = layout, heights = c(1, 1.1, 1.1, 0.8)) +
   plot_annotation(tag_levels = "a") &
   print_tags
 
 supplementary_3_png <- save_figure(supplementary_3, "supplementary_figure_3",
-                                   params$figure_dir, width = 7.09, height = 8.4)
+                                   params$figure_dir, width = 7.09, height = 9.2)
 knitr::include_graphics(supplementary_3_png, rel_path = FALSE)
 ```
 
-Supplementary figure 3. (a) The libraries and the analysis steps. (b) Calls in the control against control contrast as a percentage of each edit's calls, per read support threshold, |deltaPSI| >= `r params$min_delta_psi`; outline, the chosen `r params$min_reads_per_replicate` reads; grey, no edit call. (c) Control against control calls along the same threshold, one line per |deltaPSI| threshold. (d) Edited allele in RNA reads at the edit site against edited alleles in gDNA (percent), one point per library; dashed, identity. (e) Called splicing events against differentially expressed genes per edit, log1p; size, edited alleles in gDNA. (f) Expression fold change (log2) against the deltaPSI of the strongest called event in the same gene, every edit with a gene called by both readouts; literature genes drawn over the rest; label, gene count and same sign fraction. (g) Genes called on both platforms that move the same way; dashed, half; number, genes called by both. (h) Further sashimi plots of literature genes. `r figure_link("supplementary_figure_3")`.
+Supplementary figure 3. (a) The libraries and the analysis steps. (b) Calls in the control against control contrast as a percentage of each edit's calls, per read support threshold, |deltaPSI| >= `r params$min_delta_psi`; outline, the chosen `r params$min_reads_per_replicate` reads; grey, no edit call. (c) Control against control calls along the same threshold, one line per |deltaPSI| threshold. (d) Edited allele in RNA reads at the edit site against edited alleles in gDNA (percent), one point per library; dashed, identity. (e) Called splicing events against differentially expressed genes per edit, log1p; size, edited alleles in gDNA; colour, consequence. (f) Expression fold change (log2) against the deltaPSI of the strongest called event in the same gene, one facet per edit with at least one gene called by both readouts; the literature genes are drawn over the rest; label, gene count and the share moving the same way. (g) Share of the genes called on both platforms that move the same way, per edit; dashed, half; point size and number, the genes called on both. (h) Further sashimi plots of literature genes, as in figure 3g. `r figure_link("supplementary_figure_3")`.
 
 # Supplementary figure to figure 4
 
 ```{r supplementary-4-panels}
+# The order follows figure 4: the same comparison, then the same readout, then
+# the same structure panel. The two that have no counterpart come after.
 panel_s4a <- panel_jaccard(sharing, "overlap_coefficient", params$sharing_q,
                            "events shared over events\nin the smaller edit (overlap)")
 
 panel_s4b <- panel_window_fraction(direction, along_protein_down,
                                    params$min_shift_nt, params$max_shift_nt)
 
-panel_s4c <- if (is.null(cohort_pairs)) {
+background <- read_optional(params$background)
+panel_s4c <- if (is.null(background) || is.null(placement)) {
+  placeholder_panel("structure\nnot available")
+} else {
+  heat <- as.integer(strsplit(params$heat_4_8, "-", fixed = TRUE)[[1]])
+  panel_protein_tracks(background, placement, heat, consequence_colours,
+                       per_edit, event_counts %>% filter(condition_id %in% edit_levels),
+                       event_colours, ramp)
+}
+
+panel_s4d <- panel_upset(calls, along_protein_down, literature_symbols,
+                         palette_scope(palette_table, "literature"))
+
+panel_s4e <- if (is.null(cohort_pairs)) {
   placeholder_panel("published cohorts\nnot available")
 } else {
   panel_cohort_sharing(cohort_pairs, "joint", along_protein_down, params$sharing_q)
 }
 
-background <- read_optional(params$background)
-panel_s4d <- if (is.null(background) || is.null(placement)) {
-  placeholder_panel("structure\nnot available")
-} else {
-  heat <- as.integer(strsplit(params$heat_4_8, "-", fixed = TRUE)[[1]])
-  panel_branch_point_along(background, placement, heat, consequence_colours)
-}
-
-panel_s4e <- panel_upset(calls, along_protein_down)
-
 panel_s4f <- panel_literature_heatmap(gene_calls, calls, literature_symbols,
                                       along_protein, ramp, event_colours)
 ```
 
-```{r supplementary-4, fig.width = 7.09, fig.height = 9.2, out.width = "100%"}
+```{r supplementary-4, fig.width = 7.09, fig.height = 11.2, out.width = "100%"}
 layout <- "
-AABBCC
+AAABBB
+CCCCCC
 DDDDDD
 EEEFFF
 "
 supplementary_4 <- wrap_plots(A = panel_s4a, B = panel_s4b, C = panel_s4c,
                               D = panel_s4d, E = panel_s4e, F = panel_s4f,
-                              design = layout, heights = c(1.2, 0.8, 1.6)) +
+                              design = layout, heights = c(1.2, 2.4, 2, 1.6)) +
   plot_annotation(tag_levels = "a") &
   print_tags
 
 supplementary_4_png <- save_figure(supplementary_4, "supplementary_figure_4",
-                                   params$figure_dir, width = 7.09, height = 9.2)
+                                   params$figure_dir, width = 7.09, height = 11.2)
 knitr::include_graphics(supplementary_4_png, rel_path = FALSE)
 ```
 
-Supplementary figure 4. (a) Overlap coefficient (shared over the smaller edit) between edits, order and outline as in figure 4a. (b) Share of called A3SS events with the gained acceptor upstream, and with a shift of `r params$min_shift_nt` to `r params$max_shift_nt` nt; number, called A3SS events. (c) Called events of each edit, all classes, shared with the published cohorts; number, shared events; outline, hypergeometric FDR < `r params$sharing_q`. (d) Nearest atom distance (Angstrom) to the branch point A for every modelled SF3B1 residue in PDB 9K1R; points, edits; shaded, HEAT 4-8. (e) The called sets as an UpSet, all classes pooled: bars, events in each intersection of edits; dots, the edits of that intersection. (f) Signed deltaPSI of the strongest called event per literature gene; grey, not called; bubbles, called events per edit coloured by the commonest class. `r figure_link("supplementary_figure_4")`.
+Supplementary figure 4. The order follows figure 4. (a) Overlap coefficient (shared over the smaller edit) between edits; below the diagonal, the coefficient; above it, the shared event count; on it, the edit's own called set; outline, permutation q <= `r params$sharing_q`. (b) Share of called A3SS events with the gained acceptor upstream, and with a shift of `r params$min_shift_nt` to `r params$max_shift_nt` nt; right, called A3SS events. (c) Four tracks on the SF3B1 residue axis: nearest atom distance (Angstrom) to the branch point A for every modelled residue in PDB 9K1R, with the edits marked, HEAT 4-8 shaded and the residues within 4.5 Angstrom of each RNA marked below; then the edited alleles in gDNA, the differentially expressed genes and the called events per class of the edit at that residue. (d) The called sets as an UpSet, all classes pooled: bars, events in each intersection split by literature gene; dots, the edits of that intersection; right, each edit's whole called set. (e) Called events of each edit, all classes, shared with the published cohorts; number, shared events; outline, hypergeometric FDR < `r params$sharing_q`. (f) Signed deltaPSI of the strongest called A3SS event per literature gene; grey, not called; bubbles, called events per edit coloured by the commonest class. `r figure_link("supplementary_figure_4")`.
 
 # Session
 

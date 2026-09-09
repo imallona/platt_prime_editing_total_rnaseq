@@ -255,6 +255,14 @@ def build(edits, sequence, repeats, disordered, apo, apo_chains, bound,
                                   mmcif.coordinates(bp_atoms)).min())
               for p in all_positions]
     all_burial = [burial(bound, sf3b1_bound, p) for p in all_positions]
+    # Per residue distances to the two RNAs, so a figure can mark which stretches
+    # of the protein line them rather than only where the edits sit.
+    all_pre_mrna = [partner_distance(bound, residue_atoms(bound, sf3b1_bound, p),
+                                     bound_chains, "pre-mRNA")
+                    for p in all_positions]
+    all_u2 = [partner_distance(bound, residue_atoms(bound, sf3b1_bound, p),
+                               bound_chains, "U2 snRNA")
+              for p in all_positions]
 
     rows = []
     for edit in edits.itertuples():
@@ -300,7 +308,8 @@ def build(edits, sequence, repeats, disordered, apo, apo_chains, bound,
         })
     table = pd.DataFrame(rows, columns=COLUMNS)
     background = pd.DataFrame({"bound_entry": bound_entry, "position": all_positions,
-                               "branch_point_A": all_bp, "burial_bound": all_burial})
+                               "branch_point_A": all_bp, "burial_bound": all_burial,
+                               "pre_mrna_A": all_pre_mrna, "u2_snrna_A": all_u2})
     return table, background, bp_resnum
 
 

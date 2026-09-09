@@ -4,6 +4,10 @@ Only the files passed on the command line are linked, so a module that is off
 leaves its reports out rather than linking a page that does not exist. A built
 report missing from the metadata is listed under Ungrouped, which is how a new
 report announces that it needs a row.
+
+A metadata row whose report field is a URL is a page this workflow does not
+build. It is linked whatever was passed on the command line and carries no
+build time.
 """
 
 import argparse
@@ -29,6 +33,10 @@ a:hover { text-decoration: underline; }
 """
 
 
+def is_external(report):
+    return report.startswith("http://") or report.startswith("https://")
+
+
 def built_on(path):
     stamp = datetime.datetime.fromtimestamp(op.getmtime(path))
     return stamp.strftime("%Y-%m-%d %H:%M")
@@ -36,7 +44,8 @@ def built_on(path):
 
 def rows_to_render(metadata, present):
     """Metadata rows for the built reports, then anything built without a row."""
-    known = metadata[metadata["report"].isin(present)].copy()
+    keep = metadata["report"].isin(present) | metadata["report"].map(is_external)
+    known = metadata[keep].copy()
     extra = sorted(set(present) - set(metadata["report"]))
     if extra:
         known = pd.concat([known, pd.DataFrame(
@@ -60,10 +69,12 @@ def render(known, paths, commit):
         out.append("<ul>")
         for _, row in known[known["group"] == group].iterrows():
             name = row["report"]
+            stamp = ("elsewhere, not built here" if is_external(name)
+                     else f"built {built_on(by_name[name])}")
             out.append(
                 f"<li><a href='{html.escape(name)}'>{html.escape(row['title'])}</a>"
                 f"<span class='description'>{html.escape(str(row['description']))}</span>"
-                f"<span class='built'>built {built_on(by_name[name])}</span></li>")
+                f"<span class='built'>{stamp}</span></li>")
         out.append("</ul>")
     out.append(f"<p class='built'>Index built {commit}.</p>")
     out += ["</body>", "</html>"]
@@ -83,8 +94,9 @@ def main():
     known = rows_to_render(metadata, present)
     with open(args.output, "w") as handle:
         handle.write(render(known, args.reports, args.commit))
+    internal = set(metadata.loc[~metadata["report"].map(is_external), "report"])
     print(f"{len(known)} reports linked, "
-          f"{len(set(metadata['report']) - set(present))} in the metadata not built")
+          f"{len(internal - set(present))} in the metadata not built")
 
 
 if __name__ == "__main__":

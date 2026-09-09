@@ -16,11 +16,13 @@ def figures_enabled():
 
 
 def optional_table(path, present):
-    """A table an arm off in this configuration does not write.
+    """A table this configuration does not write, or a copy already on disk.
 
+    A rule that can build the table wins. Otherwise an existing file is read,
+    which is how a laptop draws the panels of the screen rules it cannot run.
     The report draws a placeholder where the path is empty.
     """
-    return path if present else ""
+    return path if present or op.exists(path) else ""
 
 
 FIGURE_CONCORDANCE = optional_table(

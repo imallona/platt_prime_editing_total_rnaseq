@@ -19,15 +19,21 @@ def metadata():
     return pd.read_csv(METADATA, sep="\t", comment="#")
 
 
-def test_every_metadata_row_names_a_report_rule(metadata):
+@pytest.fixture
+def built_rows(metadata):
+    """The rows this workflow writes; a URL row is linked, not built."""
+    return metadata[~metadata["report"].map(bi.is_external)]
+
+
+def test_every_metadata_row_names_a_report_rule(built_rows):
     """A row whose html no rule writes would link to nothing."""
     produced = set()
     for path in (ROOT / "workflow" / "rules").glob("*.smk"):
         text = path.read_text()
-        for name in metadata["report"]:
+        for name in built_rows["report"]:
             if f'"{name}"' in text:
                 produced.add(name)
-    missing = sorted(set(metadata["report"]) - produced)
+    missing = sorted(set(built_rows["report"]) - produced)
     assert not missing, f"in config/reports.tsv, written by no rule: {missing}"
 
 
@@ -44,13 +50,25 @@ def test_only_built_reports_are_linked(metadata, tmp_path):
 def test_a_report_without_a_row_is_listed_as_ungrouped(metadata, tmp_path):
     (tmp_path / "surprise.html").write_text("x")
     known = bi.rows_to_render(metadata, ["surprise.html"])
-    assert known["group"].tolist() == ["Ungrouped"]
+    built = known[~known["report"].map(bi.is_external)]
+    assert built["group"].tolist() == ["Ungrouped"]
     page = bi.render(known, [str(tmp_path / "surprise.html")], "abc123")
     assert "surprise.html" in page
 
 
-def test_groups_keep_the_order_of_the_file(metadata, tmp_path):
-    present = metadata["report"].tolist()
+def test_an_external_row_is_linked_without_being_built(metadata, tmp_path):
+    """The screen reanalysis lives on the group server, not in this run."""
+    external = metadata[metadata["report"].map(bi.is_external)]
+    assert not external.empty, "no URL row in config/reports.tsv"
+    known = bi.rows_to_render(metadata, [])
+    page = bi.render(known, [], "abc123")
+    for url in external["report"]:
+        assert url in page
+    assert "elsewhere, not built here" in page
+
+
+def test_groups_keep_the_order_of_the_file(metadata, built_rows, tmp_path):
+    present = built_rows["report"].tolist()
     for name in present:
         (tmp_path / name).write_text("x")
     known = bi.rows_to_render(metadata, present)

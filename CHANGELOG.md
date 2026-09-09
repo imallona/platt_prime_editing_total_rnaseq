@@ -4,6 +4,27 @@
 
 ### Figure panels
 
+- Figure 3c reads the tables on disk
+- optional_table takes an existing file
+- Figure 3d names each class above it
+- Figure 3h grid and axis are lighter
+- Figure 4a prints values in the cells
+- Similarity below the diagonal, shared counts above
+- The diagonal carries the edit's own set
+- Supplementary 4c is four protein tracks
+- Distance, RNA contacts, editing, DE genes, events
+- The background gains RNA distances
+- sf3b1_placement declares its script
+- Supplementary 4d splits by literature gene
+- Each edit's set size sits right
+- Supplementary 4f reads A3SS only
+- deltaPSI has one meaning within a class
+- Supplementary 4 follows figure 4's order
+- Supplementary 3 stacks the two small panels
+- The index lists the manuscript figures first
+- A metadata row may be a URL
+- The screen reanalysis is linked from there
+
 - Figure 3c ordered by rho
 - Filled where it beats every mismatch
 - Figure 3e labels follow the tile luminance

@@ -55,6 +55,8 @@ rule sf3b1_placement:
         uniprot=STRUCTURE["uniprot"],
         apo=op.join(STRUCTURE_DIR, STRUCTURE["apo"] + ".cif"),
         bound=op.join(STRUCTURE_DIR, "{bound}.cif"),
+        script="workflow/scripts/sf3b1_structure.py",
+        helper="workflow/scripts/mmcif.py",
     output:
         placement=op.join(STRUCTURE_OUT, "sf3b1_placement_{bound}.tsv"),
         background=op.join(STRUCTURE_OUT, "sf3b1_background_{bound}.tsv"),

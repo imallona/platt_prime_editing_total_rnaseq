@@ -1,7 +1,10 @@
 # The report index, read by build_reports_index.py. Group order and the order
 # within a group are the order of the rows here. A report that is not built,
 # because its module is off, is left out of the page rather than linked dead.
+# A row whose report field is a URL is always linked and is not a build output.
 report	group	title	description
+assembled_figures.html	Manuscript	Assembled figures	Figures 3 and 4 and their supplements, redrawn from the run tables at print size, with PDF and SVG beside the page.
+http://platt-bioinfo.ethz.ch/reports/sf3b1_screen/	Manuscript	Single cell screen, reanalysis	The screen's own reanalysis, on the group server, outside this workflow.
 alignment_qc.html	Alignment and QC	Alignment and junction QC	STAR mapping rates, duplication, gene body coverage, the pooled junctions and the upstream acceptor usage per library, against the rMATS A3SS calls.
 multiqc.html	Alignment and QC	MultiQC	The raw FastQC, STAR, Picard and RSeQC output, collected without interpretation.
 edger_dge.html	Expression	Differential gene expression	edgeR quasi-likelihood tests of each edit against the intergenic controls, over the STAR gene counts.
@@ -17,4 +20,3 @@ gene_concordance.html	Single cell screen	Gene level concordance, screen against 
 cohort_comparison.html	Published cohorts	Cryptic acceptors across cohorts	Uveal melanoma, CLL and TCGA against the prime editing edits: the direction of the acceptor gain per cohort and mutation, the shared splicing events, and every tumour and library placed on those events with the edit each mutation group follows.
 sf3b1_structure.html	Structure	SF3B1 edits in the spliceosome structure	Where each edit sits against the branch point adenosine, the RNA and the SF3b partners, and whether the tract mechanism the structures suggest shows up in this run.
 sf3b1_mutant_structures.html	Structure	The K700E and R625H structures against the wild type	K700E (9K1W) and R625H (9K1Y) superposed on 9K1R: residue and nucleotide displacement, the tract exit angle, and each edit's distance to the tract in both entries.
-assembled_figures.html	Manuscript	Assembled figures	Figures 3 and 4 and their supplements, redrawn from the run tables at print size, with PDF and SVG beside the page.

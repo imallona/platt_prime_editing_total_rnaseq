@@ -150,6 +150,57 @@ rule sashimi_plots:
         """
 
 
+def sashimi_track_bams():
+    """Every BAM a contrast draws on, once, on the read set the rasters use."""
+    samples = []
+    for contrast in sorted(RMATS_CONTRASTS):
+        test, control = contrast_groups(contrast)
+        samples.extend(test + control)
+    bams = sorted({read_set_bam(s, SASHIMI_READ_SET) for s in samples})
+    return bams + [b + ".bai" for b in bams]
+
+
+rule sashimi_tracks:
+    """Coverage and junction reads under every chosen event, per library.
+
+    Read from the same BAMs as the rasters, through the reader inside
+    rmats2sashimiplot, so the assembled figures draw their own sashimi panels
+    from three small tables and the numbers match the rasters. ADR 0014.
+    """
+    input:
+        events=expand(op.join(SASHIMI_DIR, "{contrast}", "{event}.txt"),
+                      contrast=sorted(RMATS_CONTRASTS), event=RMATS_EVENTS),
+        bams=sashimi_track_bams(),
+        samples=config["samples"],
+        script="workflow/scripts/sashimi_tracks.py",
+    output:
+        events=op.join(SASHIMI_DIR, "tracks", "events.tsv"),
+        coverage=op.join(SASHIMI_DIR, "tracks", "coverage.tsv"),
+        junctions=op.join(SASHIMI_DIR, "tracks", "junctions.tsv"),
+    params:
+        bins=SASHIMI.get("track_bins", 120),
+    threads: 1
+    resources:
+        mem_mb_per_cpu=8000,
+        runtime=120,
+    conda:
+        "../envs/sashimi.yaml"
+    log:
+        op.join(LOGS, "splicing", "sashimi_tracks.log"),
+    shell:
+        """
+        exec > {log} 2>&1
+        python workflow/scripts/sashimi_tracks.py \
+            --events {input.events} \
+            --samples {input.samples} \
+            --bams {input.bams} \
+            --bins {params.bins} \
+            --events-output {output.events} \
+            --coverage-output {output.coverage} \
+            --junctions-output {output.junctions}
+        """
+
+
 rule sashimi_ucsc_links:
     """A UCSC browser link per drawn event, over the coverage hub.
 

@@ -4,6 +4,58 @@
 
 ### Figure panels
 
+- Sashimi panels are drawn by the report
+- sashimi_tracks.py reads the merged BAMs
+- Through the reader of rmats2sashimiplot
+- One window per chosen event, per library
+- Coverage in bins, junctions with unique reads
+- Three small tables replace the rasters
+- The rule runs in the sashimi env
+- Figure 3i holds three, supplementary 3.2c four
+- Gene models are boxes on a line
+- Supplementary 3.1f shows SF3B1 expression
+- Only the truncation moves it
+- Figure 3g and 3h swap places
+- Cohort labels carry carriers and events
+- Splicing events are named as such
+
+- Every heatmap cell is 3 mm
+- Layouts set panel areas in absolute units
+- One axis text size, one label size
+- Sashimi panels leave the assembled figures
+- Their vector pdfs stay beside the figures
+- The newer Euler sashimis are pulled
+- Cohort labels carry carriers, not events
+- Every edit is named on the curve
+- Unmodelled edits sit on the axis, open
+- Supplementary 3.2b runs along the protein
+- Figure 3 has eight panels
+
+- Figure 3e is readable again, not square
+- 17 rows against 5 columns cannot be
+- Figure 3d shrinks so e breathes
+- Supplementary 3.1d labels every edit
+- Supplementary 4d counts read upward
+- Supplementary 4e names the edits below
+- Residue numbers move to the top track
+
+- The figure 3 supplement splits in two
+- 3.1 carries the design and the thresholds
+- 3.2 carries the readouts and the companions
+- The cohort and literature panels move there
+- Supplementary 4 keeps sharing, direction and structure
+- Supplementary 4a and 4b split the matrix
+- One panel per readout, values and counts
+- Figure 4a prints the Jaccard alone
+- Percent is written as its symbol
+- Heatmap cells are square, with values
+- Cohort labels carry their own event count
+- The cohort axis reads change, cohort
+- Sashimi panels are drawn from the pdf
+- Supplementary sashimis are two by two
+- The allele plot names its six outliers
+- UpSet bars and set sizes carry n
+
 - Figure 3c reads the tables on disk
 - optional_table takes an existing file
 - Figure 3d names each class above it

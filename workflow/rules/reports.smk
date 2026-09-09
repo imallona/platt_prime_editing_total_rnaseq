@@ -5,8 +5,8 @@ Included last, so the module target functions it reads are already defined.
 
 
 FIGURES_DIR = results("reports", "figures")
-FIGURE_NAMES = ["figure_3", "figure_4", "supplementary_figure_3",
-                "supplementary_figure_4"]
+FIGURE_NAMES = ["figure_3", "figure_4", "supplementary_figure_3_1",
+                "supplementary_figure_3_2", "supplementary_figure_4"]
 
 
 def figures_enabled():
@@ -33,6 +33,10 @@ FIGURE_CONCORDANCE_SIGNS = optional_table(
     single_cell_enabled() and screen_de_present())
 FIGURE_COHORT_PAIRS = optional_table(
     op.join(LIT_DIR, "cohort_sharing_pairs.tsv"), literature_enabled())
+FIGURE_COHORT_SAMPLES = optional_table(
+    op.join(LIT_DIR, "embedding", "samples.tsv"), literature_enabled())
+FIGURE_COHORT_SETS = optional_table(
+    op.join(LIT_DIR, "cohort_sharing_sets.tsv"), literature_enabled())
 FIGURE_BOUND = STRUCTURE.get("bound", ["9K1R"])[0]
 FIGURE_PLACEMENT = optional_table(
     op.join(STRUCTURE_OUT, f"sf3b1_placement_{FIGURE_BOUND}.tsv"),
@@ -65,14 +69,19 @@ rule assembled_figures:
         conditions=config["conditions"],
         palette=config["palette"],
         literature=op.join(REFERENCE_DIR, "literature_genes.tsv"),
+        gene_counts=op.join(EXPRESSION_DIR, "gene_counts.tsv"),
         mixscape=umbrella_file("mixscape_summary"),
         allele_fraction=results("qc", "allele_fraction.tsv"),
         sharing_pairs=op.join(RMATS_DIR, "event_sharing_pairs.tsv"),
         direction=op.join(CRYPTIC_DIR, CONFIGURED, "acceptor_direction_summary.tsv"),
         calibration=op.join(RMATS_DIR, "rmats_calibration.tsv"),
+        sashimi_events=op.join(SASHIMI_DIR, "tracks", "events.tsv"),
+        sashimi_coverage=op.join(SASHIMI_DIR, "tracks", "coverage.tsv"),
+        sashimi_junctions=op.join(SASHIMI_DIR, "tracks", "junctions.tsv"),
         optional=[path for path in (FIGURE_CONCORDANCE, FIGURE_CONCORDANCE_SIGNS,
-                                    FIGURE_COHORT_PAIRS, FIGURE_PLACEMENT,
-                                    FIGURE_BACKGROUND) if path],
+                                    FIGURE_COHORT_PAIRS, FIGURE_COHORT_SAMPLES,
+                                    FIGURE_COHORT_SETS,
+                                    FIGURE_PLACEMENT, FIGURE_BACKGROUND) if path],
         theme="workflow/report/theme.R",
         condition_names="workflow/report/conditions.R",
         outliers="workflow/report/outliers.R",
@@ -91,6 +100,8 @@ rule assembled_figures:
         concordance_pairs=FIGURE_CONCORDANCE,
         concordance_signs=FIGURE_CONCORDANCE_SIGNS,
         cohort_pairs=FIGURE_COHORT_PAIRS,
+        cohort_samples=FIGURE_COHORT_SAMPLES,
+        cohort_sets=FIGURE_COHORT_SETS,
         placement=FIGURE_PLACEMENT,
         background=FIGURE_BACKGROUND,
         sashimi_dir=SASHIMI_DIR,
@@ -128,6 +139,7 @@ rule assembled_figures:
                 event_stats = '{input.stats}',
                 read_set = '{params.read_set}',
                 expression_dir = '{params.expression_dir}',
+                gene_counts = '{input.gene_counts}',
                 samples = '{input.samples}',
                 conditions = '{input.conditions}',
                 palette = '{input.palette}',
@@ -140,10 +152,15 @@ rule assembled_figures:
                 sharing_pairs = '{input.sharing_pairs}',
                 direction = '{input.direction}',
                 cohort_pairs = '{params.cohort_pairs}',
+                cohort_samples = '{params.cohort_samples}',
+                cohort_sets = '{params.cohort_sets}',
                 placement = '{params.placement}',
                 background = '{params.background}',
                 calibration = '{input.calibration}',
                 sashimi_dir = '{params.sashimi_dir}',
+                sashimi_events = '{input.sashimi_events}',
+                sashimi_coverage = '{input.sashimi_coverage}',
+                sashimi_junctions = '{input.sashimi_junctions}',
                 figure_dir = '{params.figure_dir}',
                 fdr = {params.fdr},
                 min_delta_psi = {params.min_delta_psi},

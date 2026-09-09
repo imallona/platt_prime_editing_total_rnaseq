@@ -6,7 +6,9 @@ are the ones behind its plots: every read in the window, whatever its strand,
 adds one over its length at each aligned base and one to each junction it
 spans; reads with an insertion or a deletion are skipped. The density is then
 scaled as rmats2sashimiplot scales it, a thousand over the mapped reads per
-million, which is RPKM, and averaged in equal bins. Both tables are long, one row per library, so a figure can pool
+million, which is RPKM. It is kept at base resolution within each exon and a
+flank beside it, where an acceptor shift of a few bases has to show, and
+averaged in equal pieces across the rest of each intron. Both tables are long, one row per library, so a figure can pool
 the libraries of a group as it chooses.
 
 Only the libraries of the contrast are read: the edit's own and the intergenic
@@ -89,7 +91,38 @@ def mapped_reads(bam):
     return sum(int(line.split("\t")[2]) for line in pysam.idxstats(bam.filename).splitlines())
 
 
-def track_rows(events, libraries, bam_of, bins, reader):
+def segments(event, bins, exon_flank):
+    """The stretches a window is averaged over: one base at a time within an
+    exon and its flank, where an acceptor shift of a few bases has to show,
+    and `bins` equal pieces across the rest of each intron."""
+    exons = [tuple(int(v) for v in pair.split("-")) for pair in event["exons"].split(";")]
+    fine = []
+    for a, b in exons:
+        fine.append((max(event["start"], a - exon_flank), min(event["end"], b + exon_flank)))
+    fine.sort()
+    merged = []
+    for a, b in fine:
+        if merged and a <= merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], b))
+        else:
+            merged.append((a, b))
+    pieces = []
+    cursor = event["start"]
+    for a, b in merged:
+        if a > cursor:
+            edges = np.linspace(cursor, a, bins + 1).astype(int)
+            pieces.extend((int(edges[i]), int(edges[i + 1])) for i in range(bins)
+                          if edges[i + 1] > edges[i])
+        pieces.extend((x, x + 1) for x in range(a, b))
+        cursor = b
+    if event["end"] > cursor:
+        edges = np.linspace(cursor, event["end"], bins + 1).astype(int)
+        pieces.extend((int(edges[i]), int(edges[i + 1])) for i in range(bins)
+                      if edges[i + 1] > edges[i])
+    return pieces
+
+
+def track_rows(events, libraries, bam_of, bins, reader, exon_flank):
     coverage, junctions = [], []
     for library in libraries:
         path = bam_of.get(library["sample_id"])
@@ -106,16 +139,14 @@ def track_rows(events, libraries, bam_of, bins, reader):
             reader(bam.fetch(event["chrom"], event["start"], event["end"]),
                    event["start"], event["end"], wiggle, found)
             wiggle = 1e3 * wiggle / per_million
-            edges = np.linspace(0, len(wiggle), bins + 1).astype(int)
-            for i in range(bins):
-                piece = wiggle[edges[i]:max(edges[i] + 1, edges[i + 1])]
+            for left, right in segments(event, bins, exon_flank):
+                piece = wiggle[left - event["start"]:right - event["start"]]
                 coverage.append({
                     "contrast": event["contrast"], "event": event["event"],
                     "event_id": event["event_id"], "sample_id": library["sample_id"],
                     "side": library["side"],
-                    "bin_start": event["start"] + int(edges[i]),
-                    "bin_end": event["start"] + int(edges[i + 1]),
-                    "signal": float(piece.mean()),
+                    "bin_start": left, "bin_end": right,
+                    "signal": float(piece.mean()) if len(piece) else 0.0,
                 })
             for key, reads in found.items():
                 # MISO keys a junction as the first intron base plus one and
@@ -139,8 +170,14 @@ def parse_args(argv=None):
     parser.add_argument("--samples", required=True)
     parser.add_argument("--bams", nargs="*", default=[],
                         help="the libraries' BAMs, named <sample>.bam; indexes may be listed")
-    parser.add_argument("--bins", type=int, default=120)
+    parser.add_argument("--bins", type=int, default=30,
+                        help="pieces an intron is averaged in")
+    parser.add_argument("--exon-flank", type=int, default=100,
+                        help="bases kept at base resolution beside each exon")
     parser.add_argument("--flank", type=int, default=0)
+    parser.add_argument("--genes",
+                        help="a table with a gencode_symbol column; only its "
+                             "genes are read, which keeps the coverage table small")
     parser.add_argument("--event-ids", nargs="*", type=int,
                         help="keep only these rMATS ids, for a quick subset")
     parser.add_argument("--events-only", action="store_true",
@@ -165,19 +202,25 @@ def main(argv=None):
     samples = read_table(args.samples)
     bam_of = {op.basename(b)[:-4]: b for b in args.bams if b.endswith(".bam")}
     reader = None if args.events_only else miso_reader()
+    genes = None
+    if args.genes:
+        genes = {row["gencode_symbol"].upper() for row in read_table(args.genes)}
     events, coverage, junctions = [], [], []
     for path in args.events:
         contrast = op.basename(op.dirname(path))
         klass = op.basename(path).replace(".txt", "")
         keep = set(args.event_ids) if args.event_ids else None
         table = windows(path, contrast, klass, args.flank, keep)
+        if genes is not None:
+            table = [row for row in table if row["gene"].upper() in genes]
         if not table:
             continue
         events.extend(table)
         if args.events_only:
             continue
         found_coverage, found_junctions = track_rows(
-            table, libraries_of(samples, contrast), bam_of, args.bins, reader)
+            table, libraries_of(samples, contrast), bam_of, args.bins, reader,
+            args.exon_flank)
         coverage.extend(found_coverage)
         junctions.extend(found_junctions)
     for rows, target in ((events, args.events_output),

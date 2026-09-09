@@ -248,32 +248,34 @@ panel_3g <- if (is.null(cohort_pairs)) {
 }
 ```
 
-```{r figure-3, fig.width = 7.09, fig.height = 10.2, out.width = "100%"}
+```{r figure-3, fig.width = 7.09, fig.height = 10.8, out.width = "100%"}
 # One level of layout, because patchwork cannot simplify a nested patchwork
 # whose panels have absolute sizes. Column 5 and rows 2 and 3 are absolute:
 # e is 5 by 17 cells and g 8 by 16, both in that column; h sizes its own grid.
 n_edits <- length(edit_levels)
 layout <- "
 AAAABBBBCCCC
-DDDDEHHHHHHH
-FFFFGHHHHHHH
+DDDEHHHHHHHH
+FFFGHHHHHHHH
 IIIIIIIIIIII
 "
 # Every row is absolute: with two rows left to share the remainder, the top
 # row collapsed under the grids.
+# f is wrapped whole: patchwork otherwise aligns its axis title with g's,
+# whose rotated cohort labels sit far below the grid.
 figure_3 <- wrap_plots(A = panel_3a, B = panel_3b, C = panel_3c,
-                       D = panel_3d, E = panel_3e, F = panel_3f,
+                       D = panel_3d, E = panel_3e, F = wrap_elements(full = panel_3f),
                        G = panel_3g, H = panel_3h, I = panel_3i,
                        design = layout,
-                       widths = unit(c(rep(1, 4), 8 * cell_mm, rep(1, 7)),
-                                     c(rep("null", 4), "mm", rep("null", 7))),
-                       heights = unit(c(45, (n_edits + 1) * cell_mm, (n_edits + 2) * cell_mm, 48),
+                       widths = unit(c(rep(1, 3), 8 * cell_mm, rep(1, 8)),
+                                     c(rep("null", 3), "mm", rep("null", 8))),
+                       heights = unit(c(42, (n_edits + 1) * cell_mm, (n_edits + 5) * cell_mm, 45),
                                       "mm")) +
   plot_annotation(tag_levels = "a") &
   print_tags
 
 figure_3_png <- save_figure(figure_3, "figure_3", params$figure_dir,
-                            width = 7.09, height = 10.2)
+                            width = 7.09, height = 10.8)
 knitr::include_graphics(figure_3_png, rel_path = FALSE)
 ```
 

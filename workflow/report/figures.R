@@ -169,7 +169,8 @@ panel_concordance <- function(pairs, gene_set = "responsive") {
                      paste(n_genes, collapse = "/")),
          y = NULL) +
     print_theme +
-    theme(legend.position = "bottom")
+    theme(legend.position = "bottom", legend.box.spacing = unit(1, "pt")) +
+    guides(colour = guide_legend(nrow = 2))
 }
 
 # The five rMATS classes as exon boxes and junction arcs, one row each.
@@ -468,7 +469,7 @@ panel_literature_classes <- function(calls, literature_symbols, order_along,
     geom_polygon(data = wedges, aes(x, y, group = id, fill = class),
                  colour = NA) +
     scale_fill_manual(values = event_colours, drop = FALSE,
-                      name = "class of the\ncalled events") +
+                      name = "class of the called events") +
     scale_x_continuous(breaks = seq_along(edit_levels), labels = edit_levels,
                        expand = c(0, 0)) +
     scale_y_continuous(breaks = seq_along(gene_order), labels = gene_order,
@@ -501,7 +502,7 @@ panel_literature_classes <- function(calls, literature_symbols, order_along,
                   plot_layout(heights = unit(c(9, length(gene_order) * cell_mm), "mm"),
                               widths = unit(length(edit_levels) * cell_mm, "mm"),
                               guides = "collect") &
-                  theme(legend.position = "right",
+                  theme(legend.position = "bottom",
                         legend.box.spacing = unit(1, "pt"),
                         legend.margin = margin(0, 0, 0, 0)))
 }
@@ -521,63 +522,57 @@ cohort_carrier_counts <- function(samples) {
   setNames(keyed$n, keyed$key)
 }
 
-# Events of each edit shared with the published cohorts, one class. A strip
-# over the grid carries the carriers behind each set and the splicing events
-# in it, so a near empty column reads against the size of the published set
-# and the tick labels stay short enough not to push the neighbours' axes.
+# Events of each edit shared with the published cohorts, one class. Two rows
+# above the grid carry the carriers behind each set and the splicing events in
+# it, as levels of the same axis, so the panel stays one plot that patchwork
+# can size by its panel area; the blank levels give the rotated numbers room.
 panel_cohort_sharing <- function(pairs, klass, order_down, q, samples = NULL,
                                  sets = NULL) {
+  edit_levels <- levels(order_down(character(0)))
   data <- pairs %>%
     filter(class == klass) %>%
     mutate(fdr = p.adjust(p_hypergeometric, method = "BH")) %>%
     filter(kind == "edit against cohort") %>%
-    mutate(edit = ifelse(a %in% levels(order_down(a)), a, b),
+    mutate(edit = ifelse(a %in% edit_levels, a, b),
            cohort = ifelse(edit == a, b, a)) %>%
-    filter(edit %in% levels(order_down(edit))) %>%
-    mutate(edit = order_down(edit),
-           # An empty set on either side has no overlap to draw.
+    filter(edit %in% edit_levels) %>%
+    mutate(# An empty set on either side has no overlap to draw.
            empty = is.na(overlap_coefficient) | n_a == 0 | n_b == 0,
            significant = !empty & fdr < q)
   cohorts <- sort(unique(data$cohort))
-  data <- data %>% mutate(cohort = factor(cohort, levels = cohorts))
+  rows <- c(edit_levels, "", "splicing events", " ", "carriers", "  ")
+  data <- data %>%
+    mutate(cohort = factor(cohort, levels = cohorts),
+           edit = factor(edit, levels = rows))
   carriers <- cohort_carrier_counts(samples)
   events <- if (is.null(sets)) NULL else
     setNames(sets$n_events[sets$class == klass], sets$set[sets$class == klass])
-  strip <- tibble(cohort = factor(cohorts, levels = cohorts)) %>%
-    mutate(carriers = if (is.null(carriers)) NA else unname(carriers[cohorts]),
-           events = if (is.null(events)) NA else unname(events[cohorts])) %>%
-    pivot_longer(c(carriers, events), names_to = "what", values_to = "n") %>%
-    mutate(what = factor(what, levels = c("events", "carriers"),
-                         labels = c("splicing events", "carriers")))
-  heat <- ggplot(data, aes(cohort, edit, fill = overlap_coefficient)) +
+  counts <- tibble(cohort = factor(cohorts, levels = cohorts),
+                   carriers = if (is.null(carriers)) NA else unname(carriers[cohorts]),
+                   `splicing events` = if (is.null(events)) NA else unname(events[cohorts])) %>%
+    pivot_longer(-cohort, names_to = "edit", values_to = "n") %>%
+    mutate(edit = factor(edit, levels = rows))
+  ggplot(data, aes(cohort, edit, fill = overlap_coefficient)) +
     geom_tile(colour = "white", linewidth = 0.15) +
     geom_tile(data = data %>% filter(significant), fill = NA, colour = "black",
               linewidth = 0.5) +
     geom_text(aes(label = ifelse(!empty & n_shared > 0, n_shared, "")), size = 1.9,
               family = font, colour = "grey15") +
+    geom_text(data = counts, aes(cohort, edit, label = ifelse(is.na(n), "", scales::comma(n))),
+              inherit.aes = FALSE, angle = 90, size = small_label, family = font,
+              colour = "grey15") +
     scale_fill_gradient(low = "grey97", high = "#1f6f8b", limits = c(0, NA),
                         na.value = "white",
                         name = sprintf("%s splicing events shared\nover the smaller set (fraction)",
                                        ifelse(klass == "joint", "all", klass))) +
     scale_x_discrete(drop = FALSE) +
+    scale_y_discrete(drop = FALSE) +
     labs(x = "SF3B1 change, cohort", y = NULL) +
     coord_fixed() +
     guides(fill = guide_colourbar(barheight = unit(2, "mm"), barwidth = unit(18, "mm"),
                                   title.position = "top")) +
     print_theme + tile_axes + rotated_x +
     theme(legend.position = "bottom", legend.box.spacing = unit(1, "pt"))
-  # Upright numbers of three or four digits do not fit a 3 mm column, so the
-  # strip reads them rotated, one row of 9 mm each.
-  counts <- ggplot(strip, aes(cohort, what)) +
-    geom_text(aes(label = ifelse(is.na(n), "", scales::comma(n))), angle = 90,
-              size = small_label, family = font, colour = "grey15") +
-    scale_x_discrete(drop = FALSE) +
-    labs(x = NULL, y = NULL) +
-    print_theme + tile_axes +
-    theme(axis.text.x = element_blank(), plot.margin = margin(3, 3, 0, 3))
-  wrap_elements(full = (counts / heat) +
-                  plot_layout(heights = unit(c(18, nlevels(data$edit) * cell_mm), "mm"),
-                              widths = unit(length(cohorts) * cell_mm, "mm")))
 }
 
 # The called sets as an UpSet: one bar per intersection of edits, split by

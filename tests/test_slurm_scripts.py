@@ -124,3 +124,17 @@ def test_the_optional_arms_plan_and_format_their_commands(tmp_path):
     # The formatted command, not just the rule name in the job table.
     assert "fetch_pinned_files.py" in output, output[-2000:]
     assert "cnmf_program_report" in output, output[-2000:]
+
+
+@pytest.mark.parametrize("script", SCRIPTS, ids=lambda p: p.name)
+def test_no_guard_pipes_into_grep_q(script):
+    """Under pipefail, a match in a piped grep -q returns 141, not 0.
+
+    grep -q exits at the first match and the writer is then killed by SIGPIPE,
+    so the guards of 08 rejected exactly the plans they were meant to accept.
+    Job 13370671 died that way. A herestring has no pipeline to fail.
+    """
+    piped = [line.strip() for line in script.read_text().splitlines()
+             if re.search(r"\|\s*grep\s+-[a-zA-Z]*q", line)]
+    assert not piped, (
+        f"{script.name} pipes into grep -q: " + "; ".join(piped))

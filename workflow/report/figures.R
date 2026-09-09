@@ -50,7 +50,9 @@ placeholder_panel <- function(text) {
     theme(plot.margin = margin(3, 3, 3, 3))
 }
 
-# PDF and SVG for the assembler, PNG for the html. Returns the PNG path.
+# PDF and SVG for the assembler, PNG for the html. Returns the absolute PNG
+# path: pandoc runs from the Rmd's own directory, so a path relative to the
+# repository root or to the page reaches nothing and the image is dropped.
 save_figure <- function(figure, name, directory, width, height) {
   base <- file.path(directory, name)
   ggsave(paste0(base, ".pdf"), figure, width = width, height = height,
@@ -59,7 +61,7 @@ save_figure <- function(figure, name, directory, width, height) {
          units = "in", device = svglite::svglite)
   ggsave(paste0(base, ".png"), figure, width = width, height = height,
          units = "in", dpi = 300, device = png, type = "cairo")
-  paste0(base, ".png")
+  normalizePath(paste0(base, ".png"))
 }
 
 lighter <- function(colour, amount = 0.5) {

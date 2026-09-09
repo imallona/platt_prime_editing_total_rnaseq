@@ -112,14 +112,16 @@ echo "no alignment jobs planned, the BAMs are in place"
 
 # The literature rules have to see every edit. The plan prints the config it
 # runs under, and a plan without priority_only=false is the four edit run.
-if ! printf '%s\n' "$plan" | grep -q "priority_only=false"; then
+# Herestring, not a pipe: under pipefail, grep -q exits at the first match and
+# the writer is killed by SIGPIPE, so a matching plan returns 141.
+if ! grep -q "priority_only=false" <<< "$plan"; then
     echo
     echo "priority_only=false is not in the plan; FULL=1 was not passed through"
     exit 1
 fi
 echo "priority_only=false is set, the literature rules read every edit"
 
-if printf '%s\n' "$plan" | grep -q "Nothing to be done"; then
+if grep -q "Nothing to be done" <<< "$plan"; then
     echo
     echo "every target is up to date, nothing to run, $(date -Is)"
     exit 0

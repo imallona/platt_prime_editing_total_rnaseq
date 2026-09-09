@@ -62,7 +62,9 @@ source("workflow/report/figures.R")
 palette_table <- read_palette(params$palette)
 dir.create(params$figure_dir, showWarnings = FALSE, recursive = TRUE)
 
-# Relative to the html, which sits one directory above the figures.
+# The vector links are relative to the html, which sits one directory above
+# the figures. The embedded PNG is passed as an absolute path instead, because
+# pandoc resolves an image path from the Rmd's directory.
 figure_link <- function(name) {
   sprintf("[PDF](figures/%s.pdf), [SVG](figures/%s.svg)", name, name)
 }

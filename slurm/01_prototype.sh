@@ -52,7 +52,7 @@ conda activate "$SNAKEMAKE_ENV"
 cd "${SLURM_SUBMIT_DIR:-$PWD}"
 
 args=("$@")
-if ! printf '%s\n' "$@" | grep -q '^EULER_CORES='; then
+if ! grep -q '^EULER_CORES=' <<< "$(printf '%s\n' "$@")"; then
     args+=(EULER_CORES=128)
 fi
 

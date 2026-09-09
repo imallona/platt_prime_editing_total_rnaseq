@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-09-09
+
+### Fixed
+
+- The assembled figures page linked its PNGs by repository path, which pandoc resolves against the output directory, so the four figures were missing from the html. save_figure returns the path relative to the page and knitr's existence check, which resolves from the repository root instead, is off
+- slurm/08_reports_incremental.sh rejected every plan that had priority_only=false in it. Under pipefail, grep -q exits at the first match and the printf feeding it is killed by SIGPIPE, so the pipeline returned 141 on a match. The guards read the plan from a herestring; test_no_guard_pipes_into_grep_q forbids the pattern in every sbatch script. Job 13370671 exited there before any report was built
+
 ## 2026-09-08
 
 ### Assembled figures

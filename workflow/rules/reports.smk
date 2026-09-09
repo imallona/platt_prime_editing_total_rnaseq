@@ -26,6 +26,9 @@ def optional_table(path, present):
 FIGURE_CONCORDANCE = optional_table(
     op.join(SC_DIR, "gene_concordance_pairs.tsv"),
     single_cell_enabled() and screen_de_present())
+FIGURE_CONCORDANCE_SIGNS = optional_table(
+    op.join(SC_DIR, "gene_concordance_signs.tsv"),
+    single_cell_enabled() and screen_de_present())
 FIGURE_COHORT_PAIRS = optional_table(
     op.join(LIT_DIR, "cohort_sharing_pairs.tsv"), literature_enabled())
 FIGURE_BOUND = STRUCTURE.get("bound", ["9K1R"])[0]
@@ -65,8 +68,9 @@ rule assembled_figures:
         sharing_pairs=op.join(RMATS_DIR, "event_sharing_pairs.tsv"),
         direction=op.join(CRYPTIC_DIR, CONFIGURED, "acceptor_direction_summary.tsv"),
         calibration=op.join(RMATS_DIR, "rmats_calibration.tsv"),
-        optional=[path for path in (FIGURE_CONCORDANCE, FIGURE_COHORT_PAIRS,
-                                    FIGURE_PLACEMENT, FIGURE_BACKGROUND) if path],
+        optional=[path for path in (FIGURE_CONCORDANCE, FIGURE_CONCORDANCE_SIGNS,
+                                    FIGURE_COHORT_PAIRS, FIGURE_PLACEMENT,
+                                    FIGURE_BACKGROUND) if path],
         theme="workflow/report/theme.R",
         condition_names="workflow/report/conditions.R",
         outliers="workflow/report/outliers.R",
@@ -83,6 +87,7 @@ rule assembled_figures:
         expression_dir=EXPRESSION_DIR,
         mixscape_day=SINGLE_CELL.get("day", "d6").lstrip("d"),
         concordance_pairs=FIGURE_CONCORDANCE,
+        concordance_signs=FIGURE_CONCORDANCE_SIGNS,
         cohort_pairs=FIGURE_COHORT_PAIRS,
         placement=FIGURE_PLACEMENT,
         background=FIGURE_BACKGROUND,
@@ -128,6 +133,7 @@ rule assembled_figures:
                 mixscape = '{input.mixscape}',
                 mixscape_day = {params.mixscape_day},
                 concordance_pairs = '{params.concordance_pairs}',
+                concordance_signs = '{params.concordance_signs}',
                 allele_fraction = '{input.allele_fraction}',
                 sharing_pairs = '{input.sharing_pairs}',
                 direction = '{input.direction}',

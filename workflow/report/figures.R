@@ -124,8 +124,9 @@ panel_dge_counts <- function(per_edit, order_down, ramp) {
     theme(legend.position = "bottom")
 }
 
-# Matched screen and bulk edit against every mismatched pairing.
-panel_concordance <- function(pairs, order_down, gene_set = "responsive") {
+# Matched screen and bulk edit against every mismatched pairing, strongest
+# first. The point is filled when the matched edit beats all of them.
+panel_concordance <- function(pairs, gene_set = "responsive") {
   responsive <- pairs %>% filter(gene_set == !!gene_set)
   matched <- responsive %>%
     filter(pair == "matched") %>%
@@ -135,21 +136,25 @@ panel_concordance <- function(pairs, order_down, gene_set = "responsive") {
     group_by(condition_id = screen_edit) %>%
     summarise(worst = min(rho), best = max(rho), .groups = "drop")
   per_edit <- inner_join(matched, mismatched, by = "condition_id") %>%
-    filter(condition_id %in% levels(order_down(condition_id))) %>%
-    mutate(condition_id = order_down(condition_id))
+    mutate(beats = rho > best,
+           condition_id = stats::reorder(condition_id, rho))
   n_genes <- unique(per_edit$genes)
   ggplot(per_edit, aes(y = condition_id)) +
     geom_vline(xintercept = 0, linewidth = 0.25, colour = "grey60") +
-    geom_linerange(aes(xmin = worst, xmax = best, colour = "mismatched edits, range"),
-                   linewidth = 1.6) +
-    geom_point(aes(x = rho, colour = "matched edit"), size = 1.4) +
-    geom_text(aes(x = pmax(rho, best), label = sprintf("%.2f", rho)), hjust = -0.3,
-              size = label_size * 0.85, family = font) +
-    scale_x_continuous(expand = expansion(mult = c(0.05, 0.18))) +
-    scale_colour_manual(values = c(`matched edit` = "black",
-                                   `mismatched edits, range` = "grey75"),
+    geom_linerange(aes(xmin = worst, xmax = best), colour = "grey78",
+                   linewidth = 1.8) +
+    geom_point(aes(x = rho, colour = beats), size = 1.5) +
+    geom_text(aes(x = pmax(rho, best), label = sprintf("%.2f", rho)),
+              hjust = -0.3, size = label_size * 0.85, family = font) +
+    corner_text(sprintf("grey bar: range over\nthe %d mismatched edits",
+                        nrow(per_edit) - 1)) +
+    scale_x_continuous(expand = expansion(mult = c(0.05, 0.2))) +
+    scale_colour_manual(values = c(`TRUE` = "black", `FALSE` = "grey55"),
+                        breaks = c("TRUE", "FALSE"),
+                        labels = c(`TRUE` = "beats every mismatch",
+                                   `FALSE` = "does not"),
                         name = NULL) +
-    labs(x = sprintf("Spearman rho of gene fold changes,\nscreen against bulk (%s genes)",
+    labs(x = sprintf("Spearman rho, screen against bulk\nlog2 fold change (%s genes)",
                      paste(n_genes, collapse = "/")),
          y = NULL) +
     print_theme +
@@ -218,20 +223,32 @@ panel_splicing_schematic <- function(event_colours) {
           plot.margin = margin(3, 3, 3, 3))
 }
 
+# White on a dark tile, near black on a light one. The fill is recomputed the
+# way the scale maps it, so the two cannot drift apart.
+tile_label_colour <- function(values, transform = log1p) {
+  scaled <- transform(values)
+  span <- range(scaled, finite = TRUE)
+  position <- if (diff(span) > 0) (scaled - span[1]) / diff(span) else rep(0.5, length(scaled))
+  fills <- scales::viridis_pal()(256)[1 + round(255 * position)]
+  channels <- grDevices::col2rgb(fills) / 255
+  luminance <- 0.299 * channels[1, ] + 0.587 * channels[2, ] + 0.114 * channels[3, ]
+  ifelse(luminance < 0.55, "white", "grey10")
+}
+
 # Called events per class and edit, as a tile grid with the counts written.
 panel_event_counts <- function(counts, levels, event_colours) {
   data <- counts %>%
     group_by(condition_id, event) %>%
     summarise(n = sum(n_significant), .groups = "drop") %>%
     mutate(condition_id = factor(condition_id, levels = levels))
-  ceiling <- max(data$n, 1)
+  data$label_colour <- tile_label_colour(data$n)
   ggplot(data, aes(event, condition_id, fill = n)) +
     geom_tile(colour = "white", linewidth = 0.3) +
-    geom_text(aes(label = scales::comma(n), colour = n > sqrt(ceiling)),
+    geom_text(aes(label = scales::comma(n), colour = label_colour),
               size = label_size * 0.85, family = font) +
     scale_fill_viridis_c(trans = "log1p", breaks = c(0, 10, 100, 1000),
                          labels = scales::comma, name = "called events\n(count, log1p)") +
-    scale_colour_manual(values = c(`TRUE` = "white", `FALSE` = "black"), guide = "none") +
+    scale_colour_identity() +
     labs(x = NULL, y = NULL) +
     guides(fill = guide_colourbar(barheight = unit(14, "mm"), barwidth = unit(2, "mm"))) +
     print_theme + tile_axes + rotated_x +
@@ -252,11 +269,13 @@ panel_event_shares <- function(counts, order_down, event_colours) {
     geom_text(aes(label = ifelse(share >= 0.12, sprintf("%.0f", 100 * share), "")),
               position = position_stack(vjust = 0.5), size = label_size * 0.75,
               family = font, colour = "white") +
-    geom_text(data = totals, aes(x = 1.02, y = condition_id, label = scales::comma(total)),
+    geom_text(data = totals,
+              aes(x = 1.02, y = condition_id,
+                  label = sprintf("n = %s", scales::comma(total))),
               inherit.aes = FALSE, hjust = 0, size = label_size, family = font) +
     scale_fill_manual(values = event_colours, name = NULL) +
     scale_x_continuous(labels = scales::percent, breaks = c(0, 0.5, 1),
-                       limits = c(0, 1.25), expand = c(0, 0)) +
+                       limits = c(0, 1.45), expand = c(0, 0)) +
     labs(x = "share of called events (percent)", y = NULL) +
     print_theme +
     theme(legend.position = "right", axis.text.y = element_text(size = 5.5)) +
@@ -423,6 +442,96 @@ panel_literature_heatmap <- function(gene_calls, calls, literature_symbols,
                   theme(legend.position = "right"))
 }
 
+# Literature genes by edit, each cell a pie of the classes called there and a
+# bar of the edit's whole called set above. The pie fills its cell, so it is a
+# circle only where the grid happens to be square.
+#
+# One wedge is one class. The radius grows with the events in the cell, between
+# a floor that keeps a single event visible and the cell edge.
+pie_wedges <- function(cells, n_points = 18) {
+  pieces <- lapply(seq_len(nrow(cells)), function(i) {
+    row <- cells[i, ]
+    angles <- seq(2 * pi * row$start, 2 * pi * row$end, length.out = n_points)
+    tibble(id = i, class = row$class,
+           x = c(row$x, row$x + row$radius * sin(angles)),
+           y = c(row$y, row$y + row$radius * cos(angles)))
+  })
+  bind_rows(pieces)
+}
+
+panel_literature_classes <- function(calls, literature_symbols, order_along,
+                                     event_colours, event_levels,
+                                     min_edits = 1) {
+  edit_levels <- levels(order_along(character(0)))
+  per_cell <- calls %>%
+    filter(toupper(gene) %in% literature_symbols, condition_id %in% edit_levels) %>%
+    count(condition_id, gene, event, name = "events")
+  gene_order <- per_cell %>%
+    group_by(gene) %>%
+    summarise(edits = n_distinct(condition_id), events = sum(events),
+              .groups = "drop") %>%
+    filter(edits >= min_edits) %>%
+    arrange(edits, events) %>%
+    pull(gene)
+  per_cell <- per_cell %>%
+    filter(gene %in% gene_order) %>%
+    mutate(gene = factor(gene, levels = gene_order),
+           event = factor(event, levels = event_levels))
+  totals <- per_cell %>%
+    group_by(condition_id, gene) %>%
+    summarise(total = sum(events), .groups = "drop")
+  largest <- max(totals$total)
+  cells <- per_cell %>%
+    left_join(totals, by = c("condition_id", "gene")) %>%
+    arrange(condition_id, gene, event) %>%
+    group_by(condition_id, gene) %>%
+    mutate(end = cumsum(events) / total, start = end - events / total) %>%
+    ungroup() %>%
+    transmute(x = match(condition_id, edit_levels), y = as.integer(gene),
+              class = event, start, end,
+              radius = 0.26 + 0.16 * sqrt(total / largest))
+  wedges <- pie_wedges(as.data.frame(cells))
+
+  grid <- expand_grid(x = seq_along(edit_levels), y = seq_along(gene_order))
+  heat <- ggplot() +
+    geom_tile(data = grid, aes(x, y), fill = "grey96", colour = "white",
+              linewidth = 0.25) +
+    geom_polygon(data = wedges, aes(x, y, group = id, fill = class),
+                 colour = NA) +
+    scale_fill_manual(values = event_colours, drop = FALSE,
+                      name = "class of the\ncalled events") +
+    scale_x_continuous(breaks = seq_along(edit_levels), labels = edit_levels,
+                       expand = c(0, 0)) +
+    scale_y_continuous(breaks = seq_along(gene_order), labels = gene_order,
+                       expand = c(0, 0)) +
+    labs(x = NULL, y = "literature misspliced gene") +
+    print_theme + tile_axes + rotated_x +
+    theme(axis.text.y = element_text(size = 4.5),
+          axis.text.x = element_text(size = 5))
+
+  per_edit <- calls %>%
+    filter(condition_id %in% edit_levels) %>%
+    count(condition_id, name = "events") %>%
+    mutate(x = match(condition_id, edit_levels))
+  bars <- ggplot(per_edit, aes(x, events)) +
+    geom_col(width = 0.75, fill = "grey45") +
+    geom_text(aes(label = scales::comma(events)), hjust = -0.15, angle = 90,
+              size = label_size * 0.7, family = font) +
+    scale_x_continuous(limits = c(0.5, length(edit_levels) + 0.5),
+                       expand = c(0, 0)) +
+    scale_y_continuous(trans = pseudo_log, breaks = c(0, 10, 1000),
+                       labels = scales::comma, position = "right",
+                       expand = expansion(mult = c(0, 0.75))) +
+    labs(x = NULL, y = "called events\n(count, pseudo-log)") +
+    print_theme +
+    theme(axis.text.x = element_blank(), axis.ticks.x = element_blank(),
+          axis.line.x = element_blank(), plot.margin = margin(0, 3, 0, 3))
+
+  wrap_elements(full = (bars / heat) +
+                  plot_layout(heights = c(1, 5), guides = "collect") &
+                  theme(legend.position = "right"))
+}
+
 # Events of each edit shared with the published cohorts, one class.
 panel_cohort_sharing <- function(pairs, klass, order_down, q) {
   data <- pairs %>%
@@ -453,6 +562,62 @@ panel_cohort_sharing <- function(pairs, klass, order_down, q) {
     theme(legend.position = "bottom")
 }
 
+
+# The called sets as an UpSet: one bar per intersection of edits, the dots
+# below naming the edits it belongs to. Events are keyed with their class, so
+# two classes cannot collide on one coordinate string.
+panel_upset <- function(calls, order_down, n_intersections = 18) {
+  edit_levels <- levels(order_down(character(0)))
+  events <- calls %>%
+    filter(condition_id %in% edit_levels) %>%
+    distinct(condition_id, event_id = paste(event, key))
+  signature_of <- vapply(split(events$condition_id, events$event_id),
+                         function(edits) paste(sort(unique(edits)), collapse = "&"),
+                         character(1))
+  sizes <- tibble(signature = unname(signature_of)) %>%
+    count(signature, name = "events") %>%
+    arrange(desc(events)) %>%
+    head(n_intersections) %>%
+    mutate(rank = row_number())
+  members <- sizes %>%
+    mutate(condition_id = strsplit(signature, "&", fixed = TRUE)) %>%
+    unnest(condition_id) %>%
+    mutate(condition_id = order_down(condition_id))
+  spans <- members %>%
+    group_by(rank) %>%
+    summarise(low = min(as.integer(condition_id)),
+              high = max(as.integer(condition_id)), .groups = "drop")
+  background <- expand_grid(rank = sizes$rank,
+                            condition_id = factor(edit_levels, levels = edit_levels))
+
+  bars <- ggplot(sizes, aes(factor(rank), events)) +
+    geom_col(width = 0.75, fill = "grey45") +
+    geom_text(aes(label = scales::comma(events)), vjust = -0.35,
+              size = label_size * 0.7, family = font) +
+    scale_y_continuous(trans = pseudo_log, breaks = c(0, 10, 1000),
+                       labels = scales::comma,
+                       expand = expansion(mult = c(0, 0.25))) +
+    labs(x = NULL, y = "events in the intersection\n(count, pseudo-log)") +
+    print_theme +
+    theme(axis.text.x = element_blank(), axis.ticks.x = element_blank(),
+          axis.line.x = element_blank(), plot.margin = margin(3, 3, 0, 3))
+
+  matrix_panel <- ggplot() +
+    geom_point(data = background, aes(factor(rank), condition_id),
+               colour = "grey88", size = 0.9) +
+    geom_segment(data = spans, aes(x = factor(rank), xend = factor(rank),
+                                   y = low, yend = high), colour = "grey25",
+                 linewidth = 0.35) +
+    geom_point(data = members, aes(factor(rank), condition_id), colour = "grey25",
+               size = 0.9) +
+    labs(x = "intersection of edits, largest first", y = NULL) +
+    print_theme +
+    theme(axis.line = element_blank(), axis.ticks = element_blank(),
+          axis.text.x = element_blank(), axis.text.y = element_text(size = 5),
+          plot.margin = margin(0, 3, 3, 3))
+
+  wrap_elements(full = (bars / matrix_panel) + plot_layout(heights = c(1.1, 1.6)))
+}
 
 # Figure 4 ---------------------------------------------------------------
 
@@ -581,12 +746,12 @@ panel_counts_scatter <- function(per_edit, consequence_colours) {
 }
 
 # Per gene, both readouts on the same edit. Rasterised: thousands of points.
+# The literature genes are drawn last so they are not buried.
 panel_gene_concordance <- function(joint, order_along, literature_symbols,
-                                   literature_colours, min_genes, facets) {
+                                   literature_colours, min_genes, ncol = 4) {
   shown_edits <- joint %>%
     count(condition_id) %>%
     filter(n >= min_genes) %>%
-    slice_max(n, n = facets, with_ties = FALSE) %>%
     pull(condition_id)
   data <- joint %>%
     filter(condition_id %in% shown_edits) %>%
@@ -603,15 +768,44 @@ panel_gene_concordance <- function(joint, order_along, literature_symbols,
   ggplot(data, aes(delta_psi, logFC)) +
     geom_hline(yintercept = 0, colour = "grey75", linewidth = 0.2) +
     geom_vline(xintercept = 0, colour = "grey75", linewidth = 0.2) +
-    ggrastr::rasterise(geom_point(aes(colour = literature), size = 0.5, alpha = 0.7),
-                       dpi = 300) +
+    ggrastr::rasterise(
+      geom_point(data = filter(data, literature == "other"),
+                 aes(colour = literature), size = 0.3, alpha = 0.35),
+      dpi = 300) +
+    geom_point(data = filter(data, literature == "literature"),
+               aes(colour = literature), size = 0.6, alpha = 0.9) +
     geom_text(data = agreement, aes(x = -Inf, y = Inf, label = label),
-              hjust = -0.05, vjust = 1.2, size = label_size, family = font) +
-    facet_wrap(~ condition_id, ncol = 2) +
+              hjust = -0.05, vjust = 1.2, size = label_size * 0.8, family = font) +
+    facet_wrap(~ condition_id, ncol = ncol) +
+    scale_x_continuous(breaks = c(-0.5, 0, 0.5),
+                       expand = expansion(mult = 0.12)) +
     scale_colour_manual(values = literature_colours, name = NULL) +
     labs(x = "deltaPSI of the strongest called event (PSI)",
          y = "expression fold change (log2)") +
-    print_theme + square +
+    print_theme +
+    theme(legend.position = "bottom", panel.spacing = unit(2, "pt")) +
+    guides(colour = guide_legend(override.aes = list(size = 1.4, alpha = 1)))
+}
+
+# Genes called by both platforms that move the same way. Almost every edit
+# sits at one, so the count behind each value carries the panel rather than
+# the bar length.
+panel_sign_agreement <- function(signs, edit_levels) {
+  data <- signs %>%
+    filter(condition_id %in% edit_levels, !is.na(fraction_same_sign)) %>%
+    mutate(condition_id = stats::reorder(condition_id, genes_called_both))
+  ggplot(data, aes(fraction_same_sign, condition_id)) +
+    geom_vline(xintercept = 0.5, linetype = "dashed", linewidth = 0.3,
+               colour = "grey55") +
+    geom_point(aes(size = genes_called_both), colour = "grey25") +
+    geom_text(aes(label = genes_called_both), hjust = -0.8,
+              size = label_size * 0.85, family = font) +
+    scale_size_continuous(trans = "log10", range = c(0.6, 2.6),
+                          breaks = c(10, 100), name = "genes called\non both (count)") +
+    scale_x_continuous(labels = scales::percent, breaks = c(0, 0.5, 1),
+                       limits = c(0, 1.15), expand = c(0, 0)) +
+    labs(x = "genes moving the same way in both (percent)", y = NULL) +
+    print_theme +
     theme(legend.position = "bottom")
 }
 
@@ -674,40 +868,43 @@ panel_null_curve <- function(calibration, control_contrast, min_reads) {
          y = "calls, control against control (count, log1p)") +
     print_theme + square +
     theme(legend.position = "bottom") +
-    guides(colour = guide_legend(nrow = 2))
+    guides(colour = guide_legend(nrow = 3, byrow = TRUE))
 }
 
-# The analysis steps as boxes: one column to the alignment, then one column
-# per readout.
+# The design and the analysis steps as boxes: the libraries, then one column
+# per readout. The two columns are kept apart so their text cannot meet.
 panel_pipeline_schematic <- function() {
+  left <- 0.85
+  right <- 2.15
   boxes <- tibble(
-    x = c(1.5, 1.5, 1, 1, 2, 2),
+    x = c(1.5, 1.5, left, left, right, right),
     y = c(4, 3, 2, 1, 2, 1),
-    label = c("54 libraries, stranded total RNA",
-              "STAR two pass, one BAM per library",
+    half_width = c(0.9, 0.9, 0.58, 0.58, 0.58, 0.58),
+    label = c("16 edits and 2 intergenic controls\none clone each, 3 replicates",
+              "53 of 54 libraries, stranded total RNA\nSTAR two pass, one BAM per library",
               "rMATS-turbo\nfixed event set, PSI",
-              "refilter per class, BH\n>= 20 reads per replicate\n|deltaPSI| >= 0.1",
+              "BH per class, FDR 0.05\n|deltaPSI| >= 0.1\n>= 20 reads per replicate",
               "gene counts\nSTAR GeneCounts",
               "edgeR quasi-likelihood\nplate blocked, FDR 0.05"))
-  half_width <- c(0.95, 0.95, 0.48, 0.48, 0.48, 0.48)
-  half_height <- 0.3
+  half_height <- 0.32
   arrows <- tibble(
-    x = c(1.5, 1.2, 1.8, 1, 2), y = c(4, 3, 3, 2, 2) - half_height,
-    xend = c(1.5, 1, 2, 1, 2), yend = c(3, 2, 2, 1, 1) + half_height)
+    x = c(1.5, 1.2, 1.8, left, right), y = c(4, 3, 3, 2, 2) - half_height,
+    xend = c(1.5, left, right, left, right), yend = c(3, 2, 2, 1, 1) + half_height)
   ggplot() +
     geom_segment(data = arrows, aes(x = x, y = y, xend = xend, yend = yend),
                  linewidth = 0.3, colour = "grey40",
-                 arrow = arrow(length = unit(1.5, "mm"), type = "closed")) +
-    geom_rect(data = boxes %>% mutate(half_width = half_width),
+                 arrow = arrow(length = unit(1.2, "mm"), type = "closed")) +
+    geom_rect(data = boxes,
               aes(xmin = x - half_width, xmax = x + half_width,
                   ymin = y - half_height, ymax = y + half_height),
               fill = "grey96", colour = "grey40", linewidth = 0.3) +
-    geom_text(data = boxes, aes(x, y, label = label), size = 1.75, family = font,
-              lineheight = 0.9) +
-    annotate("text", x = c(1, 2), y = 2.5, label = c("splicing", "expression"),
-             size = label_size, family = font, colour = "grey30") +
-    scale_x_continuous(limits = c(0.5, 2.5)) +
-    scale_y_continuous(limits = c(0.6, 4.4)) +
+    geom_text(data = boxes, aes(x, y, label = label), size = 1.55, family = font,
+              lineheight = 0.95) +
+    annotate("text", x = c(left, right), y = 2.55,
+             label = c("splicing", "expression"), size = label_size * 0.9,
+             family = font, colour = "grey30") +
+    scale_x_continuous(limits = c(0.2, 2.8)) +
+    scale_y_continuous(limits = c(0.55, 4.45)) +
     theme_void() +
     theme(plot.margin = margin(3, 3, 3, 3))
 }
@@ -729,14 +926,15 @@ panel_window_fraction <- function(direction, order_down, min_shift, max_shift) {
     geom_line(aes(group = condition_id), colour = "grey85", linewidth = 0.3) +
     geom_point(aes(colour = measure, shape = measure), size = 1.4) +
     geom_text(aes(label = sprintf("%.0f", 100 * fraction), colour = measure,
-                  vjust = ifelse(measure == levels(measure)[1], -0.7, 1.7)),
+                  hjust = ifelse(measure == levels(measure)[1], -0.5, 1.5)),
               size = label_size * 0.75, family = font, show.legend = FALSE) +
-    geom_text(data = totals, aes(x = 1.04, y = condition_id, label = called),
+    geom_text(data = totals, aes(x = 1.06, y = condition_id, label = called),
               hjust = 0, size = label_size, family = font) +
+    corner_text("right: called A3SS events (count)", x = Inf, hjust = 1.05) +
     scale_colour_manual(values = c("#08519c", "#d94801"), name = NULL) +
     scale_shape_manual(values = c(16, 17), name = NULL) +
     scale_x_continuous(labels = scales::percent, breaks = c(0, 0.5, 1),
-                       limits = c(0, 1.2), expand = c(0, 0)) +
+                       limits = c(-0.16, 1.3), expand = c(0, 0)) +
     labs(x = "share of called A3SS events (percent)", y = NULL) +
     print_theme +
     theme(legend.position = "bottom") +

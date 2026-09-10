@@ -114,6 +114,28 @@ def test_the_scanner_catches_a_bare_size_and_skips_line_widths():
 
 
 @needs_r
+def test_the_font_falls_through_to_an_installed_family():
+    out = run_r('installed <- systemfonts::system_fonts()$family[1];'
+                'cat(resolve_font(c("No Such Family", installed)) == installed)')
+    assert out.strip() == "TRUE"
+
+
+@needs_r
+def test_no_installed_candidate_warns_and_keeps_the_first():
+    out = run_r('chosen <- withCallingHandlers(resolve_font("No Such Family"),'
+                ' warning = function(w) { cat("warned;"); invokeRestart("muffleWarning") });'
+                'cat(chosen)')
+    assert out.strip() == "warned;No Such Family"
+
+
+def test_the_report_env_ships_liberation_sans():
+    env = (ROOT / "workflow" / "envs" / "qc-report.yaml").read_text()
+    deploy = (ROOT / "workflow" / "envs" / "qc-report.post-deploy.sh").read_text()
+    assert "r-fontliberation" in env
+    assert "LiberationSans" in deploy and "$CONDA_PREFIX/fonts" in deploy
+
+
+@needs_r
 def test_svg_text_names_helvetica(tmp_path):
     code = (f'p <- ggplot() + annotate("text", x = 1, y = 1, label = "a", '
             f'size = minor_mm, family = font) + print_theme;'

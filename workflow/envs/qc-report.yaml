@@ -30,4 +30,8 @@ dependencies:
   # The assembled figures: vector export and rasterised point clouds.
   - conda-forge::r-svglite=2.2
   - conda-forge::r-ggrastr=1.0
+  # Liberation Sans, with the letter widths of Helvetica that the figure
+  # layouts are measured for. qc-report.post-deploy.sh links it where
+  # fontconfig looks.
+  - conda-forge::r-fontliberation=0.1
   - conda-forge::pandoc=3.2

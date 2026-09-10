@@ -6,11 +6,13 @@
 # for figures exported for a paper.
 
 # Helvetica where it is installed, else the first metric compatible substitute
-# the machine has. The layouts are measured for Helvetica widths, and a wider
-# fallback such as DejaVu Sans overlaps the dense labels. The PDF and PNG
-# devices look the family up through fontconfig.
-resolve_font <- function(candidates = c("Helvetica", "Arial", "Nimbus Sans",
-                                        "Liberation Sans", "TeX Gyre Heros",
+# found. Liberation Sans comes second because the report env ships it
+# (qc-report.post-deploy.sh), so the laptop and Euler draw the same text. The
+# layouts are measured for Helvetica widths, and a wider fallback such as
+# DejaVu Sans overlaps the dense labels. The PDF and PNG devices look the
+# family up through fontconfig.
+resolve_font <- function(candidates = c("Helvetica", "Liberation Sans", "Arial",
+                                        "Nimbus Sans", "TeX Gyre Heros",
                                         "FreeSans")) {
   if (!requireNamespace("systemfonts", quietly = TRUE)) return(candidates[1])
   installed <- unique(systemfonts::system_fonts()$family)

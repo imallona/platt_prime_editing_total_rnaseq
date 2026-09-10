@@ -26,7 +26,9 @@
 - 4c shows values in their own units
 - One colour key per unit, under the grid
 - The PCA names the columns it drops
-- The font is the first Helvetica metric face installed
+- The font is Helvetica, else Liberation Sans
+- The report env ships Liberation Sans
+- Euler drew DejaVu Sans, wider than the layouts
 
 ## 2026-09-09
 

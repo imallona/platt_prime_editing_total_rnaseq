@@ -347,6 +347,8 @@ splicing:
       intron_scale: 5
       # Raster resolution for the html. rmats2sashimiplot writes pdf.
       dpi: 110
+      # Pieces per intron the coverage tracks average over beyond the exon flanks.
+      track_bins: 120
     # How library distances are measured in the report. mean_abs_dpsi is the
     # mean |PSI difference| per gene, so it reads in PSI points; spearman is
     # 1 minus the rank correlation and ignores a library-wide offset. Euclidean
@@ -769,7 +771,8 @@ literature:
   # Coordinates are GRCh37. LAML has no SplAdder matrix; the paper covers 32 of
   # the 33 cohorts. ADR 0034.
   spladder:
-    url: http://47.98.127.64:8080/beta/download?fileName=SplAdder_TCGA_{cohort}_PSI.txt.gz
+    # Port 80, not the published 8080: the compute node proxy refuses 8080.
+    url: http://47.98.127.64/beta/download?fileName=SplAdder_TCGA_{cohort}_PSI.txt.gz
     checksums: config/spladder_checksums.tsv
     cohorts: [UVM, BRCA, BLCA, LIHC, THYM, PRAD, SARC, SKCM, CESC]
     # Empty takes every single missense carrier, at any residue.
@@ -825,3 +828,22 @@ literature:
       sizes: [3, 5, 10]
       replicates: 10
       min_wild_type: 50
+
+edit_features:
+  # One wide row per edited condition, joined from the result tables of the
+  # modules above. Every call is measured against the control against control
+  # contrast, so its value is the threshold. ADR 0036.
+  screen_dir: config/dropout_screen
+  background_contrast: chr10_vs_chr6a
+  read_set: all_reads
+  gene_set_fdr: 0.05
+  # Depletion slope FDR under which an edit never called depleted on a single
+  # day is still marked as slope only.
+  slope_fdr: 0.05
+  # Share of moved acceptors upstream above which the A3SS profile reads
+  # upstream.
+  a3ss_upstream_share: 0.5
+  concordance_gene_set: responsive
+  cnmf_subset: all_moi1
+  cnmf_control_prefix: inter_
+  cohort_class: A3SS

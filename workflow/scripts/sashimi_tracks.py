@@ -8,11 +8,11 @@ spans; reads with an insertion or a deletion are skipped. The density is then
 scaled as rmats2sashimiplot scales it, a thousand over the mapped reads per
 million, which is RPKM. It is kept at base resolution within each exon and a
 flank beside it, where an acceptor shift of a few bases has to show, and
-averaged in equal pieces across the rest of each intron. Both tables are long, one row per library, so a figure can pool
-the libraries of a group as it chooses.
+averaged in equal pieces across the rest of each intron. Both tables have one
+row per library, so a figure pools the libraries of a group itself.
 
-Only the libraries of the contrast are read: the edit's own and the intergenic
-controls it is compared against.
+Only the libraries of the contrast are read: the edit's own and those of the
+control conditions --controls names for it, the ones rMATS compared it against.
 """
 
 import argparse
@@ -22,9 +22,15 @@ import re
 import sys
 
 import numpy as np
-import pysam
 
 COORDINATE = re.compile(r"(Start_0base|End|ES|EE)$")
+
+EVENT_COLUMNS = ["contrast", "event", "event_id", "gene", "chrom", "strand",
+                 "start", "end", "exons"]
+COVERAGE_COLUMNS = ["contrast", "event", "event_id", "sample_id", "side",
+                    "bin_start", "bin_end", "signal"]
+JUNCTION_COLUMNS = ["contrast", "event", "event_id", "sample_id", "side", "chrom",
+                    "junction_start", "junction_end", "reads"]
 
 
 def miso_reader():
@@ -78,23 +84,35 @@ def windows(events_path, contrast, klass, flank, keep_ids=None):
     return rows
 
 
-def libraries_of(samples, contrast):
+def libraries_of(samples, contrast, control_conditions):
+    """The unflagged libraries of the contrast's edit and of the named control conditions."""
     edit = contrast.split("_vs_")[0]
     kept = [s for s in samples if not (s.get("qc_flag") or "").strip()]
     own = [dict(s, side="edit") for s in kept if s["condition_id"] == edit]
-    controls = [dict(s, side="control") for s in kept if s["group"] == "control"]
+    controls = [dict(s, side="control") for s in kept
+                if s["condition_id"] in control_conditions]
     return own + controls
+
+
+def parse_controls(entries):
+    """Contrast to its control condition ids, from `contrast=cond,cond` entries."""
+    controls = {}
+    for entry in entries:
+        contrast, _, conditions = entry.partition("=")
+        controls[contrast] = [c for c in conditions.split(",") if c]
+    return controls
 
 
 def mapped_reads(bam):
     """What rmats2sashimiplot divides by: the mapped column of idxstats, summed."""
+    # Imported here and in track_rows so --events-only runs without pysam.
+    import pysam
     return sum(int(line.split("\t")[2]) for line in pysam.idxstats(bam.filename).splitlines())
 
 
 def segments(event, bins, exon_flank):
     """The stretches a window is averaged over: one base at a time within an
-    exon and its flank, where an acceptor shift of a few bases has to show,
-    and `bins` equal pieces across the rest of each intron."""
+    exon and its flank, and `bins` equal pieces across the rest of each intron."""
     exons = [tuple(int(v) for v in pair.split("-")) for pair in event["exons"].split(";")]
     fine = []
     for a, b in exons:
@@ -123,6 +141,7 @@ def segments(event, bins, exon_flank):
 
 
 def track_rows(events, libraries, bam_of, bins, reader, exon_flank):
+    import pysam
     coverage, junctions = [], []
     for library in libraries:
         path = bam_of.get(library["sample_id"])
@@ -149,14 +168,16 @@ def track_rows(events, libraries, bam_of, bins, reader, exon_flank):
                     "signal": float(piece.mean()) if len(piece) else 0.0,
                 })
             for key, reads in found.items():
-                # MISO keys a junction as the first intron base plus one and
-                # the first exon base after it plus one, both 1-based.
+                # MISO keys a junction as the first intron base, 0-based, and
+                # the first base of the next exon, 0-based plus one. Written as
+                # rMATS writes the exons it joins: the upstream exonEnd and the
+                # downstream exonStart_0base.
                 left, right = (int(v) for v in key.split(":"))
                 junctions.append({
                     "contrast": event["contrast"], "event": event["event"],
                     "event_id": event["event_id"], "sample_id": library["sample_id"],
                     "side": library["side"], "chrom": event["chrom"],
-                    "junction_start": left - 1, "junction_end": right - 2,
+                    "junction_start": left, "junction_end": right - 1,
                     "reads": int(reads),
                 })
         bam.close()
@@ -170,8 +191,11 @@ def parse_args(argv=None):
     parser.add_argument("--samples", required=True)
     parser.add_argument("--bams", nargs="*", default=[],
                         help="the libraries' BAMs, named <sample>.bam; indexes may be listed")
-    parser.add_argument("--bins", type=int, default=30,
+    parser.add_argument("--bins", type=int, required=True,
                         help="pieces an intron is averaged in")
+    parser.add_argument("--controls", nargs="*", default=[],
+                        help="contrast=condition,condition: the control "
+                             "conditions each contrast pools")
     parser.add_argument("--exon-flank", type=int, default=100,
                         help="bases kept at base resolution beside each exon")
     parser.add_argument("--flank", type=int, default=0)
@@ -188,10 +212,9 @@ def parse_args(argv=None):
     return parser.parse_args(argv)
 
 
-def write(rows, handle):
-    if not rows:
-        return
-    writer = csv.DictWriter(handle, fieldnames=list(rows[0]), delimiter="\t",
+def write(rows, handle, columns):
+    """A header in `columns` order, then the rows; the header alone when there are none."""
+    writer = csv.DictWriter(handle, fieldnames=columns, delimiter="\t",
                             lineterminator="\n")
     writer.writeheader()
     writer.writerows(rows)
@@ -202,6 +225,7 @@ def main(argv=None):
     samples = read_table(args.samples)
     bam_of = {op.basename(b)[:-4]: b for b in args.bams if b.endswith(".bam")}
     reader = None if args.events_only else miso_reader()
+    controls = parse_controls(args.controls)
     genes = None
     if args.genes:
         genes = {row["gencode_symbol"].upper() for row in read_table(args.genes)}
@@ -218,18 +242,20 @@ def main(argv=None):
         events.extend(table)
         if args.events_only:
             continue
+        if contrast not in controls:
+            sys.exit(f"no --controls entry for {contrast}")
         found_coverage, found_junctions = track_rows(
-            table, libraries_of(samples, contrast), bam_of, args.bins, reader,
-            args.exon_flank)
+            table, libraries_of(samples, contrast, controls[contrast]), bam_of,
+            args.bins, reader, args.exon_flank)
         coverage.extend(found_coverage)
         junctions.extend(found_junctions)
-    for rows, target in ((events, args.events_output),
-                         (coverage, args.coverage_output),
-                         (junctions, args.junctions_output)):
+    for rows, target, columns in ((events, args.events_output, EVENT_COLUMNS),
+                                  (coverage, args.coverage_output, COVERAGE_COLUMNS),
+                                  (junctions, args.junctions_output, JUNCTION_COLUMNS)):
         if target is None:
             continue
         with open(target, "w", newline="") as handle:
-            write(rows, handle)
+            write(rows, handle, columns)
 
 
 if __name__ == "__main__":

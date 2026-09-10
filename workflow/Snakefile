@@ -71,6 +71,8 @@ include: "rules/single_cell.smk"
 include: "rules/literature.smk"
 # After splicing.smk and expression.smk: its report reads their globals.
 include: "rules/structure.smk"
+# After every module whose tables it joins.
+include: "rules/edit_features.smk"
 # Last: it reads the target functions the modules above define.
 include: "rules/reports.smk"
 

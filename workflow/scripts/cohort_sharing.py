@@ -61,16 +61,17 @@ def hypergeometric_tail(universe, k_a, n_b, shared):
 
 
 def our_sets(mats, thresholds, keys_filter, background):
-    """Called keys per class and edit and the tested keys per class."""
+    """Called keys per class and edit, and the tested keys of the class as
+    every edit's universe, whether or not the edit calls anything there."""
     called, tested = se.our_calls(mats, thresholds, keys_filter, background)
+    edits = {edit for by_edit in called.values() for edit in by_edit} - {background}
     sets, universes = {}, {}
-    for klass, by_edit in called.items():
+    for klass, keys_tested in tested.items():
+        by_edit = called.get(klass, {})
         control = set(by_edit.get(background, {}))
-        for edit, keys in by_edit.items():
-            if edit == background:
-                continue
-            sets[(edit, klass)] = set(keys) - control
-            universes[(edit, klass)] = tested[klass]
+        for edit in edits:
+            sets[(edit, klass)] = set(by_edit.get(edit, {})) - control
+            universes[(edit, klass)] = keys_tested
     return sets, universes
 
 
@@ -174,16 +175,31 @@ def sets_per_class(sets, universes, kinds, classes, min_events):
             universe_of[POOLED] = set().union(*(universe_of[n] for n in ours))
         by_class[klass] = (members, universe_of)
     if len(by_class) > 1:
-        members = defaultdict(set)
-        universe_of = defaultdict(set)
-        for per_class, per_universe in by_class.values():
-            for name in per_class:
-                members[name] |= per_class[name]
-                if per_universe.get(name) is not None:
-                    universe_of[name] |= per_universe[name]
-        by_class[JOINT] = (dict(members),
-                           {name: universe_of.get(name) for name in members})
+        by_class[JOINT] = joint_sets(by_class, sets, universes, kinds)
     return by_class
+
+
+def joint_sets(by_class, sets, universes, kinds):
+    """The sets that enter any class, each pooled over every class.
+
+    A set and its universe take every class, including the classes where the
+    set was too small to enter. Otherwise an edit with few calls in a class
+    loses that class's universe, and a cohort is counted over a different
+    universe against each edit.
+    """
+    classes = list(by_class)
+    names = set().union(*(members for members, _ in by_class.values())) - {POOLED}
+    members, universe_of = {}, {}
+    for name in names:
+        members[name] = set().union(*(sets.get((name, k), set()) for k in classes))
+        known = [universes[(name, k)] for k in classes if (name, k) in universes]
+        universe_of[name] = set().union(*known) if known else None
+    ours = [name for name in members if kinds[name] == EDITS]
+    if ours:
+        members[POOLED] = set().union(*(members[n] for n in ours))
+        universe_of[POOLED] = set().union(*(universe_of[n] for n in ours
+                                            if universe_of[n] is not None))
+    return members, universe_of
 
 
 def class_rows(klass, members, universe_of, kinds):

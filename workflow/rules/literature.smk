@@ -764,7 +764,11 @@ def spladder_checksum(cohort):
 
 
 rule spladder_psi:
-    """One cohort's SplAdder PSI matrix from OncoSplicing."""
+    """One cohort's SplAdder PSI matrix from OncoSplicing.
+
+    Downstream rules read the matrices as ancient(), so a copy fetched by hand
+    on the login node does not trigger a rerun.
+    """
     output:
         psi=op.join(SPLADDER_DIR, "{cohort}_PSI.txt.gz"),
     params:
@@ -795,7 +799,7 @@ rule spladder_events:
     """Events one SF3B1 mutation group moves in one cohort, on GRCh38 class
     keys, and the events the cohort quantifies. ADR 0034."""
     input:
-        psi=op.join(SPLADDER_DIR, "{cohort}_PSI.txt.gz"),
+        psi=ancient(op.join(SPLADDER_DIR, "{cohort}_PSI.txt.gz")),
         mutations=op.join(PANCAN_DIR, "sf3b1_mutations.tsv"),
         catalogue=op.join(SPLADDER_DIR, "catalogue.hg19.tsv"),
         lifted=op.join(SPLADDER_DIR, "catalogue.hg38.bed"),
@@ -920,8 +924,8 @@ rule spladder_catalogue:
     and each event written once. ADR 0035.
     """
     input:
-        psi=expand(op.join(SPLADDER_DIR, "{cohort}_PSI.txt.gz"),
-                   cohort=SPLADDER.get("cohorts", [])),
+        psi=ancient(expand(op.join(SPLADDER_DIR, "{cohort}_PSI.txt.gz"),
+                           cohort=SPLADDER.get("cohorts", []))),
         script="workflow/scripts/spladder_catalogue.py",
     output:
         table=op.join(SPLADDER_DIR, "catalogue.hg19.tsv"),
@@ -992,8 +996,8 @@ rule sample_embedding:
         stats=EVENT_STATS,
         catalogue=op.join(SPLADDER_DIR, "catalogue.hg19.tsv"),
         lifted=op.join(SPLADDER_DIR, "catalogue.hg38.bed"),
-        psi=expand(op.join(SPLADDER_DIR, "{cohort}_PSI.txt.gz"),
-                   cohort=SPLADDER.get("cohorts", [])),
+        psi=ancient(expand(op.join(SPLADDER_DIR, "{cohort}_PSI.txt.gz"),
+                           cohort=SPLADDER.get("cohorts", []))),
         mutations=op.join(PANCAN_DIR, "sf3b1_mutations.tsv"),
         uveal_pairs=op.join(UVEAL_DIR, "acceptor_pairs.hg38.tsv"),
         uveal_usage=op.join(UVEAL_DIR, "acceptor_usage.tsv"),

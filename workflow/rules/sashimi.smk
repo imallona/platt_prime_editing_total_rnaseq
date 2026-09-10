@@ -160,12 +160,18 @@ def sashimi_track_bams():
     return bams + [b + ".bai" for b in bams]
 
 
+def sashimi_track_controls():
+    """`contrast=condition,condition` per contrast, its control conditions as rMATS pooled them."""
+    return [f"{contrast}={','.join(RMATS_CONTRASTS[contrast][1])}"
+            for contrast in sorted(RMATS_CONTRASTS)]
+
+
 rule sashimi_tracks:
     """Coverage and junction reads under every chosen event, per library.
 
     Read from the same BAMs as the rasters, through the reader inside
     rmats2sashimiplot, so the assembled figures draw their own sashimi panels
-    from three small tables and the numbers match the rasters. ADR 0014.
+    from three tables and the numbers match the rasters.
     """
     input:
         events=expand(op.join(SASHIMI_DIR, "{contrast}", "{event}.txt"),
@@ -178,7 +184,8 @@ rule sashimi_tracks:
         coverage=op.join(SASHIMI_DIR, "tracks", "coverage.tsv"),
         junctions=op.join(SASHIMI_DIR, "tracks", "junctions.tsv"),
     params:
-        bins=SASHIMI.get("track_bins", 120),
+        bins=SASHIMI["track_bins"],
+        controls=sashimi_track_controls(),
     threads: 1
     resources:
         mem_mb_per_cpu=8000,
@@ -195,6 +202,7 @@ rule sashimi_tracks:
             --samples {input.samples} \
             --bams {input.bams} \
             --bins {params.bins} \
+            --controls {params.controls} \
             --events-output {output.events} \
             --coverage-output {output.coverage} \
             --junctions-output {output.junctions}

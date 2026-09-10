@@ -2,13 +2,19 @@
 # look the same.
 #
 # The reports render to HTML and use markdown_theme, whose sizes are legible on
-# screen. custom_theme and its variants are sized for print, 8 pt on a narrow
-# column, and are kept here for figures exported for a paper.
+# screen. custom_theme and its variants are sized for print and are kept here
+# for figures exported for a paper.
 
 font <- "Helvetica"
-size_title <- 8
-size_legend <- 8
-size_labels <- 8
+# Print text sizes in points: titles, strips and panel tags at major_pt, the
+# rest at minor_pt. Text geoms take mm, and ggplot turns mm into points with .pt.
+major_pt <- 7
+minor_pt <- 6
+major_mm <- major_pt / ggplot2::.pt
+minor_mm <- minor_pt / ggplot2::.pt
+size_title <- major_pt
+size_legend <- minor_pt
+size_labels <- minor_pt
 
 size_lines <- 0.2
 size_ticks <- 0.2

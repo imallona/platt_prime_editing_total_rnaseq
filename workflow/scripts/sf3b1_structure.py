@@ -86,7 +86,8 @@ def chain_of(chains, name):
 
 def uniprot(path):
     """Sequence, and the HEAT repeats and disordered regions, from the JSON."""
-    entry = json.load(open(path))
+    with open(path) as handle:
+        entry = json.load(handle)
     sequence = entry["sequence"]["value"]
     repeats, disordered = [], []
     for feature in entry.get("features", []):

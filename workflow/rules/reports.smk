@@ -6,7 +6,8 @@ Included last, so the module target functions it reads are already defined.
 
 FIGURES_DIR = results("reports", "figures")
 FIGURE_NAMES = ["figure_3", "figure_4", "supplementary_figure_3_1",
-                "supplementary_figure_3_2", "supplementary_figure_4"]
+                "supplementary_figure_3_2", "supplementary_figure_4_1",
+                "supplementary_figure_4_2", "supplementary_figure_4_3"]
 
 
 def figures_enabled():
@@ -72,12 +73,16 @@ rule assembled_figures:
         gene_counts=op.join(EXPRESSION_DIR, "gene_counts.tsv"),
         mixscape=umbrella_file("mixscape_summary"),
         allele_fraction=results("qc", "allele_fraction.tsv"),
+        star_wide=results("qc", "star_metrics.wide.tsv"),
+        junction_summary=results("qc", "junction_summary.library.tsv"),
         sharing_pairs=op.join(RMATS_DIR, "event_sharing_pairs.tsv"),
         direction=op.join(CRYPTIC_DIR, CONFIGURED, "acceptor_direction_summary.tsv"),
         calibration=op.join(RMATS_DIR, "rmats_calibration.tsv"),
         sashimi_events=op.join(SASHIMI_DIR, "tracks", "events.tsv"),
         sashimi_coverage=op.join(SASHIMI_DIR, "tracks", "coverage.tsv"),
         sashimi_junctions=op.join(SASHIMI_DIR, "tracks", "junctions.tsv"),
+        features=FEATURES_TABLE,
+        uniprot=STRUCTURE["uniprot"],
         optional=[path for path in (FIGURE_CONCORDANCE, FIGURE_CONCORDANCE_SIGNS,
                                     FIGURE_COHORT_PAIRS, FIGURE_COHORT_SAMPLES,
                                     FIGURE_COHORT_SETS,
@@ -87,6 +92,7 @@ rule assembled_figures:
         outliers="workflow/report/outliers.R",
         rmats_helpers="workflow/report/rmats.R",
         panels="workflow/report/figures.R",
+        figure4_panels="workflow/report/figure4_panels.R",
         rmd="workflow/report/assembled_figures.Rmd",
     output:
         html=results("reports", "assembled_figures.html"),
@@ -116,6 +122,7 @@ rule assembled_figures:
         min_shift=CRYPTIC["min_shift_nt"],
         max_shift=CRYPTIC["max_shift_nt"],
         heat_4_8="{}-{}".format(*config["sf3b1"]["windows"]["heat_4_8"]),
+        background_contrast=FEATURES["background_contrast"],
         commit=report_version("workflow/report/assembled_figures.Rmd"),
     threads: 1
     resources:
@@ -149,6 +156,8 @@ rule assembled_figures:
                 concordance_pairs = '{params.concordance_pairs}',
                 concordance_signs = '{params.concordance_signs}',
                 allele_fraction = '{input.allele_fraction}',
+                star_wide = '{input.star_wide}',
+                junction_summary = '{input.junction_summary}',
                 sharing_pairs = '{input.sharing_pairs}',
                 direction = '{input.direction}',
                 cohort_pairs = '{params.cohort_pairs}',
@@ -161,6 +170,8 @@ rule assembled_figures:
                 sashimi_events = '{input.sashimi_events}',
                 sashimi_coverage = '{input.sashimi_coverage}',
                 sashimi_junctions = '{input.sashimi_junctions}',
+                features = '{input.features}',
+                uniprot = '{input.uniprot}',
                 figure_dir = '{params.figure_dir}',
                 fdr = {params.fdr},
                 min_delta_psi = {params.min_delta_psi},
@@ -172,6 +183,7 @@ rule assembled_figures:
                 min_shift_nt = {params.min_shift},
                 max_shift_nt = {params.max_shift},
                 heat_4_8 = '{params.heat_4_8}',
+                background_contrast = '{params.background_contrast}',
                 commit = '{params.commit}'))"
         """
 

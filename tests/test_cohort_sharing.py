@@ -251,7 +251,8 @@ def test_sets_per_class_pools_every_class_into_joint():
     assert members["K700E"] == {"a", "b", "c", "r1", "r2"}
     assert members["G915R"] == {"c", "d"}
     assert members["K700E, BRCA"] == {"a", "c"}
-    assert members[CLL_GROUP] == {"r1", "r2"}
+    assert members[CLL_GROUP] == {"a", "r1", "r2"}, \
+        "the A3SS set too small for its class still joins the pooled set"
     assert members[cs.POOLED] == {"a", "b", "c", "d", "r1", "r2"}
     assert universe_of["K700E"] == set("abcde") | {"r1", "r2", "r3"}
     assert universe_of[cs.POOLED] == set("abcdef") | {"r1", "r2", "r3"}
@@ -260,6 +261,49 @@ def test_sets_per_class_pools_every_class_into_joint():
     assert not cs.sets_per_class(sets, universes, kinds, ["A3SS"], 2).get(cs.JOINT), \
         "one class alone has no joint"
     assert cs.sets_per_class(sets, universes, kinds, ["A3SS", "SE", "RI"], 3) == {}
+
+
+def test_joint_universe_keeps_the_classes_an_edit_is_too_small_for():
+    sets = {("K700E", "A3SS"): {"a", "b"}, ("G915R", "A3SS"): {"a"},
+            ("K700E", "RI"): {"r1", "r2"}, ("G915R", "RI"): {"r1", "r2"},
+            ("K700E, BRCA", "A3SS"): {"a", "e"}, ("K700E, BRCA", "RI"): {"r1", "r3"}}
+    universes = {("K700E", "A3SS"): set("abcde"), ("G915R", "A3SS"): set("abcde"),
+                 ("K700E", "RI"): {"r1", "r2", "r3"}, ("G915R", "RI"): {"r1", "r2", "r3"},
+                 ("K700E, BRCA", "A3SS"): {"a", "e"},
+                 ("K700E, BRCA", "RI"): {"r1", "r3"}}
+    kinds = kinds_of("K700E, BRCA")
+    by_class = cs.sets_per_class(sets, universes, kinds, ["A3SS", "RI"], 2)
+    assert "G915R" not in by_class["A3SS"][0], "one A3SS call is under min_events"
+    members, universe_of = by_class[cs.JOINT]
+    assert universe_of["G915R"] == universe_of["K700E"]
+    assert members["G915R"] == {"a", "r1", "r2"}
+    rows = [cs.pair_row(cs.JOINT, edit, "K700E, BRCA", members, universe_of, kinds)
+            for edit in ("K700E", "G915R")]
+    assert rows[0]["n_b"] == rows[1]["n_b"] == 4
+
+
+def test_our_sets_give_every_edit_the_tested_keys_of_every_class(monkeypatch):
+    called = {"A3SS": {"K700E": {"a": 0.2}, BACKGROUND: {}},
+              "RI": {"G915R": {"r1": 0.3}}}
+    tested = {"A3SS": set("abc"), "RI": {"r1", "r2"}}
+    monkeypatch.setattr(cs.se, "our_calls", lambda *args: (called, tested))
+    sets, universes = cs.our_sets([], {}, None, BACKGROUND)
+    assert universes[("G915R", "A3SS")] == set("abc")
+    assert universes[("K700E", "RI")] == {"r1", "r2"}
+    assert sets[("G915R", "A3SS")] == set()
+    assert (BACKGROUND, "A3SS") not in sets
+
+
+def test_a_cohort_has_one_size_against_every_edit(sharing_run):
+    pairs = pd.read_table(sharing_run / "pairs.tsv")
+    across = pairs[(pairs["kind"] == "edit against cohort")
+                   & (pairs["a"] != cs.POOLED) & (pairs["b"] != cs.POOLED)]
+    sets = pd.read_table(sharing_run / "sets.tsv")
+    cohorts = set(sets.loc[sets["kind"] == cs.COHORT, "set"])
+    cohort_side = np.where(across["a"].isin(cohorts), across["n_a"], across["n_b"])
+    name = np.where(across["a"].isin(cohorts), across["a"], across["b"])
+    sizes = pd.DataFrame({"class": across["class"], "cohort": name, "n": cohort_side})
+    assert (sizes.groupby(["class", "cohort"])["n"].nunique() == 1).all()
 
 
 def test_class_rows_skip_the_pooled_set_against_its_own_edits():

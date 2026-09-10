@@ -40,8 +40,9 @@ far_from_group <- function(data, x, y, group, max_labels = 5) {
 }
 
 # One repelled label with a leader line, so a labelled point is never ambiguous.
-repel_label <- function(data, mapping, size = 2.6) {
+repel_label <- function(data, mapping, size = minor_mm) {
   ggrepel::geom_text_repel(data = data, mapping = mapping, size = size,
+                           family = font,
                            min.segment.length = 0, max.overlaps = Inf,
                            segment.colour = "grey50", segment.size = 0.3,
                            seed = 1, show.legend = FALSE)

@@ -381,20 +381,21 @@ panel_4b <- try_panel("fitness against transcriptome",
                         no_repeat_keys)
 panel_4c <- try_panel("feature heatmap",
                       panel_feature_heatmap(features, "splicing_profile") + no_repeat_keys)
-panel_4d <- placeholder_panel("structure, residues coloured by category")
+panel_4d <- placeholder_panel("structure")
 ```
 
-```{r figure-4, fig.width = 7.09, fig.height = 6.9, out.width = "100%"}
-# The heatmap column and row are absolute so its cells stay square; a and b
-# take the rest. free() keeps b's axis title next to its panel.
-structure_mm <- 26
-figure_4_height_mm <- heatmap_mm[["height"]] + 92 + structure_mm
+```{r figure-4, fig.width = 7.09, fig.height = 7.28, out.width = "100%"}
+# a and the heatmap are absolute, so a keeps room for its row names and the
+# heatmap cells stay square; the structure placeholder takes what is left.
+# free() keeps b's axis title next to its panel.
+map_mm <- 40
+figure_4_height_mm <- 185
 figure_4 <- wrap_plots(
   A = panel_4a, B = free(panel_4b), C = panel_4c, D = panel_4d,
   design = "AA\nBC\nDD",
   widths = grid::unit.c(unit(1, "null"), unit(heatmap_mm[["width"]], "mm")),
-  heights = grid::unit.c(unit(1, "null"), unit(heatmap_mm[["height"]], "mm"),
-                         unit(structure_mm, "mm"))) +
+  heights = grid::unit.c(unit(map_mm, "mm"), unit(heatmap_mm[["height"]], "mm"),
+                         unit(1, "null"))) +
   plot_annotation(tag_levels = "a") &
   print_tags
 
@@ -432,8 +433,13 @@ panel_s31f <- panel_read_sets(summary_both, edit_levels, event_colours)
 # Every library, the dropped one too, so the reason it was dropped shows.
 all_samples <- read_tsv(params$samples, show_col_types = FALSE)
 depth <- library_depth(read_tsv(params$star_wide, show_col_types = FALSE))
-stopifnot("a library has no STAR metrics" = all(all_samples$sample_id %in% depth$sample_id))
-panel_s31g <- panel_library_depth(depth, all_samples)
+# A dropped library can be absent from a STAR table rebuilt without it; it is
+# then left out of the panel rather than stopping the page.
+missing_star <- setdiff(all_samples$sample_id, depth$sample_id)
+if (length(missing_star) > 0) {
+  message("no STAR metrics for ", paste(missing_star, collapse = ", "))
+}
+panel_s31g <- try_panel("library depth", panel_library_depth(depth, all_samples))
 
 junction_reads <- read_tsv(params$junction_summary, show_col_types = FALSE)
 panel_s31h <- panel_junction_reads(junction_reads, samples, edit_levels)
@@ -699,13 +705,15 @@ panel_s43c <- try_panel("feature heatmap by cNMF program",
 ```
 
 ```{r supplementary-4-3, fig.width = 7.09, fig.height = 7.1, out.width = "100%"}
-# As figure 4, with one extra line per row of the program key.
-s43_height_mm <- heatmap_mm[["height"]] + 92 + 4 * (program_legend_rows - 1)
+# As figure 4 without the structure row; the empty bottom row takes the slack,
+# which grows with the rows of the program key.
+s43_height_mm <- 164 + 4 * (program_legend_rows - 1)
 supplementary_4_3 <- wrap_plots(
   A = panel_s43a, B = free(panel_s43b), C = panel_s43c,
-  design = "AA\nBC",
+  design = "AA\nBC\n##",
   widths = grid::unit.c(unit(1, "null"), unit(heatmap_mm[["width"]], "mm")),
-  heights = grid::unit.c(unit(1, "null"), unit(heatmap_mm[["height"]], "mm"))) +
+  heights = grid::unit.c(unit(map_mm, "mm"), unit(heatmap_mm[["height"]], "mm"),
+                         unit(1, "null"))) +
   plot_annotation(tag_levels = "a") &
   print_tags
 

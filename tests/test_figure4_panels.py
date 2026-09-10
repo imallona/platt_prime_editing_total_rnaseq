@@ -279,11 +279,14 @@ def test_the_protein_reader_keeps_length_and_heat_repeats(facts):
     assert list(zip(facts["protein_starts"], facts["protein_ends"])) == [(460, 500), (600, 640)]
 
 
-def test_the_biplot_drops_columns_with_missing_values(facts):
+def test_the_biplot_names_the_columns_it_drops(facts):
     kept, total = facts["complete_columns"], facts["all_columns"]
+    subtitle = facts["biplot_subtitle"].replace("\n", " ")
     assert kept < total
-    assert facts["biplot_subtitle"].startswith(f"{kept} of {total} features kept")
-    assert f"{total - kept} with missing values" in facts["biplot_subtitle"]
+    assert subtitle.startswith(f"{kept} of {total} features kept")
+    assert f"{total - kept} with missing values" in subtitle
+    for name in ("fitness day 19", "branch point A", "cohorts K700E BRCA"):
+        assert name in subtitle
 
 
 def test_cohort_columns_get_readable_labels(facts):

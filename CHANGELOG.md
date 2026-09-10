@@ -1,5 +1,33 @@
 # Changelog
 
+## 2026-09-10
+
+### Figure panels
+
+- Arcs are the junctions joining the event
+- Coverage is drawn in steps, one per bin
+- Figure 3 reads schematic and sashimi first
+- Panels are lettered in reading order
+- 3c is linear, the most DE genes first
+- 3c and 3d run their edits along x
+- 3d draws a thinner mismatched range
+- 3i colours the cohort's events recovered
+- Dot size is the shared count
+- Cohorts under 50 tested events leave 3i
+- They stay in supplementary 3.3
+- 3j counts the literature genes per edit
+- Bars above count the edits per gene
+- The render stops when two tables disagree
+- Figure 3 against the feature table, per edit
+- rmats_summary against the MATS calls, per class
+- A sashimi event must be called and read
+- Tables under the figures trace the numbers
+- 4a dots share one count scale
+- 4c shows values in their own units
+- One colour key per unit, under the grid
+- The PCA names the columns it drops
+- The font is the first Helvetica metric face installed
+
 ## 2026-09-09
 
 ### Figure panels

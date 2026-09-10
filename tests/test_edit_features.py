@@ -416,6 +416,21 @@ def test_unknown_item_raises(tmp_path):
 # Provenance and DAG
 
 
+def test_a_gene_or_set_on_the_threshold_is_called(tmp_path):
+    """At or under the FDR, the rule every report counts by."""
+    dge = tmp_path / "edger_dge_results_K700E_vs_intergenic.tsv"
+    write(dge, [{"gene_id": "on", "logFC": 1.0, "FDR": 0.05},
+                {"gene_id": "over", "logFC": -1.0, "FDR": 0.0501}],
+          ["gene_id", "logFC", "FDR"])
+    camera = tmp_path / "camera_gsa_results_K700E_vs_intergenic.tsv"
+    write(camera, [{"GeneSet": "HALLMARK_A", "FDR": 0.05},
+                   {"GeneSet": "HALLMARK_B", "FDR": 0.0501}], ["GeneSet", "FDR"])
+    (de,) = ef.de_counts([str(dge)], 0.05).values()
+    assert de == {"de_up": 1, "de_down": 0, "de_total": 1}
+    (sets,) = ef.gene_set_counts([str(camera)], 0.05).values()
+    assert sets["gene_sets_h"] == 1
+
+
 def test_provenance_checksums_match_the_copies():
     provenance = pd.read_table(ROOT / "config" / "dropout_screen" / "provenance.tsv")
     assert set(provenance["file"].map(lambda f: Path(f).name)) == {

@@ -137,8 +137,12 @@ detection_readouts <- c(fitness = "fitness", de = "DE genes",
                         screen = "screen agreement")
 
 detection_marks <- c(called = 16, `not called` = 1, `slope only` = 5, `no data` = 4)
+count_readouts <- c("de", "events", "cryptic")
+count_ticks <- c(10, 100, 1000)
 
-# One row per edit and readout. Magnitude is relative to the row maximum.
+# One row per edit and readout. The three count rows share one log10 scale,
+# so a dot in one row is comparable with a dot in another; the fitness score
+# and the screen correlation are other units and carry no size.
 readout_calls <- function(features) {
   one <- function(readout, called, magnitude, slope_only = FALSE) {
     data.frame(edit = features$edit, readout = readout, called = as.logical(called),
@@ -151,14 +155,11 @@ readout_calls <- function(features) {
     one("events", features$events_called, features$events_total),
     one("cryptic", features$cryptic_called, features$cryptic_window_upstream),
     one("screen", features$screen_called, pmax(features$screen_rho, 0)))
-  row_max <- ave(calls$magnitude, calls$readout,
-                 FUN = function(m) if (all(is.na(m))) NA else max(m, na.rm = TRUE))
-  calls$relative <- ifelse(is.na(row_max) | row_max == 0, 0, calls$magnitude / row_max)
+  counts <- calls$readout %in% count_readouts
+  calls$log_count <- ifelse(counts, log10(pmax(calls$magnitude, 0) + 1), NA)
   calls$mark <- ifelse(is.na(calls$called), "no data",
                        ifelse(calls$called, "called",
                               ifelse(calls$slope_only %in% TRUE, "slope only", "not called")))
-  # A floor keeps a zero magnitude visible as a ring.
-  calls$area <- ifelse(calls$mark == "no data", 0.25, pmax(calls$relative, 0.05, na.rm = TRUE))
   calls
 }
 
@@ -233,7 +234,11 @@ panel_detection_map <- function(features, protein, subgroup = "splicing_profile"
     annotate("rect", xmin = edited$x - 0.3, xmax = edited$x + 0.3, ymin = base,
              ymax = base + bar_height * edited$editing_gdna_pct / 100, fill = "grey45",
              alpha = edited$fade) +
-    geom_point(data = calls, aes(x, y, size = area, shape = mark, alpha = fade),
+    geom_point(data = calls[calls$readout %in% count_readouts, ],
+               aes(x, y, size = log_count, shape = mark, alpha = fade),
+               colour = "grey15", stroke = 0.4) +
+    geom_point(data = calls[!calls$readout %in% count_readouts, ],
+               aes(x, y, shape = mark, alpha = fade), size = 1.8,
                colour = "grey15", stroke = 0.4) +
     geom_text(data = days, aes(x, rows[["day"]], label = fitness_first_day),
               size = minor_mm, family = font) +
@@ -244,7 +249,10 @@ panel_detection_map <- function(features, protein, subgroup = "splicing_profile"
                       guide = subgroup_legend(levels(data$subgroup_value), 2)) +
     scale_shape_manual(values = detection_marks, drop = FALSE, name = "call",
                        guide = guide_legend(order = 3, override.aes = list(size = 2))) +
-    scale_size_area(max_size = 3.2, limits = c(0, 1), guide = "none") +
+    scale_size_area(max_size = 3.2, limits = c(0, log10(max(count_ticks) + 1)),
+                    breaks = log10(count_ticks + 1), labels = scales::comma(count_ticks),
+                    oob = scales::squish, name = "count",
+                    guide = guide_legend(order = 4, override.aes = list(shape = 16))) +
     scale_alpha_identity() +
     scale_y_continuous(
       breaks = c(rows[["protein"]], rows[["category"]], rows[["subgroup"]],
@@ -255,7 +263,8 @@ panel_detection_map <- function(features, protein, subgroup = "splicing_profile"
                  unname(detection_readouts[c("de", "events", "cryptic", "screen")]))) +
     coord_cartesian(xlim = c(0.5, n + 0.5), ylim = c(bottom, top), expand = FALSE,
                     clip = "off") +
-    labs(x = NULL, y = NULL, subtitle = "dot area: value as a fraction of the row maximum") +
+    labs(x = NULL, y = NULL,
+         subtitle = "dot area: count, one scale for DE genes, splicing events and cryptic acceptors") +
     fig4_theme + bottom_legends +
     theme(axis.line = element_blank(), axis.ticks = element_blank(),
           axis.text.x = element_blank())
@@ -345,22 +354,68 @@ feature_domains <- function(features) {
                 fitness_score_d9 = "day 9", fitness_score_d12 = "day 12",
                 fitness_score_d16 = "day 16", fitness_score_d19 = "day 19",
                 fitness_slope = "slope"),
-    expression = c(de_up = "DE up", de_down = "DE down", cnmf_shift = "cNMF shift"),
+    expression = c(de_up = "DE up", de_down = "DE down"),
+    cNMF = c(cnmf_shift = "shift"),
     `gene sets` = c(gene_sets_h = "hallmark", gene_sets_go_bp = "GO BP",
                     gene_sets_reactome = "Reactome"),
     splicing = c(events_se = "SE", events_a5ss = "A5SS", events_a3ss = "A3SS",
-                 events_mxe = "MXE", events_ri = "RI", a3ss_upstream_share = "A3SS upstream",
+                 events_mxe = "MXE", events_ri = "RI",
                  cryptic_window_upstream = "cryptic upstream"),
+    acceptors = c(a3ss_upstream_share = "A3SS upstream"),
     screen = c(screen_rho = "rho"),
     cohorts = c(cohort_overlap_max = "max", setNames(cohort_label(cohorts), cohorts)),
     structure = c(structure_branch_point_a = "branch point A", structure_pre_mrna_a = "pre-mRNA A",
-                  structure_u2_snrna_a = "U2 snRNA A", structure_burial_percentile = "burial"))
+                  structure_u2_snrna_a = "U2 snRNA A"),
+    burial = c(structure_burial_percentile = "percentile"))
   table <- data.frame(domain = rep(names(spec), lengths(spec)),
                       column = unlist(lapply(spec, names), use.names = FALSE),
                       label = unlist(spec, use.names = FALSE))
-  table$long_label <- ifelse(table$domain %in% c("fitness", "screen", "cohorts"),
+  table$long_label <- ifelse(table$domain %in% c("fitness", "screen", "cohorts", "cNMF",
+                                                 "burial"),
                              paste(table$domain, table$label), table$label)
+  table$unit <- ifelse(table$column %in% count_features, "count",
+                       ifelse(table$column %in% angstrom_features, "angstrom", "fraction"))
   table[table$column %in% names(features), ]
+}
+
+angstrom_features <- c("structure_branch_point_a", "structure_pre_mrna_a",
+                       "structure_u2_snrna_a")
+# Columns stored in percent, shown as fractions beside the other fractions.
+percent_features <- c("editing_gdna_pct", "structure_burial_percentile")
+
+# The heatmap shows each column in its own unit, one colour scale per unit:
+# counts on a log10 scale, fractions and scores (editing, fitness, shares,
+# correlations, cohort overlaps) on one diverging scale through zero, and
+# distances in Angstrom. The value shown is the table's, apart from the
+# counts, which are log10(count + 1), and the percents, divided by 100.
+unit_scales <- list(
+  count = list(limits = c(0, 4), ticks = log10(c(0, 10, 100, 1000) + 1),
+               tick_labels = c("0", "10", "100", "1,000"),
+               colours = scales::viridis_pal()(9), values = seq(0, 1, length.out = 9),
+               title = "count (log10 scale)"),
+  fraction = list(limits = c(-0.5, 1.25), ticks = c(-0.5, 0, 0.5, 1),
+                  tick_labels = c("-0.5", "0", "0.5", "1"),
+                  colours = c("#467db8", "#f7f7f7", "#e1475e"),
+                  values = scales::rescale(c(-0.5, 0, 1.25)),
+                  title = "fraction or score"),
+  angstrom = list(limits = c(0, 60), ticks = c(0, 20, 40, 60),
+                  tick_labels = c("0", "20", "40", "60"),
+                  colours = scales::viridis_pal(option = "A")(9),
+                  values = seq(0, 1, length.out = 9),
+                  title = "distance (\u00c5)"))
+
+shown_value <- function(column, value) {
+  ifelse(column %in% count_features, log10(value + 1),
+         ifelse(column %in% percent_features, value / 100, value))
+}
+
+unit_fill <- function(unit, value) {
+  scale <- unit_scales[[unit]]
+  palette <- scales::gradient_n_pal(scale$colours, values = scale$values)
+  position <- scales::rescale(scales::squish(value, scale$limits), from = scale$limits)
+  fills <- palette(position)
+  fills[is.na(value)] <- "grey70"
+  fills
 }
 
 # Counts as log10(count + 1), one row per edit.
@@ -408,19 +463,50 @@ dendrogram_segments <- function(tree) {
 # layout code that sizes the panel in absolute units.
 heatmap_geometry <- function(features) {
   domains <- feature_domains(features)
-  domain_order <- unique(domains$domain)
-  gap <- 0.5
-  domains$x <- seq_len(nrow(domains)) + gap * (match(domains$domain, domain_order) - 1)
+  domains <- domains[order(match(domains$unit, names(unit_scales)),
+                           seq_len(nrow(domains))), ]
+  # A block per unit, a narrower gap between the domains inside it.
+  block <- paste(domains$unit, domains$domain)
+  block_index <- match(block, unique(block))
+  unit_index <- match(domains$unit, unique(domains$unit))
+  domains$x <- seq_len(nrow(domains)) + 0.5 * (block_index - 1) + 0.6 * (unit_index - 1)
   dendrogram_right <- -2.3
   dendrogram_width <- 4
   n <- nrow(features)
-  # Room for the rotated domain names above the grid.
-  label_room <- 0.6 * max(nchar(domain_order)) + 1.6
-  list(domains = domains, domain_order = domain_order, n = n,
+  # Room for the rotated domain names above the grid, and for the three
+  # colour keys under it.
+  label_room <- 0.6 * max(nchar(domains$domain)) + 1.6
+  key_room <- 4.2
+  list(domains = domains, n = n,
        strip_x = c(category = -1.55, subgroup = -0.6),
        dendrogram_right = dendrogram_right, dendrogram_width = dendrogram_width,
+       key_room = key_room,
        xlim = c(dendrogram_right - dendrogram_width - 0.2, max(domains$x) + 0.65),
-       ylim = c(0.5, n + label_room))
+       ylim = c(0.5 - key_room, n + label_room))
+}
+
+# One colour key per unit, drawn in the grid's own coordinates under it: a
+# bar of thin tiles, tick labels below, the title above.
+heatmap_keys <- function(geometry, key_cells = 10, steps = 40) {
+  units <- unique(geometry$domains$unit)
+  left <- min(geometry$domains$x) - 0.5 + (seq_along(units) - 1) * (key_cells + 2.5)
+  bar_top <- -1.0
+  bar_bottom <- -1.7
+  tiles <- do.call(rbind, lapply(seq_along(units), function(i) {
+    scale <- unit_scales[[units[i]]]
+    edges <- seq(scale$limits[1], scale$limits[2], length.out = steps + 1)
+    data.frame(xmin = left[i] + key_cells * (seq_len(steps) - 1) / steps,
+               xmax = left[i] + key_cells * seq_len(steps) / steps,
+               fill = unit_fill(units[i], (edges[-1] + edges[-(steps + 1)]) / 2))
+  }))
+  ticks <- do.call(rbind, lapply(seq_along(units), function(i) {
+    scale <- unit_scales[[units[i]]]
+    data.frame(x = left[i] + key_cells * scales::rescale(scale$ticks, from = scale$limits),
+               label = scale$tick_labels)
+  }))
+  titles <- data.frame(x = left, label = vapply(units, function(u) unit_scales[[u]]$title, ""))
+  list(tiles = tiles, ticks = ticks, titles = titles, bar_top = bar_top,
+       bar_bottom = bar_bottom)
 }
 
 heatmap_extent_cells <- function(features) {
@@ -428,18 +514,28 @@ heatmap_extent_cells <- function(features) {
   c(width = diff(geometry$xlim), height = diff(geometry$ylim))
 }
 
-panel_feature_heatmap <- function(features, subgroup = "splicing_profile", z_limit = 2.5) {
+panel_feature_heatmap <- function(features, subgroup = "splicing_profile") {
   check_categories(features)
   geometry <- heatmap_geometry(features)
   domains <- geometry$domains
   n <- geometry$n
-  z <- zscore_columns(feature_matrix(features, domains))
-  tree <- cluster_items(z)
-  items <- rownames(z)[tree$order]
+  # The rows are ordered by clustering the column standardised table, so every
+  # column weighs the same in the order; the cells show the values themselves.
+  values <- feature_matrix(features, domains)
+  tree <- cluster_items(zscore_columns(values))
+  items <- rownames(values)[tree$order]
   row_y <- setNames(rev(seq_len(n)), items)
 
-  cells <- data.frame(edit = rep(rownames(z), ncol(z)), column = rep(colnames(z), each = n),
-                      z = as.vector(z))
+  cells <- data.frame(edit = rep(features$edit, nrow(domains)),
+                      column = rep(domains$column, each = n),
+                      value = as.vector(as.matrix(features[, domains$column])))
+  cells$value <- shown_value(cells$column, as.numeric(cells$value))
+  cells$unit <- domains$unit[match(cells$column, domains$column)]
+  cells$fill <- NA_character_
+  for (unit in unique(cells$unit)) {
+    inside <- cells$unit == unit
+    cells$fill[inside] <- unit_fill(unit, cells$value[inside])
+  }
   cells$x <- domains$x[match(cells$column, domains$column)]
   cells$y <- row_y[cells$edit]
 
@@ -457,10 +553,13 @@ panel_feature_heatmap <- function(features, subgroup = "splicing_profile", z_lim
   tree_segments$y <- n + 1 - tree_segments$position
   tree_segments$yend <- n + 1 - tree_segments$position_end
 
-  spans <- do.call(rbind, lapply(geometry$domain_order, function(domain) {
-    x <- domains$x[domains$domain == domain]
-    data.frame(domain = domain, xmin = min(x) - 0.45, xmax = max(x) + 0.45, mid = mean(range(x)))
+  block <- paste(domains$unit, domains$domain)
+  spans <- do.call(rbind, lapply(unique(block), function(b) {
+    x <- domains$x[block == b]
+    data.frame(domain = domains$domain[block == b][1], xmin = min(x) - 0.45,
+               xmax = max(x) + 0.45, mid = mean(range(x)))
   }))
+  keys <- heatmap_keys(geometry)
 
   ggplot() +
     geom_segment(data = tree_segments,
@@ -470,22 +569,25 @@ panel_feature_heatmap <- function(features, subgroup = "splicing_profile", z_lim
              fill = category_colours[per_item$category]) +
     annotate("tile", x = strip_x[["subgroup"]], y = per_item$y, width = 0.9, height = 0.9,
              fill = subgroup_colours(groups)[as.character(per_item$subgroup_value)]) +
-    geom_tile(data = cells, aes(x, y, fill = z), colour = "white", linewidth = 0.2) +
+    geom_tile(data = cells, aes(x, y, fill = fill), colour = "white", linewidth = 0.2) +
     annotate("segment", x = spans$xmin, xend = spans$xmax, y = n + 0.8, yend = n + 0.8,
              linewidth = 0.3, colour = "grey30") +
     annotate("text", x = spans$mid, y = n + 1.1, label = spans$domain, angle = 90,
              hjust = 0, size = major_mm, family = font) +
+    annotate("rect", xmin = keys$tiles$xmin, xmax = keys$tiles$xmax,
+             ymin = keys$bar_bottom, ymax = keys$bar_top, fill = keys$tiles$fill) +
+    annotate("text", x = keys$ticks$x, y = keys$bar_bottom - 0.25, label = keys$ticks$label,
+             vjust = 1, size = minor_mm, family = font) +
+    annotate("text", x = keys$titles$x, y = keys$bar_top + 0.25, label = keys$titles$label,
+             hjust = 0, vjust = 0, size = minor_mm, family = font) +
+    annotate("text", x = min(keys$titles$x), y = keys$bar_bottom - 1.6,
+             label = "grey: no value; rows clustered on the standardised columns",
+             hjust = 0, vjust = 1, size = minor_mm, family = font, colour = "grey30") +
     square_key(key_data(categories, domains$x[1], row_y[[1]]), "colour",
                category_colours[categories], "category", 2) +
     square_key(key_data(groups, domains$x[1], row_y[[1]]), "shape",
                subgroup_colours(groups), subgroup_title(subgroup), 3) +
-    scale_fill_gradient2(low = "#467db8", mid = "#f7f7f7", high = "#e1475e", midpoint = 0,
-                         limits = c(-z_limit, z_limit), oob = scales::squish,
-                         na.value = "grey70",
-                         name = "z-score per column\n(counts as log10(count + 1); grey: no value)",
-                         guide = guide_colourbar(order = 1, title.position = "top",
-                                                 barwidth = unit(18, "mm"),
-                                                 barheight = unit(2, "mm"))) +
+    scale_fill_identity() +
     scale_x_continuous(breaks = c(strip_x, domains$x),
                        labels = c("category", subgroup_title(subgroup), domains$label)) +
     scale_y_continuous(breaks = row_y, labels = names(row_y), position = "right") +
@@ -515,8 +617,13 @@ panel_biplot <- function(features, subgroup = "splicing_profile", n_loadings = 1
   loadings$x <- loadings$pc1 * stretch
   loadings$y <- loadings$pc2 * stretch
   categories <- present_categories(features)
-  dropped <- c(if (any(!complete)) sprintf("%d with missing values", sum(!complete)),
-               if (any(complete & !varied)) sprintf("%d constant", sum(complete & !varied)))
+  name_of <- function(columns) {
+    paste(domains$long_label[match(columns, domains$column)], collapse = ", ")
+  }
+  dropped <- c(if (any(!complete)) sprintf("%d with missing values (%s)", sum(!complete),
+                                           name_of(colnames(values)[!complete])),
+               if (any(complete & !varied)) sprintf("%d constant (%s)", sum(complete & !varied),
+                                                    name_of(colnames(values)[complete & !varied])))
 
   ggplot(scores, aes(pc1, pc2)) +
     geom_hline(yintercept = 0, linewidth = 0.2, colour = "grey75") +
@@ -539,9 +646,10 @@ panel_biplot <- function(features, subgroup = "splicing_profile", n_loadings = 1
                         guide = guide_legend(override.aes = list(shape = 15, size = 2.6))) +
     labs(x = sprintf("PC1 (%.1f%% of variance)", explained[1]),
          y = sprintf("PC2 (%.1f%% of variance)", explained[2]),
-         subtitle = sprintf("%d of %d features kept%s", sum(keep), length(keep),
-                            if (length(dropped)) {
-                              paste0(", dropped: ", paste(dropped, collapse = ", "))
-                            } else "")) +
+         subtitle = paste(strwrap(sprintf(
+           "%d of %d features kept, columns standardised before the PCA%s",
+           sum(keep), length(keep),
+           if (length(dropped)) paste0("; dropped: ", paste(dropped, collapse = "; ")) else ""),
+           width = 72), collapse = "\n")) +
     fig4_theme + square + bottom_legends
 }

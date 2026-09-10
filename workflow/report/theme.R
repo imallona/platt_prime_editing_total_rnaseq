@@ -5,7 +5,24 @@
 # screen. custom_theme and its variants are sized for print and are kept here
 # for figures exported for a paper.
 
-font <- "Helvetica"
+# Helvetica where it is installed, else the first metric compatible substitute
+# the machine has. The layouts are measured for Helvetica widths, and a wider
+# fallback such as DejaVu Sans overlaps the dense labels. The PDF and PNG
+# devices look the family up through fontconfig.
+resolve_font <- function(candidates = c("Helvetica", "Arial", "Nimbus Sans",
+                                        "Liberation Sans", "TeX Gyre Heros",
+                                        "FreeSans")) {
+  if (!requireNamespace("systemfonts", quietly = TRUE)) return(candidates[1])
+  installed <- unique(systemfonts::system_fonts()$family)
+  found <- candidates[candidates %in% installed]
+  if (length(found) == 0) {
+    warning("none of ", paste(candidates, collapse = ", "),
+            " is installed; text falls back to the device default", call. = FALSE)
+    return(candidates[1])
+  }
+  found[1]
+}
+font <- resolve_font()
 # Print text sizes in points: titles, strips and panel tags at major_pt, the
 # rest at minor_pt. Text geoms take mm, and ggplot turns mm into points with .pt.
 major_pt <- 7

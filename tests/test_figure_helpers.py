@@ -62,18 +62,66 @@ cat(paste(out$condition_id, out$event, out$n, sep = "\\t"), sep = "\\n")''')
     assert ("G915R", "SE") not in got
 
 
-def test_literature_share_counts_calls_in_literature_genes():
+def test_literature_gene_counts_are_distinct_genes_over_the_whole_list():
     rows = lines('''
-calls <- tibble(condition_id = c("K700E", "K700E", "K700E", "K700E", "G915R"),
-                gene = c("Dlst", "ACTB", "BRD9", NA, "GAPDH"))
-out <- literature_share(calls, c("DLST", "BRD9"), c("K700E", "G915R", "P363P"))
-cat(paste(out$condition_id, out$events, out$literature, out$share, sep = "\\t"),
-    sep = "\\n")''')
-    got = {edit: (int(events), int(literature), share)
-           for edit, events, literature, share in rows}
-    assert got["K700E"] == (4, 2, "50"), "case differs, and a call without a gene counts"
-    assert got["G915R"] == (1, 0, "0")
-    assert got["P363P"] == (0, 0, "NA"), "no calls is not 0%"
+calls <- tibble(condition_id = c("K700E", "K700E", "K700E", "K700E", "K700E", "G915R"),
+                gene = c("Dlst", "ACTB", "BRD9", NA, "DLST", "GAPDH"))
+out <- literature_gene_counts(calls, c("DLST", "BRD9"), c("K700E", "G915R", "P363P"))
+cat(paste(out$condition_id, out$events, out$genes, sep = "\\t"), sep = "\\n")''')
+    got = {edit: (int(events), genes) for edit, events, genes in rows}
+    assert got["K700E"] == (5, "2"), "a gene counts once whatever its case"
+    assert got["G915R"] == (1, "0")
+    assert got["P363P"] == (0, "NA"), "no calls is not 0"
+
+
+def test_cohort_recovery_takes_the_cohort_side_as_denominator():
+    rows = lines('''
+pairs <- tibble(class = "A3SS",
+                kind = c("edit against cohort", "edit against cohort", "edit against edit"),
+                a = c("T358A", "K700E, BRCA", "K700E"), b = c("E902K, BLCA", "K700E", "G915R"),
+                n_a = c(1, 134, 10), n_b = c(127, 51, 10), n_shared = c(1, 36, 5),
+                p_hypergeometric = c(0.012, 1e-50, 0.5))
+out <- cohort_recovery(pairs, "A3SS", c("T358A", "K700E", "G915R"), 0.05)
+cat(paste(out$edit, out$cohort, out$edit_events, out$cohort_events,
+          round(out$recovered, 4), out$significant, sep = "\\t"), sep = "\\n")''')
+    got = {(edit, cohort): rest for edit, cohort, *rest in rows}
+    assert set(got) == {("T358A", "E902K, BLCA"), ("K700E", "K700E, BRCA")}
+    assert got[("T358A", "E902K, BLCA")] == ["1", "127", "0.0079", "TRUE"], \
+        "one shared event of the cohort's 127, not one of the edit's one"
+    assert got[("K700E", "K700E, BRCA")] == ["51", "134", "0.2687", "TRUE"], \
+        "the cohort named first is still the cohort"
+
+
+SASHIMI_MODEL = '''
+boxes <- sashimi_exons("100-200;500-600;550-600")
+'''
+
+
+def test_sashimi_arcs_are_the_junctions_joining_the_model():
+    rows = lines(SASHIMI_MODEL + '''
+arcs <- tibble(side = "edit", junction_start = c(200, 200, 200, 300),
+               junction_end = c(500, 550, 540, 500), reads = c(30, 10, 500, 7))
+out <- event_junctions(arcs, boxes)
+cat(paste(out$junction_start, out$junction_end, sep = "\\t"), sep = "\\n")''')
+    assert rows == [["200", "500"], ["200", "550"]], \
+        "the strongest junction misses the model, so it is not drawn"
+
+
+def test_sashimi_arcs_fall_back_to_the_strongest_without_a_model_junction():
+    rows = lines(SASHIMI_MODEL + '''
+arcs <- tibble(side = c("edit", "edit", "control"), junction_start = c(210, 220, 230),
+               junction_end = c(540, 540, 540), reads = c(5, 50, 9))
+out <- event_junctions(arcs, boxes, n_fallback = 1)
+cat(paste(out$side, out$reads, sep = "\\t"), sep = "\\n")''')
+    assert sorted(rows) == [["control", "9"], ["edit", "50"]]
+
+
+def test_the_long_form_of_an_alternative_site_is_marked():
+    rows = lines(SASHIMI_MODEL + '''
+cat(paste(boxes$from, boxes$to, boxes$long_form, sep = "\\t"), sep = "\\n")''')
+    marked = {(start, end): long for start, end, long in rows}
+    assert marked == {("500", "600"): "TRUE", ("100", "200"): "FALSE",
+                      ("550", "600"): "FALSE"}
 
 
 def test_literature_genes_are_ordered_by_edits_and_filtered():

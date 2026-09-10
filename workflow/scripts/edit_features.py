@@ -119,11 +119,12 @@ def fitness(effects_path, rates_path, slope_fdr):
 
 
 def de_counts(paths, fdr):
-    """Genes under the FDR per contrast, split by the sign of the fold change."""
+    """Genes at or under the FDR per contrast, split by the sign of the fold
+    change, the rule every report counts them by."""
     out = {}
     for path in paths:
         table = pd.read_table(path, usecols=["logFC", "FDR"])
-        significant = table[table["FDR"] < fdr]
+        significant = table[table["FDR"] <= fdr]
         up = int((significant["logFC"] > 0).sum())
         down = int((significant["logFC"] < 0).sum())
         out[contrast_of(path)] = {"de_up": up, "de_down": down,
@@ -135,7 +136,7 @@ def gene_set_counts(paths, fdr):
     out = {}
     for path in paths:
         table = pd.read_table(path, usecols=["GeneSet", "FDR"])
-        significant = table.loc[table["FDR"] < fdr, "GeneSet"]
+        significant = table.loc[table["FDR"] <= fdr, "GeneSet"]
         out[contrast_of(path)] = {
             column: int(significant.str.startswith(prefix).sum())
             for column, prefix in GENE_SET_PREFIXES.items()}

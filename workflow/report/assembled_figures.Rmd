@@ -83,6 +83,8 @@ figure_link <- function(name) {
 }
 ```
 
+<div style="background: #b3261e; color: white; padding: 10px; text-align: center; font-size: 20px; letter-spacing: 1px;">Preliminary data - not final</div>
+
 Manuscript figures from the tables of the current run, 180 mm wide and under 185 mm tall so the caption fits the page, print theme. Each is written as PDF, SVG and PNG under `figures/`; the page shows the PNG. Alignment and white space are left to the assembler.
 
 ```{r load}
@@ -238,14 +240,26 @@ panel_3f <- grid_counts %>%
   filter(condition_id %in% edit_levels) %>%
   panel_event_shares(grid_rows, event_colours, legend_title = "f and h, class")
 
-cohort_pairs <- read_optional(params$cohort_pairs)
+# A cohort table that fails the checks, such as one written before the pooled
+# universe, is dropped: the cohort panels become placeholders and the rest renders.
+cohort_pairs <- tryCatch({
+  pairs <- read_optional(params$cohort_pairs)
+  if (!is.null(pairs)) {
+    cohort_tested_counts(pairs, "A3SS", grid_rows)
+    cohort_tested_counts(pairs, "joint", rev(edit_levels))
+  }
+  pairs
+}, error = function(condition) {
+  message("cohort tables not drawn: ", conditionMessage(condition))
+  NULL
+})
 cohort_samples <- read_optional(params$cohort_samples)
 panel_3g <- if (is.null(cohort_pairs)) {
   placeholder_panel("published cohorts\nnot available")
 } else {
-  panel_cohort_sharing(cohort_pairs, "A3SS", grid_rows, params$sharing_q,
-                       cohort_samples, show_rows = FALSE,
-                       legend_title = "g, A3SS splicing events shared\nover the smaller set (fraction)")
+  try_panel("cohort sharing", panel_cohort_sharing(
+    cohort_pairs, "A3SS", grid_rows, params$sharing_q, cohort_samples, show_rows = FALSE,
+    legend_title = "g, A3SS splicing events shared\nover the smaller set (fraction)"))
 }
 
 panel_3h <- panel_literature_classes(calls, literature_symbols, grid_rows, edit_levels,
@@ -283,7 +297,7 @@ track_coverage <- read_optional(params$sashimi_coverage)
 track_junctions <- read_optional(params$sashimi_junctions)
 side_colours <- c(edit = consequence_colours[["missense"]], control = "grey55")
 chosen_main <- if (is.null(track_events)) NULL else
-  choose_sashimi_events(track_events, calls, literature_symbols,
+  choose_sashimi_events(track_events, calls, track_junctions, literature_symbols,
                         prefer_edits = c("K700E", "W658C", "K741E"),
                         prefer_genes = sashimi_genes, n = 2)
 # Header only tables, as a laptop carries before the cluster has written them,
@@ -342,7 +356,9 @@ figure_3_png <- save_figure(figure_3, "figure_3", params$figure_dir,
 knitr::include_graphics(figure_3_png, rel_path = FALSE)
 ```
 
-Figure 3. Prime edits in SF3B1 move splicing more than expression. (a) Edited allele in the total RNA-seq reads at the edit site against edited alleles in gDNA, one point per library; dashed, identity; labelled, the five edits furthest from it, at the mean of their libraries. (b) Perturbed cells in the single cell screen (mixscape, day `r params$mixscape_day`) against edited alleles in gDNA (%), one point per edit. (c) Differentially expressed genes per edit in the total RNA-seq against the pooled intergenic controls, down to the left in blue and up to the right in red (edgeR quasi-likelihood F test, FDR `r params$expression_fdr`, no fold change floor); pseudo-log axis. (d) Spearman rho of per gene fold changes, screen against bulk, strongest first; point, the matched edit, black where it beats every mismatched pairing and grey where it does not; grey bar, the range over the other fifteen edits. (e) Called splicing events per edit and class (FDR `r params$fdr`, |deltaPSI| >= `r params$min_delta_psi`, >= `r params$min_reads_per_replicate` reads per replicate); Total, the sum over the five classes; bottom row, the two intergenic controls against each other; colour and number, the count on a log1p colour scale, 1,000 or more rounded to thousands (k). Panels e to h share their rows. (f) Class share of each edit's called splicing events (%), over its calls summed across the five classes; number, the share (%) where it reaches 25%; P363P calls none and its row is empty. (g) A3SS splicing events shared with published SF3B1 mutant cohorts, over the smaller set; above each column, the cohort's carriers and its splicing events inside the rMATS universe the test uses; number in the cell, shared splicing events; outline, hypergeometric FDR < `r params$sharing_q`. (h) Class of the splicing events called in each literature gene, one pie per gene and edit, classes coloured as in f, the radius growing with the splicing events in the cell; genes called by at least four edits. Bars on the right, the share of each edit's called splicing events that fall in a literature gene (%); P363P has no calls. Supplementary figure 3.2e carries these genes, and those called by fewer edits, as signed deltaPSI. (i) The five rMATS event classes; coloured arcs the inclusion form, grey the alternative. (j) Sashimi panels of two literature A3SS events, the edit's libraries over the pooled intergenic controls: coverage (RPKM) as the mean of the libraries, arcs for the junctions with at least five reads, the three with the most labelled with their reads summed over the group, and the event's exons underneath, the long form in light grey. `r figure_link("figure_3")`.
+Figure 3. (a) RNA against gDNA editing. (b) Single cell perturbation against gDNA editing. (c) DGE bulk quantification. (d) DGE screen against bulk. (e) Splicing events per class. (f) Splicing class share. (g) Cohort sharing, A3SS. (h) Literature genes by class. (i) rMATS event classes. (j) Sashimi, literature A3SS events.
+
+`r figure_link("figure_3")`
 
 # Figure 4
 
@@ -387,7 +403,9 @@ figure_4_png <- save_guarded(figure_4, "figure_4", params$figure_dir, width = 18
 knitr::include_graphics(figure_4_png, rel_path = FALSE)
 ```
 
-Figure 4. The edits by readout. Categories: fitness and transcriptome, a depletion call in the dropout screen and differentially expressed genes or called splicing events above the two intergenic controls against each other (`r params$background_contrast`); transcriptome only, the second without the first; synonymous edits apart. (a) Edits along SF3B1, HEAT repeats boxed, grouped by category and then by the dominant class of their called splicing events. Rows: gDNA edited alleles; the dropout screen fitness call and the first day it depletes; differentially expressed genes; called splicing events; upstream cryptic acceptors; agreement with the single cell screen. Filled, called; open, not called; diamond, a significant depletion slope with no call on any day; dot area, the value over the row maximum. (b) Differentially expressed genes against the day 19 fitness score; shaded, transcriptome only. (c) The feature table as z-scores per column, counts as log10(count + 1), edits clustered (Euclidean, average linkage over the complete columns); grey, no value. (d) Structure, to be provided. `r figure_link("figure_4")`.
+Figure 4. (a) Detection map by readout. (b) Fitness against transcriptome. (c) Integrative feature heatmap. (d) Structure, placeholder.
+
+`r figure_link("figure_4")`
 
 # Supplementary figure 3.1
 
@@ -445,7 +463,9 @@ supplementary_3_1_png <- save_figure(supplementary_3_1, "supplementary_figure_3_
 knitr::include_graphics(supplementary_3_1_png, rel_path = FALSE)
 ```
 
-Supplementary figure 3.1. The design, what the calls rest on, and the libraries. (a) The libraries and the analysis steps; the expression side is blocked on the preparation plate, one library per condition and plate. (b) Calls in the control against control contrast as a percentage of each edit's calls, per read support threshold, |deltaPSI| >= `r params$min_delta_psi`; outline, the chosen `r params$min_reads_per_replicate` reads; grey, no edit call. (c) Control against control calls along the same threshold, one line per |deltaPSI| threshold. (d) Called splicing events against differentially expressed genes, one point per edit, log1p; size, edited alleles in gDNA; colour, consequence; labelled, the five edits with the most called splicing events. (e) SF3B1's own expression, one point per library, the intergenic controls first; segment, the range of a condition's replicates; dashed, the control median; an asterisk with the fold change marks the edits whose edgeR call against the pooled controls passes FDR `r params$expression_fdr`, which is the truncation alone. (f) Called splicing events per edit and class with all reads, 125 and 150 nt, against the 125 nt reads alone, which drops the top up pool; rMATS numbers its events per run, so the two runs are matched on counts per edit and class; dashed, identity; the corner gives the 125 nt calls as a share of all calls. (g) Input reads against uniquely mapped reads (STAR second pass, pools summed), one point per library; colour, the preparation plate; open, the library dropped for low yield. (h) Uniquely mapped reads on splice junctions per library, the controls first; colour, the plate. (i) PCA of log2 CPM over the 500 most variable expressed genes, one point per library; colour, the plate; shape, edit or intergenic control; labelled, the libraries furthest from their own condition. `r figure_link("supplementary_figure_3_1")`.
+Supplementary figure 3.1. (a) Design and analysis steps. (b) Control calls by read threshold. (c) Control calls by deltaPSI threshold. (d) Splicing against DGE. (e) SF3B1 expression. (f) Read length consistency, 125 against 150 nt. (g) Mapping QC. (h) Junction reads QC. (i) DGE bulk QC, PCA.
+
+`r figure_link("supplementary_figure_3_1")`
 
 # Supplementary figure 3.2
 
@@ -455,9 +475,10 @@ joint <- gene_calls %>%
                filter(FDR <= params$expression_fdr) %>%
                select(condition_id, gene = gene_name, logFC),
              by = c("condition_id", "gene"))
+concordance_ncol <- 6
 panel_s32a <- panel_gene_concordance(joint, along_protein, literature_symbols,
                                      palette_scope(palette_table, "literature"),
-                                     min_genes = 1, ncol = 4)
+                                     min_genes = 1, ncol = concordance_ncol)
 
 signs <- read_optional(params$concordance_signs)
 panel_s32b <- if (is.null(signs)) {
@@ -476,7 +497,7 @@ sashimi_extra <- choose_sashimi(params$sashimi_dir, calls, literature_symbols,
 sashimi_vectors <- c(sashimi_vectors, copy_sashimi_vectors(sashimi_extra, params$figure_dir))
 
 chosen_extra <- if (is.null(track_events)) NULL else
-  choose_sashimi_events(track_events, calls, literature_symbols,
+  choose_sashimi_events(track_events, calls, track_junctions, literature_symbols,
                         prefer_edits = c("K700E", "K741E", "W658C", "L747W"),
                         prefer_genes = setdiff(
                           c("SEPTIN6", "DLST", "BRD9", "ANKHD1", "ZDHHC16",
@@ -491,35 +512,20 @@ panel_s32c <- if (!tracks_present || is.null(chosen_extra) || nrow(chosen_extra)
   sashimi_set(chosen_extra, track_coverage, track_junctions, side_colours, ncol = 2)
 }
 
-# The all class companion of figure 3g.
-panel_s32d <- if (is.null(cohort_pairs)) {
-  placeholder_panel("published cohorts\nnot available")
-} else {
-  panel_cohort_sharing(cohort_pairs, "joint", rev(edit_levels), params$sharing_q,
-                       cohort_samples)
-}
-
-panel_s32e <- panel_literature_heatmap(gene_calls, calls, literature_symbols,
-                                       along_protein, ramp, event_colours)
-
-# The literature grid sizes itself inside e, so its row is absolute too: a
-# proportional row squeezed the grid below the cell size d keeps.
-n_literature <- gene_calls %>%
-  filter(event == "A3SS", toupper(gene) %in% literature_symbols) %>%
-  distinct(gene) %>%
-  nrow()
-s32_heights_mm <- c(60, 70, n_literature * cell_mm + 30)
-s32_height_in <- (sum(s32_heights_mm) + 40) / 25.4
+# The heights are of the panel areas; the strips, axes, legends and tags sit
+# outside them and take the rest of the page. a spans the page in square
+# facets, so its row grows with the edits it shows.
+concordance_rows <- ceiling(n_distinct(joint$condition_id) / concordance_ncol)
+s32_heights_mm <- c(concordance_rows * 30, 72)
+s32_height_mm <- sum(s32_heights_mm) + 45
 ```
 
-```{r supplementary-3-2, fig.width = 180 / 25.4, fig.height = s32_height_in, out.width = "100%"}
+```{r supplementary-3-2, fig.width = 180 / 25.4, fig.height = s32_height_mm / 25.4, out.width = "100%"}
 layout <- "
-AAAAAAABBBBB
-CCCCCCCCCCCC
-DDDDEEEEEEEE
+AAAAAAAAAAAA
+BBBBCCCCCCCC
 "
 supplementary_3_2 <- wrap_plots(A = panel_s32a, B = panel_s32b, C = panel_s32c,
-                                D = panel_s32d, E = panel_s32e,
                                 design = layout,
                                 heights = unit(s32_heights_mm, "mm")) +
   plot_annotation(tag_levels = "a") &
@@ -527,11 +533,61 @@ supplementary_3_2 <- wrap_plots(A = panel_s32a, B = panel_s32b, C = panel_s32c,
 
 supplementary_3_2_png <- save_figure(supplementary_3_2, "supplementary_figure_3_2",
                                      params$figure_dir, width = 180 / 25.4,
-                                     height = s32_height_in)
+                                     height = s32_height_mm / 25.4)
 knitr::include_graphics(supplementary_3_2_png, rel_path = FALSE)
 ```
 
-Supplementary figure 3.2. The two readouts on the same genes, and the all class companions of figure 3. (a) Expression fold change (log2) against the deltaPSI of the strongest called event in the same gene, one facet per edit with at least one gene called by both readouts; the literature genes are drawn over the rest; label, gene count and the share moving the same way. (b) Share of the genes called on both platforms whose fold change has the same sign in the screen and in the bulk; dashed, half; point size and n, the genes called on both. (c) Four more sashimi panels, two by two, drawn as in figure 3j. (d) Called splicing events of each edit, all classes, shared with the published cohorts, the all class form of figure 3g; above each column, the cohort's carriers and its splicing events inside the rMATS universe the test uses; number in the cell, shared splicing events; outline, hypergeometric FDR < `r params$sharing_q`. (e) Signed deltaPSI of the strongest called A3SS event per literature gene, the genes of figure 3h and those called by fewer edits; grey, not called; bubbles and numbers above, called splicing events per edit coloured by the commonest class. `r figure_link("supplementary_figure_3_2")`.
+Supplementary figure 3.2. (a) DGE against splicing per gene. (b) Screen against bulk sign agreement. (c) Sashimi, further events.
+
+`r figure_link("supplementary_figure_3_2")`
+
+# Supplementary figure 3.3
+
+```{r supplementary-3-3-panels}
+# The all class companion of figure 3g.
+panel_s33a <- if (is.null(cohort_pairs)) {
+  placeholder_panel("published cohorts\nnot available")
+} else {
+  # The names of the strip rows hang past the edit names, so a keeps room on
+  # its left at the page edge.
+  try_panel("cohort sharing, all classes", panel_cohort_sharing(
+    cohort_pairs, "joint", rev(edit_levels), params$sharing_q, cohort_samples) +
+      theme(plot.margin = margin(3.3 * cell_mm, 1, 1, 7, "mm")))
+}
+
+panel_s33b <- panel_literature_heatmap(gene_calls, calls, literature_symbols,
+                                       along_protein, ramp, event_colours)
+
+# The literature grid sizes itself inside b, so the page grows with its genes.
+n_literature <- gene_calls %>%
+  filter(event == "A3SS", toupper(gene) %in% literature_symbols) %>%
+  distinct(gene) %>%
+  nrow()
+# Sizes in cells, as in figure 3: in a proportional row the fixed aspect of a
+# held the row to the width of one layout column. The row takes the taller
+# grid; strips, labels, legends and tags take the rest of the page.
+n_cohorts <- if (is.null(cohort_pairs)) 8 else
+  length(cohort_tested_counts(cohort_pairs, "joint", rev(edit_levels)))
+s33_row_mm <- max(n_literature, length(edit_levels)) * cell_mm
+s33_height_mm <- s33_row_mm + 50
+```
+
+```{r supplementary-3-3, fig.width = 180 / 25.4, fig.height = s33_height_mm / 25.4, out.width = "100%"}
+supplementary_3_3 <- wrap_plots(A = panel_s33a, B = panel_s33b, design = "AB",
+                                widths = unit(c(n_cohorts * cell_mm, 1), c("mm", "null")),
+                                heights = unit(s33_row_mm, "mm")) +
+  plot_annotation(tag_levels = "a") &
+  print_tags
+
+supplementary_3_3_png <- save_figure(supplementary_3_3, "supplementary_figure_3_3",
+                                     params$figure_dir, width = 180 / 25.4,
+                                     height = s33_height_mm / 25.4)
+knitr::include_graphics(supplementary_3_3_png, rel_path = FALSE)
+```
+
+Supplementary figure 3.3. (a) Cohort sharing, all classes. (b) Literature genes, deltaPSI.
+
+`r figure_link("supplementary_figure_3_3")`
 
 # Supplementary figure 4.1
 
@@ -566,7 +622,9 @@ supplementary_4_1_png <- save_guarded(supplementary_4_1, "supplementary_figure_4
 knitr::include_graphics(supplementary_4_1_png, rel_path = FALSE)
 ```
 
-Supplementary figure 4.1. Shared events and the direction of the acceptor shift, the panels of the previous figure 4. (a) Jaccard index of called events between edits, all classes, average linkage order; the diagonal is the edit against itself. Supplementary figure 4.2b carries the same pairs as event counts. (b) A3SS events whose gained acceptor lies `r params$min_shift_nt` to `r params$max_shift_nt` nt from the lost one, by direction and annotation. (c) Nearest atom distance from each modelled edit to the branch point A, the pre-mRNA, the U2 snRNA and PHF5A in PDB 9K1R; dashed lines, 4.5 and 8 Angstrom. `r figure_link("supplementary_figure_4_1")`.
+Supplementary figure 4.1. (a) Event sharing, Jaccard. (b) Acceptor shift direction. (c) Structure distances.
+
+`r figure_link("supplementary_figure_4_1")`
 
 # Supplementary figure 4.2
 
@@ -620,34 +678,70 @@ supplementary_4_png <- save_guarded(supplementary_4, "supplementary_figure_4_2",
 knitr::include_graphics(supplementary_4_png, rel_path = FALSE)
 ```
 
-Supplementary figure 4.2. Sharing, direction and structure; the order follows supplementary figure 4.1. (a) Overlap coefficient (shared over the smaller edit) between edits, average linkage order; the diagonal is the edit against itself; outline, permutation q <= `r params$sharing_q`. (b) The same pairs as the number of events they share, on the same order; the diagonal carries the edit's own called set. (c) Share of called A3SS events with the gained acceptor upstream, and with a shift of `r params$min_shift_nt` to `r params$max_shift_nt` nt; right, n, the called A3SS events. (d) The called sets as an UpSet, all classes pooled: bars, events in each intersection split by literature gene; dots, the edits of that intersection; right, each edit's whole called set. (e) Four tracks on the SF3B1 residue axis: nearest atom distance to the branch point A for every modelled residue in PDB 9K1R, with the edits marked, HEAT 4-8 shaded and the residues within 4.5 Angstrom of each RNA marked below; then the edited alleles in gDNA, the differentially expressed genes and the called events per class of the edit at that residue. `r figure_link("supplementary_figure_4_2")`.
+Supplementary figure 4.2. (a) Event sharing, overlap coefficient. (b) Shared event counts. (c) Acceptor shift window. (d) Event set intersections. (e) Protein tracks.
+
+`r figure_link("supplementary_figure_4_2")`
 
 # Supplementary figure 4.3
 
 ```{r supplementary-4-3-panels}
+program_legend_rows <- tryCatch(
+  subgroup_legend_rows(levels(subgroup_of(features, "cnmf_program_label"))),
+  error = function(condition) 1)
 panel_s43a <- try_panel("detection map by cNMF program",
                         panel_detection_map(features, protein, "cnmf_program_label"))
 panel_s43b <- try_panel("fitness against transcriptome by cNMF program",
                         panel_fitness_transcriptome(features, "cnmf_program_label") +
-                          no_repeat_keys + square)
-panel_s43c <- try_panel("biplot", panel_biplot(features, "splicing_profile") +
-                          guides(colour = "none"))
+                          no_repeat_keys)
+panel_s43c <- try_panel("feature heatmap by cNMF program",
+                        panel_feature_heatmap(features, "cnmf_program_label") +
+                          no_repeat_keys)
 ```
 
-```{r supplementary-4-3, fig.width = 7.09, fig.height = 7, out.width = "100%"}
-supplementary_4_3 <- wrap_plots(A = panel_s43a, B = panel_s43b, C = panel_s43c,
-                                design = "AA\nBC",
-                                heights = grid::unit.c(unit(1, "null"), unit(85, "mm"))) +
+```{r supplementary-4-3, fig.width = 7.09, fig.height = 7.1, out.width = "100%"}
+# As figure 4, with one extra line per row of the program key.
+s43_height_mm <- heatmap_mm[["height"]] + 92 + 4 * (program_legend_rows - 1)
+supplementary_4_3 <- wrap_plots(
+  A = panel_s43a, B = free(panel_s43b), C = panel_s43c,
+  design = "AA\nBC",
+  widths = grid::unit.c(unit(1, "null"), unit(heatmap_mm[["width"]], "mm")),
+  heights = grid::unit.c(unit(1, "null"), unit(heatmap_mm[["height"]], "mm"))) +
   plot_annotation(tag_levels = "a") &
   print_tags
 
 supplementary_4_3_png <- save_guarded(supplementary_4_3, "supplementary_figure_4_3",
                                       params$figure_dir, width = 180 / 25.4,
-                                      height = 178 / 25.4)
+                                      height = s43_height_mm / 25.4)
 knitr::include_graphics(supplementary_4_3_png, rel_path = FALSE)
 ```
 
-Supplementary figure 4.3. Figure 4 by cNMF program, and the feature table as a biplot. (a) Figure 4a with the edits grouped within each category by the single cell cNMF program whose usage the edit shifts most. (b) Figure 4b, shapes by the same program. (c) Principal components of the feature table, z-scores per column over the columns with no missing value; arrows, the 10 features with the longest loadings. `r figure_link("supplementary_figure_4_3")`.
+Supplementary figure 4.3. (a) Detection map by cNMF program. (b) Fitness against transcriptome by cNMF program. (c) Integrative feature heatmap by cNMF program.
+
+`r figure_link("supplementary_figure_4_3")`
+
+# Supplementary figure 4.4
+
+```{r supplementary-4-4-panels}
+panel_s44a <- try_panel("fitness against transcriptome",
+                        panel_fitness_transcriptome(features, "splicing_profile") + square)
+panel_s44b <- try_panel("biplot", panel_biplot(features, "splicing_profile") +
+                          guides(colour = "none"))
+```
+
+```{r supplementary-4-4, fig.width = 7.09, fig.height = 4.13, out.width = "100%"}
+supplementary_4_4 <- wrap_plots(A = panel_s44a, B = panel_s44b, design = "AB") +
+  plot_annotation(tag_levels = "a") &
+  print_tags
+
+supplementary_4_4_png <- save_guarded(supplementary_4_4, "supplementary_figure_4_4",
+                                      params$figure_dir, width = 180 / 25.4,
+                                      height = 105 / 25.4)
+knitr::include_graphics(supplementary_4_4_png, rel_path = FALSE)
+```
+
+Supplementary figure 4.4. (a) Fitness against transcriptome. (b) Integrative analysis via PCA.
+
+`r figure_link("supplementary_figure_4_4")`
 
 # Session
 

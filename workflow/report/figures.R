@@ -951,7 +951,7 @@ panel_gene_concordance <- function(joint, order_along, literature_symbols,
     geom_point(data = filter(data, literature == "literature"),
                aes(colour = literature), size = 0.6, alpha = 0.9) +
     geom_text(data = agreement, aes(x = -Inf, y = Inf, label = label),
-              hjust = -0.05, vjust = 1.2, size = minor_mm, family = font) +
+              hjust = -0.1, vjust = 1.2, size = minor_mm, family = font) +
     facet_wrap(~ condition_id, ncol = ncol) +
     scale_x_continuous(breaks = c(-0.5, 0, 0.5),
                        expand = expansion(mult = 0.12)) +
@@ -982,7 +982,7 @@ panel_sign_agreement <- function(signs, edit_levels) {
                           breaks = c(10, 100), name = "genes called\non both (count)") +
     scale_x_continuous(labels = scales::percent, breaks = c(0, 0.5, 1),
                        limits = c(0, 1.75), expand = c(0, 0)) +
-    labs(x = "genes with the same sign in the screen and the bulk (%)", y = NULL) +
+    labs(x = "genes with the same sign\nin the screen and the bulk (%)", y = NULL) +
     print_theme +
     theme(legend.position = "bottom")
 }
@@ -1303,7 +1303,7 @@ panel_sf3b1_expression <- function(counts_path, samples, edit_levels, dge,
     filter(sub("\\..*$", "", gene_id) == !!gene_id, FDR <= fdr,
            condition_id %in% edit_levels) %>%
     transmute(condition_id = factor(condition_id, levels = levels),
-              label = sprintf("*\nlog2FC %.2f\nFDR %.1g", logFC, FDR)) %>%
+              label = sprintf("log2FC %.2f\nFDR %.1g", logFC, FDR)) %>%
     inner_join(spans, by = "condition_id")
   colours <- c(consequence_colours, control = "grey55")
   ggplot(cpm, aes(condition_id, expression)) +
@@ -1313,10 +1313,14 @@ panel_sf3b1_expression <- function(counts_path, samples, edit_levels, dge,
                                    y = low, yend = high),
                  colour = "grey70", linewidth = 0.5) +
     geom_point(aes(colour = consequence), size = 1.1, alpha = 0.9) +
-    geom_text(data = called, aes(condition_id, high, label = label), vjust = -0.2,
+    # The asterisk over the column, the numbers under its lowest library, where
+    # the neighbouring conditions leave room; above, they ran over the controls.
+    geom_text(data = called, aes(condition_id, high), label = "*", vjust = -0.2,
+              size = minor_mm, family = font) +
+    geom_text(data = called, aes(condition_id, low, label = label), vjust = 1.2,
               size = minor_mm, family = font, lineheight = 0.9) +
     scale_colour_manual(values = colours, name = NULL) +
-    scale_y_continuous(expand = expansion(mult = c(0.05, 0.3))) +
+    scale_y_continuous(expand = expansion(mult = c(0.4, 0.1))) +
     labs(x = NULL, y = "SF3B1 expression\n(log2 CPM)") +
     print_theme + rotated_x +
     theme(legend.position = "bottom", legend.box.spacing = unit(1, "pt")) +
@@ -1543,24 +1547,51 @@ sashimi_event <- function(event_row, coverage, junctions, colours,
   wrap_elements(full = (tracks / model) + plot_layout(heights = c(5, 1)))
 }
 
+# An event's coordinates as one sorted string, from a MATS key or from the
+# exons column of the tracks table, so an event matches across rMATS runs.
+event_coordinates <- function(x) {
+  vapply(strsplit(sub("^[^:]*:[^:]*:", "", x), "[:;-]"),
+         function(values) paste(sort(as.numeric(values)), collapse = ","), "")
+}
+
 # The events the figure draws: literature genes of one class, preferred edits
-# and genes first, then the largest deltaPSI, one per gene.
-choose_sashimi_events <- function(events, calls, literature_symbols, prefer_edits,
-                                  prefer_genes, n, event_class = "A3SS",
-                                  exclude = NULL) {
-  strength <- calls %>%
-    filter(event == event_class) %>%
-    group_by(condition_id, gene) %>%
-    summarise(delta_psi = max(abs(delta_psi)), .groups = "drop")
-  events %>%
+# and genes first. Within a gene, the event whose own exons join the most
+# junction reads of its window comes first, so the model drawn under the arcs
+# is the one the reads use, then the event with the largest deltaPSI. The
+# events of a gene share a window, so a deltaPSI taken per gene tied them and
+# the first row won. A junction joins two exons when it starts at one's end
+# and stops at the other's start, as sashimi_tracks.py writes them.
+choose_sashimi_events <- function(events, calls, junctions, literature_symbols,
+                                  prefer_edits, prefer_genes, n,
+                                  event_class = "A3SS", exclude = NULL) {
+  candidates <- events %>%
     filter(event == event_class, toupper(gene) %in% literature_symbols,
            !paste(contrast, event, event_id) %in% exclude) %>%
-    mutate(condition_id = sub("_vs_.*$", "", contrast)) %>%
-    left_join(strength, by = c("condition_id", "gene")) %>%
-    mutate(gene_rank = match(gene, prefer_genes),
+    mutate(condition_id = sub("_vs_.*$", "", contrast),
+           coordinates = event_coordinates(exons))
+  boundaries <- candidates %>%
+    select(contrast, event, event_id, exons) %>%
+    separate_rows(exons, sep = ";") %>%
+    separate(exons, c("from", "to"), sep = "-", convert = TRUE)
+  joined <- junctions %>%
+    semi_join(boundaries, by = c("contrast", "event", "event_id",
+                                 junction_start = "to")) %>%
+    semi_join(boundaries, by = c("contrast", "event", "event_id",
+                                 junction_end = "from")) %>%
+    group_by(contrast, event, event_id) %>%
+    summarise(joined_reads = sum(reads), .groups = "drop")
+  strength <- calls %>%
+    filter(event == event_class) %>%
+    transmute(condition_id, coordinates = event_coordinates(key),
+              delta_psi = abs(delta_psi))
+  candidates %>%
+    left_join(joined, by = c("contrast", "event", "event_id")) %>%
+    left_join(strength, by = c("condition_id", "coordinates")) %>%
+    mutate(joined_reads = coalesce(joined_reads, 0),
+           gene_rank = match(gene, prefer_genes),
            edit_rank = match(condition_id, prefer_edits)) %>%
     arrange(is.na(gene_rank), gene_rank, is.na(edit_rank), edit_rank,
-            desc(delta_psi)) %>%
+            desc(joined_reads), desc(delta_psi)) %>%
     distinct(gene, .keep_all = TRUE) %>%
     head(n)
 }

@@ -89,7 +89,7 @@ def text_calls(text):
     return calls
 
 
-@pytest.mark.parametrize("name", ["figures.R", "outliers.R"])
+@pytest.mark.parametrize("name", ["figures.R", "outliers.R", "figure4_panels.R"])
 def test_no_text_geom_takes_a_bare_size(name):
     calls = text_calls((REPORT / name).read_text())
     assert calls, f"no text geoms found in {name}"
@@ -97,7 +97,7 @@ def test_no_text_geom_takes_a_bare_size(name):
     assert not bare, bare
 
 
-@pytest.mark.parametrize("name", ["figures.R", "outliers.R"])
+@pytest.mark.parametrize("name", ["figures.R", "outliers.R", "figure4_panels.R"])
 def test_every_text_geom_passes_the_family(name):
     missing = [call for call in text_calls((REPORT / name).read_text())
                if "family" not in call]

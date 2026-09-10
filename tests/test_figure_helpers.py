@@ -131,3 +131,35 @@ def test_compact_count_rounds_thousands_to_the_digits_asked():
     out = run_r('cat(compact_count(c(363, 3256, NA)), compact_count(4855, digits = 0), '
                 'sep = "|")').stdout
     assert out.split("|") == ["363", "3.3k", "", "5k"]
+
+
+SASHIMI_EVENTS = '''
+events <- tibble(contrast = "K700E_vs_intergenic", event = "A3SS", event_id = c(1, 2),
+                 gene = "TMEM14C", chrom = "chr6", strand = "+", start = 100, end = 900,
+                 exons = c("100-200;500-900;800-900", "100-200;650-900;700-900"))
+keys <- c("chr6:+:200:100:900:500:900:800", "chr6:+:200:100:900:650:900:700")
+'''
+
+
+def test_sashimi_choice_takes_the_event_whose_exons_join_the_reads():
+    out = run_r(SASHIMI_EVENTS + '''
+junctions <- tibble(contrast = "K700E_vs_intergenic", event = "A3SS", event_id = c(1, 1, 2, 2),
+                    side = "edit", junction_start = 200, junction_end = c(650, 700, 650, 700),
+                    reads = c(40, 300, 40, 300))
+calls <- tibble(condition_id = "K700E", event = "A3SS", gene = "TMEM14C",
+                key = keys, delta_psi = c(0.4, 0.2))
+chosen <- choose_sashimi_events(events, calls, junctions, "TMEM14C", "K700E", "TMEM14C", n = 1)
+cat(chosen$event_id, chosen$joined_reads)''').stdout.split()
+    assert out == ["2", "340"], "the first row with the larger deltaPSI joins no read"
+
+
+def test_sashimi_choice_without_reads_takes_the_strongest_call_of_the_event():
+    out = run_r(SASHIMI_EVENTS + '''
+junctions <- tibble(contrast = character(), event = character(), event_id = numeric(),
+                    side = character(), junction_start = numeric(),
+                    junction_end = numeric(), reads = numeric())
+calls <- tibble(condition_id = "K700E", event = "A3SS", gene = "TMEM14C",
+                key = keys, delta_psi = c(0.2, -0.4))
+chosen <- choose_sashimi_events(events, calls, junctions, "TMEM14C", "K700E", "TMEM14C", n = 1)
+cat(chosen$event_id)''').stdout.split()
+    assert out == ["2"], "matched on coordinates, not on the gene or the row order"

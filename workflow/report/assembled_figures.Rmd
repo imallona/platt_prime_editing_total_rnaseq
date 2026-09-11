@@ -32,6 +32,7 @@ params:
   cohort_sets: "resources/literature/cohort_sharing_sets.tsv"
   placement: "results/structure/sf3b1_placement_9K1R.tsv"
   background: "results/structure/sf3b1_background_9K1R.tsv"
+  heat_repeats: "results/structure/sf3b1_heat_repeats_9K1R.tsv"
   calibration: "results/splicing/rmats/rmats_calibration.tsv"
   sashimi_dir: "results/splicing/sashimi"
   sashimi_events: "results/splicing/sashimi/tracks/events.tsv"
@@ -532,7 +533,8 @@ Variant of figure 3i. Published cohorts, all classes, every cohort.
 # placeholder and the rest of the page still renders.
 features <- tryCatch(as.data.frame(read_tsv(params$features, show_col_types = FALSE)),
                      error = function(condition) NULL)
-protein <- tryCatch(read_protein_track(params$uniprot), error = function(condition) NULL)
+protein <- tryCatch(read_protein_track(params$uniprot, params$heat_repeats),
+                    error = function(condition) NULL)
 figure_4_cell_mm <- 2.2
 heatmap_mm <- tryCatch(heatmap_extent_cells(features) * figure_4_cell_mm,
                        error = function(condition) c(width = 90, height = 60))
@@ -572,7 +574,7 @@ figure_4_png <- save_guarded(figure_4, "figure_4", params$figure_dir, width = 18
 knitr::include_graphics(figure_4_png, rel_path = FALSE)
 ```
 
-Figure 4. (a) Detection map. (b) Fitness against transcriptome. (c) Feature heatmap, one colour key per unit; contrasts are against the intergenic controls. Counts: DE up and down, genes at FDR 0.05 by sign of the fold change; gene sets, camera sets at FDR 0.05 per collection; SE to RI, rMATS events at FDR 0.05 per class; cryptic upstream, acceptors shifted 10 to 30 nt upstream. Fractions and scores: gDNA edited, mean editing of the passing libraries; RNA allele, edited allele fraction at the site; fitness, depletion as a fraction of the premature stop drop of the same day, and slope, its log2 fold change per day; cNMF shift, usage of the program moving most, minus the intergenic mean; A3SS upstream, upstream shifts over all shifts; screen rho, Spearman correlation of bulk and screen fold changes for the same edit, responsive genes; burial, percentile among modelled SF3B1 residues of the C-alpha atoms within 10 A of the residue's own, RNA-bound entry. Shared with cohort: share of a cohort's A3SS events the edit also calls, and max, the largest. Distances: nearest heavy atom to the branch point adenosine, the pre-mRNA and U2 snRNA, RNA-bound entry. Grey, no value. (d) Structure, placeholder.
+Figure 4. (a) Detection map; HEAT repeats H1 to H20 from the 9K1R helices, H4 to H8 (Cretu et al. 2016) and H9 to H12 (Seiler et al. 2018) shaded. (b) Fitness against transcriptome. (c) Feature heatmap, one colour key per unit; contrasts are against the intergenic controls. Counts: DE up and down, genes at FDR 0.05 by sign of the fold change; gene sets, camera sets at FDR 0.05 per collection; SE to RI, rMATS events at FDR 0.05 per class; cryptic upstream, acceptors shifted 10 to 30 nt upstream. Fractions and scores: gDNA edited, mean editing of the passing libraries; RNA allele, edited allele fraction at the site; fitness, depletion as a fraction of the premature stop drop of the same day, and slope, its log2 fold change per day; cNMF shift, usage of the program moving most, minus the intergenic mean; A3SS upstream, upstream shifts over all shifts; screen rho, Spearman correlation of bulk and screen fold changes for the same edit, responsive genes; burial, percentile among modelled SF3B1 residues of the C-alpha atoms within 10 A of the residue's own, RNA-bound entry. Shared with cohort: share of a cohort's A3SS events the edit also calls, and max, the largest. Distances: nearest heavy atom to the branch point adenosine, the pre-mRNA and U2 snRNA, RNA-bound entry. Grey, no value. (d) Structure, placeholder.
 
 `r figure_link("figure_4")`
 
@@ -624,6 +626,64 @@ Supplementary figure 4.1. (a) Event sharing, Jaccard. (b) Acceptor shift directi
 # Figure 4 variants
 
 Alternative renderings of figure 4 and its supplement, kept for comparison. A variant is named after its parent and is not part of the manuscript set.
+
+## Variant of figure 4: the edits the fitness screen does not flag
+
+```{r variant-4-transcriptome-panels}
+# The closing figure the first author asked for: the edits with a transcriptome
+# effect and no fitness call, which a dropout screen alone would not find.
+transcriptome_only <- if (is.null(features)) character() else
+  features$edit[features$category == "transcriptome only"]
+transcriptome_only <- transcriptome_only[order(match(transcriptome_only, edit_levels))]
+low_editing <- if (is.null(features)) character() else
+  features$edit[features$editing_gdna_pct < 15]
+
+panel_v4tb <- try_panel("fitness by day",
+                        panel_fitness_trajectories(features) + no_repeat_keys + square)
+panel_v4tc <- try_panel("fitness against transcriptome",
+                        panel_fitness_transcriptome(features, "splicing_profile") +
+                          no_repeat_keys + square)
+
+# One literature A3SS event per transcriptome-only edit, drawn as 3f.
+chosen_blind <- if (is.null(track_events) || length(transcriptome_only) == 0) NULL else
+  choose_track_events_per_edit(track_events, calls, track_junctions, literature_symbols,
+                               edits = transcriptome_only,
+                               prefer_genes = c("BRD9", "ZNF91", "MAP3K7", "TMEM14C",
+                                                "KANSL3", "ANKHD1", "DYNLL1", "TTI1",
+                                                "DLST", "CHTF18", "INPPL1"))
+check_track_event_called(chosen_blind)
+blind_columns <- 4
+panel_v4td <- if (!tracks_present || is.null(chosen_blind) || nrow(chosen_blind) == 0) {
+  placeholder_panel("junction tracks\nnot available")
+} else {
+  acceptor_set(chosen_blind, track_junctions, side_colours, event_colours[["A3SS"]],
+               ncol = blind_columns)
+}
+blind_rows <- if (is.null(chosen_blind)) 1 else max(1, ceiling(nrow(chosen_blind) / blind_columns))
+```
+
+`r if (length(low_editing)) sprintf("%s are edited in %s of the gDNA against %s for the other edits, so their small counts read as low editing as much as a small effect.", paste(low_editing, collapse = " and "), paste(sprintf("%.0f%%", features$editing_gdna_pct[features$edit %in% low_editing]), collapse = " and "), sprintf("%.0f to %.0f%%", min(features$editing_gdna_pct[!features$edit %in% low_editing]), max(features$editing_gdna_pct[!features$edit %in% low_editing])))` W658C has no depletion call but its depletion slope is significant (FDR `r if (!is.null(features)) sprintf("%.3f", features$fitness_slope_fdr[features$edit == "W658C"])`), so the call rule counts it as transcriptome only and 4a marks it slope only.
+
+```{r variant-4-transcriptome, fig.width = 7.09, fig.height = 7.28, out.width = "100%"}
+# As figure 4: a is absolute, b and c are square, d takes the rest in rows of
+# four events.
+variant_4_transcriptome <- wrap_plots(
+  A = panel_4a, B = free(panel_v4tb), C = free(panel_v4tc), D = panel_v4td,
+  design = "AA\nBC\nDD",
+  heights = grid::unit.c(unit(map_mm, "mm"), unit(50, "mm"),
+                         unit(38 * blind_rows, "mm"))) +
+  plot_annotation(tag_levels = "a") &
+  print_tags
+
+variant_4_transcriptome_png <- save_guarded(
+  variant_4_transcriptome, "variant_figure_4_transcriptome_only", params$figure_dir,
+  width = 180 / 25.4, height = figure_4_height_mm / 25.4)
+knitr::include_graphics(variant_4_transcriptome_png, rel_path = FALSE)
+```
+
+Variant of figure 4, closing on the edits with a transcriptome effect and no fitness call. (a) Detection map, as figure 4a. (b) Fitness score by day, every edit, the last scored day named. (c) Fitness against transcriptome, as figure 4b. (d) A3SS acceptor use per library in a literature gene, one event per transcriptome-only edit, as figure 3f.
+
+`r figure_link("variant_figure_4_transcriptome_only")`
 
 ## Variant of supplementary figure 4.1: sharing and protein tracks
 

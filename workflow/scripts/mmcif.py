@@ -1,7 +1,7 @@
 """Atoms and chains out of an mmCIF file, with no structure library.
 
-Only two loops are read: `_entity` and `_struct_asym`, which say what each chain
-is, and `_atom_site`, which holds the atoms. Author numbering is used for
+Three loops are read: `_entity` and `_struct_asym`, which say what each chain
+is, `_atom_site`, which holds the atoms, and `_struct_conf`, the helices. Author numbering is used for
 residues, since that is what matches UniProt in the human entries this reads.
 Alternate locations keep the first one seen. Hydrogens are dropped. The B
 factor comes along when the file has one, since a distance to a poorly ordered
@@ -65,6 +65,19 @@ def chains(path):
              "description": descriptions.get(row["_struct_asym.entity_id"], "")}
             for row in _loop(lines, "_struct_asym.")]
     return pd.DataFrame(rows, columns=["chain", "entity", "kind", "description"])
+
+
+def helices(path):
+    """One row per helix of `_struct_conf`: chain and author residue range."""
+    with _open(path) as handle:
+        lines = handle.read().splitlines()
+    rows = [{"chain": row["_struct_conf.beg_label_asym_id"],
+             "start": int(row["_struct_conf.beg_auth_seq_id"]),
+             "end": int(row["_struct_conf.end_auth_seq_id"])}
+            for row in _loop(lines, "_struct_conf.")
+            if row.get("_struct_conf.conf_type_id", "").startswith("HELX")]
+    return pd.DataFrame(rows, columns=["chain", "start", "end"]).sort_values(
+        ["chain", "start", "end"], ignore_index=True)
 
 
 def atoms(path):

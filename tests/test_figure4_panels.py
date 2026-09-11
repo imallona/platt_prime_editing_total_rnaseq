@@ -135,7 +135,11 @@ by_program <- panel_detection_map(features, protein, "cnmf_program_label")
 scatter <- panel_fitness_transcriptome(features, "splicing_profile")
 heatmap <- panel_feature_heatmap(features, "splicing_profile")
 biplot <- panel_biplot(features, "splicing_profile")
-panels <- list(map = by_profile, scatter = scatter, heatmap = heatmap, biplot = biplot)
+trajectories <- panel_fitness_trajectories(features)
+literature <- read_protein_track(PROTEIN, REPEATS)
+with_repeats <- panel_detection_map(features, literature, "splicing_profile")
+panels <- list(map = by_profile, scatter = scatter, heatmap = heatmap, biplot = biplot,
+               trajectories = trajectories, with_repeats = with_repeats)
 for (p in panels) invisible(ggplotGrob(p))
 
 values <- feature_matrix(features)
@@ -167,6 +171,11 @@ cat(jsonlite::toJSON(list(
   sizes = lapply(panels, text_sizes),
   protein_length = protein$length, protein_starts = protein$repeats$start,
   protein_ends = protein$repeats$end,
+  literature_names = literature$repeats$name, literature_regions = literature$repeats$region,
+  literature_label = protein_track_label(literature$repeats),
+  uniprot_label = protein_track_label(protein$repeats),
+  trajectory_labels = ggplot_build(trajectories)$data[[4]]$label,
+  trajectory_last_days = ggplot_build(trajectories)$data[[4]]$x,
   cohort_labels = cohort_label(c("cohort_k666_uvm_alsafadi", "cohort_e902k_blca")),
   guard_good_identical = identical(guarded_good, scatter),
   guard_bad_is_ggplot = inherits(guarded_bad, "ggplot"),
@@ -220,9 +229,15 @@ def facts(tmp_path_factory):
              "location": {"start": {"value": 600}, "end": {"value": 640}}},
             {"type": "Region", "description": "Disordered",
              "location": {"start": {"value": 1}, "end": {"value": 400}}}]}))
+    repeats = directory / "heat.tsv"
+    pd.DataFrame([
+        {"entry": "TOY", "repeat": 1, "start": 491, "end": 523, "region": None},
+        {"entry": "TOY", "repeat": 4, "start": 605, "end": 638, "region": "HEAT 4-8"},
+        {"entry": "TOY", "repeat": 9, "start": 802, "end": 845, "region": "HEAT 9-12"},
+    ]).to_csv(repeats, sep="\t", index=False)
     script = directory / "probe.R"
     script.write_text(f'REPORT <- "{REPORT}"\nTABLE <- "{table}"\nPROTEIN <- "{protein}"\n'
-                      f'OUT <- "{directory}"\n' + PROBE)
+                      f'REPEATS <- "{repeats}"\nOUT <- "{directory}"\n' + PROBE)
     result = subprocess.run([RSCRIPT, str(script)], capture_output=True, text=True)
     assert result.returncode == 0, result.stderr[-3000:]
     facts = json.loads(result.stdout)
@@ -267,7 +282,8 @@ def test_the_subgroup_argument_changes_the_strip(facts):
     assert "cNMF program" in facts["map_y_labels"]
 
 
-@pytest.mark.parametrize("panel", ["map", "scatter", "heatmap", "biplot"])
+@pytest.mark.parametrize("panel", ["map", "scatter", "heatmap", "biplot", "trajectories",
+                                   "with_repeats"])
 def test_text_is_between_six_and_seven_points(facts, panel):
     sizes = facts["sizes"][panel]
     assert sizes
@@ -276,7 +292,23 @@ def test_text_is_between_six_and_seven_points(facts, panel):
 
 def test_the_protein_reader_keeps_length_and_heat_repeats(facts):
     assert facts["protein_length"] == 1304
-    assert list(zip(facts["protein_starts"], facts["protein_ends"])) == [(460, 500), (600, 640)]
+    assert list(zip(facts["protein_starts"], facts["protein_ends"], strict=True)) == [
+        (460, 500), (600, 640)]
+
+
+def test_the_repeats_table_replaces_the_uniprot_repeats(facts):
+    assert facts["literature_names"] == ["H1", "H4", "H9"]
+    assert facts["literature_regions"] == ["", "HEAT 4-8", "HEAT 9-12"]
+    assert "H4 to H8 purple" in facts["literature_label"]
+    assert "purple" not in facts["uniprot_label"]
+
+
+def test_the_trajectories_name_every_edit_at_its_last_scored_day(facts):
+    # The labels are nudged 1.2 days to the right of the last point.
+    labels = dict(zip(facts["trajectory_labels"], facts["trajectory_last_days"], strict=True))
+    assert set(labels) == {item[0] for item in ITEMS}
+    assert labels["P363P"] == pytest.approx(16 + 1.2)
+    assert all(day == pytest.approx(19 + 1.2) for edit, day in labels.items() if edit != "P363P")
 
 
 def test_the_biplot_names_the_columns_it_drops(facts):

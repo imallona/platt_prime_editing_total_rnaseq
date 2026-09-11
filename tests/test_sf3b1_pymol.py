@@ -44,6 +44,25 @@ def test_both_entries_are_fetched_and_the_branch_point_marked():
     assert "'branch point A'" in text
 
 
+def repeats():
+    return pd.DataFrame([
+        {"repeat": 3, "start": 570, "end": 604, "helix_a_start": 570, "region": None},
+        {"repeat": 4, "start": 605, "end": 638, "helix_a_start": 605, "region": "HEAT 4-8"},
+        {"repeat": 9, "start": 802, "end": 845, "helix_a_start": 802, "region": "HEAT 9-12"},
+    ])
+
+
+def test_hotspot_repeats_tint_the_cartoon_and_every_repeat_is_labelled():
+    text = sp.script(placement(), "5IFE", "6FF7", (643, 840), "B", "X", ("U", "B"), "U", 394,
+                     repeats())
+    assert f"color {sp.REGION_TINTS['HEAT 4-8']}, bound and chain X and resi 605-638" in text
+    assert f"color {sp.REGION_TINTS['HEAT 9-12']}, apo and chain B and resi 802-845" in text
+    assert "resi 570-604" not in text.split("label")[0].split("color grey80")[1]
+    assert "label bound and chain X and resi 570-604 and resi 570 and name CA, 'H3'" in text
+    # The cartoon is tinted before the edits are coloured, so an edit keeps its colour.
+    assert text.index("resi 605-638") < text.index("resi 700")
+
+
 def test_main_reads_the_chains_from_the_meta_table(tmp_path):
     table = tmp_path / "p.tsv"
     placement().to_csv(table, sep="\t", index=False)
@@ -52,8 +71,11 @@ def test_main_reads_the_chains_from_the_meta_table(tmp_path):
                    "sf3b1_chain_apo": "B", "sf3b1_chain_bound": "X",
                    "rna_chains": "U,B", "branch_chain": "U",
                    "branch_resnum": 394}]).to_csv(meta, sep="\t", index=False)
+    heat = tmp_path / "heat.tsv"
+    repeats().to_csv(heat, sep="\t", index=False)
     out = tmp_path / "edits.pml"
     sp.main(["--placement", str(table), "--meta", str(meta),
-             "--heat-4-8", "643", "840", "--output", str(out)])
+             "--heat-4-8", "643", "840", "--heat-repeats", str(heat), "--output", str(out)])
     text = out.read_text()
     assert "fetch 6FF7, bound" in text and "chain U and resi 394" in text
+    assert "'H4'" in text

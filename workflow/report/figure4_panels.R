@@ -119,17 +119,47 @@ key_data <- function(levels, x, y) {
   data.frame(key_x = x, key_y = y, key_level = factor(levels, levels = levels))
 }
 
-# Length and HEAT repeats, read the way sf3b1_structure.py uniprot() reads them.
-read_protein_track <- function(path) {
+# Length from UniProt and the HEAT repeats from the table sf3b1_heat_repeats.py
+# writes, the 20 of the literature with the two hotspot regions; without the
+# table, the 11 repeats UniProt annotates.
+region_colours <- c(`HEAT 4-8` = "#6f42a3", `HEAT 9-12` = "#b5700a")
+
+read_protein_track <- function(path, repeats_path = NULL) {
   entry <- jsonlite::fromJSON(path, simplifyVector = FALSE)
-  repeats <- Filter(function(feature) {
-    identical(feature$type, "Repeat") && grepl("HEAT", feature$description %||% "")
-  }, entry$features)
-  list(length = nchar(entry$sequence$value),
-       repeats = data.frame(
-         name = vapply(repeats, function(f) f$description, ""),
-         start = vapply(repeats, function(f) as.numeric(f$location$start$value), 0),
-         end = vapply(repeats, function(f) as.numeric(f$location$end$value), 0)))
+  repeats <- if (!is.null(repeats_path) && nzchar(repeats_path) && file.exists(repeats_path)) {
+    table <- read.delim(repeats_path, stringsAsFactors = FALSE, check.names = FALSE)
+    data.frame(name = paste0("H", table[["repeat"]]), start = table$start, end = table$end,
+               region = ifelse(is.na(table$region), "", table$region))
+  } else {
+    features <- Filter(function(feature) {
+      identical(feature$type, "Repeat") && grepl("HEAT", feature$description %||% "")
+    }, entry$features)
+    data.frame(name = vapply(features, function(f) f$description, ""),
+               start = vapply(features, function(f) as.numeric(f$location$start$value), 0),
+               end = vapply(features, function(f) as.numeric(f$location$end$value), 0),
+               region = "")
+  }
+  list(length = nchar(entry$sequence$value), repeats = repeats)
+}
+
+repeat_fill <- function(region) {
+  # lighter() ramps one colour to white, so it is called once per region
+  # rather than once for the whole vector: passed a vector of hex colours it
+  # builds one ramp across all of them and returns the same tint for every
+  # row.
+  fill <- rep("grey85", length(region))
+  matched <- region %in% names(region_colours)
+  fill[matched] <- vapply(region_colours[region[matched]], lighter, character(1),
+                          amount = 0.55)
+  fill
+}
+
+protein_track_label <- function(repeats) {
+  if (any(repeats$region != "")) {
+    "SF3B1 (residue), boxes:\nHEAT repeats, H4 to H8 purple,\nH9 to H12 gold"
+  } else {
+    "SF3B1 (residue),\nboxes: HEAT repeats"
+  }
 }
 
 detection_readouts <- c(fitness = "fitness", de = "DE genes",
@@ -213,8 +243,8 @@ panel_detection_map <- function(features, protein, subgroup = "splicing_profile"
              yend = rows[["protein"]], linewidth = 0.4, colour = "grey30") +
     annotate("rect", xmin = residue_x(protein$repeats$start),
              xmax = residue_x(protein$repeats$end), ymin = rows[["protein"]] - 0.25,
-             ymax = rows[["protein"]] + 0.25, fill = "grey85", colour = "grey35",
-             linewidth = 0.2) +
+             ymax = rows[["protein"]] + 0.25, fill = repeat_fill(protein$repeats$region),
+             colour = "grey35", linewidth = 0.2) +
     annotate("segment", x = residue_x(ticks), xend = residue_x(ticks),
              y = rows[["protein"]] + 0.25, yend = rows[["protein"]] + 0.45,
              linewidth = 0.25, colour = "grey30") +
@@ -258,7 +288,7 @@ panel_detection_map <- function(features, protein, subgroup = "splicing_profile"
       breaks = c(rows[["protein"]], rows[["category"]], rows[["subgroup"]],
                  rows[["editing"]], rows[["fitness"]], rows[["day"]],
                  rows[c("de", "events", "cryptic", "screen")]),
-      labels = c("SF3B1 (residue),\nboxes: HEAT repeats", "category", subgroup_title(subgroup),
+      labels = c(protein_track_label(protein$repeats), "category", subgroup_title(subgroup),
                  "gDNA edited (%, 0 to 100)", "fitness", "first depleted (day)",
                  unname(detection_readouts[c("de", "events", "cryptic", "screen")]))) +
     coord_cartesian(xlim = c(0.5, n + 0.5), ylim = c(bottom, top), expand = FALSE,
@@ -328,6 +358,43 @@ panel_fitness_transcriptome <- function(features, subgroup = "splicing_profile",
          y = "DE genes (count, log10 scale)",
          subtitle = if (any(missing)) paste("not plotted, missing value:",
                                             paste(data$edit[missing], collapse = ", "))) +
+    fig4_theme + bottom_legends
+}
+
+fitness_days <- c(4, 6, 9, 12, 16, 19)
+
+# The function score of every edit along the screen, one line per edit, the
+# last scored day labelled. The edits without a fitness call stay near zero
+# while the called ones climb, which is what the closing panel is about.
+panel_fitness_trajectories <- function(features) {
+  check_categories(features)
+  columns <- paste0("fitness_score_d", fitness_days)
+  long <- tidyr::pivot_longer(features[, c("edit", "category", columns)],
+                              dplyr::all_of(columns), names_to = "day", values_to = "score")
+  long$day <- as.integer(sub("fitness_score_d", "", long$day))
+  long <- long[!is.na(long$score), ]
+  last <- long %>%
+    group_by(edit) %>%
+    slice_max(day, n = 1, with_ties = FALSE) %>%
+    ungroup()
+  categories <- present_categories(features)
+  ggplot(long, aes(day, score, group = edit, colour = category)) +
+    geom_hline(yintercept = 0, linewidth = 0.25, colour = "grey60") +
+    geom_line(linewidth = 0.35) +
+    geom_point(size = 0.9) +
+    ggrepel::geom_text_repel(data = last, aes(label = edit), size = minor_mm, family = font,
+                             direction = "y", nudge_x = 1.2, hjust = 0,
+                             segment.size = 0.2, segment.colour = "grey60",
+                             min.segment.length = 0.2, max.overlaps = Inf, seed = 1,
+                             show.legend = FALSE) +
+    scale_colour_manual(values = category_colours[categories], limits = categories,
+                        name = "category",
+                        guide = guide_legend(order = 1,
+                                             override.aes = list(shape = 15, size = 2.6,
+                                                                 linetype = 0))) +
+    scale_x_continuous(breaks = fitness_days, limits = c(min(fitness_days), max(fitness_days) + 6),
+                       expand = expansion(mult = c(0.03, 0))) +
+    labs(x = "day", y = "fitness score\n(fraction of the stop codon drop)") +
     fig4_theme + bottom_legends
 }
 

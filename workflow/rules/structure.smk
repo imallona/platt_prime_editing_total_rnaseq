@@ -8,6 +8,10 @@ report reads the table beside this run's splicing readouts. ADR 0029.
 STRUCTURE = config.get("structure", {})
 STRUCTURE_DIR = op.join(RESOURCES, "structure")
 STRUCTURE_OUT = results("structure")
+# The HEAT repeats are read off the entry the figures draw from; the residue
+# numbering is UniProt's in every entry, so one table serves all of them.
+HEAT_REPEATS = op.join(STRUCTURE_OUT,
+                       "sf3b1_heat_repeats_{}.tsv".format(STRUCTURE.get("bound", ["9K1R"])[0]))
 
 
 def structure_enabled():
@@ -91,6 +95,37 @@ rule sf3b1_placement:
         """
 
 
+rule sf3b1_heat_repeats:
+    """The 20 HEAT repeats of the literature, paired from one entry's helices.
+
+    An entry with a helix missing from its records fails the antiparallel
+    check (5IFE lacks residues 1093 to 1107), so only the first bound entry is
+    requested.
+    """
+    input:
+        cif=op.join(STRUCTURE_DIR, "{entry}.cif"),
+        script="workflow/scripts/sf3b1_heat_repeats.py",
+        helper="workflow/scripts/mmcif.py",
+    output:
+        op.join(STRUCTURE_OUT, "sf3b1_heat_repeats_{entry}.tsv"),
+    wildcard_constraints:
+        entry="|".join(STRUCTURE.get("entries", {"none": {}})),
+    threads: 1
+    resources:
+        mem_mb_per_cpu=4000,
+        runtime=10,
+    conda:
+        "../envs/utils.yaml"
+    log:
+        op.join(LOGS, "structure", "sf3b1_heat_repeats_{entry}.log"),
+    shell:
+        """
+        exec > {log} 2>&1
+        python workflow/scripts/sf3b1_heat_repeats.py \
+            --cif {input.cif} --entry {wildcards.entry} --output {output}
+        """
+
+
 rule sf3b1_pymol:
     """A PyMOL script colouring the edits on the core and one bound entry.
 
@@ -100,6 +135,7 @@ rule sf3b1_pymol:
     input:
         placement=op.join(STRUCTURE_OUT, "sf3b1_placement_{bound}.tsv"),
         meta=op.join(STRUCTURE_OUT, "sf3b1_meta_{bound}.tsv"),
+        heat_repeats=HEAT_REPEATS,
     output:
         pml=op.join(STRUCTURE_OUT, "sf3b1_edits_{bound}.pml"),
     params:
@@ -117,6 +153,7 @@ rule sf3b1_pymol:
         python workflow/scripts/sf3b1_pymol.py \
             --placement {input.placement} \
             --meta {input.meta} \
+            --heat-repeats {input.heat_repeats} \
             --heat-4-8 {params.heat_4_8} \
             --output {output.pml}
         """
@@ -132,6 +169,7 @@ rule sf3b1_structure_report:
                      bound=STRUCTURE.get("bound", [])),
         pymol=expand(op.join(STRUCTURE_OUT, "sf3b1_edits_{bound}.pml"),
                      bound=STRUCTURE.get("bound", [])),
+        heat_repeats=HEAT_REPEATS,
         summary=op.join(RMATS_DIR, "rmats_summary.tsv"),
         direction=op.join(CRYPTIC_DIR, CONFIGURED, "acceptor_direction_summary.tsv"),
         tract=op.join(TRACT_DIR, "acceptor_tract_summary.tsv"),
@@ -180,6 +218,7 @@ rule sf3b1_structure_report:
                 backgrounds = '{params.backgrounds}',
                 pairs = '{params.pairs}',
                 pymol = '{params.pymol}',
+                heat_repeats = '{input.heat_repeats}',
                 summary = '{input.summary}',
                 direction = '{input.direction}',
                 tract = '{input.tract}',

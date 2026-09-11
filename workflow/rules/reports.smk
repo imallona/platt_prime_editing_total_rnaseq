@@ -8,6 +8,7 @@ FIGURES_DIR = results("reports", "figures")
 FIGURE_NAMES = ["figure_3", "figure_4", "supplementary_figure_3_1",
                 "supplementary_figure_3_2",
                 "variant_figure_3_cohorts_all_classes", "supplementary_figure_4_1",
+                "variant_figure_4_transcriptome_only",
                 "variant_supplementary_figure_4_1_sharing", "variant_figure_4_cnmf",
                 "variant_figure_4_pca"]
 
@@ -47,6 +48,7 @@ FIGURE_PLACEMENT = optional_table(
 FIGURE_BACKGROUND = optional_table(
     op.join(STRUCTURE_OUT, f"sf3b1_background_{FIGURE_BOUND}.tsv"),
     structure_enabled())
+FIGURE_HEAT_REPEATS = optional_table(HEAT_REPEATS, structure_enabled())
 
 
 rule assembled_figures:
@@ -85,7 +87,8 @@ rule assembled_figures:
         optional=[path for path in (FIGURE_CONCORDANCE, FIGURE_CONCORDANCE_SIGNS,
                                     FIGURE_COHORT_PAIRS, FIGURE_COHORT_SAMPLES,
                                     FIGURE_COHORT_SETS,
-                                    FIGURE_PLACEMENT, FIGURE_BACKGROUND) if path],
+                                    FIGURE_PLACEMENT, FIGURE_BACKGROUND,
+                                    FIGURE_HEAT_REPEATS) if path],
         theme="workflow/report/theme.R",
         condition_names="workflow/report/conditions.R",
         outliers="workflow/report/outliers.R",
@@ -109,6 +112,7 @@ rule assembled_figures:
         cohort_sets=FIGURE_COHORT_SETS,
         placement=FIGURE_PLACEMENT,
         background=FIGURE_BACKGROUND,
+        heat_repeats=FIGURE_HEAT_REPEATS,
         sashimi_dir=SASHIMI_DIR,
         figure_dir=FIGURES_DIR,
         fdr=RMATS["fdr"],
@@ -162,6 +166,7 @@ rule assembled_figures:
                 cohort_sets = '{params.cohort_sets}',
                 placement = '{params.placement}',
                 background = '{params.background}',
+                heat_repeats = '{params.heat_repeats}',
                 calibration = '{input.calibration}',
                 sashimi_dir = '{params.sashimi_dir}',
                 sashimi_events = '{input.sashimi_events}',

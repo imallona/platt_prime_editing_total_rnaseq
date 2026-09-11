@@ -25,6 +25,7 @@ params:
   read_set: "all_reads"
   fdr: 0.05
   heat_4_8: "643-840"
+  heat_repeats: "results/structure/sf3b1_heat_repeats_9K1R.tsv"
   figure: "results/reports/sf3b1_structure_figure.pdf"
   commit: "unknown"
 ---
@@ -52,6 +53,21 @@ theme_set(markdown_theme)
 # checks on a light surface.
 group_colours <- c(`HEAT 4-8` = "#6f42a3", `other HEAT` = "#b5700a")
 heat_window <- as.integer(strsplit(params$heat_4_8, "-")[[1]])
+
+# The 20 HEAT repeats read off the entry's helices (sf3b1_heat_repeats.py),
+# drawn as bands behind a residue axis: H4 to H8 purple and H9 to H12 gold as
+# the hotspot papers draw them, the rest alternating grey, each named on top.
+region_fills <- c(`HEAT 4-8` = "#6f42a3", `HEAT 9-12` = "#b5700a")
+repeat_bands <- function(repeats, label_size = 2.4) {
+  fill <- ifelse(repeats$region %in% names(region_fills), region_fills[repeats$region],
+                 ifelse(repeats[["repeat"]] %% 2 == 1, "grey45", "grey75"))
+  alpha <- ifelse(repeats$region %in% names(region_fills), 0.14, 0.08)
+  list(annotate("rect", xmin = repeats$start, xmax = repeats$end, ymin = -Inf, ymax = Inf,
+                fill = fill, alpha = alpha),
+       annotate("text", x = (repeats$start + repeats$end) / 2, y = Inf,
+                label = paste0("H", repeats[["repeat"]]), vjust = 1.3, size = label_size,
+                colour = "grey30"))
+}
 ```
 
 ```{r load}
@@ -68,6 +84,8 @@ placements <- read_all(params$placements) %>%
          label = protein_change)
 backgrounds <- read_all(params$backgrounds)
 pairs_all <- read_all(params$pairs)
+heat_repeats <- read_tsv(params$heat_repeats, show_col_types = FALSE) %>%
+  mutate(region = coalesce(region, ""))
 placement <- placements %>% filter(bound_entry == primary)
 background <- backgrounds %>% filter(bound_entry == primary)
 conditions <- read_tsv(params$conditions, show_col_types = FALSE)
@@ -123,6 +141,20 @@ placement %>%
 
 Answer. G241ter, T358A and P363P are before the first HEAT repeat at 529, in the region UniProt marks disordered; no entry models them. The other 13 are in every entry; seven are in the HEAT 4-8 window.
 
+UniProt annotates 11 HEAT repeats; the structure papers count 20 (Cretu et al. 2016), with H4 to H7 at residues 606 to 756 (Zhang et al. 2023) and L833, E902 and R957 in HD9, HD11 and HD12 (Seiler et al. 2018). The table below pairs the helices of `r primary` into those 20 repeats and holds the three anchors; the `heat_4_8` window of the edit groups is the UniProt one.
+
+```{r heat-repeats-table}
+heat_repeats %>%
+  transmute(HEAT = paste0("H", .data[["repeat"]]), residues = paste(start, end, sep = "-"),
+            `helix A` = paste(helix_a_start, helix_a_end, sep = "-"),
+            `helix B` = paste(helix_b_start, helix_b_end, sep = "-"), region,
+            edits = vapply(seq_len(n()), function(i) {
+              paste(placement$label[placement$position >= start[i] &
+                                      placement$position <= end[i]], collapse = ", ")
+            }, "")) %>%
+  knitr::kable()
+```
+
 ## 2. Along the solenoid
 
 Question. How far is each edit from the branch point adenosine, against every other residue of the protein?
@@ -130,9 +162,7 @@ Question. How far is each edit from the branch point adenosine, against every ot
 ```{r along-figure, fig.width = 10, fig.height = 3.6}
 along <- placement %>% filter(modelled_bound)
 ggplot() +
-  annotate("rect", xmin = heat_window[1], xmax = heat_window[2],
-           ymin = -Inf, ymax = Inf, fill = group_colours[["HEAT 4-8"]],
-           alpha = 0.08) +
+  repeat_bands(heat_repeats) +
   geom_line(data = background, aes(position, branch_point_A),
             colour = "grey60", linewidth = 0.4) +
   geom_point(data = along, aes(position, branch_point_A, colour = group),
@@ -145,7 +175,7 @@ ggplot() +
   labs(x = "SF3B1 residue (UniProt numbering)",
        y = "distance to the branch point adenosine (A)",
        title = "Every modelled residue's distance to the branch point, with the edits marked",
-       subtitle = sprintf("%s. shaded: the HEAT 4-8 hotspot window, residues %s", primary, params$heat_4_8)) +
+       subtitle = sprintf("%s. bands: the 20 HEAT repeats read off its helices, H4 to H8 purple, H9 to H12 gold; the edit groups use the %s window", primary, params$heat_4_8)) +
   theme(legend.position = "bottom")
 ```
 
@@ -502,8 +532,7 @@ pairs_all %>%
 ```{r print-figure, results = "hide"}
 print_theme <- custom_theme + theme(legend.position = "bottom")
 panel_a <- ggplot() +
-  annotate("rect", xmin = heat_window[1], xmax = heat_window[2], ymin = -Inf,
-           ymax = Inf, fill = group_colours[["HEAT 4-8"]], alpha = 0.08) +
+  repeat_bands(heat_repeats, label_size = 1.8) +
   geom_line(data = background, aes(position, branch_point_A), colour = "grey60",
             linewidth = 0.3) +
   geom_point(data = along, aes(position, branch_point_A, colour = group), size = 1.4) +

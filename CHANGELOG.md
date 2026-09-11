@@ -2,6 +2,16 @@
 
 ## 2026-09-11
 
+### Figure 4 alternative and HEAT repeats
+
+- New variant, `variant_figure_4_transcriptome_only`: the edits with a transcriptome effect and no fitness call (L544P, A708V, G915R, A1076V, R739G, N626D, K666R), closing on why the method is needed
+- Reuses the detection map and the fitness against transcriptome panel; adds a fitness by day panel and one acceptor-use track per transcriptome-only edit
+- Caption flags the low gDNA editing of N626D and K666R and W658C's significant depletion slope despite no fitness call
+- `sf3b1_heat_repeats.py` pairs the SF3B1 helices of one PDB entry into the 20 HEAT repeats of Cretu et al. 2016, anchored at H4 (Zhang et al. 2023) and checked against the H9, H11, H12 anchors of Seiler et al. 2018
+- Figure 4a and its variants draw the 20 repeats, H4 to H8 shaded purple and H9 to H12 gold, instead of the 11 UniProt annotates
+- The structure report bands the same 20 repeats behind every residue axis and adds a table pairing each repeat to its helices and edits
+- The PyMOL script tints the cartoon by repeat and labels each one
+
 ### Figure panels
 
 - Figure 4c caption defines every column; the burial column is labelled by its C-alpha count
@@ -9,6 +19,7 @@
 - Figure 4c cohort columns get their own key, the blues of 3i over 0 to 30%
 - Supplementary 4.1a drops the significance outline: the permutation null calls one shared event enriched
 - 3i puts splicing events on the upper strip, clear of the h tag
+- 3.2b puts the same sign share back on x, the count as dot size and label; the log count axis read as a share
 - 3f draws acceptor use per library from the junction tracks
 - The share of reads at the upstream acceptor, controls against the edit
 - A schematic names the shift between the acceptors

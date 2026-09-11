@@ -1039,19 +1039,27 @@ panel_gene_concordance <- function(joint, order_along, literature_symbols,
 # Genes called by both platforms, along the protein, on a log axis, with the
 # share moving the same way beside each. Almost every edit sits near 100%,
 # so the count carries the panel.
+# Position is the share of genes with the same sign; the dot carries the
+# count, so a share from three genes reads as weaker than one from 300.
 panel_sign_agreement <- function(signs, edit_levels) {
   data <- signs %>%
     filter(condition_id %in% edit_levels, !is.na(fraction_same_sign)) %>%
     mutate(condition_id = factor(condition_id, levels = rev(edit_levels)))
-  ggplot(data, aes(genes_called_both, condition_id)) +
-    geom_point(colour = "grey25", size = 1.4) +
-    geom_text(aes(label = sprintf("%.0f%% same sign", 100 * fraction_same_sign)),
-              hjust = -0.25, size = minor_mm, family = font) +
-    scale_x_continuous(trans = "log10", breaks = c(1, 10, 100, 1000),
-                       labels = scales::comma,
-                       expand = expansion(mult = c(0.08, 0.9))) +
-    labs(x = "genes called on both\nplatforms (count, log10 scale)", y = NULL) +
-    print_theme
+  ggplot(data, aes(100 * fraction_same_sign, condition_id)) +
+    geom_vline(xintercept = 50, linetype = "dashed", linewidth = 0.25, colour = "grey50") +
+    geom_point(aes(size = genes_called_both), colour = "grey25") +
+    geom_text(aes(label = paste("n =", scales::comma(genes_called_both))),
+              hjust = -0.4, size = minor_mm, family = font) +
+    scale_size(trans = "log10", range = c(0.8, 3.4), breaks = c(1, 10, 100),
+               labels = scales::comma, name = "genes called on\nboth platforms (count)") +
+    # The labels sit past 100%, so the limit is the coordinate's, not the
+    # scale's, which would drop them.
+    scale_x_continuous(breaks = c(0, 50, 100), labels = function(x) paste0(x, "%"),
+                       expand = expansion(mult = c(0.02, 0.35))) +
+    coord_cartesian(xlim = c(0, 100), clip = "off") +
+    labs(x = "genes with the same sign\nin the screen and the bulk (%)", y = NULL) +
+    print_theme +
+    theme(legend.position = "bottom", legend.box.spacing = unit(1, "pt"))
 }
 
 # The calibration grid at the configured deltaPSI; one psi floor per table.
@@ -1569,6 +1577,16 @@ choose_track_events <- function(events, calls, junctions, literature_symbols,
             desc(joined_reads), desc(delta_psi)) %>%
     distinct(gene, .keep_all = TRUE) %>%
     head(n)
+}
+
+# One event per edit, the edit's best by the ranking above.
+choose_track_events_per_edit <- function(events, calls, junctions, literature_symbols,
+                                         edits, prefer_genes, event_class = "A3SS") {
+  bind_rows(lapply(edits, function(edit) {
+    own <- events[sub("_vs_.*$", "", events$contrast) == edit, ]
+    choose_track_events(own, calls, junctions, literature_symbols, prefer_edits = edit,
+                        prefer_genes = prefer_genes, n = 1, event_class = event_class)
+  }))
 }
 
 acceptor_set <- function(chosen, junctions, colours, class_colour, ncol) {

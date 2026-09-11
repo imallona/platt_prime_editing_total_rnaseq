@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-09-11
+
+### Figure panels
+
+- Four supplements: 3.1 to 3.3 and 4.1
+- 4.1 gathers sharing, shift, distances and the branch point track
+- Its Jaccard cells are absolute, so the values fit
+- The rest are variants, named after their parent figure
+- Figure 3j steps in from its tag
+- reports.smk and the Rmd must name the same figures
+
 ## 2026-09-10
 
 ### Figure panels

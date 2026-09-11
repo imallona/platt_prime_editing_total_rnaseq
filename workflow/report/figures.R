@@ -540,7 +540,9 @@ panel_literature_classes <- function(calls, literature_symbols, rows, edits,
                 ylim = c(0.5, length(rows) + 0.5), expand = FALSE, clip = "off") +
     labs(x = "literature misspliced gene", y = NULL) +
     print_theme + tile_axes + rotated_x + no_row_labels +
-    theme(plot.margin = margin(3.3 * cell_mm, 1, 1, 1, "mm"))
+    # The bars above the first column start where the tag sits, so the panel
+    # steps in from the tag.
+    theme(plot.margin = margin(3.3 * cell_mm, 1, 1, 3, "mm"))
 }
 
 # Literature genes each edit missplices, over the whole literature list, not
@@ -941,7 +943,7 @@ panel_structure_distances <- function(placement, order_down) {
     scale_colour_manual(values = structure_group_colours, name = NULL) +
     scale_x_continuous(limits = c(0, NA), expand = expansion(mult = c(0.02, 0.18))) +
     labs(x = "nearest atom distance in PDB 9K1R (\u00c5)", y = NULL) +
-    print_theme + square +
+    print_theme +
     theme(legend.position = "bottom", panel.spacing = unit(4, "pt"))
 }
 

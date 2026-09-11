@@ -8,8 +8,8 @@ FIGURES_DIR = results("reports", "figures")
 FIGURE_NAMES = ["figure_3", "figure_4", "supplementary_figure_3_1",
                 "supplementary_figure_3_2", "supplementary_figure_3_3",
                 "supplementary_figure_4_1",
-                "supplementary_figure_4_2", "supplementary_figure_4_3",
-                "supplementary_figure_4_4"]
+                "variant_supplementary_figure_4_1_sharing", "variant_figure_4_cnmf",
+                "variant_figure_4_pca"]
 
 
 def figures_enabled():

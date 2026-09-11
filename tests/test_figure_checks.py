@@ -183,9 +183,9 @@ CHOSEN = 'chosen <- tibble(gene = c("TMEM14C", "MAP3K7"), delta_psi = c(0.3, -0.
 
 
 @needs_r
-def test_called_and_supported_sashimi_events_pass():
-    passes(CHOSEN + 'check_sashimi_called(chosen); check_sashimi_called(NULL);'
-           'check_sashimi_called(chosen[0, ])')
+def test_called_and_supported_track_events_pass():
+    passes(CHOSEN + 'check_track_event_called(chosen); check_track_event_called(NULL);'
+           'check_track_event_called(chosen[0, ])')
 
 
 @needs_r
@@ -194,8 +194,8 @@ def test_called_and_supported_sashimi_events_pass():
     ('chosen$joined_reads[2] <- 0', "no junction read joins"),
     ('chosen$joined_reads[2] <- NA', "no junction read joins"),
 ])
-def test_an_uncalled_or_unsupported_sashimi_event_stops(change, message):
-    stops_with(CHOSEN + change + ';check_sashimi_called(chosen)', message)
+def test_an_uncalled_or_unsupported_track_event_stops(change, message):
+    stops_with(CHOSEN + change + ';check_track_event_called(chosen)', message)
 
 
 RESULTS = ROOT / "results"

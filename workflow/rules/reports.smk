@@ -7,7 +7,7 @@ Included last, so the module target functions it reads are already defined.
 FIGURES_DIR = results("reports", "figures")
 FIGURE_NAMES = ["figure_3", "figure_4", "supplementary_figure_3_1",
                 "supplementary_figure_3_2", "supplementary_figure_3_3",
-                "supplementary_figure_4_1",
+                "variant_figure_3_cohorts_all_classes", "supplementary_figure_4_1",
                 "variant_supplementary_figure_4_1_sharing", "variant_figure_4_cnmf",
                 "variant_figure_4_pca"]
 
@@ -53,8 +53,8 @@ rule assembled_figures:
     """The manuscript figures, as PDF and SVG beside the page that shows them.
 
     Every panel is redrawn from the tables the other reports read, at the
-    print theme. The sashimi panels are the rmats2sashimiplot rasters, taken
-    from the sashimi directory when they exist.
+    print theme. The acceptor panels read the junction tracks; the
+    rmats2sashimiplot PDFs of the same events are copied beside the figure.
     """
     input:
         summary=op.join(RMATS_DIR, "rmats_summary.tsv"),
@@ -75,13 +75,10 @@ rule assembled_figures:
         gene_counts=op.join(EXPRESSION_DIR, "gene_counts.tsv"),
         mixscape=umbrella_file("mixscape_summary"),
         allele_fraction=results("qc", "allele_fraction.tsv"),
-        star_wide=results("qc", "star_metrics.wide.tsv"),
-        junction_summary=results("qc", "junction_summary.library.tsv"),
         sharing_pairs=op.join(RMATS_DIR, "event_sharing_pairs.tsv"),
         direction=op.join(CRYPTIC_DIR, CONFIGURED, "acceptor_direction_summary.tsv"),
         calibration=op.join(RMATS_DIR, "rmats_calibration.tsv"),
         sashimi_events=op.join(SASHIMI_DIR, "tracks", "events.tsv"),
-        sashimi_coverage=op.join(SASHIMI_DIR, "tracks", "coverage.tsv"),
         sashimi_junctions=op.join(SASHIMI_DIR, "tracks", "junctions.tsv"),
         features=FEATURES_TABLE,
         uniprot=STRUCTURE["uniprot"],
@@ -158,8 +155,6 @@ rule assembled_figures:
                 concordance_pairs = '{params.concordance_pairs}',
                 concordance_signs = '{params.concordance_signs}',
                 allele_fraction = '{input.allele_fraction}',
-                star_wide = '{input.star_wide}',
-                junction_summary = '{input.junction_summary}',
                 sharing_pairs = '{input.sharing_pairs}',
                 direction = '{input.direction}',
                 cohort_pairs = '{params.cohort_pairs}',
@@ -170,7 +165,6 @@ rule assembled_figures:
                 calibration = '{input.calibration}',
                 sashimi_dir = '{params.sashimi_dir}',
                 sashimi_events = '{input.sashimi_events}',
-                sashimi_coverage = '{input.sashimi_coverage}',
                 sashimi_junctions = '{input.sashimi_junctions}',
                 features = '{input.features}',
                 uniprot = '{input.uniprot}',

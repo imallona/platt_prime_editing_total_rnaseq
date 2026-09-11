@@ -140,9 +140,9 @@ panel_mixscape <- function(data, consequence_colours, max_labels = 4) {
     scale_x_continuous(limits = c(0, NA), expand = expansion(mult = 0.12)) +
     scale_y_continuous(limits = c(0, NA), expand = expansion(mult = 0.12)) +
     labs(x = "edited alleles\nin gDNA (%)",
-         y = "perturbed cells\nin the screen (%)",
+         y = "screen cells called\nperturbed (mixscape, %)",
          subtitle = spearman_label(data$editing, data$mixscape_percent)) +
-    print_theme
+    print_theme + square
 }
 
 # Up and down regulated genes per edit on one signed linear axis, one column
@@ -199,7 +199,7 @@ panel_concordance <- function(pairs, gene_set = "responsive") {
     scale_y_continuous(expand = expansion(mult = c(0.05, 0.65))) +
     scale_colour_manual(values = c(`TRUE` = "black", `FALSE` = "grey55"),
                         guide = "none") +
-    labs(x = NULL, y = sprintf("rho, screen against\nbulk (%s genes)",
+    labs(x = NULL, y = sprintf("bulk and screen\nconcordance\n(rho, %s genes)",
                                paste(n_genes, collapse = "/"))) +
     print_theme + rotated_x
 }
@@ -399,6 +399,9 @@ choose_sashimi <- function(sashimi_dir, calls, literature_symbols, prefer_edits,
 # One class only: deltaPSI means more inclusion of the long form for an A3SS
 # event and more exon inclusion for a skipped exon, so a scale over several
 # classes has no single reading.
+# The cells are literature_cell_mm wide and cell_mm tall: a value such as
+# -.54 needs the width, and the rows stay those of the other grids.
+literature_cell_mm <- 6
 panel_literature_heatmap <- function(gene_calls, calls, literature_symbols,
                                      order_along, ramp, event_colours,
                                      klass = "A3SS", min_edits = 1) {
@@ -430,7 +433,7 @@ panel_literature_heatmap <- function(gene_calls, calls, literature_symbols,
                          name = sprintf("%s deltaPSI (PSI),\nedit minus control,\n+ more of the long form", klass)) +
     scale_x_discrete(drop = FALSE) +
     labs(x = NULL, y = "literature misspliced gene") +
-    coord_fixed() +
+    coord_fixed(ratio = cell_mm / literature_cell_mm) +
     guides(fill = guide_colourbar(barheight = unit(10, "mm"),
                                   barwidth = unit(2, "mm"))) +
     print_theme + tile_axes + angled_x
@@ -458,7 +461,7 @@ panel_literature_heatmap <- function(gene_calls, calls, literature_symbols,
 
   wrap_elements(full = (bubbles / heat) +
                   plot_layout(heights = unit(c(6, length(gene_order) * cell_mm), "mm"),
-                              widths = unit(length(levels(order_along(character(0)))) * cell_mm, "mm"),
+                              widths = unit(length(levels(order_along(character(0)))) * literature_cell_mm, "mm"),
                               guides = "collect") &
                   theme(legend.position = "right"))
 }
@@ -1043,27 +1046,22 @@ panel_gene_concordance <- function(joint, order_along, literature_symbols,
     guides(colour = guide_legend(override.aes = list(size = 1.4, alpha = 1)))
 }
 
-# Genes called by both platforms that move the same way, along the protein.
-# Almost every edit sits at one, so the count behind each value carries the
-# panel rather than the bar length.
+# Genes called by both platforms, along the protein, on a log axis, with the
+# share moving the same way beside each. Almost every edit sits near 100%,
+# so the count carries the panel.
 panel_sign_agreement <- function(signs, edit_levels) {
   data <- signs %>%
     filter(condition_id %in% edit_levels, !is.na(fraction_same_sign)) %>%
     mutate(condition_id = factor(condition_id, levels = rev(edit_levels)))
-  ggplot(data, aes(fraction_same_sign, condition_id)) +
-    geom_vline(xintercept = 0.5, linetype = "dashed", linewidth = 0.3,
-               colour = "grey55") +
-    geom_point(aes(size = genes_called_both), colour = "grey25") +
-    geom_text(aes(label = sprintf("n = %d, %.0f%%", genes_called_both,
-                                  100 * fraction_same_sign)),
-              hjust = -0.35, size = minor_mm, family = font) +
-    scale_size_continuous(trans = "log10", range = c(0.6, 2.6),
-                          breaks = c(10, 100), name = "genes called\non both (count)") +
-    scale_x_continuous(labels = scales::percent, breaks = c(0, 0.5, 1),
-                       limits = c(0, 1.75), expand = c(0, 0)) +
-    labs(x = "genes with the same sign\nin the screen and the bulk (%)", y = NULL) +
-    print_theme +
-    theme(legend.position = "bottom")
+  ggplot(data, aes(genes_called_both, condition_id)) +
+    geom_point(colour = "grey25", size = 1.4) +
+    geom_text(aes(label = sprintf("%.0f%% same sign", 100 * fraction_same_sign)),
+              hjust = -0.25, size = minor_mm, family = font) +
+    scale_x_continuous(trans = "log10", breaks = c(1, 10, 100, 1000),
+                       labels = scales::comma,
+                       expand = expansion(mult = c(0.08, 0.9))) +
+    labs(x = "genes called on both\nplatforms (count, log10 scale)", y = NULL) +
+    print_theme
 }
 
 # The calibration grid at the configured deltaPSI; one psi floor per table.
@@ -1108,26 +1106,6 @@ panel_false_rate <- function(calibration, control_contrast, edit_levels,
                                   title.position = "top")) +
     print_theme + tile_axes +
     theme(legend.position = "bottom")
-}
-
-panel_null_curve <- function(calibration, control_contrast, min_reads) {
-  floors <- unique(calibration$psi_floor)
-  data <- calibration %>%
-    filter(contrast %in% control_contrast, psi_floor == max(floors)) %>%
-    group_by(min_delta_psi, min_reads_per_replicate) %>%
-    summarise(calls = sum(n_significant), .groups = "drop")
-  ggplot(data, aes(min_reads_per_replicate, calls,
-                   colour = factor(min_delta_psi), group = min_delta_psi)) +
-    geom_vline(xintercept = min_reads, linetype = "dashed", linewidth = 0.25,
-               colour = "grey50") +
-    geom_line(linewidth = 0.4) +
-    geom_point(size = 1) +
-    scale_colour_viridis_d(name = "|deltaPSI| threshold (PSI)", end = 0.9) +
-    scale_y_continuous(trans = "log1p", breaks = count_breaks, labels = scales::comma) +
-    labs(x = "minimum reads\nper replicate (count)",
-         y = "calls, control against\ncontrol (count, log1p)") +
-    print_theme + square + legend_inside(c(1, 1)) +
-    guides(colour = guide_legend(title.position = "top"))
 }
 
 # The design and the analysis steps as boxes: the libraries, then one column
@@ -1433,97 +1411,12 @@ panel_read_sets <- function(summary, edit_levels, event_colours) {
     guides(colour = guide_legend(nrow = 2, byrow = TRUE))
 }
 
-# The replicate index is the preparation plate. palette.tsv has no plate scope.
-plate_colours <- c(r1 = "#1b9e77", r2 = "#d95f02", r3 = "#7570b3")
+# Acceptor use panels drawn from the extracted tracks -----------------------
 
-# STAR's second pass per library, its pools summed; the uniquely mapped share
-# is taken over the summed input.
-library_depth <- function(star_wide) {
-  star_wide %>%
-    filter(pass == "pass2") %>%
-    group_by(sample_id) %>%
-    summarise(input_reads = sum(number_of_input_reads),
-              unique_reads = sum(uniquely_mapped_reads_number), .groups = "drop") %>%
-    mutate(unique_percent = 100 * unique_reads / input_reads)
-}
-
-panel_library_depth <- function(depth, all_samples) {
-  data <- depth %>%
-    inner_join(all_samples %>% select(sample_id, replicate, qc_flag), by = "sample_id") %>%
-    mutate(kept = ifelse(coalesce(qc_flag, "") == "", "kept", "dropped, low yield"))
-  ggplot(data, aes(input_reads / 1e6, unique_percent, colour = replicate, shape = kept)) +
-    geom_point(size = 1.2, stroke = 0.5) +
-    scale_colour_manual(values = plate_colours, name = "plate") +
-    scale_shape_manual(values = c(kept = 16, `dropped, low yield` = 1), name = NULL) +
-    labs(x = "input reads (millions)", y = "uniquely mapped\nreads (%)") +
-    print_theme + square +
-    theme(legend.position = "bottom", legend.box.spacing = unit(1, "pt"),
-          legend.box = "vertical", legend.spacing.y = unit(0, "pt"))
-}
-
-# Uniquely mapped reads on splice junctions per library, the controls first.
-panel_junction_reads <- function(junctions, samples, edit_levels) {
-  data <- junctions %>%
-    inner_join(samples %>% select(sample_id, condition_id, group, replicate),
-               by = "sample_id")
-  controls <- sort(unique(data$condition_id[data$group != "edited"]))
-  data <- data %>%
-    filter(condition_id %in% c(controls, edit_levels)) %>%
-    mutate(condition_id = factor(condition_id, levels = c(controls, edit_levels)))
-  ggplot(data, aes(condition_id, unique_reads_on_junctions / 1e6, colour = replicate)) +
-    geom_point(size = 1, alpha = 0.9) +
-    scale_colour_manual(values = plate_colours, name = "plate") +
-    scale_y_continuous(limits = c(0, NA)) +
-    labs(x = NULL, y = "reads on junctions\n(millions)") +
-    print_theme + rotated_x +
-    theme(legend.position = "bottom", legend.box.spacing = unit(1, "pt"))
-}
-
-# PCA of log2 CPM over the most variable expressed genes, one point per library.
-expression_pca <- function(counts, sample_ids, n_genes = 500, min_cpm = 1,
-                           min_libraries = 3) {
-  matrix <- as.matrix(counts[, sample_ids])
-  cpm <- t(t(matrix) / colSums(matrix)) * 1e6
-  logged <- log2(cpm[rowSums(cpm >= min_cpm) >= min_libraries, , drop = FALSE] + 1)
-  top <- head(order(apply(logged, 1, var), decreasing = TRUE), n_genes)
-  fit <- prcomp(t(logged[top, , drop = FALSE]), center = TRUE)
-  variance <- 100 * fit$sdev^2 / sum(fit$sdev^2)
-  list(points = tibble(sample_id = rownames(fit$x), pc1 = fit$x[, 1], pc2 = fit$x[, 2]),
-       variance = variance[1:2], genes = length(top))
-}
-
-panel_expression_pca <- function(counts_path, samples, n_genes = 500) {
-  counts <- read_tsv(counts_path, show_col_types = FALSE)
-  pca <- expression_pca(counts, samples$sample_id, n_genes)
-  data <- pca$points %>%
-    inner_join(samples %>% select(sample_id, condition_id, group, replicate),
-               by = "sample_id") %>%
-    mutate(group = ifelse(group == "edited", "edit", "control"))
-  labelled <- far_from_group(data, pc1, pc2, condition_id, max_labels = 3)
-  ggplot(data, aes(pc1, pc2, colour = replicate, shape = group)) +
-    geom_point(size = 1.2) +
-    repel_label(labelled, aes(label = condition_id)) +
-    scale_colour_manual(values = plate_colours, name = "plate") +
-    scale_shape_manual(values = c(edit = 16, control = 17), name = NULL) +
-    labs(x = sprintf("PC1 (%.0f%% of variance)", pca$variance[1]),
-         y = sprintf("PC2 (%.0f%% of variance)", pca$variance[2])) +
-    print_theme + square +
-    theme(legend.position = "bottom", legend.box.spacing = unit(1, "pt"),
-          legend.box = "vertical", legend.spacing.y = unit(0, "pt"))
-}
-
-
-# Sashimi panels drawn from the extracted tracks ----------------------------
-
-# One event: the coverage of the edit's libraries over the pooled controls,
-# each as the mean of its libraries, the junctions inside the window as arcs
-# labelled with their reads summed over the group, and the event's exons as
-# one simplified model underneath. Everything is read from the tables that
-# sashimi_tracks.py writes, so no BAM is opened here.
 # The exons of an event as start-end boxes, from the exons column of the
 # tracks table. An exon that contains another is the long form of an
-# alternative site and is drawn light under the dark short form.
-sashimi_exons <- function(exons) {
+# alternative site.
+event_exons <- function(exons) {
   pairs <- strsplit(strsplit(exons, ";")[[1]], "-")
   boxes <- tibble(from = as.numeric(vapply(pairs, `[`, "", 1)),
                   to = as.numeric(vapply(pairs, `[`, "", 2))) %>%
@@ -1536,104 +1429,107 @@ sashimi_exons <- function(exons) {
   arrange(boxes, desc(long_form))
 }
 
-# The junctions that join two exons of the model, which are the reads the
-# event is called on. When none joins the model, the strongest per track are
-# kept.
-event_junctions <- function(arcs, exon_boxes, n_fallback = 3) {
-  on_model <- arcs$junction_start %in% exon_boxes$to &
-    arcs$junction_end %in% exon_boxes$from
-  if (any(on_model)) return(arcs[on_model, ])
-  arcs %>%
-    group_by(side) %>%
-    slice_max(reads, n = n_fallback, with_ties = FALSE) %>%
-    ungroup()
+# The two forms of an A3SS event and the exon they are joined to. The long
+# form reaches further into the intron, so its acceptor lies upstream of the
+# short form's by the shift, in transcript orientation on either strand.
+a3ss_forms <- function(exons) {
+  boxes <- event_exons(exons)
+  long <- boxes[boxes$long_form, ][1, ]
+  inside <- boxes$from >= long$from & boxes$to <= long$to
+  short <- boxes[!boxes$long_form & inside, ][1, ]
+  flank <- boxes[!boxes$long_form & !inside, ][1, ]
+  stopifnot("an A3SS event needs a flanking exon and two forms of the other" =
+              !anyNA(c(long$from, short$from, flank$from)))
+  list(long = long, short = short, flank = flank,
+       shift = (long$to - long$from) - (short$to - short$from))
 }
 
-sashimi_event <- function(event_row, coverage, junctions, colours,
-                          min_reads = 5, title = NULL) {
-  window <- coverage %>%
-    filter(contrast == event_row$contrast, event == event_row$event,
-           event_id == event_row$event_id) %>%
-    group_by(side, bin_start, bin_end) %>%
-    summarise(signal = mean(signal), .groups = "drop") %>%
-    mutate(side = factor(side, levels = c("edit", "control")))
-  exon_boxes <- sashimi_exons(event_row$exons)
+# Per library, the junction reads from the flanking exon to each acceptor of
+# an A3SS event, and the share reaching the upstream one. Reads on other
+# junctions of the window are left out. A library with no read at either
+# acceptor has no share.
+acceptor_reads <- function(event_row, junctions) {
+  forms <- a3ss_forms(event_row$exons)
   arcs <- junctions %>%
     filter(contrast == event_row$contrast, event == event_row$event,
-           event_id == event_row$event_id) %>%
-    group_by(side, junction_start, junction_end) %>%
-    summarise(reads = sum(reads), .groups = "drop") %>%
-    filter(reads >= min_reads) %>%
-    event_junctions(exon_boxes) %>%
-    mutate(side = factor(side, levels = c("edit", "control")))
-  top <- max(window$signal, na.rm = TRUE)
-  # Within a track the arcs are ranked by span, and each rank rises a step
-  # higher, so junctions sharing a donor or an acceptor keep their own apex
-  # and their own label.
-  arcs <- arcs %>%
-    group_by(side) %>%
-    mutate(rank = rank(junction_end - junction_start, ties.method = "first"),
-           height = top * (0.5 + 0.3 * (rank - 1) / max(1, n() - 1)),
-           # Junctions sharing a site have apexes at almost the same x, so
-           # each label sits at its own point along its arc.
-           t = if (n() == 1) 0.5 else seq(0.25, 0.75, length.out = n())[rank]) %>%
-    ungroup()
-  arc_points <- bind_rows(lapply(seq_len(nrow(arcs)), function(i) {
-    junction <- arcs[i, ]
+           event_id == event_row$event_id)
+  reaches <- function(box) {
+    (arcs$junction_start == forms$flank$to & arcs$junction_end == box$from) |
+      (arcs$junction_start == box$to & arcs$junction_end == forms$flank$from)
+  }
+  per_acceptor <- arcs %>%
+    mutate(acceptor = case_when(reaches(forms$long) ~ "upstream",
+                                reaches(forms$short) ~ "downstream")) %>%
+    filter(!is.na(acceptor)) %>%
+    group_by(sample_id, acceptor) %>%
+    summarise(reads = sum(reads), .groups = "drop")
+  at <- function(acceptor) {
+    per_acceptor[per_acceptor$acceptor == acceptor, c("sample_id", "reads")]
+  }
+  arcs %>%
+    distinct(sample_id, side) %>%
+    left_join(rename(at("upstream"), upstream = reads), by = "sample_id") %>%
+    left_join(rename(at("downstream"), downstream = reads), by = "sample_id") %>%
+    mutate(upstream = coalesce(upstream, 0), downstream = coalesce(downstream, 0),
+           reads = upstream + downstream,
+           upstream_share = ifelse(reads > 0, 100 * upstream / reads, NA_real_),
+           side = factor(side, levels = c("control", "edit")))
+}
+
+# The event not to scale, in transcript orientation: the flanking exon, the
+# intron, the stretch between the two acceptors in the class colour, as the
+# schematic of the classes draws it, and the exon both forms share.
+acceptor_schematic <- function(shift, class_colour, title = NULL) {
+  arc <- function(from, to, height) {
     t <- seq(0, 1, length.out = 40)
-    span <- junction$junction_end - junction$junction_start
-    tibble(side = junction$side, id = i,
-           x = junction$junction_start + span * t,
-           y = top * 0.05 + junction$height * 4 * t * (1 - t))
-  }))
-  arc_labels <- arcs %>%
-    mutate(x = junction_start + (junction_end - junction_start) * t,
-           y = top * 0.05 + height * 4 * t * (1 - t))
-  labels <- c(edit = sub("_vs_.*$", "", event_row$contrast),
-              control = "controls")
-  tracks <- ggplot() +
-    geom_rect(data = window, aes(xmin = bin_start, xmax = bin_end, ymin = 0,
-                                 ymax = signal, fill = side)) +
-    geom_path(data = arc_points, aes(x, y, group = id, colour = side),
-              linewidth = 0.3) +
-    geom_label(data = arc_labels, aes(x, y, label = scales::comma(reads)),
-               size = minor_mm, family = font, label.size = 0,
-               label.padding = unit(0.6, "pt"), fill = "white") +
-    facet_wrap(~ side, ncol = 1, labeller = as_labeller(labels),
-               strip.position = "left") +
-    scale_fill_manual(values = colours, guide = "none") +
+    tibble(x = from + (to - from) * t, y = 0.28 + height * 4 * t * (1 - t))
+  }
+  ggplot() +
+    annotate("segment", x = 1, xend = 2.6, y = 0, yend = 0, linewidth = 0.3,
+             colour = "grey45") +
+    annotate("rect", xmin = c(0, 3), xmax = c(1, 4), ymin = -0.28, ymax = 0.28,
+             fill = "grey30") +
+    annotate("rect", xmin = 2.6, xmax = 3, ymin = -0.28, ymax = 0.28,
+             fill = class_colour, alpha = 0.8) +
+    geom_path(data = arc(1, 3, 1.05), aes(x, y), linewidth = 0.35, colour = "grey60") +
+    geom_path(data = arc(1, 2.6, 0.7), aes(x, y), linewidth = 0.35, colour = class_colour) +
+    annotate("text", x = 2.8, y = -0.45, label = sprintf("%d nt", shift), vjust = 1,
+             size = minor_mm, family = font) +
+    scale_x_continuous(limits = c(0, 4), expand = c(0, 0)) +
+    scale_y_continuous(limits = c(-1.5, 1.45), expand = c(0, 0)) +
+    labs(x = NULL, y = NULL, title = title) +
+    theme_void() +
+    theme(plot.title = element_text(size = major_pt, family = font, hjust = 0.5),
+          plot.title.position = "plot", plot.margin = margin(1, 4, 0, 2))
+}
+
+# One event: the schematic above the share of the acceptor reads taken by
+# the upstream acceptor, one point per library, the mean as a bar, the edit's
+# libraries against the pooled controls. Under each group the median
+# acceptor reads per library, the support behind the shares.
+acceptor_event <- function(event_row, junctions, colours, class_colour, title = NULL) {
+  forms <- a3ss_forms(event_row$exons)
+  usage <- acceptor_reads(event_row, junctions) %>% filter(!is.na(upstream_share))
+  names_of <- c(control = "controls", edit = sub("_vs_.*$", "", event_row$contrast))
+  support <- usage %>%
+    group_by(side) %>%
+    summarise(reads = median(reads), .groups = "drop")
+  labels <- setNames(sprintf("%s\n%s reads", names_of[as.character(support$side)],
+                             compact_count(support$reads)),
+                     as.character(support$side))
+  shares <- ggplot(usage, aes(side, upstream_share, colour = side)) +
+    stat_summary(fun = mean, fun.min = mean, fun.max = mean, geom = "crossbar",
+                 width = 0.45, linewidth = 0.25, colour = "grey20") +
+    geom_point(position = position_jitter(width = 0.12, height = 0, seed = 1),
+               size = 1.1) +
     scale_colour_manual(values = colours, guide = "none") +
-    scale_x_continuous(limits = c(event_row$start, event_row$end),
-                       expand = c(0, 0)) +
-    scale_y_continuous(expand = expansion(mult = c(0, 0.25)),
-                       breaks = scales::breaks_pretty(2)) +
-    labs(x = NULL, y = "coverage (RPKM)", title = title) +
+    scale_x_discrete(labels = labels, drop = FALSE) +
+    scale_y_continuous(limits = c(0, 100), breaks = c(0, 50, 100)) +
+    labs(x = NULL, y = "upstream acceptor\nuse (%)") +
     print_theme +
-    theme(axis.text.x = element_blank(), axis.ticks.x = element_blank(),
-          axis.line.x = element_blank(), strip.placement = "outside",
-          strip.text.y.left = element_text(angle = 90), strip.clip = "off",
-          plot.title.position = "plot",
-          panel.spacing = unit(5, "pt"), plot.margin = margin(2, 4, 0, 2))
-  model <- ggplot() +
-    geom_segment(aes(x = event_row$start, xend = event_row$end, y = 0, yend = 0),
-                 linewidth = 0.3, colour = "grey45") +
-    geom_rect(data = exon_boxes,
-              aes(xmin = from, xmax = to, ymin = -0.4, ymax = 0.4,
-                  fill = ifelse(long_form, "grey70", "grey25"))) +
-    scale_fill_identity() +
-    # One tick, at the middle of the window to 100 bp, so the label carries
-    # the chromosome and the unit.
-    scale_x_continuous(limits = c(event_row$start, event_row$end), expand = c(0, 0),
-                       breaks = function(limits) round(mean(limits), -2),
-                       labels = scales::label_number(scale = 1e-6, accuracy = 0.0001,
-                                                     prefix = paste0(event_row$chrom, " "),
-                                                     suffix = " Mb")) +
-    scale_y_continuous(limits = c(-0.6, 0.6)) +
-    labs(x = NULL, y = NULL) +
-    print_theme +
-    theme(axis.text.y = element_blank(), axis.ticks.y = element_blank(),
-          axis.line.y = element_blank(), plot.margin = margin(0, 4, 2, 2))
-  wrap_elements(full = (tracks / model) + plot_layout(heights = c(5, 1)))
+    theme(plot.margin = margin(0, 4, 1, 2))
+  schematic <- acceptor_schematic(forms$shift, class_colour, title)
+  wrap_elements(full = (schematic / shares) + plot_layout(heights = c(1.3, 2)))
 }
 
 # An event's coordinates as one sorted string, from a MATS key or from the
@@ -1650,7 +1546,7 @@ event_coordinates <- function(x) {
 # events of a gene share a window, so a deltaPSI taken per gene tied them and
 # the first row won. A junction joins two exons when it starts at one's end
 # and stops at the other's start, as sashimi_tracks.py writes them.
-choose_sashimi_events <- function(events, calls, junctions, literature_symbols,
+choose_track_events <- function(events, calls, junctions, literature_symbols,
                                   prefer_edits, prefer_genes, n,
                                   event_class = "A3SS", exclude = NULL) {
   candidates <- events %>%
@@ -1685,12 +1581,11 @@ choose_sashimi_events <- function(events, calls, junctions, literature_symbols,
     head(n)
 }
 
-sashimi_set <- function(chosen, coverage, junctions, colours, ncol) {
+acceptor_set <- function(chosen, junctions, colours, class_colour, ncol) {
   panels <- lapply(seq_len(nrow(chosen)), function(i) {
     row <- chosen[i, ]
-    sashimi_event(row, coverage, junctions, colours,
-                  title = sprintf("%s, %s, %s, %s strand", row$gene,
-                                  sub("_vs_.*$", "", row$contrast), row$event, row$strand))
+    acceptor_event(row, junctions, colours, class_colour,
+                   title = sprintf("%s, %s", row$gene, sub("_vs_.*$", "", row$contrast)))
   })
   wrap_elements(full = wrap_plots(panels, ncol = ncol)) +
     theme(plot.margin = margin(0, 0, 0, 0))

@@ -67,7 +67,7 @@ def feature_table():
             "a3ss_upstream_share": 0.3 + 0.1 * spread,
             "cryptic_window_upstream": events // 12, "cryptic_called": events >= 300,
             "screen_rho": 0.1 * spread - 0.05, "screen_called": spread >= 3,
-            "cohort_overlap_max": 0.05 * spread,
+            "cohort_share_max": 0.05 * spread,
             "cohort_K700E_BRCA": 0.04 * spread, "cohort_R625H_UVM": 0.03 * (6 - spread),
             "structure_branch_point_a": 5.0 + 3 * spread, "structure_pre_mrna_a": 4.0 + spread,
             "structure_u2_snrna_a": 9.0 + 2 * spread, "structure_burial_percentile": 15 * spread,
@@ -285,7 +285,7 @@ def test_the_biplot_names_the_columns_it_drops(facts):
     assert kept < total
     assert subtitle.startswith(f"{kept} of {total} features kept")
     assert f"{total - kept} with missing values" in subtitle
-    for name in ("fitness day 19", "branch point A", "cohorts K700E BRCA"):
+    for name in ("fitness day 19", "branch point A", "shared with cohort K700E BRCA"):
         assert name in subtitle
 
 

@@ -152,18 +152,20 @@ def build_tree(root, items=ITEMS, background=True):
           [{"program": "program_0", "label": "ribosome"},
            {"program": "program_1", "label": "iron"}], ["program", "label"])
 
-    cohorts = [{"class": "A3SS", "a": "K700E", "b": "K700E, BRCA",
-                "kind": "edit against cohort", "overlap_coefficient": 0.8},
-               {"class": "A3SS", "a": "R625C, UVM", "b": "K700E",
-                "kind": "edit against cohort", "overlap_coefficient": 0.3},
-               {"class": "SE", "a": "K700E", "b": "K700E, BRCA",
-                "kind": "edit against cohort", "overlap_coefficient": 0.99},
-               {"class": "A3SS", "a": "K700E", "b": "A1076V",
-                "kind": "edit against edit", "overlap_coefficient": 0.5},
-               {"class": "A3SS", "a": "K700E, BRCA", "b": "all edits",
-                "kind": "edit against cohort", "overlap_coefficient": 0.7}]
+    # The share is over the cohort's events, whichever side names it: 8 of
+    # the BRCA cohort's 10, 3 of the UVM cohort's 10, not 3 of the edit's 6.
+    cohorts = [{"class": "A3SS", "a": "K700E", "b": "K700E, BRCA", "n_a": 6, "n_b": 10,
+                "n_shared": 8, "kind": "edit against cohort", "overlap_coefficient": 1.0},
+               {"class": "A3SS", "a": "R625C, UVM", "b": "K700E", "n_a": 10, "n_b": 6,
+                "n_shared": 3, "kind": "edit against cohort", "overlap_coefficient": 0.5},
+               {"class": "SE", "a": "K700E", "b": "K700E, BRCA", "n_a": 1, "n_b": 1,
+                "n_shared": 1, "kind": "edit against cohort", "overlap_coefficient": 0.99},
+               {"class": "A3SS", "a": "K700E", "b": "A1076V", "n_a": 6, "n_b": 2,
+                "n_shared": 1, "kind": "edit against edit", "overlap_coefficient": 0.5},
+               {"class": "A3SS", "a": "K700E, BRCA", "b": "all edits", "n_a": 10, "n_b": 20,
+                "n_shared": 7, "kind": "edit against cohort", "overlap_coefficient": 0.7}]
     write(root / "cohort_sharing_pairs.tsv", cohorts,
-          ["class", "a", "b", "kind", "overlap_coefficient"])
+          ["class", "a", "b", "n_a", "n_b", "n_shared", "kind", "overlap_coefficient"])
 
     write(root / "placement.tsv",
           [{"condition_id": "K700E", "branch_point_A": 54.5, "pre_mrna_A": 3.25,
@@ -346,7 +348,7 @@ def test_na_is_kept_not_zeroed(tmp_path):
     raw = pd.read_table(inputs["output"], dtype=str, keep_default_na=False)
     raw = raw.set_index("edit")
     assert raw.loc["A1076V", "structure_branch_point_a"] == "NA"
-    assert raw.loc["A1076V", "cohort_overlap_max"] == "NA"
+    assert raw.loc["A1076V", "cohort_share_max"] == "NA"
     assert raw.loc["G241ter", "structure_burial_percentile"] == "NA"
     assert raw.loc["A1076V", "cohort_k700e_brca"] == "NA"
     assert pd.isna(table.loc["P363P", "a3ss_upstream_share"])
@@ -365,7 +367,7 @@ def test_joined_values(table):
     assert not table.loc["A1076V", "screen_called"]
     assert row["cohort_k700e_brca"] == pytest.approx(0.8)
     assert row["cohort_r625c_uvm"] == pytest.approx(0.3)
-    assert row["cohort_overlap_max"] == pytest.approx(0.8)
+    assert row["cohort_share_max"] == pytest.approx(0.8)
     assert row["structure_pre_mrna_a"] == pytest.approx(3.25)
     assert row["cnmf_program_label"] == "iron"
     assert row["cnmf_shift"] == pytest.approx(0.3)

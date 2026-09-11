@@ -4,6 +4,18 @@
 
 ### Figure panels
 
+- 3f draws acceptor use per library from the junction tracks
+- The share of reads at the upstream acceptor, controls against the edit
+- A schematic names the shift between the acceptors
+- Sashimi drawing dropped; the rmats2sashimiplot PDFs are still copied
+- 3b is square and its axis names the mixscape call
+- 3d reads bulk and screen concordance
+- Supplementary 3.1 keeps design, false calls, counts, SF3B1 and read sets
+- 3.2b runs the genes called on both platforms on a log axis
+- 3.3 cells are 6 mm wide, so the values fit
+- Figure 4c cohort columns are the share of the cohort's events the edit calls
+- Same measure as 3i, replacing the overlap coefficient; edit_features writes cohort_share_max
+- Gene sets are named enriched gene sets
 - Four supplements: 3.1 to 3.3 and 4.1
 - 4.1 gathers sharing, shift, distances and the branch point track
 - Its Jaccard cells are absolute, so the values fit

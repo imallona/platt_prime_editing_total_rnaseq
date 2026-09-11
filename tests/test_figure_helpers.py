@@ -1,9 +1,9 @@
 """The counting helpers behind the assembled figures, on tables small enough
 to count by hand.
 
-The Total column of figure 3e, the literature share of 3h, the cohort sizes
-of the 3g strip, the read set pairs of supplementary 3.1f and the library
-depth of 3.1g.
+The Total column of figure 3g, the literature counts of 3j, the cohort sizes
+of the 3i strip, the acceptor reads of 3f and the read set pairs of
+supplementary 3.1e.
 """
 
 import os
@@ -92,36 +92,55 @@ cat(paste(out$edit, out$cohort, out$edit_events, out$cohort_events,
         "the cohort named first is still the cohort"
 
 
-SASHIMI_MODEL = '''
-boxes <- sashimi_exons("100-200;500-600;550-600")
+A3SS_MODEL = '''
+row <- tibble(contrast = "K700E_vs_intergenic", event = "A3SS", event_id = 1,
+              exons = "%s")
+junctions <- tibble(contrast = row$contrast, event = "A3SS", event_id = 1,
+                    sample_id = c("e1", "e1", "e1", "c1", "c1", "c2"),
+                    side = c("edit", "edit", "edit", "control", "control", "control"),
+                    junction_start = c(%s), junction_end = c(%s),
+                    reads = c(30, 10, 500, 5, 95, 7))
+out <- acceptor_reads(row, junctions) %%>%% arrange(sample_id)
+cat(paste(out$sample_id, out$upstream, out$downstream, out$reads,
+          round(out$upstream_share), sep = "\\t"), sep = "\\n")
 '''
 
 
-def test_sashimi_arcs_are_the_junctions_joining_the_model():
-    rows = lines(SASHIMI_MODEL + '''
-arcs <- tibble(side = "edit", junction_start = c(200, 200, 200, 300),
-               junction_end = c(500, 550, 540, 500), reads = c(30, 10, 500, 7))
-out <- event_junctions(arcs, boxes)
-cat(paste(out$junction_start, out$junction_end, sep = "\\t"), sep = "\\n")''')
-    assert rows == [["200", "500"], ["200", "550"]], \
-        "the strongest junction misses the model, so it is not drawn"
-
-
-def test_sashimi_arcs_fall_back_to_the_strongest_without_a_model_junction():
-    rows = lines(SASHIMI_MODEL + '''
-arcs <- tibble(side = c("edit", "edit", "control"), junction_start = c(210, 220, 230),
-               junction_end = c(540, 540, 540), reads = c(5, 50, 9))
-out <- event_junctions(arcs, boxes, n_fallback = 1)
-cat(paste(out$side, out$reads, sep = "\\t"), sep = "\\n")''')
-    assert sorted(rows) == [["control", "9"], ["edit", "50"]]
-
-
 def test_the_long_form_of_an_alternative_site_is_marked():
-    rows = lines(SASHIMI_MODEL + '''
+    rows = lines('''
+boxes <- event_exons("100-200;500-600;550-600")
 cat(paste(boxes$from, boxes$to, boxes$long_form, sep = "\\t"), sep = "\\n")''')
     marked = {(start, end): long for start, end, long in rows}
     assert marked == {("500", "600"): "TRUE", ("100", "200"): "FALSE",
                       ("550", "600"): "FALSE"}
+
+
+def test_a3ss_forms_give_the_shift_between_the_acceptors():
+    rows = lines('''
+forms <- a3ss_forms("100-200;500-600;550-600")
+cat(forms$shift, forms$flank$to, forms$long$from, forms$short$from, sep = "\\t")''')
+    assert rows == [["50", "200", "500", "550"]]
+
+
+def test_acceptor_reads_split_the_junctions_by_acceptor_on_the_plus_strand():
+    # The flanking exon ends at 200; the long form starts at 500, the short
+    # at 550. The 500 read junction to 540 joins neither acceptor.
+    rows = lines(A3SS_MODEL % ("100-200;500-600;550-600",
+                               "200, 200, 200, 200, 200, 300",
+                               "500, 550, 540, 500, 550, 500"))
+    assert rows == [["c1", "5", "95", "100", "5"], ["c2", "0", "0", "0", "NA"],
+                    ["e1", "30", "10", "40", "75"]], \
+        "c2's only junction misses both acceptors and leaves it without a share"
+
+
+def test_acceptor_reads_split_the_junctions_by_acceptor_on_the_minus_strand():
+    # On the minus strand the forms share their start and the flanking exon
+    # sits to the right, so the junctions run from the forms' ends to 900.
+    rows = lines(A3SS_MODEL % ("500-600;500-650;900-1000",
+                               "650, 600, 620, 650, 600, 640",
+                               "900, 900, 900, 900, 900, 900"))
+    assert rows == [["c1", "5", "95", "100", "5"], ["c2", "0", "0", "0", "NA"],
+                    ["e1", "30", "10", "40", "75"]]
 
 
 def test_literature_genes_are_ordered_by_edits_and_filtered():
@@ -164,17 +183,6 @@ cat(paste(out$event, out$all_reads, out$reads_125nt, sep = "\\t"), sep = "\\n")'
     assert rows == [["RI", "4", "4"], ["SE", "10", "8"]]
 
 
-def test_library_depth_sums_the_pools_of_the_second_pass():
-    rows = lines('''
-star <- tibble(sample_id = c("s1", "s1", "s1", "s2"),
-               pass = c("pass1", "pass2", "pass2", "pass2"),
-               number_of_input_reads = c(100, 100, 50, 80),
-               uniquely_mapped_reads_number = c(99, 90, 30, 40))
-out <- library_depth(star) %>% arrange(sample_id)
-cat(paste(out$sample_id, out$input_reads, out$unique_percent, sep = "\\t"), sep = "\\n")''')
-    assert rows == [["s1", "150", "80"], ["s2", "80", "50"]]
-
-
 def test_compact_count_rounds_thousands_to_the_digits_asked():
     out = run_r('cat(compact_count(c(363, 3256, NA)), compact_count(4855, digits = 0), '
                 'sep = "|")').stdout
@@ -196,7 +204,7 @@ junctions <- tibble(contrast = "K700E_vs_intergenic", event = "A3SS", event_id =
                     reads = c(40, 300, 40, 300))
 calls <- tibble(condition_id = "K700E", event = "A3SS", gene = "TMEM14C",
                 key = keys, delta_psi = c(0.4, 0.2))
-chosen <- choose_sashimi_events(events, calls, junctions, "TMEM14C", "K700E", "TMEM14C", n = 1)
+chosen <- choose_track_events(events, calls, junctions, "TMEM14C", "K700E", "TMEM14C", n = 1)
 cat(chosen$event_id, chosen$joined_reads)''').stdout.split()
     assert out == ["2", "340"], "the first row with the larger deltaPSI joins no read"
 
@@ -208,6 +216,6 @@ junctions <- tibble(contrast = character(), event = character(), event_id = nume
                     junction_end = numeric(), reads = numeric())
 calls <- tibble(condition_id = "K700E", event = "A3SS", gene = "TMEM14C",
                 key = keys, delta_psi = c(0.2, -0.4))
-chosen <- choose_sashimi_events(events, calls, junctions, "TMEM14C", "K700E", "TMEM14C", n = 1)
+chosen <- choose_track_events(events, calls, junctions, "TMEM14C", "K700E", "TMEM14C", n = 1)
 cat(chosen$event_id)''').stdout.split()
     assert out == ["2"], "matched on coordinates, not on the gene or the row order"

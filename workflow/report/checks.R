@@ -91,14 +91,14 @@ check_panel_rows <- function(panels, rows) {
   invisible(names(panels))
 }
 
-# Every sashimi drawn is a called event of its edit and class, found by its
+# Every acceptor panel drawn is a called event of its edit and class, found by its
 # coordinates in the MATS tables, and at least one junction read joins its
 # exons.
-check_sashimi_called <- function(chosen) {
+check_track_event_called <- function(chosen) {
   if (is.null(chosen) || nrow(chosen) == 0) return(invisible(NULL))
-  stopifnot("a sashimi panel shows an event that is not a called event" =
+  stopifnot("an acceptor panel shows an event that is not a called event" =
               all(!is.na(chosen$delta_psi)),
-            "a sashimi panel shows an event whose exons no junction read joins" =
+            "an acceptor panel shows an event whose exons no junction read joins" =
               all(!is.na(chosen$joined_reads) & chosen$joined_reads > 0))
   invisible(chosen)
 }

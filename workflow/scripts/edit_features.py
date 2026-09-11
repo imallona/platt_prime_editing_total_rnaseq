@@ -28,7 +28,7 @@ FIXED_COLUMNS = (
     + [f"events_{cls.lower()}" for cls in EVENT_CLASSES]
     + ["events_total", "events_called", "a3ss_upstream_share",
        "cryptic_window_upstream", "cryptic_called", "screen_rho", "screen_called",
-       "cohort_overlap_max"])
+       "cohort_share_max"])
 TRAILING_COLUMNS = [
     "structure_branch_point_a", "structure_pre_mrna_a", "structure_u2_snrna_a",
     "structure_burial_percentile", "cnmf_program", "cnmf_program_label",
@@ -208,23 +208,25 @@ def cnmf_shift(usage_path, labels_path, subset, control_prefix):
     return out
 
 
-def cohort_overlap(path, event_class, items):
-    """Overlap coefficient per cohort, whichever side the edit sits on."""
+def cohort_share(path, event_class, items):
+    """Share of each cohort's splicing events the edit also calls, whichever
+    side the edit sits on: the measure figure 3i colours."""
     pairs = pd.read_table(path)
     pairs = pairs[(pairs["class"] == event_class) & (pairs["kind"] == COHORT_KIND)]
     out = {item: {} for item in items}
     for record in pairs.itertuples(index=False):
         if record.a in items and record.b not in items:
-            item, cohort = record.a, record.b
+            item, cohort, cohort_events = record.a, record.b, record.n_b
         elif record.b in items and record.a not in items:
-            item, cohort = record.b, record.a
+            item, cohort, cohort_events = record.b, record.a, record.n_a
         else:
             continue
-        out[item][cohort_column(cohort)] = record.overlap_coefficient
+        out[item][cohort_column(cohort)] = \
+            record.n_shared / cohort_events if cohort_events > 0 else pd.NA
     columns = sorted({column for row in out.values() for column in row})
     for row in out.values():
-        values = [row[column] for column in columns if column in row]
-        row["cohort_overlap_max"] = max(values) if values else pd.NA
+        values = [row[column] for column in columns if not is_na(row.get(column))]
+        row["cohort_share_max"] = max(values) if values else pd.NA
     return out, columns
 
 
@@ -306,8 +308,8 @@ def build(args):
         if args.concordance else {}
     programs = cnmf_shift(args.cnmf_usage, args.cnmf_labels, args.cnmf_subset,
                           args.cnmf_control_prefix) if args.cnmf_usage else {}
-    cohorts, cohort_columns = cohort_overlap(args.cohort_pairs, args.cohort_class,
-                                             items) if args.cohort_pairs else \
+    cohorts, cohort_columns = cohort_share(args.cohort_pairs, args.cohort_class,
+                                           items) if args.cohort_pairs else \
         ({}, [])
     placement = structure(args.placement) if args.placement else {}
 

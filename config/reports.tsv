@@ -3,7 +3,7 @@
 # because its module is off, is left out of the page rather than linked dead.
 # A row whose report field is a URL is always linked and is not a build output.
 report	group	title	description
-assembled_figures.html	Manuscript	Assembled figures	Figures 3 and 4 and their seven supplements, figure 4 also grouped by cNMF program and as a biplot, redrawn from the run tables at print size, with PDF and SVG beside the page.
+assembled_figures.html	Manuscript	Assembled figures	Figures 3 and 4, supplementary figures 3.1 to 3.3 and 4.1, and variants named after their parent figure, redrawn from the run tables at print size, with PDF and SVG beside the page.
 http://platt-bioinfo.ethz.ch/reports/sf3b1_screen/	Manuscript	Single cell screen, reanalysis	The screen's own reanalysis, on the group server, outside this workflow.
 alignment_qc.html	Alignment and QC	Alignment and junction QC	STAR mapping rates, duplication, gene body coverage, the pooled junctions and the upstream acceptor usage per library, against the rMATS A3SS calls.
 multiqc.html	Alignment and QC	MultiQC	The raw FastQC, STAR, Picard and RSeQC output, collected without interpretation.

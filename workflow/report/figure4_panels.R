@@ -347,7 +347,7 @@ cohort_label <- function(columns) {
 
 # The heatmap and biplot columns, grouped by domain, as present in the table.
 feature_domains <- function(features) {
-  cohorts <- setdiff(grep("^cohort_", names(features), value = TRUE), "cohort_overlap_max")
+  cohorts <- setdiff(grep("^cohort_", names(features), value = TRUE), "cohort_share_max")
   spec <- list(
     editing = c(editing_gdna_pct = "gDNA edited", rna_allele_fraction = "RNA allele"),
     fitness = c(fitness_score_d4 = "day 4", fitness_score_d6 = "day 6",
@@ -356,22 +356,23 @@ feature_domains <- function(features) {
                 fitness_slope = "slope"),
     expression = c(de_up = "DE up", de_down = "DE down"),
     cNMF = c(cnmf_shift = "shift"),
-    `gene sets` = c(gene_sets_h = "hallmark", gene_sets_go_bp = "GO BP",
-                    gene_sets_reactome = "Reactome"),
+    `enriched gene sets` = c(gene_sets_h = "hallmark", gene_sets_go_bp = "GO BP",
+                             gene_sets_reactome = "Reactome"),
     splicing = c(events_se = "SE", events_a5ss = "A5SS", events_a3ss = "A3SS",
                  events_mxe = "MXE", events_ri = "RI",
                  cryptic_window_upstream = "cryptic upstream"),
     acceptors = c(a3ss_upstream_share = "A3SS upstream"),
     screen = c(screen_rho = "rho"),
-    cohorts = c(cohort_overlap_max = "max", setNames(cohort_label(cohorts), cohorts)),
+    `shared with cohort` = c(cohort_share_max = "max",
+                             setNames(cohort_label(cohorts), cohorts)),
     structure = c(structure_branch_point_a = "branch point A", structure_pre_mrna_a = "pre-mRNA A",
                   structure_u2_snrna_a = "U2 snRNA A"),
     burial = c(structure_burial_percentile = "percentile"))
   table <- data.frame(domain = rep(names(spec), lengths(spec)),
                       column = unlist(lapply(spec, names), use.names = FALSE),
                       label = unlist(spec, use.names = FALSE))
-  table$long_label <- ifelse(table$domain %in% c("fitness", "screen", "cohorts", "cNMF",
-                                                 "burial"),
+  table$long_label <- ifelse(table$domain %in% c("fitness", "screen", "shared with cohort",
+                                                 "cNMF", "burial"),
                              paste(table$domain, table$label), table$label)
   table$unit <- ifelse(table$column %in% count_features, "count",
                        ifelse(table$column %in% angstrom_features, "angstrom", "fraction"))
@@ -385,7 +386,7 @@ percent_features <- c("editing_gdna_pct", "structure_burial_percentile")
 
 # The heatmap shows each column in its own unit, one colour scale per unit:
 # counts on a log10 scale, fractions and scores (editing, fitness, shares,
-# correlations, cohort overlaps) on one diverging scale through zero, and
+# correlations, cohort shares) on one diverging scale through zero, and
 # distances in Angstrom. The value shown is the table's, apart from the
 # counts, which are log10(count + 1), and the percents, divided by 100.
 unit_scales <- list(

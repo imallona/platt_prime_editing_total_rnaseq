@@ -9,7 +9,7 @@ The readouts of one edit sit in a dozen tables written by different modules, and
 
 ## Decision
 
-`edit_features.py` writes `results/reports/edit_features.tsv`, one row per condition in group `edited`. It joins editing, the dropout screen scores per day and their slope, edgeR and camera counts, rMATS counts per class, acceptor direction, the panel 3c concordance call, the leading cNMF program, the A3SS overlap with each published cohort, and distances in the 9K1R structure.
+`edit_features.py` writes `results/reports/edit_features.tsv`, one row per condition in group `edited`. It joins editing, the dropout screen scores per day and their slope, edgeR and camera counts, rMATS counts per class, acceptor direction, the panel 3c concordance call, the leading cNMF program, the share of each published cohort's A3SS events the edit also calls, and distances in the 9K1R structure.
 
 An edit absent from a source keeps NA in that source's columns, never 0. A table the configuration does not write is left out of the join.
 

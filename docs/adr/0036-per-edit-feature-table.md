@@ -23,4 +23,6 @@ The screen tables are copies from the `platt_sf3b1_dropout_screen` repository; `
 
 On the 2026-09-05 tables, G241ter, T358A, K700E, K741E, L747W and A1190E are `fitness and transcriptome`; W658C, A1076V, N626D, G915R, A708V, R739G, L544P and K666R are `transcriptome only`; W658C is the one slope only edit.
 
+The burial column is the percentile, among the SF3B1 residues modelled in the RNA-bound entry, of the count of C-alpha atoms within 10 A of the residue's own.
+
 The camera tables are side outputs `edger_dge` does not declare, so they are passed as params and their columns stay NA where the files are missing.

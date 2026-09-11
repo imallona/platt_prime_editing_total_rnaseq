@@ -367,7 +367,7 @@ feature_domains <- function(features) {
                              setNames(cohort_label(cohorts), cohorts)),
     structure = c(structure_branch_point_a = "branch point A", structure_pre_mrna_a = "pre-mRNA A",
                   structure_u2_snrna_a = "U2 snRNA A"),
-    burial = c(structure_burial_percentile = "percentile"))
+    burial = c(structure_burial_percentile = "C-alpha within 10 \u00c5"))
   table <- data.frame(domain = rep(names(spec), lengths(spec)),
                       column = unlist(lapply(spec, names), use.names = FALSE),
                       label = unlist(spec, use.names = FALSE))

@@ -4,6 +4,8 @@
 
 ### Figure panels
 
+- Figure 4c caption defines every column; the burial column is labelled by its C-alpha count
+- Supplementary 3.3 is 3.2d; three supplements: 3.1, 3.2 and 4.1
 - 3f draws acceptor use per library from the junction tracks
 - The share of reads at the upstream acceptor, controls against the edit
 - A schematic names the shift between the acceptors

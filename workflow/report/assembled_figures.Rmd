@@ -83,7 +83,7 @@ figure_link <- function(name) {
 
 <div style="background: #b3261e; color: white; padding: 10px; text-align: center; font-size: 20px; letter-spacing: 1px;">Preliminary data - not final</div>
 
-Manuscript figures from the tables of the current run, 180 mm wide and under 185 mm tall so the caption fits the page, print theme. Figure 3 comes first with its supplements 3.1 to 3.3 and its variants, then figure 4 with its supplement 4.1 and its variants; a variant is an alternative rendering named after the figure it derives from. Each is written as PDF, SVG and PNG under `figures/`; the page shows the PNG. Alignment and white space are left to the assembler.
+Manuscript figures from the tables of the current run, 180 mm wide and under 185 mm tall so the caption fits the page, print theme. Figure 3 comes first with its supplements 3.1 and 3.2 and its variants, then figure 4 with its supplement 4.1 and its variants; a variant is an alternative rendering named after the figure it derives from. Each is written as PDF, SVG and PNG under `figures/`; the page shows the PNG. Alignment and white space are left to the assembler.
 
 ```{r load}
 samples <- read_tsv(params$samples, show_col_types = FALSE) %>%
@@ -243,7 +243,7 @@ cohort_pairs <- tryCatch({
 })
 cohort_samples <- read_optional(params$cohort_samples)
 # A cohort with few splicing events in the tested universe gives a test with
-# little power; it leaves the main panel and stays in supplementary 3.3.
+# little power; it leaves the main panel for the variant of 3i.
 min_cohort_events <- 50
 recovery <- NULL
 main_cohorts <- character()
@@ -351,7 +351,7 @@ figure_3_png <- save_figure(figure_3, "figure_3", params$figure_dir,
 knitr::include_graphics(figure_3_png, rel_path = FALSE)
 ```
 
-Figure 3. (a) RNA against gDNA editing. (b) Screen perturbation against editing, day `r params$mixscape_day`. (c) DE genes per edit. (d) Screen against bulk, Spearman. (e) Event classes. (f) A3SS acceptor use per library, literature genes, median acceptor reads per library under each group. (g) Splicing events per class. (h) Class share. (i) Published cohorts, A3SS, cohorts under `r min_cohort_events` tested events in supplementary figure 3.3. (j) Literature genes by class.
+Figure 3. (a) RNA against gDNA editing. (b) Screen perturbation against editing, day `r params$mixscape_day`. (c) DE genes per edit. (d) Screen against bulk, Spearman. (e) Event classes. (f) A3SS acceptor use per library, literature genes, median acceptor reads per library under each group. (g) Splicing events per class. (h) Class share. (i) Published cohorts, A3SS, cohorts under `r min_cohort_events` tested events in the variant of 3i. (j) Literature genes by class.
 
 `r figure_link("figure_3")`
 
@@ -443,20 +443,32 @@ panel_s32c <- if (!tracks_present || is.null(chosen_extra) || nrow(chosen_extra)
                ncol = 2)
 }
 
+panel_s32d <- panel_literature_heatmap(gene_calls, calls, literature_symbols,
+                                       along_protein, ramp, event_colours)
+
 # The heights are of the panel areas; the strips, axes, legends and tags sit
 # outside them and take the rest of the page. a spans the page in square
-# facets, so its row grows with the edits it shows.
+# facets, so its row grows with the edits it shows. d is a wrapped element
+# with absolute heights inside, so its row must hold the whole of it: the 6 mm
+# count strip, one cell_mm per gene and the edit names under the grid.
 concordance_rows <- ceiling(n_distinct(joint$condition_id) / concordance_ncol)
-s32_heights_mm <- c(concordance_rows * 30, 72)
-s32_height_mm <- sum(s32_heights_mm) + 45
+n_literature <- gene_calls %>%
+  filter(event == "A3SS", toupper(gene) %in% literature_symbols) %>%
+  distinct(gene) %>%
+  nrow()
+literature_row_mm <- 6 + max(n_literature, length(edit_levels)) * cell_mm + 12
+s32_heights_mm <- c(concordance_rows * 30, 72, literature_row_mm)
+s32_height_mm <- sum(s32_heights_mm) + 50
 ```
 
 ```{r supplementary-3-2, fig.width = 180 / 25.4, fig.height = s32_height_mm / 25.4, out.width = "100%"}
 layout <- "
 AAAAAAAAAAAA
 BBBBCCCCCCCC
+DDDDDDDDDDDD
 "
 supplementary_3_2 <- wrap_plots(A = panel_s32a, B = panel_s32b, C = panel_s32c,
+                                D = panel_s32d,
                                 design = layout,
                                 heights = unit(s32_heights_mm, "mm")) +
   plot_annotation(tag_levels = "a") &
@@ -468,40 +480,9 @@ supplementary_3_2_png <- save_figure(supplementary_3_2, "supplementary_figure_3_
 knitr::include_graphics(supplementary_3_2_png, rel_path = FALSE)
 ```
 
-Supplementary figure 3.2. (a) DGE against splicing per gene. (b) Genes called on both platforms and their sign agreement. (c) A3SS acceptor use, further literature events, as in figure 3f.
+Supplementary figure 3.2. (a) DGE against splicing per gene. (b) Genes called on both platforms and their sign agreement. (c) A3SS acceptor use, further literature events, as in figure 3f. (d) Literature genes, A3SS deltaPSI per edit.
 
 `r figure_link("supplementary_figure_3_2")`
-
-# Supplementary figure 3.3
-
-```{r supplementary-3-3-panels}
-panel_s33 <- panel_literature_heatmap(gene_calls, calls, literature_symbols,
-                                      along_protein, ramp, event_colours)
-
-# The literature grid sizes itself inside the panel, so the page grows with
-# its genes; the strips, labels and legend take the rest.
-n_literature <- gene_calls %>%
-  filter(event == "A3SS", toupper(gene) %in% literature_symbols) %>%
-  distinct(gene) %>%
-  nrow()
-s33_row_mm <- max(n_literature, length(edit_levels)) * cell_mm
-s33_height_mm <- s33_row_mm + 50
-```
-
-```{r supplementary-3-3, fig.width = 180 / 25.4, fig.height = s33_height_mm / 25.4, out.width = "100%"}
-supplementary_3_3 <- wrap_plots(A = panel_s33, design = "A",
-                                heights = unit(s33_row_mm, "mm"))
-# The cells are wider than tall (literature_cell_mm), so the page keeps its rows.
-
-supplementary_3_3_png <- save_figure(supplementary_3_3, "supplementary_figure_3_3",
-                                     params$figure_dir, width = 180 / 25.4,
-                                     height = s33_height_mm / 25.4)
-knitr::include_graphics(supplementary_3_3_png, rel_path = FALSE)
-```
-
-Supplementary figure 3.3. Literature genes, A3SS deltaPSI per edit.
-
-`r figure_link("supplementary_figure_3_3")`
 
 # Figure 3 variants
 
@@ -591,7 +572,7 @@ figure_4_png <- save_guarded(figure_4, "figure_4", params$figure_dir, width = 18
 knitr::include_graphics(figure_4_png, rel_path = FALSE)
 ```
 
-Figure 4. (a) Detection map. (b) Fitness against transcriptome. (c) Feature heatmap, one colour key per unit. (d) Structure, placeholder.
+Figure 4. (a) Detection map. (b) Fitness against transcriptome. (c) Feature heatmap, one colour key per unit; contrasts are against the intergenic controls. Counts: DE up and down, genes at FDR 0.05 by sign of the fold change; gene sets, camera sets at FDR 0.05 per collection; SE to RI, rMATS events at FDR 0.05 per class; cryptic upstream, acceptors shifted 10 to 30 nt upstream. Fractions and scores: gDNA edited, mean editing of the passing libraries; RNA allele, edited allele fraction at the site; fitness, depletion as a fraction of the premature stop drop of the same day, and slope, its log2 fold change per day; cNMF shift, usage of the program moving most, minus the intergenic mean; A3SS upstream, upstream shifts over all shifts; screen rho, Spearman correlation of bulk and screen fold changes for the same edit, responsive genes; cohorts, share of a cohort's A3SS events the edit also calls, and max, the largest; burial, percentile among modelled SF3B1 residues of the C-alpha atoms within 10 A of the residue's own, RNA-bound entry. Distances: nearest heavy atom to the branch point adenosine, the pre-mRNA and U2 snRNA, RNA-bound entry. Grey, no value. (d) Structure, placeholder.
 
 `r figure_link("figure_4")`
 
@@ -734,7 +715,7 @@ variant_4_cnmf_png <- save_guarded(variant_4_cnmf, "variant_figure_4_cnmf",
 knitr::include_graphics(variant_4_cnmf_png, rel_path = FALSE)
 ```
 
-Variant of figure 4, the edits grouped by cNMF program instead of splicing profile. (a) Detection map. (b) Fitness against transcriptome. (c) Feature heatmap.
+Variant of figure 4, the edits grouped by cNMF program instead of splicing profile. (a) Detection map. (b) Fitness against transcriptome. (c) Feature heatmap, columns as in figure 4c.
 
 `r figure_link("variant_figure_4_cnmf")`
 

@@ -572,7 +572,7 @@ figure_4_png <- save_guarded(figure_4, "figure_4", params$figure_dir, width = 18
 knitr::include_graphics(figure_4_png, rel_path = FALSE)
 ```
 
-Figure 4. (a) Detection map. (b) Fitness against transcriptome. (c) Feature heatmap, one colour key per unit; contrasts are against the intergenic controls. Counts: DE up and down, genes at FDR 0.05 by sign of the fold change; gene sets, camera sets at FDR 0.05 per collection; SE to RI, rMATS events at FDR 0.05 per class; cryptic upstream, acceptors shifted 10 to 30 nt upstream. Fractions and scores: gDNA edited, mean editing of the passing libraries; RNA allele, edited allele fraction at the site; fitness, depletion as a fraction of the premature stop drop of the same day, and slope, its log2 fold change per day; cNMF shift, usage of the program moving most, minus the intergenic mean; A3SS upstream, upstream shifts over all shifts; screen rho, Spearman correlation of bulk and screen fold changes for the same edit, responsive genes; cohorts, share of a cohort's A3SS events the edit also calls, and max, the largest; burial, percentile among modelled SF3B1 residues of the C-alpha atoms within 10 A of the residue's own, RNA-bound entry. Distances: nearest heavy atom to the branch point adenosine, the pre-mRNA and U2 snRNA, RNA-bound entry. Grey, no value. (d) Structure, placeholder.
+Figure 4. (a) Detection map. (b) Fitness against transcriptome. (c) Feature heatmap, one colour key per unit; contrasts are against the intergenic controls. Counts: DE up and down, genes at FDR 0.05 by sign of the fold change; gene sets, camera sets at FDR 0.05 per collection; SE to RI, rMATS events at FDR 0.05 per class; cryptic upstream, acceptors shifted 10 to 30 nt upstream. Fractions and scores: gDNA edited, mean editing of the passing libraries; RNA allele, edited allele fraction at the site; fitness, depletion as a fraction of the premature stop drop of the same day, and slope, its log2 fold change per day; cNMF shift, usage of the program moving most, minus the intergenic mean; A3SS upstream, upstream shifts over all shifts; screen rho, Spearman correlation of bulk and screen fold changes for the same edit, responsive genes; burial, percentile among modelled SF3B1 residues of the C-alpha atoms within 10 A of the residue's own, RNA-bound entry. Shared with cohort: share of a cohort's A3SS events the edit also calls, and max, the largest. Distances: nearest heavy atom to the branch point adenosine, the pre-mRNA and U2 snRNA, RNA-bound entry. Grey, no value. (d) Structure, placeholder.
 
 `r figure_link("figure_4")`
 
@@ -581,8 +581,7 @@ Figure 4. (a) Detection map. (b) Fitness against transcriptome. (c) Feature heat
 ```{r supplementary-4-1-panels}
 sharing <- read_tsv(params$sharing_pairs, show_col_types = FALSE)
 panel_s41a <- try_panel("Jaccard", panel_jaccard(
-  sharing, "jaccard", params$sharing_q,
-  "splicing events shared over\nevents in either edit (Jaccard)"))
+  sharing, "jaccard", "splicing events shared over\nevents in either edit (Jaccard)"))
 
 direction <- read_tsv(params$direction, show_col_types = FALSE) %>%
   mutate(condition_id = condition_of(contrast)) %>%
@@ -631,10 +630,10 @@ Alternative renderings of figure 4 and its supplement, kept for comparison. A va
 ```{r variant-4-1-sharing-panels}
 # The order follows figure 4: the same comparison, then the same readout, then
 # the same structure panel.
-panel_v41a <- panel_jaccard(sharing, "overlap_coefficient", params$sharing_q,
+panel_v41a <- panel_jaccard(sharing, "overlap_coefficient",
                             "splicing events shared over\nevents in the smaller edit (overlap)")
 
-panel_v41b <- panel_jaccard(sharing, "overlap_coefficient", params$sharing_q,
+panel_v41b <- panel_jaccard(sharing, "overlap_coefficient",
                             "splicing events shared between\nthe two edits (count, log1p)",
                             values = "shared")
 

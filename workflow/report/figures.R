@@ -658,8 +658,9 @@ panel_cohort_sharing <- function(pairs, klass, rows, q, samples = NULL,
   tested <- cohort_tested_counts(pairs, klass, rows)
   carriers <- cohort_carrier_counts(samples)
   # Heights in cells. Rotated numbers of up to four characters, clear of the
-  # panel tags that sit just above the grid.
-  strip_y <- length(rows) + c(1.6, 2.8)
+  # panel tags that sit just above the grid. The long row name, splicing
+  # events, takes the upper row so it clears the tag of the panel on the left.
+  strip_y <- length(rows) + c(2.8, 1.6)
   strip <- tibble(cohort = factor(rep(cohorts, 2), levels = cohorts),
                   y = rep(strip_y, each = length(cohorts)),
                   label = c(compact_count(unname(tested[cohorts])),
@@ -810,7 +811,9 @@ compact_count <- function(x, digits = 1) {
 # `values` picks what the cells carry: the similarity itself, or the number of
 # events the two edits share. The diagonal is the edit against itself, so it
 # holds its own called set.
-panel_jaccard <- function(sharing, column, q, legend, values = "similarity") {
+# No significance mark: the permutation null over the event universe calls a
+# pair sharing one event enriched, so the outlines said nothing about size.
+panel_jaccard <- function(sharing, column, legend, values = "similarity") {
   pooled <- sharing %>% filter(event == "all")
   edits <- sort(unique(c(pooled$edit_a, pooled$edit_b)))
   fill_matrix <- function(x) {
@@ -831,14 +834,6 @@ panel_jaccard <- function(sharing, column, q, legend, values = "similarity") {
   diag(filled) <- 1
   tree <- hclust(as.dist(1 - filled), method = "average")
   order <- tree$labels[tree$order]
-  # Both orientations of each pair, once: a repeated row would draw every
-  # label of that cell again and thicken the text.
-  significant <- pooled %>%
-    filter(q_value <= q) %>%
-    transmute(edit_a, edit_b) %>%
-    bind_rows(pooled %>% filter(q_value <= q) %>%
-                transmute(edit_a = edit_b, edit_b = edit_a)) %>%
-    distinct()
 
   as_long <- function(matrix_values, value_name) {
     as.data.frame(as.table(matrix_values)) %>%
@@ -849,10 +844,7 @@ panel_jaccard <- function(sharing, column, q, legend, values = "similarity") {
     mutate(across(c(edit_a, edit_b), ~ factor(as.character(.x), levels = order)),
            diagonal = as.integer(edit_a) == as.integer(edit_b),
            shared = ifelse(diagonal, own_size[as.character(edit_a)], shared),
-           value = ifelse(diagonal, 1, value)) %>%
-    left_join(significant %>% mutate(significant = TRUE),
-              by = c("edit_a", "edit_b")) %>%
-    mutate(significant = coalesce(significant, FALSE))
+           value = ifelse(diagonal, 1, value))
 
   if (values == "shared") {
     data <- data %>%
@@ -878,8 +870,6 @@ panel_jaccard <- function(sharing, column, q, legend, values = "similarity") {
 
   ggplot(data, aes(edit_a, edit_b, fill = shown)) +
     geom_tile(colour = "white", linewidth = 0.15) +
-    geom_tile(data = data %>% filter(significant), fill = NA, colour = "grey20",
-              linewidth = 0.35) +
     geom_text(aes(label = label, colour = label_colour),
               size = minor_mm, family = font) +
     scale_fill +

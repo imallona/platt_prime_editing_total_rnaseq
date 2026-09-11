@@ -375,7 +375,8 @@ feature_domains <- function(features) {
                                                  "cNMF", "burial"),
                              paste(table$domain, table$label), table$label)
   table$unit <- ifelse(table$column %in% count_features, "count",
-                       ifelse(table$column %in% angstrom_features, "angstrom", "fraction"))
+                       ifelse(table$column %in% angstrom_features, "angstrom",
+                              ifelse(table$domain == "shared with cohort", "share", "fraction")))
   table[table$column %in% names(features), ]
 }
 
@@ -386,9 +387,10 @@ percent_features <- c("editing_gdna_pct", "structure_burial_percentile")
 
 # The heatmap shows each column in its own unit, one colour scale per unit:
 # counts on a log10 scale, fractions and scores (editing, fitness, shares,
-# correlations, cohort shares) on one diverging scale through zero, and
-# distances in Angstrom. The value shown is the table's, apart from the
-# counts, which are log10(count + 1), and the percents, divided by 100.
+# correlations) on one diverging scale through zero, cohort shares on the
+# blues of figure 3i since they stay under 0.3, and distances in Angstrom.
+# The value shown is the table's, apart from the counts, which are
+# log10(count + 1), and the percents, divided by 100.
 unit_scales <- list(
   count = list(limits = c(0, 4), ticks = log10(c(0, 10, 100, 1000) + 1),
                tick_labels = c("0", "10", "100", "1,000"),
@@ -399,6 +401,10 @@ unit_scales <- list(
                   colours = c("#467db8", "#f7f7f7", "#e1475e"),
                   values = scales::rescale(c(-0.5, 0, 1.25)),
                   title = "fraction or score"),
+  share = list(limits = c(0, 0.3), ticks = c(0, 0.1, 0.2, 0.3),
+               tick_labels = c("0", "10", "20", "30"),
+               colours = c("#c6dbe6", "#0b3c52"), values = c(0, 1),
+               title = "shared with cohort (%)"),
   angstrom = list(limits = c(0, 60), ticks = c(0, 20, 40, 60),
                   tick_labels = c("0", "20", "40", "60"),
                   colours = scales::viridis_pal(option = "A")(9),
@@ -488,7 +494,7 @@ heatmap_geometry <- function(features) {
 
 # One colour key per unit, drawn in the grid's own coordinates under it: a
 # bar of thin tiles, tick labels below, the title above.
-heatmap_keys <- function(geometry, key_cells = 10, steps = 40) {
+heatmap_keys <- function(geometry, key_cells = 9, steps = 40) {
   units <- unique(geometry$domains$unit)
   left <- min(geometry$domains$x) - 0.5 + (seq_along(units) - 1) * (key_cells + 2.5)
   bar_top <- -1.0

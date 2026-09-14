@@ -7,7 +7,7 @@ Date: 2026-09-14
 
 The screen's mixscape KO fraction does not track gDNA editing: at day 6, Spearman 0.14 over 14 variants; K700E is 35 percent edited and 73 percent KO, A708V 54 and 12. HAP1 is haploid, so editing is close to the edited cell fraction and a KO fraction above it means calls on unedited cells.
 
-Mixscape was built for knockouts, where a working guide gives a large effect of similar size. Two of its steps penalise a weak edit: a variant needs `min_de_genes` genes above `logfc_threshold` over all its cells, edited and not, or every cell is NP; and each cell is scored by a mixture anchored on the control distribution, which a small shift overlaps. The screen ran pertpy 0.10.0 per day with `min_de_genes` 5, `logfc_threshold` 0.3, `iter_num` 10, 50 PCs, and the default 20 neighbours over 2,271 day 6 moi 1 control cells. The neighbour count is not the issue.
+Mixscape was built for knockouts, where a working guide gives a large effect of similar size. Two of its steps penalise a weak edit: a variant needs `min_de_genes` genes above `logfc_threshold` over all its cells, edited and not, or every cell is NP; and each cell is scored by a mixture anchored on the control distribution, which a small shift overlaps. The screen ran the pertpy 0.10.0 implementation, `pertpy.tools.Mixscape`, per day with `min_de_genes` 5, `logfc_threshold` 0.3 and `iter_num` 10. KO is the label it gives a cell called perturbed (`perturbation_type` default), not a score. The signature used `use_rep = "X_pca"` over a 50 component PCA with `n_pcs = 50`, but `n_dims` was left at 15, so the neighbour search reads the first 15 components; the default 20 neighbours were drawn from 2,271 day 6 moi 1 control cells. The neighbour count is not the issue.
 
 ## Decision
 
@@ -23,4 +23,4 @@ For an effect size that does not go through the call, the questions report reads
 
 The PCA is recomputed on the day's analysis set. If the screen reused a PCA stored in its per day object, the `object` rows and the `lab` rows of the settings table will differ, and that difference is reported rather than hidden.
 
-The pertperm path in `config.euler.yaml` is read off the screen's sbatch script, not checked on disk. The environment has no pin until it is solved on Euler.
+The pertperm path in `config.euler.yaml` is read off the screen's sbatch script, not checked on disk. pertpy 0.10.0 is installed by pip inside the conda environment, since conda-forge carries it from 0.11.4 only; the environment was built and imported on Euler on 2026-09-14 and is pinned in `workflow/envs/pins/pertpy.linux-64.conda.txt` and `pertpy.pip.txt`.

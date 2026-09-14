@@ -12,7 +12,8 @@
 
 - `mixscape_challenge` reruns mixscape with pertpy 0.10.0 on the day 6 moi 1 cells: on control cells relabelled as a fake perturbation (half of them, or 400; 5 replicates) for a false call rate, and on the variants at three threshold settings. ADR 0037
 - `mixscape_challenge.R` draws the false call rate, KO fraction against editing per setting, and effect sizes that bypass the KO call (pertperm z and all moi 1 DE genes, each per edited fraction) against editing and the bulk counts, in section 4 of `questions.Rmd`
-- `workflow/envs/pertpy.yaml` follows the versions of the screen's methods note, since its `sc_env_310` has no exported spec; not pinned yet
+- `workflow/envs/pertpy.yaml` follows the versions of the screen's methods note, since its `sc_env_310` has no exported spec. pertpy 0.10.0 comes from pip, since conda-forge starts at 0.11.4 and job 14090056 failed on the solve; numpy 1.26.4, scipy 1.15.2 and statsmodels 0.14.4 are repeated under pip, since pip upgraded them and pertpy 0.10.0 does not import with statsmodels 0.15; torch is the CPU build. Built and imported on Euler under NFS project storage, pins in `workflow/envs/pins/pertpy.*`
+- The screen's neighbour search used the first 15 of its 50 PCs (`n_dims` default), not all 50
 - `single_cell.pertperm_stats`, optional, the screen's pertperm table
 
 ### Figure N corrections

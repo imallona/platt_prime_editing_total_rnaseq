@@ -8,6 +8,9 @@
 # upgrades them, and pertpy 0.10.0 does not import with statsmodels 0.15.
 # torch comes from the CPU index: mixscape never uses it, and the CUDA build
 # made the env 7 GB.
+# pyarrow comes from conda-forge: the pip wheel links the system libstdc++, which
+# pandas loads on import, and matplotlib then fails on CXXABI_1.3.15 (job
+# 14094399).
 name: pertpy
 channels:
   - conda-forge
@@ -20,10 +23,12 @@ dependencies:
   - conda-forge::scipy=1.15.2
   - conda-forge::statsmodels=0.14.4
   - conda-forge::pandas=2.2
+  - conda-forge::pyarrow=25.0.0
   - conda-forge::pip
   - pip:
       - --extra-index-url https://download.pytorch.org/whl/cpu
       - numpy==1.26.4
       - scipy==1.15.2
       - statsmodels==0.14.4
+      - pyarrow==25.0.0
       - pertpy==0.10.0

@@ -91,20 +91,13 @@ effects <- ko_free_effects(editing, pertperm, padj, "d6")
 features <- tibble(edit = c("K700E", "A708V", "G241ter", "L544P", "W658C"),
                    de_total = c(4642, 391, 4608, 51, 1657), events_total = c(947, 66, 4860, 36, 508))
 correlations <- effect_correlations(effects, features)
-plots <- list(panel_null_false_calls(null_calls), panel_null_false_calls(NULL),
-              panel_settings_against_editing(settings_calls, editing),
-              panel_effect_against_editing(effects),
-              panel_effect_against_editing(ko_free_effects(editing)),
-              panel_effect_against_bulk(effects, features), panel_effect_against_bulk(effects, NULL))
-pdf(NULL); for (p in plots) invisible(ggplot_build(p))
 k <- effects[effects$variant == "K700E", ]
 cat(rate$ko_percent_mean[rate$fake_size == "half"], rate$ko_percent_max[rate$fake_size == "400"],
     nrow(editing), "G241ter" %in% editing$variant,
     k$pertperm_z, k$screen_de_genes, round(k$screen_de_per_edited, 3),
     is.na(effects$pertperm_z[effects$variant == "L544P"]),
     settings_against_editing(settings_calls, editing)$n,
-    all(c("de_total", "events_total") %in% correlations$against),
-    all(vapply(plots, inherits, TRUE, "ggplot")), "\n")
+    all(c("de_total", "events_total") %in% correlations$against), "\n")
 """
 
 
@@ -115,4 +108,4 @@ def test_the_report_functions_join_on_bulk_names_and_handle_missing_tables(tmp_p
     result = subprocess.run([RSCRIPT, str(script)], capture_output=True, text=True)
     assert result.returncode == 0, result.stderr[-2000:]
     values = result.stdout.split()
-    assert values == ["2", "1", "5", "TRUE", "20", "2", "5.714", "TRUE", "5", "TRUE", "TRUE"]
+    assert values == ["2", "1", "5", "TRUE", "20", "2", "5.714", "TRUE", "5", "TRUE"]

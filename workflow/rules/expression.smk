@@ -270,6 +270,7 @@ rule questions_report:
         mixscape_settings=lambda w: questions_challenge_table("settings_calls.tsv"),
         correlations="workflow/report/correlations.R",
         challenge_helpers="workflow/report/mixscape_challenge.R",
+        question_panels="workflow/report/questions_panels.R",
         summary=op.join(RMATS_DIR, "rmats_summary.tsv"),
         counts=op.join(EXPRESSION_DIR, "gene_counts.tsv"),
         results=expand(

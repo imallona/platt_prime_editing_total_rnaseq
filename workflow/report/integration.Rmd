@@ -63,9 +63,9 @@ palette_table <- read_palette(params$palette)
 theme_set(markdown_theme)
 
 
-# coord_polar draws every segment as an arc, which on a radar turns the outline
-# into overlapping curves and makes two different profiles look alike. Declaring
-# the coordinate linear keeps the edges straight, which is what a radar is.
+# coord_polar draws every segment as an arc, which turns the outline into
+# overlapping curves and makes two profiles look alike. Declaring the
+# coordinate linear keeps the edges straight.
 coord_radar <- function(...) {
   coord <- ggplot2::coord_polar(...)
   coord$is_linear <- function() TRUE
@@ -75,14 +75,9 @@ coord_radar <- function(...) {
 event_levels <- c("SE", "A5SS", "A3SS", "MXE", "RI")
 ```
 
-`edger_dge.html` and `splicing_rmats.html` test the same contrasts on the same
-libraries. This report compares them: which edits move which readout, and
-whether the two agree per gene.
+`edger_dge.html` and `splicing_rmats.html` test the same contrasts on the same libraries. This report compares them per edit and per gene.
 
-Read set `r params$read_set`, FDR `r params$fdr`, |dPSI| >=
-`r params$min_delta_psi`, and at least `r params$min_reads_per_replicate`
-informative reads per replicate on the splicing side, the thresholds ADR 0007
-sets.
+Read set `r params$read_set`, FDR `r params$fdr`, |dPSI| >= `r params$min_delta_psi`, and at least `r params$min_reads_per_replicate` informative reads per replicate on the splicing side, the thresholds ADR 0007 sets.
 
 # Load
 
@@ -275,16 +270,12 @@ enrichment <- universe %>%
 
 ## Summary
 
-Three panels, for a talk or a first figure. The rest of the report is the
-working detail behind them.
-
 ```{r summary, fig.width = 13, fig.height = 5.4}
 edits <- per_contrast %>% filter(condition_id %in% edited)
 consequence_colours <- palette_scope(palette_table, "consequence")
 event_colours <- palette_scope(palette_table, "event")
 
-# Panel A. Every edit on one axis, splicing events over the control against
-# control background, so the reader sees the ranking and the floor at once.
+# Panel A. Splicing events per edit, against the control against control count.
 panel_a <- edits %>%
   mutate(condition_id = factor(condition_id, levels = rev(order_by))) %>%
   ggplot(aes(condition_id, splicing_events, fill = consequence)) +
@@ -301,9 +292,8 @@ panel_a <- edits %>%
   labs(x = NULL, y = "significant splicing events (count)",
        title = "A. Significant splicing events per edit")
 
-# Panel B. The A3SS share, which is the SF3B1 signature, against the total.
-# Position carries the phenotype and size carries how much of the population
-# actually carries the edit.
+# Panel B. A3SS share against the event total, point size the editing
+# efficiency.
 a3ss_share <- splicing %>%
   filter(significant, condition_of(contrast) %in% edited) %>%
   count(contrast, event) %>%
@@ -334,10 +324,9 @@ panel_b <- ggplot(a3ss_share, aes(total, a3ss)) +
   square +
   labs(x = "significant splicing events (count, log1p)",
        y = "A3SS share of those events (percent)",
-       title = "B. A3SS share, the SF3B1 signature")
+       title = "B. A3SS share")
 
-# Panel C. Expression against splicing, the one plot that says whether the two
-# readouts agree about which edits do something.
+# Panel C. DE genes against splicing events, per edit.
 panel_c <- ggplot(edits, aes(dge_genes, splicing_events)) +
   geom_hline(yintercept = background_splicing, linetype = "dashed",
              colour = "grey30") +
@@ -356,8 +345,8 @@ panel_c <- ggplot(edits, aes(dge_genes, splicing_events)) +
        y = "significant splicing events (count, log1p)",
        title = "C. Expression against splicing")
 
-# One legend for the three panels. Each panel drawing its own put two keys under
-# a four inch panel and they ran into each other.
+# One legend for the three panels; three separate keys do not fit under a four
+# inch panel.
 panel_a + panel_b + panel_c +
   plot_layout(widths = c(1, 1, 1), guides = "collect") &
   guides(colour = guide_legend(nrow = 2, order = 1),
@@ -366,27 +355,19 @@ panel_a + panel_b + panel_c +
   theme(legend.position = "bottom", legend.box = "horizontal")
 ```
 
-Dashed lines mark the chr10 against chr6a contrast: in A and C the number of
-features it reaches, in B the A3SS share of its own events
-(`r sprintf("%.0f%%", 100 * background_a3ss)`).
+Dashed lines mark the chr10 against chr6a contrast: in A and C the number of features it reaches, in B the A3SS share of its own events (`r sprintf("%.0f%%", 100 * background_a3ss)`).
 
-Panel B is the A3SS share because SF3B1 K700E is reported to cause use of
-cryptic 3' splice sites. An edit with many events in A but an A3SS share near
-the dashed line in B changed splicing in some other way.
+Panel B is the A3SS share because SF3B1 K700E is reported to cause use of cryptic 3' splice sites. An edit with many events in A but an A3SS share near the dashed line in B changed splicing in some other way.
 
-Point size in B and C is editing efficiency, the fraction of cells carrying the
-edit. At 20 percent editing, a change that is complete in the edited cells is
-measured here at a fifth of its size.
+Point size in B and C is editing efficiency, the fraction of cells carrying the edit. At 20 percent editing, a change complete in the edited cells is measured here at a fifth of its size.
 
 ## Genes by edit
 
 Bubbles over the same gene rows, split by readout and by direction: more inclusion, less inclusion, up, down. Size is the size of the change, colour is whether it passed the thresholds in that readout.
 
-Reading across a row, a gene with a dark bubble under `less inclusion` and another under `up` loses inclusion and gains expression. A gene with bubbles in one half only moves in one readout.
+Reading across a row, a gene with a dark bubble under `less inclusion` and another under `up` loses inclusion and gains expression.
 
-`r params$gene` is drawn first whether or not it moves, because it autoregulates
-through a poison exon and its own expression and splicing report on the edit
-directly.
+`r params$gene` is drawn first whether or not it moves, because it autoregulates through a poison exon and its own expression and splicing report on the edit directly.
 
 ```{r gene-grid, fig.width = 13, fig.height = 12}
 # One value per gene and edit on each side. On the splicing side the event with
@@ -447,10 +428,9 @@ grid_data <- cells %>%
          condition_id = factor(condition_id, levels = order_by),
          delta_psi = ifelse(is.na(delta_psi), 0, delta_psi),
          logFC = ifelse(is.na(logFC), 0, logFC),
-         # Splicing direction rides on the shape rather than being thrown away
-         # by taking the size from |dPSI|. More inclusion with less expression
-         # is the decay signature, and it has to be distinguishable from more
-         # skipping with less expression.
+         # Splicing direction is kept as a level of its own. More inclusion
+         # with less expression is the decay signature, and it has to be
+         # distinguishable from more skipping with less expression.
          direction = factor(ifelse(delta_psi > 0, "more inclusion",
                             ifelse(delta_psi < 0, "less inclusion", "no event")),
                             levels = c("more inclusion", "less inclusion",
@@ -459,9 +439,8 @@ grid_data <- cells %>%
 ramp <- palette_scope(palette_table, "ramp")
 significance_colours <- palette_scope(palette_table, "significance")
 
-# Direction rides in the facet rather than in a shape, so nothing has to be
-# read off a triangle pointing one way or the other, and the two readouts keep
-# their own size scale: dPSI runs to 1 and log2 fold change runs past 5.
+# Direction is a facet, and each readout keeps its own size scale: dPSI runs
+# to 1 and log2 fold change runs past 5.
 bubble_data <- grid_data %>%
   transmute(condition_id, gene_name, group,
             splicing_up = ifelse(delta_psi > 0, delta_psi, NA_real_),
@@ -507,11 +486,7 @@ expression_panel <- bubble_panel("expression", "|fold change| (log2)") +
 splicing_panel + expression_panel
 ```
 
-`r length(rows)` genes: `r params$gene`, the `r length(literature_rows)`
-literature genes that move in at least one edit, and the `r length(other_rows)`
-other genes moving in the most edits. A pale bubble is a change that did not
-pass the thresholds, drawn so a gene that moves a little everywhere is
-distinguishable from one that does not move at all.
+`r length(rows)` genes: `r params$gene`, the `r length(literature_rows)` literature genes that move in at least one edit, and the `r length(other_rows)` other genes moving in the most edits. A pale bubble is a change below the thresholds, drawn so a gene that moves a little everywhere stays distinguishable from a flat one.
 
 ```{r literature-silence}
 tibble(
@@ -560,17 +535,11 @@ if (nrow(own) == 0) {
 }
 ```
 
-SF3B1 autoregulates by including a poison exon, which triggers decay of its own
-transcript. An edit that lowers SF3B1 activity is expected to raise inclusion of
-that exon and lower total SF3B1. Both panels are flat for an edit that does
-neither.
+SF3B1 autoregulates by including a poison exon, which triggers decay of its own transcript. An edit that lowers SF3B1 activity is expected to raise inclusion of that exon and lower total SF3B1.
 
 ## Edit profiles
 
-Ten readouts per edit on one set of axes. Each axis is scaled to its own largest
-value across the edits, so the shape is a profile and the area is not a quantity:
-a spike on one axis means that edit leads the others on that readout, not that
-the readout is large in absolute terms.
+Ten readouts per edit on one set of axes. Each axis is scaled to its own largest value across the edits, so a spike means that edit leads the others on that readout.
 
 ```{r profile-radar, fig.width = 11, fig.height = profile_fig_height}
 own_gene <- params$gene
@@ -635,8 +604,8 @@ radar <- profile %>%
   group_by(axis) %>%
   # Scaled to the largest value on that axis, so ten different units share one
   # radius. An axis where nothing moves stays at zero rather than dividing by 0.
-  # if() and not ifelse(): the test is one value per axis, and ifelse() would
-  # return one value per axis too, giving every edit the first edit's profile.
+  # if() here: ifelse() returns one value per axis and gives every edit the
+  # first edit's profile.
   mutate(value = if (max(raw, na.rm = TRUE) > 0)
                    raw / max(raw, na.rm = TRUE) else 0) %>%
   ungroup() %>%
@@ -663,13 +632,7 @@ ggplot(radar, aes(axis, value, group = condition_id, colour = consequence)) +
         legend.position = "bottom")
 ```
 
-The axes, with their units: SF3B1 splicing is the largest |dPSI| at SF3B1
-itself, in PSI points, and SF3B1 expression its |log2 fold change|, both on the
-gene that autoregulates through a poison exon. The two literature axes are counts
-of genes from the misspliced list that move in each readout. Editing efficiency is
-the fraction of cells carrying the edit. Fitness cost is 1 for an edit detrimental
-at day 19 and 0 otherwise, so it is a marker rather than a measurement. DE genes,
-all events, A3SS and retained introns are counts.
+The axes, with their units: SF3B1 splicing is the largest |dPSI| at SF3B1 itself, in PSI points, and SF3B1 expression its |log2 fold change|, both on the gene that autoregulates through a poison exon. The two literature axes are counts of genes from the misspliced list that move in each readout. Editing efficiency is the fraction of cells carrying the edit. Fitness cost is 1 for an edit detrimental at day 19 and 0 otherwise, a marker rather than a measurement. DE genes, all events, A3SS and retained introns are counts.
 
 ## Per-gene direction
 
@@ -677,9 +640,7 @@ all events, A3SS and retained introns are counts.
 concordance
 ```
 
-Nonsense mediated decay of a poison isoform produces more inclusion with less
-expression, and it is the mechanism SF3B1 mutants are described to act through. A negative `rho` is that direction. Below five shared genes the
-correlation is left blank.
+Nonsense mediated decay of a poison isoform produces more inclusion with less expression, the mechanism SF3B1 mutants are described to act through. A negative `rho` is that direction. Below five shared genes the correlation is left blank.
 
 ```{r concordance-plot, fig.width = 11, fig.height = 8}
 top_contrasts <- concordance %>% filter(genes >= 5) %>% head(9) %>% pull(contrast)
@@ -703,15 +664,9 @@ if (length(top_contrasts) == 0) {
 }
 ```
 
-Splicing volcanoes, the same view on the other readout. dPSI on the x axis and
-the rMATS FDR on the y, one panel per edit.
+Splicing volcanoes: dPSI on x, the rMATS FDR on y, one panel per edit.
 
-The same events appear in `splicing_rmats.html`, from the same rMATS tables and
-the same two thresholds. Two things differ. There the panels are the whole set of
-edited contrasts, here only the contrasts that also have an expression result.
-And the FDR on this side comes from `expression.fdr` in the config while the
-splicing report reads `splicing.rmats.fdr`; both are `r params$fdr` now, so the
-calls match, but they are two keys and can drift apart.
+The same events appear in `splicing_rmats.html`, from the same rMATS tables and the same two thresholds. There the panels cover every edited contrast, here only the contrasts with an expression result. The FDR here comes from `expression.fdr` in the config and the splicing report reads `splicing.rmats.fdr`; both are `r params$fdr` now and can drift apart.
 
 ```{r splicing-volcano, fig.width = 12, fig.height = 9}
 # rMATS reports an FDR of exactly 0 for its strongest events. Left alone
@@ -772,11 +727,7 @@ ggplot(overlap, aes(condition_id, ratio, fill = call)) +
         legend.position = "bottom")
 ```
 
-The dashed line is chance. Each bar is labelled with the genes called in both
-readouts over the number the hypergeometric expects from the two list sizes. An
-overlap at chance means the two readouts are hitting different genes, and the
-expression changes are then downstream or unrelated rather than a consequence of
-the mis-splicing.
+The dashed line is chance. Each bar is labelled with the genes called in both readouts over the number the hypergeometric expects from the two list sizes. An overlap at chance means the two readouts call different genes, so the expression changes are downstream or unrelated.
 
 ## Expression against splicing
 
@@ -799,10 +750,7 @@ ggplot(edits, aes(dge_genes, splicing_events)) +
        y = "significant splicing events (count, log1p)")
 ```
 
-Dashed lines are the background contrast, so the bottom left quadrant is
-indistinguishable from two controls. Both axes are log1p, which keeps zero as a
-real position. Point size is editing efficiency, the ceiling on any effect an
-edit can show.
+Dashed lines are the background contrast, so the bottom left quadrant is indistinguishable from two controls. Both axes are log1p, which keeps zero as a real position. Point size is editing efficiency.
 
 ## Ranking
 
@@ -834,17 +782,13 @@ ranking %>%
         legend.position = "bottom")
 ```
 
-Both readouts on one axis, log1p scaled because they are on different scales, and
-the edits ordered by the larger of the two counts. The number above each bar is
-the count, since neighbouring bars are hard to separate on a log axis.
+Both readouts on one axis, log1p scaled because they are on different scales, and the edits ordered by the larger of the two counts. The number above each bar is the count, since neighbouring bars are hard to separate on a log axis.
 
 # Accessory
 
 ## One row per edit
 
-Each tile is one measure for one edit. The printed number is the raw value. The
-colour is that value divided by the same measure for the chr10 against chr6a
-contrast, on a log2 scale: white is equal to it, red above, blue below.
+Each tile is one measure for one edit. The printed number is the raw value. The colour is that value divided by the same measure for the chr10 against chr6a contrast, on a log2 scale: white is equal to it, red above, blue below.
 
 ```{r edit-profile, fig.width = 13, fig.height = 6.5}
 a3ss <- splicing %>%
@@ -928,19 +872,11 @@ dose <- profile %>%
 dose + grid + plot_layout(widths = c(1, 2.4))
 ```
 
-Control against control is the two intergenic controls compared with each
-other, the same background the summary panels draw as a dashed line. A tile at 0
-means the edit produced as much as that comparison did, which is the floor of
-what this design can distinguish; 1 means twice as much. The number printed in
-the tile is the raw value, not the ratio.
+Control against control is the two intergenic controls compared with each other, the same background the summary panels draw as a dashed line. A tile at 0 means the edit produced as much as that comparison did, the limit of what this design can distinguish; 1 means twice as much. The number printed in the tile is the raw value.
 
-Counts use a pseudo-count of 1 in numerator and denominator. The two
-proportions are dropped when their background is 0, since a proportion has no
-sensible pseudo-count.
+Counts use a pseudo-count of 1 in numerator and denominator. The two proportions are dropped when their background is 0, since a proportion has no sensible pseudo-count.
 
-The editing efficiency bars are on their own scale, since the controls carry no
-intended substitution and there is nothing to divide by. Whether the tiles track
-those bars is tested in the dose section below.
+The editing efficiency bars are on their own scale, since the controls carry no intended substitution and there is nothing to divide by.
 
 ## Dose and effect size
 
@@ -955,24 +891,13 @@ dose_fit <- profile %>%
 dose_fit
 ```
 
-Spearman of each measure against editing efficiency, across the edits. These are
-the numbers that decide whether a dose model is worth fitting: a coefficient
-near zero means the effect is not set by how much of the population carries the
-edit.
-
-Editing efficiency is the fraction of the population carrying the edit, so it
-caps every effect: at 20 percent editing a change complete in the edited cells
-appears as a fifth of itself. If the measures above tracked it, the ranking
-would be a dilution artefact and the fix would be to model dose.
+Spearman of each measure against editing efficiency, across the edits. A coefficient near zero means the effect is not set by how much of the population carries the edit.
 
 ### Two doses and the depth behind them
 
 Updated 2026-09-04.
 
-`editing_eff` is a gDNA measurement on the cells. A fold change or a PSI is
-made of reads, so the dose they carry is the share of RNA over the edit's own
-site, from `results/qc/allele_fraction.tsv` per library. Both are below in
-percent, with sequencing depth as the covariate.
+`editing_eff` is a gDNA measurement on the cells. A fold change or a PSI is made of reads, so the dose they carry is the share of RNA over the edit's own site, from `results/qc/allele_fraction.tsv` per library. Both are below in percent, with sequencing depth as the covariate.
 
 ```{r dose-table}
 # samples.tsv again rather than the `samples` above, whose editing_eff the load
@@ -1051,8 +976,7 @@ profile %>%
   theme(legend.position = "bottom")
 ```
 
-A dose model needs edits at matched efficiency to behave alike. The closest
-pairs in this design are the test:
+A dose model needs edits at matched efficiency to behave alike. The closest pairs in this design:
 
 ```{r matched-dose}
 pairs <- profile %>%
@@ -1072,17 +996,11 @@ pairs <- profile %>%
 pairs
 ```
 
-Two edits at the same efficiency with different effects are not explained by
-dose.
+Two edits at the same efficiency with different effects are not explained by dose.
 
-A per-variant dose slope is not estimable here for two reasons. Editing
-efficiency varies little within a condition, so the slope would be fitted over
-almost no range and would return the condition mean divided by its efficiency.
-And each variant has one efficiency, so dose and variant identity are collinear
-and a design with both terms is rank deficient.
+A per-variant dose slope is not estimable here. Editing efficiency varies little within a condition, so the slope would be fitted over almost no range and would return the condition mean divided by its efficiency. Each variant has one efficiency, so dose and variant identity are collinear and a design with both terms is rank deficient.
 
-What the design supports is a single dose-response shared across the 16
-variants, with each variant's residual read as its effect per allele.
+The design supports a single dose-response shared across the 16 variants, with each variant's residual read as its effect per allele.
 ## Per contrast
 
 ```{r per-contrast}
@@ -1092,10 +1010,7 @@ per_contrast %>%
 ```
 
 
-The control against control contrast reaches `r background_dge` differentially
-expressed genes and `r background_splicing` splicing events. Two independently
-edited populations with no SF3B1 change between them differ by that much. An
-edit below either number on that axis has not been shown to move it.
+The control against control contrast reaches `r background_dge` differentially expressed genes and `r background_splicing` splicing events. Two independently edited populations with no SF3B1 change between them differ by that much. An edit below either number on that axis has not been shown to move it.
 
 ## Event class composition
 
@@ -1121,24 +1036,15 @@ class_profile %>%
         legend.position = "bottom")
 ```
 
-SF3B1 K700E is reported to cause use of cryptic 3' splice sites, so the A3SS
-band carries the comparison across edits. The number above each bar is the event
-count the shares are computed from.
+SF3B1 K700E is reported to cause use of cryptic 3' splice sites, so the A3SS band carries the comparison across edits. The number above each bar is the event count the shares are computed from.
 
 ## Limits
 
-Editing efficiency runs from 10 to 62 percent and every condition is a bulk
-population, not a clone. Each effect size here is a floor: at 20 percent editing
-a change complete in the edited cells appears as a fifth of itself. Two edits
-compared are two different dilutions compared, so editing efficiency is carried
-as point size wherever two edits are placed against each other.
+Editing efficiency runs from 10 to 62 percent and every condition is a bulk population. Each effect size here is a lower bound: at 20 percent editing a change complete in the edited cells appears as a fifth of itself. Comparing two edits compares two dilutions, so editing efficiency is carried as point size wherever two edits are placed against each other.
 
-rMATS tests annotated events, so a cryptic acceptor absent from every transcript
-model is invisible to every panel here. `junction_stats.py` carries the
-annotation-free readout.
+rMATS tests annotated events, so a cryptic acceptor absent from every transcript model is invisible to every panel here. `junction_stats.py` carries the annotation-free readout.
 
-STAR gene counts have no transcript length offsets, so a gene that switches
-isoform without changing its total output is invisible to the expression axis.
+STAR gene counts have no transcript length offsets, so a gene that switches isoform without changing its total output is invisible to the expression axis.
 
 ## Session info
 

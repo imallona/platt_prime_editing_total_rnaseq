@@ -86,7 +86,7 @@ figure_link <- function(name) {
 
 <div style="background: #b3261e; color: white; padding: 10px; text-align: center; font-size: 20px; letter-spacing: 1px;">Preliminary data - not final</div>
 
-Manuscript figures from the tables of the current run, 180 mm wide and under 185 mm tall so the caption fits the page, print theme. Figure 3 comes first with its supplements 3.1 and 3.2 and its variants, then figure 4 with its supplement 4.1 and its variants; a variant is an alternative rendering named after the figure it derives from. Each is written as PDF, SVG and PNG under `figures/`; the page shows the PNG. Alignment and white space are left to the assembler.
+Manuscript figures from the tables of the current run, 180 mm wide and under 185 mm tall so the caption fits the page, print theme. Figure 3 with supplements 3.1 and 3.2 and its variants, then figure 4 with supplement 4.1 and its variants; a variant is an alternative rendering named after the figure it derives from. Each is written as PDF, SVG and PNG under `figures/`; the page shows the PNG. Alignment and white space are left to the assembler.
 
 ```{r load}
 samples <- read_tsv(params$samples, show_col_types = FALSE) %>%
@@ -298,7 +298,7 @@ chosen_main <- if (is.null(track_events)) NULL else
                       prefer_genes = acceptor_genes, n = 2)
 check_track_event_called(chosen_main)
 # Header only tables, as a laptop carries before the cluster has written them,
-# leave the panel as a placeholder rather than an empty plot.
+# leave the panel as a placeholder.
 tracks_present <- !is.null(track_junctions) && nrow(track_junctions) > 0
 if (tracks_present) {
   stopifnot("a figure 3 acceptor gene is missing from the tracks tables" =
@@ -361,7 +361,7 @@ Figure 3. (a) RNA against gDNA editing. (b) Screen perturbation against editing,
 # Supplementary figure 3.1
 
 ```{r supplementary-3-1-panels}
-# The design and the thresholds come first: they are read before any result.
+# The design and the thresholds come first.
 panel_s31a <- panel_pipeline_schematic()
 
 calibration <- read_tsv(params$calibration, show_col_types = FALSE) %>%
@@ -489,7 +489,7 @@ Supplementary figure 3.2. (a) DGE against splicing per gene. (b) Genes called on
 
 # Figure 3 variants
 
-Alternative renderings of figure 3 panels, kept for comparison. A variant is named after its parent and is not part of the manuscript set.
+Alternative renderings of figure 3 panels, kept for comparison. A variant is named after its parent and stays outside the manuscript set.
 
 ## Variant of figure 3i: published cohorts, all classes
 
@@ -499,7 +499,7 @@ Alternative renderings of figure 3 panels, kept for comparison. A variant is nam
 panel_v3c <- if (is.null(cohort_pairs)) {
   placeholder_panel("published cohorts\nnot available")
 } else {
-  # The names of the strip rows hang past the edit names, so the panel keeps
+  # The names of the strip rows extend past the edit names, so the panel keeps
   # room on its left at the page edge.
   try_panel("cohort sharing, all classes", panel_cohort_sharing(
     cohort_pairs, "joint", rev(edit_levels), params$sharing_q, cohort_samples,
@@ -627,7 +627,7 @@ Supplementary figure 4.1. (a) Event sharing, Jaccard. (b) Acceptor shift directi
 
 # Figure N
 
-Working title: its final number is not decided. Questions raised in review on 2026-09-11 about the HEAT 4-8 hotspot, and whether splicing, expression and fitness track together once gDNA editing is held fixed.
+Working title; the final number is not decided. Questions of 2026-09-11 on the HEAT 4-8 hotspot, and on splicing, expression and fitness once gDNA editing is held fixed.
 
 ```{r figure-n-panels}
 literature_window <- if (!is.null(protein)) heat_region_window(protein$repeats) else NULL
@@ -666,7 +666,7 @@ if (!is.null(features)) {
 }
 ```
 
-HEAT 4-8 is the literature window, residues 605 to 797 from the repeat table, not the `heat_4_8` parameter. Panels a and b leave out G241ter and the synonymous edits: 8 edits inside, 5 outside. Panel b counts only gains 10 to 30 nt from the lost acceptor and drops edits under 5 such events; G915R is the only tested HEAT 9-12 edit, so a downstream shift there rests on one edit. Panel c is bulk against bulk, 14 edits. Panel d has 8 edits; N626D and K666R are under 15% gDNA editing. Every p in c to f is a permutation p, 10,000 draws, Freedman-Lane where editing is held fixed.
+HEAT 4-8 is the literature window, residues 605 to 797 from the repeat table. Panels a and b leave out G241ter and the synonymous edits: 8 edits inside, 5 outside. Panel b counts gains 10 to 30 nt from the lost acceptor and drops edits under 5 such events; G915R is the only tested HEAT 9-12 edit, so a downstream shift there rests on one edit. Panel c is bulk against bulk, 14 edits. Panel d has 8 edits; N626D and K666R are under 15% gDNA editing. Every p in c to f is a permutation p, 10,000 draws, Freedman-Lane where editing is held fixed.
 
 ```{r figure-n, fig.width = 180 / 25.4, fig.height = 140 / 25.4, out.width = "100%"}
 figure_n <- wrap_plots(A = panel_na, B = panel_nb, C = panel_nc,
@@ -688,7 +688,7 @@ Figure N. (a) A3SS share, HEAT 4-8 against the rest. (b) Window A3SS gains at th
 
 # Figure 4 variants
 
-Alternative renderings of figure 4 and its supplement, kept for comparison. A variant is named after its parent and is not part of the manuscript set.
+Alternative renderings of figure 4 and its supplement, kept for comparison. A variant is named after its parent and stays outside the manuscript set.
 
 ## Variant of figure 4: the edits the fitness screen does not flag
 
@@ -751,8 +751,7 @@ Variant of figure 4, closing on the edits with a transcriptome effect and no fit
 ## Variant of supplementary figure 4.1: sharing and protein tracks
 
 ```{r variant-4-1-sharing-panels}
-# The order follows figure 4: the same comparison, then the same readout, then
-# the same structure panel.
+# The order follows figure 4.
 panel_v41a <- panel_jaccard(sharing, "overlap_coefficient",
                             "splicing events shared over\nevents in the smaller edit (overlap)")
 
@@ -776,7 +775,8 @@ panel_v41e <- if (is.null(background) || is.null(placement)) {
 ```
 
 ```{r variant-4-1-sharing, fig.width = 7.09, fig.height = 10.2, out.width = "100%"}
-# c and d share row 2: beside the two grids of row 1, c had too little width.
+# c and d share row 2; beside the two grids of row 1 there is too little width
+# for c alone.
 layout <- "
 AB#
 CDD
@@ -819,8 +819,8 @@ panel_v4cc <- try_panel("feature heatmap by cNMF program",
 ```
 
 ```{r variant-4-cnmf, fig.width = 7.09, fig.height = 7.1, out.width = "100%"}
-# As figure 4 without the structure row; the empty bottom row takes the slack,
-# which grows with the rows of the program key.
+# As figure 4 without the structure row; the empty bottom row absorbs the
+# remaining height, which grows with the rows of the program key.
 variant_4_cnmf_height_mm <- 164 + 4 * (program_legend_rows - 1)
 variant_4_cnmf <- wrap_plots(
   A = panel_v4ca, B = free(panel_v4cb), C = panel_v4cc,

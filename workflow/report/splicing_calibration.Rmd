@@ -1,6 +1,6 @@
 ---
 title: "rMATS calibration"
-subtitle: "SF3B1 prime editing, HAP1 day 6, choosing the splicing thresholds against the control comparison"
+subtitle: "SF3B1 prime editing, HAP1 day 6, splicing thresholds against the control comparison"
 author: "Izaskun Mallona"
 date: "`r paste(format(Sys.time(), '%Y-%m-%d %H:%M %Z'), '| report commit', params$commit)`"
 output:
@@ -41,7 +41,7 @@ palette_table <- read_palette(params$palette)
 theme_set(markdown_theme)
 ```
 
-`chr10_vs_chr6a` compares two intergenic controls, which differ by no SF3B1 edit. Whatever it calls is what the thresholds let through with nothing to find, and the other contrasts are read against that count. ADR 0007 records the decision this report supports.
+`chr10_vs_chr6a` compares two intergenic controls, which differ by no SF3B1 edit. Its calls are what the thresholds let through with nothing to find, and the other contrasts are read against that count. ADR 0007 records the decision this report supports.
 
 Three of the four thresholds are applied after rMATS has run, so they are swept here over tables already on disk. The fourth, `--cstat`, is the null the test itself uses and needs one rMATS run per value; that sweep is at the end and covers a subset of contrasts.
 
@@ -83,13 +83,13 @@ $$\psi = \frac{I / \ell_I}{I / \ell_I + S / \ell_S}$$
 
 where $\ell_I$ and $\ell_S$ are the effective lengths of the two junction sets, so a longer inclusion form does not read as more inclusion. Replicate values vary around their group value on the logit scale, $\mathrm{logit}(\psi_{ij}) \sim N(\mathrm{logit}(\psi_i), \sigma^2)$, and the counts vary around the replicate value binomially, $I_{ij} \sim \mathrm{Binomial}(I_{ij} + S_{ij}, \psi_{ij})$. The two layers separate replicate variance from counting noise, and $\sigma^2$ is shared across events.
 
-The comparison is a likelihood ratio test that carries an effect size in its null:
+The comparison is a likelihood ratio test whose null holds an effect size:
 
 $$H_0: |\psi_1 - \psi_2| \le c \qquad \text{against} \qquad H_1: |\psi_1 - \psi_2| > c$$
 
-$c$ is `--cstat`. The statistic is twice the difference in log likelihood between the fit constrained to $H_0$ and the unconstrained fit, read against $\chi^2$ with one degree of freedom, and the p values are Benjamini-Hochberg adjusted across events. rMATS defaults to $c = 10^{-4}$, which asks whether the two groups differ at all.
+$c$ is `--cstat`. The statistic is twice the difference in log likelihood between the fit constrained to $H_0$ and the unconstrained fit, read against $\chi^2$ with one degree of freedom, and the p values are Benjamini-Hochberg adjusted across events. rMATS defaults to $c = 10^{-4}$, which tests whether the two groups differ at all.
 
-The other three thresholds act on the table rMATS has already written. `fdr` cuts on the adjusted p value, `min_delta_psi` on the point estimate $\hat\psi_1 - \hat\psi_2$, and `min_reads_per_replicate` requires $I_{ij} + S_{ij}$ in every replicate of both groups. Cutting the point estimate is not testing against it: at $c = 10^{-4}$ an event on four reads reaches $|\hat\psi_1 - \hat\psi_2| = 0.3$ by sampling alone, with an FDR computed against zero. The cut is inert once $c$ reaches it.
+The other three thresholds act on the table rMATS has already written. `fdr` cuts on the adjusted p value, `min_delta_psi` on the point estimate $\hat\psi_1 - \hat\psi_2$, and `min_reads_per_replicate` requires $I_{ij} + S_{ij}$ in every replicate of both groups. At $c = 10^{-4}$ an event on four reads reaches $|\hat\psi_1 - \hat\psi_2| = 0.3$ by sampling alone, with an FDR computed against zero. The cut is inert once $c$ reaches it.
 
 ## Control comparison
 
@@ -109,11 +109,11 @@ ggplot(null_counts,
        title = "Calls between the two intergenic controls")
 ```
 
-The read threshold moves this count more than the effect size does; the calls it removes carry a handful of reads.
+The read threshold moves this count more than the effect size does; the calls it removes have few reads.
 
 ## Edit and control calls
 
-Both counts on the same axis, the edit solid and the control comparison dashed, at the same thresholds. The gap between the two lines is the separation.
+Both counts on the same axis, the edit solid and the control comparison dashed, at the same thresholds.
 
 ```{r counts, fig.height = panel_height(n_conditions, each = 2.1, ncol = 4)}
 against_null %>%
@@ -137,7 +137,7 @@ against_null %>%
        title = "Calls by threshold, each edit against the control comparison")
 ```
 
-An edit whose solid line tracks the dashed one calls what two identical populations call. No ratio is plotted: the control count reaches 1 at 20 reads and 0 at 40, so it divides badly.
+An edit whose solid line tracks the dashed one calls what two identical populations call. No ratio is plotted: the control count reaches 1 at 20 reads and 0 at 40.
 
 ## Empirical false rate
 
@@ -266,7 +266,7 @@ if (is.null(sweep)) {
 }
 ```
 
-One path per `cstat`, walked over the read thresholds, with the first and last point of each path labelled by the reads it requires. A path lying above another gives more edit calls at the same number of control calls, which is the comparison the choice of `cstat` turns on.
+One path per `cstat`, over the read thresholds, with the first and last point of each path labelled by the reads it requires. A path above another gives more edit calls at the same number of control calls.
 
 # Accessory
 

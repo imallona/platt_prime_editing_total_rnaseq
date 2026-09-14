@@ -1,16 +1,11 @@
-# Mixscape as the screen ran it. The lab's sc_env_310 has no exported spec in
-# its repository; these are the versions its methods note records
-# (sf3b1_analysis/methods/sc_3_perturbation_effect.md, section 7). Its README
-# says scanpy 1.10 instead; the methods note describes the executed run.
-# Why pip: conda-forge carries pertpy from 0.11.4 only, and the challenge
-# compares against calls made with 0.10.0 (job 14090056 failed on the solve).
-# numpy, scipy and statsmodels are repeated under pip because pip otherwise
-# upgrades them, and pertpy 0.10.0 does not import with statsmodels 0.15.
-# torch comes from the CPU index: mixscape never uses it, and the CUDA build
-# made the env 7 GB.
-# pyarrow comes from conda-forge: the pip wheel links the system libstdc++, which
-# pandas loads on import, and matplotlib then fails on CXXABI_1.3.15 (job
-# 14094399).
+# Mixscape at the screen's versions (sf3b1_analysis/methods/sc_3_perturbation_effect.md,
+# section 7); sc_env_310 has no exported spec.
+# pertpy 0.10.0 from pip; conda-forge starts at 0.11.4.
+# numpy, scipy and statsmodels repeated under pip, which otherwise upgrades them;
+# pertpy 0.10.0 does not import with statsmodels 0.15.
+# torch from the CPU index; mixscape does not use it.
+# pyarrow from conda-forge: the pip wheel links the system libstdc++, and
+# matplotlib then fails on CXXABI_1.3.15.
 name: pertpy
 channels:
   - conda-forge

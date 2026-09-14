@@ -1,11 +1,11 @@
-# ADR 0036: one feature table over the edits
+# ADR 0036: per-edit feature table
 
 Status: accepted
 Date: 2026-09-10
 
 ## Context
 
-The readouts of one edit sit in a dozen tables written by different modules, and figure 4 compares them side by side.
+The readouts of one edit sit in a dozen tables from different modules, and figure 4 compares them side by side.
 
 ## Decision
 
@@ -13,11 +13,11 @@ The readouts of one edit sit in a dozen tables written by different modules, and
 
 An edit absent from a source keeps NA in that source's columns, never 0. A table the configuration does not write is left out of the join.
 
-The DE, splicing and cryptic calls are measured against the chr10 against chr6a contrast of the same run: 0 genes and 4 splicing events on 2026-09-05.
+The DE, splicing and cryptic calls are thresholded against the chr10 against chr6a contrast of the same run: 0 genes and 4 splicing events on 2026-09-05.
 
 Categories for missense and nonsense edits: `fitness and transcriptome` when the screen calls the edit depleted on any day and the DE or splicing call holds; `transcriptome only` when only the latter holds; `fitness only`; `neither`. Synonymous edits are `synonymous`. An edit never depleted on a single day but with a depletion slope under the FDR is flagged `fitness_slope_only`.
 
-The screen tables are copies from the `platt_sf3b1_dropout_screen` repository; `config/dropout_screen/provenance.tsv` records its commit and each file's sha256. That repository does not commit its results, so the sha256 is what pins the copy. The screen writes a stop as `*`, the conditions table as `ter`.
+The screen tables are copies from the `platt_sf3b1_dropout_screen` repository; `config/dropout_screen/provenance.tsv` records its commit and each file's sha256. That repository does not commit its results, so the sha256 pins the copy. The screen writes a stop as `*`, the conditions table as `ter`.
 
 ## Consequences
 

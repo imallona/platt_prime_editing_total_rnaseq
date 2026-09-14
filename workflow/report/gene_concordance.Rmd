@@ -60,7 +60,7 @@ per_edit <- inner_join(matched, mismatched, by = "edit") %>%
   arrange(desc(rho))
 ```
 
-The screen's differential expression is a Wilcoxon rank sum test of each variant against the intergenic cells, over all moi 1 cells at day `r sub("^d", "", params$day)`. The bulk is edgeR on the same edits against the same controls. Both are log2 fold changes per gene, and this asks whether they agree.
+The screen's differential expression is a Wilcoxon rank sum test of each variant against the intergenic cells, over all moi 1 cells at day `r sub("^d", "", params$day)`. The bulk is edgeR on the same edits against the same controls. Both are log2 fold changes per gene.
 
 Each screen edit is also compared against every other edit's bulk result. Those mismatched pairs are the null: two edits of the same gene move many of the same genes, so a positive correlation on its own says nothing. Agreement about a variant means the matched pair beats its mismatches.
 
@@ -129,13 +129,11 @@ per_edit %>%
 
 `r sum(per_edit$beats_every_mismatch)` of `r nrow(per_edit)` edits are closer to their own bulk result than to any other.
 
-# What rho ranks
+# Rho and effect size
 
 Updated 2026-09-04.
 
-rho is taken over one gene set fixed across every edit. An edit that moved few
-of those genes contributes mostly noise and its correlation shrinks toward zero
-whether or not the platforms agree about it.
+rho is taken over one gene set fixed across every edit. An edit that moved few of those genes contributes mostly noise and its correlation shrinks toward zero whether or not the platforms agree about it.
 
 ```{r rho-against-effect}
 dge_counts <- tibble::tibble(
@@ -180,29 +178,18 @@ rho_effects %>%
   facet_wrap(~ against, scales = "free_x") +
   square +
   labs(x = NULL, y = "Spearman rho, screen against bulk",
-       title = "What the correlation tracks")
+       title = "Correlation against bulk response and dose")
 ```
 
-rho follows the size of the edit's bulk response, Spearman 0.82 against the DE
-gene count, and much less how much of the population was edited. Subtracting
-each edit's mismatched mean leaves the first at 0.80: the mismatched pairs sit
-near zero for every edit and do not shrink with the matched one. The excess
-does follow the gDNA efficiency, 0.61 where the raw rho gives 0.34, which is
-what dilution predicts.
+rho follows the size of the edit's bulk response, Spearman 0.82 against the DE gene count, and much less how much of the population was edited. Subtracting each edit's mismatched mean leaves the first at 0.80: the mismatched pairs sit near zero for every edit and do not shrink with the matched one. The excess follows the gDNA efficiency, 0.61 where the raw rho gives 0.34, which is what dilution predicts.
 
-Attenuation on a fixed gene set and a small response are not separable here.
-Either way rho ranks the edits by effect size, and a low rho for `K666R`,
-`I641I` or `P363P` does not say the platforms disagree about them. Whether a
-matched pair beats its mismatches does not depend on the scale of either side.
+Attenuation on a fixed gene set and a small response are not separable here. rho ranks the edits by effect size, and a low rho for `K666R`, `I641I` or `P363P` leaves open whether the platforms agree about them. Whether a matched pair beats its mismatches does not depend on the scale of either side.
 
-# How the edits group
+# Edit clustering
 
 Updated 2026-09-04.
 
-Every edit against every other within a platform, on the same
-`r nrow(responsive_lfc) / n_distinct(responsive_lfc$condition_id)` responsive
-genes. The distance is 1 minus the Spearman correlation of the log fold
-changes, average linkage.
+Every edit against every other within a platform, on the same `r nrow(responsive_lfc) / n_distinct(responsive_lfc$condition_id)` responsive genes. The distance is 1 minus the Spearman correlation of the log fold changes, average linkage.
 
 ```{r variant-clustering-build}
 lfc_matrix <- function(column) {
@@ -274,12 +261,9 @@ for (side in names(trees)) {
 }
 ```
 
-The tree is the bulk one and both heatmaps carry its order. The cophenetic
-correlation is the share of the pairwise distance the tree keeps.
+The tree is the bulk one and both heatmaps carry its order. The cophenetic correlation is the share of the pairwise distance the tree keeps.
 
-The closest pairs are the HEAT 4-8 residues on both platforms. The rest do not
-group. Two edits of the same gene share a response to being edited, so every
-correlation is positive and only the order carries information.
+The closest pairs are the HEAT 4-8 residues on both platforms. The rest do not group. Two edits of the same gene share a response to being edited, so every correlation is positive and only the order carries information.
 
 # Sign agreement
 
@@ -323,7 +307,7 @@ The screen is single cells at moi 1 with an unedited fraction inside every varia
 
 The mismatched pairs are not independent of each other: they share the same screen columns and the same gene set, so the grey bar is a range and not a confidence interval.
 
-The two synonymous edits have no expected effect, so a matched correlation near zero for them is the result rather than a failure.
+The two synonymous edits have no expected effect, so a matched correlation near zero for them is expected.
 
 The gene set is fixed across the whole matrix, which makes the entries comparable and means an edit calling few genes is measured on genes chosen by the other edits.
 

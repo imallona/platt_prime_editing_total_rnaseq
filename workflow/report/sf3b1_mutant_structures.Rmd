@@ -99,7 +99,7 @@ The protein does not move: `r fmt(k700e$rmsd_A, 2)` A RMSD over `r k700e$shared_
 
 # Limits
 
-One construct, one tract sequence, one conformation per entry. The tract end is the least ordered part of every entry, so a displacement of a few angstrom there is at the edge of what the maps support, and the exit angle changes with the window it is taken over. SUGP1, the partner the HEAT 4-8 hotspots lose, is in none of the three entries. The superposition is on SF3B1 alone, so a partner that moved as a body would show as displaced here; the paper reports none. R625H is not in this panel and stands as the second instance of the same experiment.
+One construct, one tract sequence, one conformation per entry. The tract end is the least ordered part of every entry, so a displacement of a few angstrom there is at the edge of what the maps support, and the exit angle changes with the window it is taken over. SUGP1, the partner the HEAT 4-8 hotspots lose, is in none of the three entries. The superposition is on SF3B1 alone, so a partner that moved as a body would show as displaced here; the paper reports none. R625H is not in this panel; it is the second instance of the same experiment.
 
 # Main
 
@@ -203,7 +203,7 @@ ggplot(lining_long, aes(position, A, colour = entry)) +
   theme(legend.position = "bottom")
 ```
 
-Answer. In the wild type the tract end sits on E585, R590, N626, R630, K700, T703, I704, K741 and E783, the HEAT 2 to 6 face. In K700E residue 700 loses it, from 3.3 to 11.7 A, and so do I704 and N626; K741 and E783 keep their contacts and R828, past HEAT 7, gains one at 2.7 A. The tract leaves one repeat later, which is the paper's reading in residue numbers. In R625H the same end moves onto the HEAT 4 face instead, K666, Q669, Q670, A672 and I673, keeps I704, and loosens K741 and E783. Whether either new path is a binding mode or the least bad place for a tract that has lost its site is not answerable from one conformation each.
+Answer. In the wild type the tract end sits on E585, R590, N626, R630, K700, T703, I704, K741 and E783, the HEAT 2 to 6 face. In K700E residue 700 loses it, from 3.3 to 11.7 A, and so do I704 and N626; K741 and E783 keep their contacts and R828, past HEAT 7, gains one at 2.7 A. The tract leaves one repeat later, which is the paper's reading in residue numbers. In R625H the same end moves onto the HEAT 4 face instead, K666, Q669, Q670, A672 and I673, keeps I704, and loosens K741 and E783. Whether either new path is a binding mode is not answerable from one conformation each.
 
 ## 4. Edit distances to the tract
 
@@ -274,7 +274,7 @@ if (ncol(both) == 4) {
 }
 ```
 
-Answer. Not the same way. Both move the tract off K700 and both keep R590, R630 and I673. K700E keeps K741 and E783 and sends the end past HEAT 7 to R828; R625H loosens K741 and E783 and lays the end on the HEAT 4 face, K666 to I673. The paper's summary, repulsion at the mutation site, fits both; where the tract goes next differs, and with one conformation each that difference is a description rather than a mechanism.
+Answer. Not the same way. Both move the tract off K700 and both keep R590, R630 and I673. K700E keeps K741 and E783 and sends the end past HEAT 7 to R828; R625H loosens K741 and E783 and lays the end on the HEAT 4 face, K666 to I673. The paper's summary, repulsion at the mutation site, fits both; where the tract goes next differs, and with one conformation each that difference is a description.
 
 ## 6. Order along the intron
 
@@ -301,7 +301,7 @@ ggplot(b_long, aes(position, b, colour = entry)) +
   theme(legend.position = "bottom")
 ```
 
-Answer. The branch point sits at B factors around 40 in every entry and the tract at three to four times that, in the mutants as in the wild type. The displacements in section 2 rise where the order falls, so the tract reroute is real at the level of where the density goes, but the residue by residue distances at its end, sections 3 to 5, are the least firm numbers in this report.
+Answer. The branch point sits at B factors around 40 in every entry and the tract at three to four times that, in the mutants as in the wild type. The displacements in section 2 rise where the order falls, so the tract reroute holds at the level of where the density goes; the residue by residue distances at its end, sections 3 to 5, are the least firm numbers here.
 
 # Session info
 

@@ -59,9 +59,9 @@ named <- function(program) {
 
 cNMF writes each cell's expression as a weighted sum of 15 programs. A program's weight in one cell is its usage, and a cell's weights sum to 1. Every number below is the mean usage over the cells carrying one pegRNA, at day `r sub("^d", "", params$day)`.
 
-Per ADR 0011 these programs are a diagnostic, not a similarity matrix. The gene level comparison, the screen's own differential expression against `edger_dge.html`, is not here; these 15 numbers stand in for it and seven of them are general cell states.
+Per ADR 0011 these programs are a diagnostic. The gene level comparison, the screen's own differential expression against `edger_dge.html`, is not here; these 15 numbers stand in for it and seven of them are general cell states.
 
-Only moi 1 cells are used. The mixscape perturbed subset selects cells on the quantity being measured, has no counterpart in a clonal bulk population, and keeps few variants above the cell floor.
+Only moi 1 cells are used. The mixscape perturbed subset selects cells on the quantity being measured and has no counterpart in a clonal bulk population.
 
 Fitness comes from `r params$metadata_source`.
 
@@ -121,23 +121,17 @@ read_tsv(params$mixscape, show_col_types = FALSE) %>%
   arrange(desc(editing))
 ```
 
-The perturbed call is not the edited fraction, which is why the subset is not used.
+The perturbed call differs from the edited fraction, so the subset is not used.
 
-### Which loadings, and whose usages
+### Loadings and usages
 
 Updated 2026-09-04.
 
 Two things the cNMF files do not record, checked by `cnmf_provenance.py`.
 
-The top genes come from cNMF's `top_genes` table, ranked on `spectra_scores`,
-the z-scored spectra, not on the raw `loadings`. Ranking on the raw loadings
-ranks on absolute expression and gives the housekeeping genes. The check is per
-program and in order, which also pins the column to program mapping: the top
-gene table numbers from 1, the usage table from 0.
+The top genes come from cNMF's `top_genes` table, ranked on `spectra_scores`, the z-scored spectra. Ranking on the raw `loadings` ranks on absolute expression and gives the housekeeping genes. The check is per program and in order, which also pins the column to program mapping: the top gene table numbers from 1, the usage table from 0.
 
-The usages are the per cell matrix from the same run. `cnmf_usage.py` averages
-it over the moi 1 cells carrying one tested guide, per variant. The rows sum to
-1 and that is checked. The 30 gene depth applies to the bulk score below only.
+The usages are the per cell matrix from the same run. `cnmf_usage.py` averages it over the moi 1 cells carrying one tested guide, per variant. The rows sum to 1 and that is checked. The 30 gene depth applies to the bulk score below only.
 
 ```{r provenance, results = "asis"}
 if (nzchar(params$provenance) && file.exists(params$provenance)) {
@@ -172,9 +166,9 @@ separation %>% select(display, variants, observed_sd, noise_sd, ratio) %>%
 
 If every variant drew its cells from one distribution the means would still scatter by the standard error of a mean of that many cells. The ratio is the observed scatter over that floor.
 
-The floor treats each cell's usage as an independent draw, ignores that a cell's fifteen usages sum to 1, and ignores batch structure within the day. A ratio near 1 is not evidence either way.
+The floor treats each cell's usage as an independent draw, ignores that a cell's fifteen usages sum to 1, and ignores batch structure within the day.
 
-Updated 2026-09-04. The ratio says variants differ in how much they use a program by more than drawing that many cells would give. Whether the program itself is well defined is not tested here: k, the density threshold and the gene set were fixed upstream.
+Updated 2026-09-04. A ratio above 1 means the variants differ in their use of a program by more than drawing that many cells would give. Whether the program itself is well defined is not tested here: k, the density threshold and the gene set were fixed upstream.
 
 ```{r separation-figure, fig.height = row_height(nrow(labels), each = 0.34)}
 ggplot(separation, aes(reorder(display, ratio), ratio)) +
@@ -199,7 +193,7 @@ usage %>%
   arrange(fitness_day, rho)
 ```
 
-A program that separates the variants and tracks fitness is measuring depletion. Thirty coefficients, uncorrected, so read the ends and not the middle.
+A program that separates the variants and tracks fitness is measuring depletion. Thirty coefficients, uncorrected.
 
 # Transfer to the bulk
 
@@ -267,7 +261,7 @@ transfer %>%
   arrange(desc(rho))
 ```
 
-The null is `r max(transfer$draws)` random gene sets per program, each the size of the program and drawn from the same expression deciles, scored and centred exactly as it was. It does not preserve a real program's co-expression, so it is a floor and not a matched control. `p_empirical` is one-sided and uncorrected over 15 programs.
+The null is `r max(transfer$draws)` random gene sets per program, each the size of the program and drawn from the same expression deciles, scored and centred exactly as it was. It does not preserve a real program's co-expression, so it is a lower bound. `p_empirical` is one-sided and uncorrected over 15 programs.
 
 ```{r transfer-figure, fig.height = row_height(nrow(labels), each = 0.34)}
 ggplot(transfer, aes(reorder(display, rho), rho)) +
@@ -288,9 +282,9 @@ ggplot(transfer, aes(reorder(display, rho), rho)) +
 
 `r sum(transfer$rho > 0, na.rm = TRUE)` of `r nrow(transfer)` are positive.
 
-A program clearing that null has shown that its 30 genes track the bulk better than 30 arbitrary genes of the same size and expression level. It has not shown that the agreement belongs to that program. Any two programs whose genes move in the edits that disturb the transcriptome most will both correlate positively, and neither correlation is about the program. The 15 coefficients are not 15 independent results: they rest on the same 14 edits and the gene sets overlap.
+A program clearing that null has 30 genes that track the bulk better than 30 arbitrary genes of the same size and expression level. The agreement need not belong to that program: any two programs whose genes move in the edits that disturb the transcriptome most both correlate positively. The 15 coefficients rest on the same 14 edits and the gene sets overlap.
 
-The null in the figure above cannot answer this, because a random gene set is scored over the same edits in the same order and inherits whatever ordering they carry. So the question is asked the other way, by removing from both sides the largest thing the edits have in common, which is how much each one moved the transcriptome.
+A random gene set is scored over the same edits in the same order, so that null carries the same ordering. The alternative is to remove from both sides how much each edit moved the transcriptome.
 
 # Principal components of the bulk effect
 
@@ -354,9 +348,9 @@ tibble(program = named(colnames(mat)),
   arrange(desc(PC1_loading))
 ```
 
-The loadings are signed. The mitochondrial, heat shock, stress and cell cycle programs load positive, the lipid, mesenchymal and stem programs negative, so PC1 is a contrast between two ends of the program space rather than a sum of absolute movement.
+The loadings are signed. The mitochondrial, heat shock, stress and cell cycle programs load positive, the lipid, mesenchymal and stem programs negative, so PC1 contrasts two ends of the program space.
 
-What it ranks is another matter. The scores track the mean absolute program effect at Spearman rho `r sprintf("%.2f", spearman_or_na(scores[, 1], rowMeans(abs(mat))))`, and against measurements this report does not read, `r nrow(mat)` edits give 0.71 for the edgeR gene count at FDR 0.05 and 0.65 for the significant splicing event count, both recorded in ADR 0022. An edit high on PC1 is one whose bulk transcriptome moved a lot. It is called the edit's overall bulk response below, and `pc1_score` in the code.
+The scores track the mean absolute program effect at Spearman rho `r sprintf("%.2f", spearman_or_na(scores[, 1], rowMeans(abs(mat))))`, and against measurements this report does not read, `r nrow(mat)` edits give 0.71 for the edgeR gene count at FDR 0.05 and 0.65 for the significant splicing event count, both recorded in ADR 0022. An edit high on PC1 is one whose bulk transcriptome moved a lot. It is called the edit's overall bulk response below, and `pc1_score` in the code.
 
 ```{r pc1-cryptic}
 cryptic <- read_tsv(params$cryptic, show_col_types = FALSE) %>%
@@ -372,7 +366,7 @@ pc1_table <- tibble(condition_id = rownames(scores),
 pc1_table
 ```
 
-The PC1 score correlates with the cryptic acceptor count at Spearman `r sprintf("%.2f", spearman_or_na(pc1_table$pc1_score, pc1_table$cryptic_events))` over `r nrow(pc1_table)` edits, and the edit at its top is `r pc1_table$condition_id[1]` with `r pc1_table$cryptic_events[1]` cryptic events, so it is not the missplicing phenotype.
+The PC1 score correlates with the cryptic acceptor count at Spearman `r sprintf("%.2f", spearman_or_na(pc1_table$pc1_score, pc1_table$cryptic_events))` over `r nrow(pc1_table)` edits, and the edit at its top is `r pc1_table$condition_id[1]` with `r pc1_table$cryptic_events[1]` cryptic events, so it does not track the missplicing phenotype.
 
 # Agreement with the overall bulk response removed
 
@@ -439,7 +433,7 @@ The factorisation was fitted over d4, d6 and d9 together and only `r params$day`
 
 Variants under `r params$min_cells` cells are dropped. That removes the ones that deplete hardest, so the fitness correlations exclude the extreme.
 
-The bulk score is a mean z-score over 30 genes, not a test, and the programs share genes. The fifteen are overlapping views.
+The bulk score is a mean z-score over 30 genes, and the programs share genes.
 
 The screen is single cells at moi 1 with an unedited fraction inside every variant, and editing was measured for only 22 of them; the bulk is a clonal population.
 

@@ -598,7 +598,8 @@ rule mixscape_challenge:
         """
         exec > {log} 2>&1
         export OMP_NUM_THREADS={threads} NUMBA_NUM_THREADS={threads}
-        python workflow/scripts/mixscape_challenge.py \
+        # -u so the progress lines reach the log as they are printed.
+        python -u workflow/scripts/mixscape_challenge.py \
             --h5ad {input.h5ad} \
             --day {params.day} \
             --replicates {params.replicates} \

@@ -1,11 +1,7 @@
-"""Mixscape on control cells relabelled as a perturbation, and on the variants
-under several call settings.
+"""Mixscape on relabelled control cells and on the variants per threshold pair.
 
-The null relabels a random subset of the intergenic control cells and runs the
-screen's mixscape calls on the control cells alone, so every KO call among the
-relabelled cells is a false call. The settings table reruns the calls on the
-real variants at each threshold pair, beside the calls stored in the object.
-ADR 0037.
+The null runs on control cells only, so a KO call among relabelled cells is
+false. The settings table sits beside the calls stored in the object. ADR 0037.
 """
 
 import argparse
@@ -50,7 +46,7 @@ def fake_count(size, n_control):
 
 
 def relabel_fake(labels, size, seed, control=CONTROL, fake=FAKE):
-    """Labels with a random subset of the control cells renamed; nothing else moves."""
+    """Labels with a random subset of the control cells renamed."""
     labels = pd.Series(labels).astype(str).reset_index(drop=True)
     controls = np.flatnonzero(labels.to_numpy() == control)
     chosen = np.random.default_rng(seed).choice(
@@ -198,8 +194,7 @@ def main(argv=None):
     adata = load_day(args.h5ad, args.day, args.day_column)
     print(f"{args.day}: {adata.n_obs} cells, "
           f"{int((adata.obs['perturbation'] == CONTROL).sum())} {CONTROL}")
-    # Computed on this day's analysis set, as the notebook did when the object
-    # carried none; a stored one could come from another cell set.
+    # Recomputed on this day's cells; a stored X_pca may come from another cell set.
     if "X_pca" in adata.obsm:
         print("discarding the stored X_pca")
     sc.tl.pca(adata, n_comps=args.n_pcs)

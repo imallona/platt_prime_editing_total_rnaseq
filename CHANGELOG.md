@@ -2,27 +2,34 @@
 
 ## 2026-09-14
 
-### Questions of 2026-09-11
+### Questions report
 
-- `questions.Rmd` gains sections 4 to 10: the mixscape KO fraction against editing and how the call was made; A3SS share in HEAT 4-8, with editing in the model and without the two low-editing edits; acceptor direction in the 10 to 30 nt window, G915R against pooled HEAT 4-8; bulk splicing against bulk expression similarity by edit pair (Mantel, with call counts regressed out), by gene (Fisher) and by gene set (over-representation against camera); distance to the pre-mRNA among HEAT 4-8 edits and event sharing of W658C, K700E and K741E; DE genes, splicing events and fitness with gDNA editing or RNA allele fraction held fixed; splicing classes against fitness, Holm corrected
-- `questions_report` reads the feature table, acceptor direction, event sharing, camera, HEAT repeats, the mixscape summary and the mixscape challenge tables; screen, structure and feature paths through input functions, since those modules are included after `expression.smk`
-- `test_report_defaults.py` exempts the two screen paths set in `config.euler.yaml`
+- Sections of 2026-09-11 rewritten, shorter
+- One table per chunk
+- Square print panels in `questions_panels.R`
+- Splicing against DGE, matched on expression
+- DE and splicing agreement per decile
+- Gene sets against decile splicing rate
+- `questions_report` reads features, direction, sharing, camera
+- Screen paths exempt in `test_report_defaults.py`
 
 ### Mixscape challenge
 
-- `mixscape_challenge` reruns mixscape with pertpy 0.10.0 on the day 6 moi 1 cells: on control cells relabelled as a fake perturbation (half of them, or 400; 5 replicates) for a false call rate, and on the variants at three threshold settings. ADR 0037
-- `mixscape_challenge.R` draws the false call rate, KO fraction against editing per setting, and effect sizes that bypass the KO call (pertperm z and all moi 1 DE genes, each per edited fraction) against editing and the bulk counts, in section 4 of `questions.Rmd`
-- `workflow/envs/pertpy.yaml` follows the versions of the screen's methods note, since its `sc_env_310` has no exported spec. pertpy 0.10.0 comes from pip, since conda-forge starts at 0.11.4 and job 14090056 failed on the solve; numpy 1.26.4, scipy 1.15.2 and statsmodels 0.14.4 are repeated under pip, since pip upgraded them and pertpy 0.10.0 does not import with statsmodels 0.15; torch is the CPU build. Built and imported on Euler under NFS project storage, pins in `workflow/envs/pins/pertpy.*`
-- pyarrow comes from conda-forge (25.0.0, repeated under pip): the pip wheel pertpy pulled links the system libstdc++, which `import pandas` loaded before matplotlib, and `mixscape_challenge` failed on `CXXABI_1.3.15` (jobs 14094399, 14094561, 14094836)
-- The screen's neighbour search used the first 15 of its 50 PCs (`n_dims` default), not all 50
-- `single_cell.pertperm_stats`, optional, the screen's pertperm table
+- `mixscape_challenge`: NTC null, three thresholds (ADR 0037)
+- `pertpy.yaml`: pertpy 0.10.0 from pip
+- numpy, scipy, statsmodels, pyarrow pinned
+- torch CPU build
+- Pins in `workflow/envs/pins/pertpy.*`
+- Optional `single_cell.pertperm_stats`
+- Unbuffered script output (`python -u`)
+- Screen neighbours used 15 of 50 PCs
 
-### Figure N corrections
+### Figure N
 
-- (b) is now the upstream share inside the 10 to 30 nt window, edits under 5 window events left out and named, G915R's counts in the subtitle; the all-distance share mixed alternative exons with cryptic sites
-- (c) is now bulk splicing Jaccard against bulk DE gene Jaccard, Mantel over the 14 non-synonymous edits; it compared bulk splicing with screen cNMF usage, which was not the question. The cNMF helpers and input are gone
-- (d) is now splicing events against distance to the pre-mRNA for the HEAT 4-8 missense edits, low-editing edits by shape, W658C, K700E and K741E by colour, partial rho with editing held fixed
-- `partial_spearman_permutation_p` is a Freedman-Lane test: residuals of rank(y) on rank(z) are permuted, not y
+- (b) upstream share inside window
+- (c) splicing against DE gene Jaccard
+- (d) events against pre-mRNA distance
+- Freedman-Lane partial permutation test
 
 ## 2026-09-11
 

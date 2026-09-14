@@ -1,6 +1,35 @@
 # Changelog
 
+## 2026-09-14
+
+### Questions of 2026-09-11
+
+- `questions.Rmd` gains sections 4 to 10: the mixscape KO fraction against editing and how the call was made; A3SS share in HEAT 4-8, with editing in the model and without the two low-editing edits; acceptor direction in the 10 to 30 nt window, G915R against pooled HEAT 4-8; bulk splicing against bulk expression similarity by edit pair (Mantel, with call counts regressed out), by gene (Fisher) and by gene set (over-representation against camera); distance to the pre-mRNA among HEAT 4-8 edits and event sharing of W658C, K700E and K741E; DE genes, splicing events and fitness with gDNA editing or RNA allele fraction held fixed; splicing classes against fitness, Holm corrected
+- `questions_report` reads the feature table, acceptor direction, event sharing, camera, HEAT repeats, the mixscape summary and the mixscape challenge tables; screen, structure and feature paths through input functions, since those modules are included after `expression.smk`
+- `test_report_defaults.py` exempts the two screen paths set in `config.euler.yaml`
+
+### Mixscape challenge
+
+- `mixscape_challenge` reruns mixscape with pertpy 0.10.0 on the day 6 moi 1 cells: on control cells relabelled as a fake perturbation (half of them, or 400; 5 replicates) for a false call rate, and on the variants at three threshold settings. ADR 0037
+- `mixscape_challenge.R` draws the false call rate, KO fraction against editing per setting, and effect sizes that bypass the KO call (pertperm z and all moi 1 DE genes, each per edited fraction) against editing and the bulk counts, in section 4 of `questions.Rmd`
+- `workflow/envs/pertpy.yaml` follows the versions of the screen's methods note, since its `sc_env_310` has no exported spec; not pinned yet
+- `single_cell.pertperm_stats`, optional, the screen's pertperm table
+
+### Figure N corrections
+
+- (b) is now the upstream share inside the 10 to 30 nt window, edits under 5 window events left out and named, G915R's counts in the subtitle; the all-distance share mixed alternative exons with cryptic sites
+- (c) is now bulk splicing Jaccard against bulk DE gene Jaccard, Mantel over the 14 non-synonymous edits; it compared bulk splicing with screen cNMF usage, which was not the question. The cNMF helpers and input are gone
+- (d) is now splicing events against distance to the pre-mRNA for the HEAT 4-8 missense edits, low-editing edits by shape, W658C, K700E and K741E by colour, partial rho with editing held fixed
+- `partial_spearman_permutation_p` is a Freedman-Lane test: residuals of rank(y) on rank(z) are permuted, not y
+
 ## 2026-09-11
+
+### Figure N (working title)
+
+- New figure, `figure_n`, six panels answering the HEAT 4-8 and severity questions raised in review: (a) A3SS share of called events, HEAT 4-8 against the rest of the protein (Wilcoxon); (b) share of A3SS calls at the upstream acceptor; (c) splicing similarity against cNMF usage similarity; (d) HEAT 4-8 pairs against distance to the pre-mRNA; (e) splicing events called against DE genes called; (f) splicing events called against the fitness score at day 19, both with a partial Spearman holding gDNA editing efficiency fixed. Panels b to d were replaced on 2026-09-14
+- `correlations.R`: `partial_spearman_permutation_p` and `mantel_spearman`, the permutation tests the new panels need; every test in the figure uses a permutation p, not an asymptotic one, at this sample size (13 to 16 edits)
+- The HEAT 4-8 window used is the literature one (605-797, from the repeat table), not the UniProt-window `heat_4_8` config value
+- `assembled_figures.Rmd` now sources `correlations.R`, which it did not before
 
 ### Figure 4 alternative and HEAT repeats
 

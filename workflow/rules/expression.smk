@@ -232,15 +232,44 @@ rule integration_report:
         """
 
 
+def questions_optional_input(path, present):
+    """An optional input as a list, since snakemake reads "" as a missing file."""
+    return [path] if optional_table(path, present) else []
+
+
+def questions_challenge_table(name):
+    """A mixscape challenge table when the screen object is readable, else none."""
+    return questions_optional_input(op.join(SC_DIR, "mixscape_challenge", name),
+                                    single_cell_enabled() and bool(h5ad_path()))
+
+
+def questions_screen_path(key):
+    """A screen table named in the config, or empty when it is not on disk."""
+    path = sc_path(key)
+    return path if path and op.exists(path) else ""
+
+
 rule questions_report:
-    """Answers to the questions of 2026-08-19, recomputed from the tables.
+    """Answers to the questions of 2026-08-19 and 2026-09-11, from the tables.
 
     It links to the other reports rather than redrawing their figures, so what
     is here is only the part they do not carry: editing efficiency beside the
-    two counts, the attenuated expression response, and the event class share
-    along the protein.
+    two counts, the attenuated expression response, the event class share
+    along the protein, the mixscape challenge, and the HEAT 4-8, similarity and
+    severity questions. The screen, structure and feature tables are read
+    through functions because their modules are included after this one.
     """
     input:
+        features=lambda w: FEATURES_TABLE,
+        direction=lambda w: questions_optional_input(
+            op.join(CRYPTIC_DIR, CONFIGURED, "acceptor_direction_summary.tsv"),
+            cryptic_enabled()),
+        sharing_pairs=op.join(RMATS_DIR, "event_sharing_pairs.tsv"),
+        mixscape=lambda w: umbrella_file("mixscape_summary"),
+        mixscape_null=lambda w: questions_challenge_table("null_calls.tsv"),
+        mixscape_settings=lambda w: questions_challenge_table("settings_calls.tsv"),
+        correlations="workflow/report/correlations.R",
+        challenge_helpers="workflow/report/mixscape_challenge.R",
         summary=op.join(RMATS_DIR, "rmats_summary.tsv"),
         counts=op.join(EXPRESSION_DIR, "gene_counts.tsv"),
         results=expand(
@@ -291,10 +320,19 @@ rule questions_report:
             for name in sorted(n for n in os.listdir("workflow/report")
                                if n.endswith(".Rmd"))),
         commit=report_version("workflow/report/questions.Rmd"),
+        # Written by edger_dge but not declared by it, ADR 0036.
+        camera=op.join(EXPRESSION_DIR, "camera_gsa.rds"),
+        heat_repeats=lambda w: optional_table(HEAT_REPEATS, structure_enabled()),
+        mixscape_day=lambda w: SINGLE_CELL.get("day", "d6").lstrip("d"),
+        screen_de_padj=lambda w: questions_screen_path("screen_de_padj"),
+        pertperm_stats=lambda w: questions_screen_path("pertperm_stats"),
+        permutations=QUESTIONS.get("permutations", 10000),
+        min_window_events=QUESTIONS.get("min_window_events", 5),
+        low_editing_pct=QUESTIONS.get("low_editing_pct", 15),
     threads: 1
     resources:
         mem_mb_per_cpu=16000,
-        runtime=60,
+        runtime=180,
     conda:
         "../envs/qc-report.yaml"
     log:
@@ -332,6 +370,20 @@ rule questions_report:
                 min_overlap_genes = {params.min_overlap_genes},
                 figure_dir = '{params.figure_dir}',
                 sashimi_dir = '{params.sashimi_dir}',
+                features = '{input.features}',
+                direction = '{input.direction}',
+                sharing_pairs = '{input.sharing_pairs}',
+                camera = '{params.camera}',
+                heat_repeats = '{params.heat_repeats}',
+                mixscape = '{input.mixscape}',
+                mixscape_day = {params.mixscape_day},
+                mixscape_null = '{input.mixscape_null}',
+                mixscape_settings = '{input.mixscape_settings}',
+                screen_de_padj = '{params.screen_de_padj}',
+                pertperm_stats = '{params.pertperm_stats}',
+                permutations = {params.permutations},
+                min_window_events = {params.min_window_events},
+                low_editing_pct = {params.low_editing_pct},
                 report_commits = '{params.report_commits}',
                 commit = '{params.commit}'))"
         """

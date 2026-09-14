@@ -18,9 +18,10 @@ CONTROL_CONDITIONS = sorted(c for c in CONDITIONS
 SC_PATH_KEYS = ("cnmf_usage", "cnmf_top_genes", "cnmf_spectra_scores",
                 "cnmf_loadings", "guide_assignments", "pegrna_names", "h5ad",
                 "fitness", "mixscape_summary", "screen_de_lfc",
-                "screen_de_padj")
+                "screen_de_padj", "pertperm_stats")
 SC_OPTIONAL = ("cnmf_spectra_scores", "cnmf_loadings", "h5ad", "fitness",
-               "mixscape_summary", "screen_de_lfc", "screen_de_padj")
+               "mixscape_summary", "screen_de_lfc", "screen_de_padj",
+               "pertperm_stats")
 SC_REQUIRED = tuple(k for k in SC_PATH_KEYS if k not in SC_OPTIONAL)
 
 UMBRELLA = config.get("umbrella_metadata", {})
@@ -566,12 +567,58 @@ rule cnmf_program_report:
         """
 
 
+MIXSCAPE_CHALLENGE = SINGLE_CELL.get("mixscape_challenge", {})
+MIXSCAPE_CHALLENGE_DIR = op.join(SC_DIR, "mixscape_challenge")
+
+
+rule mixscape_challenge:
+    """Mixscape on relabelled control cells, and on the variants per setting."""
+    input:
+        h5ad=h5ad_path(),
+    output:
+        null=op.join(MIXSCAPE_CHALLENGE_DIR, "null_calls.tsv"),
+        settings=op.join(MIXSCAPE_CHALLENGE_DIR, "settings_calls.tsv"),
+    params:
+        day=lambda w: SINGLE_CELL.get("day", "d6"),
+        replicates=MIXSCAPE_CHALLENGE.get("replicates", 5),
+        fake_sizes=",".join(str(size) for size in
+                            MIXSCAPE_CHALLENGE.get("fake_sizes", ["half", 400])),
+        settings=MIXSCAPE_CHALLENGE.get(
+            "settings", "lab=5:0.3;pertpy_default=5:0.25;relaxed=2:0.1"),
+        seed=MIXSCAPE_CHALLENGE.get("seed", 1),
+    threads: 4
+    resources:
+        mem_mb_per_cpu=16000,
+        runtime=720,
+    conda:
+        "../envs/pertpy.yaml"
+    log:
+        op.join(LOGS, "single_cell", "mixscape_challenge.log"),
+    shell:
+        """
+        exec > {log} 2>&1
+        export OMP_NUM_THREADS={threads} NUMBA_NUM_THREADS={threads}
+        python workflow/scripts/mixscape_challenge.py \
+            --h5ad {input.h5ad} \
+            --day {params.day} \
+            --replicates {params.replicates} \
+            --fake-sizes '{params.fake_sizes}' \
+            --settings '{params.settings}' \
+            --seed {params.seed} \
+            --null-output {output.null} \
+            --settings-output {output.settings}
+        """
+
+
 def single_cell_targets():
     if not single_cell_enabled():
         return []
     targets = [results("reports", "cnmf_programs.html")]
     if screen_de_present():
         targets.append(results("reports", "gene_concordance.html"))
+    if h5ad_path():
+        targets.extend([op.join(MIXSCAPE_CHALLENGE_DIR, "null_calls.tsv"),
+                        op.join(MIXSCAPE_CHALLENGE_DIR, "settings_calls.tsv")])
     return targets
 
 

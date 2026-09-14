@@ -1,0 +1,16 @@
+# Mixscape as the screen ran it. The lab's sc_env_310 has no exported spec in
+# its repository; these are the versions its methods note records
+# (sf3b1_analysis/methods/sc_3_perturbation_effect.md, section 7). Its README
+# says scanpy 1.10 instead; the methods note describes the executed run.
+# No pin yet: solve it on Euler, the laptop is on mobile data.
+name: pertpy
+channels:
+  - conda-forge
+  - bioconda
+dependencies:
+  - conda-forge::python=3.10
+  - conda-forge::pertpy=0.10.0
+  - conda-forge::scanpy=1.11.2
+  - conda-forge::anndata=0.11.3
+  - conda-forge::numpy=1.26.4
+  - conda-forge::pandas=2.2

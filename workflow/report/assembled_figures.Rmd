@@ -68,8 +68,10 @@ source("workflow/report/theme.R")
 source("workflow/report/conditions.R")
 source("workflow/report/outliers.R")
 source("workflow/report/rmats.R")
+source("workflow/report/correlations.R")
 source("workflow/report/figures.R")
 source("workflow/report/figure4_panels.R")
+source("workflow/report/figure_n_panels.R")
 source("workflow/report/checks.R")
 palette_table <- read_palette(params$palette)
 dir.create(params$figure_dir, showWarnings = FALSE, recursive = TRUE)
@@ -623,6 +625,67 @@ Supplementary figure 4.1. (a) Event sharing, Jaccard. (b) Acceptor shift directi
 
 `r figure_link("supplementary_figure_4_1")`
 
+# Figure N
+
+Working title: its final number is not decided. Questions raised in review on 2026-09-11 about the HEAT 4-8 hotspot, and whether splicing, expression and fitness track together once gDNA editing is held fixed.
+
+```{r figure-n-panels}
+literature_window <- if (!is.null(protein)) heat_region_window(protein$repeats) else NULL
+similarity_edits <- intersect(edit_levels[consequence_of[edit_levels] != "synonymous"],
+                              c(sharing$edit_a, sharing$edit_b))
+
+panel_na <- if (is.null(features) || is.null(literature_window)) {
+  placeholder_panel("feature table or\nHEAT repeats not available")
+} else {
+  try_panel("HEAT 4-8 A3SS share", panel_hd_a3ss_share(features, literature_window))
+}
+panel_nb <- if (is.null(features) || is.null(literature_window)) {
+  placeholder_panel("feature table or\nHEAT repeats not available")
+} else {
+  try_panel("HEAT 4-8 window upstream share",
+            panel_hd_window_upstream(features, direction, literature_window))
+}
+panel_nc <- try_panel("splicing against expression similarity",
+                      panel_splicing_expression_similarity(sharing, dge, similarity_edits,
+                                                           fdr = params$expression_fdr))
+panel_nd <- if (is.null(features) || is.null(literature_window)) {
+  placeholder_panel("feature table or\nHEAT repeats not available")
+} else {
+  try_panel("HEAT 4-8 structure against splicing",
+            panel_hd_structure_severity(features, literature_window))
+}
+panel_ne <- panel_nf <- placeholder_panel("feature table\nnot available")
+if (!is.null(features)) {
+  severity <- try_panel("severity agreement", panel_severity_agreement(features))
+  if (is.list(severity) && !inherits(severity, "ggplot")) {
+    panel_ne <- severity$de
+    panel_nf <- severity$fitness
+  } else {
+    panel_ne <- panel_nf <- severity
+  }
+}
+```
+
+HEAT 4-8 is the literature window, residues 605 to 797 from the repeat table, not the `heat_4_8` parameter. Panels a and b leave out G241ter and the synonymous edits: 8 edits inside, 5 outside. Panel b counts only gains 10 to 30 nt from the lost acceptor and drops edits under 5 such events; G915R is the only tested HEAT 9-12 edit, so a downstream shift there rests on one edit. Panel c is bulk against bulk, 14 edits. Panel d has 8 edits; N626D and K666R are under 15% gDNA editing. Every p in c to f is a permutation p, 10,000 draws, Freedman-Lane where editing is held fixed.
+
+```{r figure-n, fig.width = 180 / 25.4, fig.height = 140 / 25.4, out.width = "100%"}
+figure_n <- wrap_plots(A = panel_na, B = panel_nb, C = panel_nc,
+                       D = panel_nd, E = panel_ne, F = panel_nf,
+                       design = "ABC\nDEF") +
+  plot_layout(guides = "collect") +
+  plot_annotation(tag_levels = "a") &
+  print_tags &
+  theme(legend.position = "bottom")
+
+figure_n_png <- save_guarded(figure_n, "figure_n", params$figure_dir,
+                             width = 180 / 25.4, height = 140 / 25.4)
+knitr::include_graphics(figure_n_png, rel_path = FALSE)
+```
+
+Figure N. (a) A3SS share, HEAT 4-8 against the rest. (b) Window A3SS gains at the upstream acceptor, same split. (c) Splicing events shared against DE genes shared, every edit pair. (d) Splicing events against distance to the pre-mRNA, HEAT 4-8 edits. (e) Splicing events against DE genes. (f) Splicing events against fitness at day 19.
+
+`r figure_link("figure_n")`
+
 # Figure 4 variants
 
 Alternative renderings of figure 4 and its supplement, kept for comparison. A variant is named after its parent and is not part of the manuscript set.
@@ -630,7 +693,7 @@ Alternative renderings of figure 4 and its supplement, kept for comparison. A va
 ## Variant of figure 4: the edits the fitness screen does not flag
 
 ```{r variant-4-transcriptome-panels}
-# The closing figure the first author asked for: the edits with a transcriptome
+# The closing figure Melanie asked for: the edits with a transcriptome
 # effect and no fitness call, which a dropout screen alone would not find.
 transcriptome_only <- if (is.null(features)) character() else
   features$edit[features$category == "transcriptome only"]

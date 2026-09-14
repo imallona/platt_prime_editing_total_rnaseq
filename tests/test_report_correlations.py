@@ -92,6 +92,94 @@ def test_the_permutation_p_repeats_on_the_same_seed():
     assert first == second
 
 
+def test_the_partial_permutation_p_clears_a_shared_driver_and_finds_a_partial_signal():
+    """Freedman-Lane: x and y both driven by z alone give nothing; a signal x
+    and y share beyond z is found even when both also track z."""
+    out = run_r("""
+        set.seed(2)
+        z <- rnorm(200)
+        x_indep <- z + rnorm(200, sd = 0.1)
+        y_indep <- rnorm(200)
+        x_shared <- z + rnorm(200, sd = 0.1)
+        y_shared <- z + rnorm(200, sd = 0.1)
+        signal <- rnorm(200)
+        x_partial <- z + signal + rnorm(200, sd = 0.3)
+        y_partial <- z + signal + rnorm(200, sd = 0.3)
+        cat(partial_spearman_permutation_p(x_indep, y_indep, z, draws = 500),
+            partial_spearman_permutation_p(x_shared, y_shared, z, draws = 500),
+            partial_spearman_permutation_p(x_partial, y_partial, z, draws = 500))
+    """)
+    no_partial_signal, only_shared_driver, partial_signal = (float(v) for v in out.split())
+    assert no_partial_signal > 0.05
+    assert only_shared_driver > 0.05
+    assert partial_signal < 0.01
+
+
+def test_the_partial_permutation_p_keeps_the_y_to_z_association_in_every_draw():
+    """y is z plus a little noise and x is independent: permuting y itself would
+    also break y against z, Freedman-Lane does not, so the p stays large."""
+    out = run_r("""
+        set.seed(3)
+        z <- rnorm(12)
+        y <- z + rnorm(12, sd = 0.2)
+        x <- rnorm(12)
+        cat(partial_spearman_permutation_p(x, y, z, draws = 2000))
+    """)
+    assert float(out) > 0.05
+
+
+def test_the_partial_permutation_p_needs_six_points():
+    assert run_r("cat(is.na(partial_spearman_permutation_p(1:5, 1:5, 1:5)))") == "TRUE"
+
+
+def test_mantel_correlates_two_matrices_over_their_shared_labels():
+    # A symmetric matrix built from irregular values, six labels: with a
+    # generic (non-Toeplitz) matrix, only the identity relabelling reproduces
+    # it exactly, so a permutation p near the minimum confirms the test finds
+    # the true match rather than one of several symmetric ties.
+    out = run_r("""
+        labels <- LETTERS[1:6]
+        set.seed(11)
+        x <- matrix(0, 6, 6, dimnames = list(labels, labels))
+        x[upper.tri(x)] <- sample(1:15)
+        x <- x + t(x)
+        y <- x  # identical, so the Mantel correlation is 1
+        result <- mantel_spearman(labels, x, y, draws = 2000)
+        cat(round(result$rho, 2), result$p_value < 0.01, result$n_pairs)
+    """)
+    rho, p_small, n_pairs = out.split()
+    assert rho == "1"
+    assert p_small == "TRUE"
+    assert n_pairs == "15"
+
+
+def test_mantel_needs_a_minimum_number_of_pairs():
+    out = run_r("""
+        labels <- c("A", "B")
+        x <- matrix(c(0, 1, 1, 0), 2, dimnames = list(labels, labels))
+        result <- mantel_spearman(labels, x, x, draws = 100, minimum_pairs = 4)
+        cat(is.na(result$rho), result$n_pairs)
+    """)
+    is_na, n_pairs = out.split()
+    assert is_na == "TRUE"
+    assert n_pairs == "1"
+
+
+def test_mantel_permutes_the_second_matrix_labels_together_not_the_pairs():
+    """A matrix relabelled by a fixed permutation still matches itself perfectly:
+    the Mantel test compares the two matrices' own structure, not an arbitrary
+    row order, so permuting matrix_y's labels before the call changes nothing."""
+    out = run_r("""
+        labels <- c("A", "B", "C", "D")
+        x <- matrix(c(0, 1, 2, 3, 1, 0, 1, 2, 2, 1, 0, 1, 3, 2, 1, 0), 4,
+                    dimnames = list(labels, labels))
+        relabelled <- x[c("C", "A", "D", "B"), c("C", "A", "D", "B")]
+        result <- mantel_spearman(labels, x, relabelled, draws = 500)
+        cat(round(result$rho, 2))
+    """)
+    assert out.strip() == "1"
+
+
 SAMPLES = """
 samples <- tibble::tibble(
   sample_id = c("a1", "a2", "b1", "b2"),

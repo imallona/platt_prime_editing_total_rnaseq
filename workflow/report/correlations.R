@@ -84,3 +84,55 @@ dose_correlations <- function(table, effects, doses, covariate = "depth",
   }
   do.call(rbind, rows)
 }
+
+# Freedman-Lane permutation p for a partial Spearman, two sided. The residuals
+# of rank(y) on rank(z) are permuted and added back to the fitted values, so
+# every draw keeps the y to z association and breaks only what x adds. Permuting
+# y itself would break both.
+partial_spearman_permutation_p <- function(x, y, z, draws = 10000, seed = 1, minimum = 6) {
+  ok <- stats::complete.cases(x, y, z)
+  if (sum(ok) < minimum) return(NA_real_)
+  rx <- rank(x[ok])
+  ry <- rank(y[ok])
+  rz <- rank(z[ok])
+  design <- cbind(1, rz)
+  hat <- design %*% solve(crossprod(design), t(design))
+  x_residual <- as.vector(rx - hat %*% rx)
+  y_fitted <- as.vector(hat %*% ry)
+  y_residual <- ry - y_fitted
+  observed <- abs(cor(x_residual, y_residual))
+  set.seed(seed)
+  drawn <- replicate(draws, {
+    permuted <- y_fitted + sample(y_residual)
+    abs(cor(x_residual, as.vector(permuted - hat %*% permuted)))
+  })
+  (1 + sum(drawn >= observed, na.rm = TRUE)) / (draws + 1)
+}
+
+# Two square, symmetric matrices over the same labels, correlated over their
+# shared upper triangle. The permutation shuffles which label each row and
+# column of matrix_y stands for, keeping every pair's edit identities tied
+# together, rather than permuting pairs one at a time: a pair that shares an
+# edit with another pair is not an independent draw, so permuting rows and
+# columns jointly is what a pairwise similarity table needs (a Mantel test).
+mantel_spearman <- function(labels, matrix_x, matrix_y, draws = 10000, seed = 1,
+                            minimum_pairs = 4) {
+  matrix_x <- matrix_x[labels, labels]
+  matrix_y <- matrix_y[labels, labels]
+  upper <- upper.tri(matrix_x)
+  x <- matrix_x[upper]
+  y <- matrix_y[upper]
+  ok <- stats::complete.cases(x, y)
+  if (sum(ok) < minimum_pairs) {
+    return(list(rho = NA_real_, p_value = NA_real_, n_pairs = sum(ok)))
+  }
+  observed <- suppressWarnings(cor(x[ok], y[ok], method = "spearman"))
+  set.seed(seed)
+  drawn <- replicate(draws, {
+    permuted <- sample(labels)
+    yp <- matrix_y[permuted, permuted][upper]
+    suppressWarnings(cor(x[ok], yp[ok], method = "spearman"))
+  })
+  p_value <- (1 + sum(abs(drawn) >= abs(observed), na.rm = TRUE)) / (draws + 1)
+  list(rho = observed, p_value = p_value, n_pairs = sum(ok))
+}

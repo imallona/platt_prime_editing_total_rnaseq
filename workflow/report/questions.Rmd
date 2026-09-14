@@ -1,6 +1,6 @@
 ---
-title: "Questions of 2026-08-19"
-subtitle: "SF3B1 prime editing, HAP1 day 6: outliers, K666R, and the A3SS share by residue"
+title: "Questions of 2026-08-19 and 2026-09-11"
+subtitle: "SF3B1 prime editing, HAP1 day 6: outliers, K666R, the A3SS share by residue, mixscape, HEAT 4-8, similarity and severity"
 author: "Izaskun Mallona"
 date: "`r paste(format(Sys.time(), '%Y-%m-%d %H:%M %Z'), '| report commit', params$commit)`"
 output:
@@ -34,6 +34,20 @@ params:
   overlap_facets: 4
   min_overlap_genes: 20
   sashimi_dir: "results/splicing/sashimi"
+  features: "results/reports/edit_features.tsv"
+  direction: "results/splicing/rmats/cryptic/configured/acceptor_direction_summary.tsv"
+  sharing_pairs: "results/splicing/rmats/event_sharing_pairs.tsv"
+  camera: "results/expression/camera_gsa.rds"
+  heat_repeats: "results/structure/sf3b1_heat_repeats_9K1R.tsv"
+  mixscape: ""
+  mixscape_day: 6
+  mixscape_null: ""
+  mixscape_settings: ""
+  screen_de_padj: ""
+  pertperm_stats: ""
+  permutations: 10000
+  min_window_events: 5
+  low_editing_pct: 15
   report_commits: ""
   commit: "unknown"
 ---
@@ -53,6 +67,8 @@ source("workflow/report/theme.R")
 source("workflow/report/conditions.R")
 source("workflow/report/outliers.R")
 source("workflow/report/rmats.R")
+source("workflow/report/correlations.R")
+source("workflow/report/mixscape_challenge.R")
 palette_table <- read_palette(params$palette)
 theme_set(markdown_theme)
 ```
@@ -613,6 +629,534 @@ figure
 ```
 
 A4 wide and three quarters of A4 tall, so nothing has to be rescaled.
+
+# Questions of 2026-09-11
+
+The sentences that state a result were written against the tables of the 2026-09-11 Euler run; the tables below are recomputed on every render and win where the two disagree. Every test below has 8 to 14 edits. p values are permutation p values (`r params$permutations` draws; Freedman-Lane for partial correlations), or exact Wilcoxon where stated, and none is corrected across sections. Editing efficiency is partly an outcome of the fitness cost (see the plan's editing efficiency note), so a result with editing held fixed is reported beside the raw one, not instead of it.
+
+```{r q0911-load}
+read_optional <- function(path) {
+  if (!nzchar(path) || !file.exists(path)) return(NULL)
+  read_tsv(path, show_col_types = FALSE)
+}
+
+features <- read_optional(params$features)
+direction <- read_optional(params$direction)
+sharing <- read_optional(params$sharing_pairs)
+repeats <- read_optional(params$heat_repeats)
+has_features <- !is.null(features)
+has_direction <- has_features && !is.null(direction)
+
+# The literature HEAT 4-8 (Cretu 2016 numbering on the 9K1R helices), not the
+# UniProt window of section 3: it adds N626D and I641I.
+if (!is.null(repeats)) {
+  heat_rows <- repeats %>% filter(region == "HEAT 4-8")
+  heat_window <- c(min(heat_rows$start), max(heat_rows$end))
+  window_source <- "the HEAT repeat table"
+} else {
+  heat_window <- as.integer(strsplit(sub(".*heat_4_8=([0-9-]+).*", "\\1", params$windows),
+                                     "-", fixed = TRUE)[[1]])
+  window_source <- "the UniProt window, since the HEAT repeat table is missing"
+}
+
+if (has_features) {
+  edits <- features %>%
+    filter(consequence != "synonymous") %>%
+    mutate(group = ifelse(residue >= heat_window[1] & residue <= heat_window[2],
+                          "HEAT 4-8", "outside HEAT 4-8"),
+           a3ss_share = events_a3ss / events_total)
+  if (has_direction) {
+    edits <- edits %>%
+      left_join(direction %>%
+                  transmute(edit = condition_of(contrast), upstream, downstream,
+                            window_upstream, window_downstream),
+                by = "edit") %>%
+      mutate(window_total = window_upstream + window_downstream,
+             window_upstream_share = window_upstream / window_total)
+  }
+  missense <- edits %>% filter(consequence == "missense")
+  low_editing <- missense$edit[missense$editing_gdna_pct < params$low_editing_pct]
+}
+
+# One row per comparison: raw Spearman, partial with z held fixed, its
+# Freedman-Lane permutation p.
+partial_row <- function(data, x, y, z, label) {
+  keep <- stats::complete.cases(data[[x]], data[[y]], data[[z]])
+  data <- data[keep, ]
+  tibble(comparison = label, n = nrow(data),
+         rho = spearman_or_na(data[[x]], data[[y]]),
+         partial_rho = partial_spearman(data[[x]], data[[y]], data[[z]]),
+         permutation_p = partial_spearman_permutation_p(data[[x]], data[[y]], data[[z]],
+                                                        draws = params$permutations))
+}
+```
+
+HEAT 4-8 here is residues `r heat_window[1]` to `r heat_window[2]`, from `r window_source`.
+
+## 4. Mixscape KO fraction against editing
+
+> Why would mixscape KO not correlate with the edit efficiency? How is the
+> mixscape KO done? Does it make sense like that, if some edits shift gene
+> expression less? Not everything is K700E.
+
+The screen ran pertpy 0.10.0 Mixscape per day on moi 1 cells (`sf3b1_analysis/code/3_perturbation_effect_analysis.ipynb`, cell 12). `perturbation_signature` subtracts from each cell the mean of its nearest NTC cells in a 50 component PCA of the log-normalised matrix; the number of neighbours was not set, so pertpy's default of 20 applies, against 2,271 moi 1 NTC cells at day 6. `mixscape` then needs at least 5 genes over a log fold change of 0.3 for a variant, over all its cells, and fits a two component mixture per variant with one component anchored on NTC; a cell over a posterior of 0.5 is KO.
+
+That is a knockout design: every working guide is expected to give a large effect of similar size. Prime edits are graded. A weak variant fails the DE gate and every cell is called NP, which is why most variants are NA in the summary table. Past the gate, a small shift overlaps the NTC component and most edited cells stay under 0.5. So the KO fraction measures effect size, not the edited fraction. Lowering the thresholds lets more variants through the gate but does not separate an overlapping mixture, and starts calling NTC-like cells KO.
+
+HAP1 is haploid, so gDNA editing is close to the edited cell fraction. K700E, 35 percent edited and 73 percent KO at day 6, therefore carries KO calls on unedited cells or a different denominator: `mixscape_percent` is KO over KO plus NP cells of that variant.
+
+The KO-only differential expression arm selects cells on the outcome (ADR 0018). The sections below use all moi 1 cells, and scale the effect by editing instead of selecting cells.
+
+```{r q4-mixscape-summary}
+mixscape_summary <- read_optional(params$mixscape)
+if (is.null(mixscape_summary)) {
+  cat("The mixscape summary table was not passed to this report.\n")
+} else {
+  ko_editing <- mixscape_summary %>%
+    filter(day == params$mixscape_day, !is.na(mixscape_percent)) %>%
+    transmute(variant, editing, ko_cells = mixscape_ko_cells,
+              np_cells = mixscape_np_cells, ko_percent = mixscape_percent) %>%
+    arrange(desc(ko_percent))
+  knitr::kable(ko_editing, digits = 1, caption = sprintf(
+    "Day %s, variants mixscape classified. Spearman of KO percent against editing: %.2f, n = %d",
+    params$mixscape_day, spearman_or_na(ko_editing$editing, ko_editing$ko_percent),
+    nrow(ko_editing)))
+}
+```
+
+### Mixscape challenge
+
+The call rerun on control cells only: a random half of the day's NTC cells, or 400 of them, relabelled as a perturbation against the rest, five replicates per size (ADR 0037). None of those cells is perturbed, so every KO call is a false one. The same rerun on the variants at three threshold settings: `lab` is what the screen ran (5 DE genes, log fold change 0.3), `pertpy_default` is 5 and 0.25, `relaxed` is 2 and 0.1. If the false call rate rises with relaxation faster than the KO fraction starts tracking editing, no threshold rescues the call.
+
+```{r q4-challenge-null, fig.width = 6, fig.height = 4}
+challenge_null <- read_optional(params$mixscape_null)
+challenge_settings <- read_optional(params$mixscape_settings)
+if (is.null(challenge_null)) {
+  cat("The mixscape challenge has not run: it needs the screen object on Euler.\n")
+} else {
+  knitr::kable(null_false_call_rate(challenge_null), digits = 1,
+               caption = "Relabelled control cells called KO, per setting and relabelled set size")
+}
+panel_null_false_calls(challenge_null)
+```
+
+`object` in the settings table is the call stored in the screen's own object, next to the rerun, so a difference between `object` and `lab` is a difference in the rerun (the PCA is recomputed per day here), not in the thresholds.
+
+```{r q4-challenge-settings, fig.width = 9, fig.height = 4}
+day_label <- paste0("d", params$mixscape_day)
+editing <- if (is.null(mixscape_summary)) NULL else editing_at_day(mixscape_summary, day_label)
+if (!is.null(challenge_settings) && !is.null(editing)) {
+  knitr::kable(settings_against_editing(challenge_settings, editing), digits = 2,
+               caption = "Spearman of KO percent against gDNA editing, per setting")
+}
+if (is.null(editing)) {
+  cat("No editing table, so the settings cannot be set against editing.\n")
+} else {
+  panel_settings_against_editing(challenge_settings, editing)
+}
+```
+
+### Effect sizes that do not go through the KO call
+
+Two readouts over all moi 1 cells of a variant, so no cell is selected on its response: the screen's pertperm z (a centroid distance on each variant's top 100 genes against a label permutation null) and the count of genes the all moi 1 Wilcoxon calls at padj under `r params$fdr`. Each is also divided by the edited fraction, which in a haploid line undoes the dilution by unedited cells. Unlike the KO fraction, neither should track editing once divided, and both should track the bulk counts if the screen and the bulk see the same edits.
+
+```{r q4-ko-free, fig.width = 8, fig.height = 4}
+if (is.null(editing)) {
+  cat("No editing table, so the effect sizes cannot be scaled.\n")
+} else {
+  effects <- ko_free_effects(editing, read_optional(params$pertperm_stats),
+                             read_optional(params$screen_de_padj), day = day_label,
+                             fdr = params$fdr)
+  knitr::kable(effect_correlations(effects, features), digits = 2,
+               caption = "Spearman of each effect size against editing, the stored KO percent and the bulk counts")
+  print(panel_effect_against_editing(effects))
+}
+```
+
+```{r q4-ko-free-bulk, fig.width = 7, fig.height = 6}
+if (!is.null(editing)) panel_effect_against_bulk(effects, features)
+```
+
+## 5. A3SS share, HEAT 4-8 against the rest
+
+> Do HEAT 4-8 edits have more A3SS than others, excluding termination?
+
+Yes as a share of the called events, not as a count. Missense edits only: G241ter is a truncation and the synonymous edits call too few events for a share. The share holds with editing in the model and weakens to borderline without the two low-editing edits.
+
+```{r q5-a3ss, eval = has_features}
+missense %>%
+  arrange(group, residue) %>%
+  transmute(edit, group, editing = editing_gdna_pct, events_total, events_a3ss,
+            a3ss_share = 100 * a3ss_share) %>%
+  knitr::kable(digits = 1, caption = "Missense edits; editing and share in percent")
+
+share_model <- glm(cbind(events_a3ss, events_total - events_a3ss) ~ group + editing_gdna_pct,
+                   family = quasibinomial, data = missense)
+without_low <- missense %>% filter(!edit %in% low_editing)
+tibble(
+  test = c("A3SS share, Wilcoxon",
+           "A3SS count, Wilcoxon",
+           "A3SS count per editing percent, Wilcoxon",
+           sprintf("A3SS share without %s, Wilcoxon", paste(low_editing, collapse = " and ")),
+           "A3SS share, quasibinomial with gDNA editing, group term"),
+  n_heat_4_8 = c(rep(sum(missense$group == "HEAT 4-8"), 3),
+                 sum(without_low$group == "HEAT 4-8"), sum(missense$group == "HEAT 4-8")),
+  n_outside = c(rep(sum(missense$group != "HEAT 4-8"), 3),
+                sum(without_low$group != "HEAT 4-8"), sum(missense$group != "HEAT 4-8")),
+  p = c(wilcox.test(a3ss_share ~ group, missense)$p.value,
+        suppressWarnings(wilcox.test(events_a3ss ~ group, missense)$p.value),
+        wilcox.test(I(events_a3ss / editing_gdna_pct) ~ group, missense)$p.value,
+        wilcox.test(a3ss_share ~ group, without_low)$p.value,
+        summary(share_model)$coefficients["groupoutside HEAT 4-8", 4])) %>%
+  knitr::kable(digits = 3)
+```
+
+A708V is the HEAT 4-8 exception, 11 A3SS events of 66 at 54 percent editing.
+
+```{r q5-a3ss-figure, eval = has_features, fig.width = 6, fig.height = 4.5}
+ggplot(missense, aes(group, 100 * a3ss_share)) +
+  geom_boxplot(outlier.shape = NA, width = 0.4, colour = "grey50") +
+  geom_point(aes(size = events_total), alpha = 0.8) +
+  repel_label(missense, aes(label = edit), size = 2.6) +
+  scale_size_continuous(name = "events called") +
+  labs(x = NULL, y = "A3SS share of called events (percent)",
+       title = "A3SS share per missense edit")
+```
+
+## 6. Direction of the acceptor shift
+
+> Do HEAT 4-8 edits use the upstream acceptor more, and HEAT 9-12 (G915R) the
+> downstream one?
+
+Read inside the 10 to 30 nt window of ADR 0028, where the cryptic acceptor sits. Over all shift distances the split mixes alternative exons with cryptic sites and does not separate the groups. In the window, every HEAT 4-8 edit with enough events gains the upstream acceptor, and G915R gains the downstream one. G915R is the only tested HEAT 9-12 edit, with `r if (has_direction) sum(edits$window_total[edits$edit == "G915R"]) else NA` window events, so the HEAT 9-12 half rests on one edit.
+
+```{r q6-direction, eval = has_direction}
+missense %>%
+  arrange(group, residue) %>%
+  transmute(edit, group, upstream_all = upstream, downstream_all = downstream,
+            window_upstream, window_downstream,
+            window_upstream_share = 100 * window_upstream_share) %>%
+  knitr::kable(digits = 1, caption = "A3SS calls by direction; window is 10 to 30 nt")
+
+enough <- missense %>% filter(window_total >= params$min_window_events)
+heat_pooled <- missense %>% filter(group == "HEAT 4-8")
+g915r <- missense %>% filter(edit == "G915R")
+tibble(
+  test = c(sprintf("window upstream share, Wilcoxon, edits with at least %d window events",
+                   params$min_window_events),
+           "all-distance upstream share, Wilcoxon",
+           "G915R window downstream against one half, binomial",
+           "G915R window against pooled HEAT 4-8 window, Fisher"),
+  detail = c(sprintf("%d and %d edits", sum(enough$group == "HEAT 4-8"),
+                     sum(enough$group != "HEAT 4-8")),
+             sprintf("%d and %d edits", sum(missense$group == "HEAT 4-8"),
+                     sum(missense$group != "HEAT 4-8")),
+             sprintf("%d of %d downstream", g915r$window_downstream, g915r$window_total),
+             sprintf("HEAT 4-8 pooled %d up, %d down", sum(heat_pooled$window_upstream),
+                     sum(heat_pooled$window_downstream))),
+  p = c(if (length(unique(enough$group)) == 2)
+          wilcox.test(window_upstream_share ~ group, enough)$p.value else NA_real_,
+        wilcox.test(I(upstream / (upstream + downstream)) ~ group, missense)$p.value,
+        binom.test(g915r$window_downstream, g915r$window_total)$p.value,
+        fisher.test(matrix(c(g915r$window_upstream, g915r$window_downstream,
+                             sum(heat_pooled$window_upstream),
+                             sum(heat_pooled$window_downstream)), 2))$p.value)) %>%
+  knitr::kable(digits = 4)
+```
+
+```{r q6-direction-figure, eval = has_direction, fig.width = 8, fig.height = 4}
+missense %>%
+  select(edit, residue, group, up = window_upstream, down = window_downstream) %>%
+  pivot_longer(c(up, down), names_to = "direction", values_to = "events") %>%
+  mutate(edit = factor(edit, levels = unique(edit[order(residue)])),
+         events = ifelse(direction == "down", -events, events)) %>%
+  ggplot(aes(edit, events, fill = direction)) +
+  geom_col(width = 0.7) +
+  geom_hline(yintercept = 0, colour = "grey40", linewidth = 0.2) +
+  facet_grid(~ group, scales = "free_x", space = "free_x") +
+  scale_fill_manual(values = c(up = "#3B6FB6", down = "#C0504D"),
+                    labels = c(up = "upstream", down = "downstream"), name = NULL) +
+  labs(x = NULL, y = "window A3SS calls (count, downstream below zero)",
+       title = "Acceptor gains in the 10 to 30 nt window") +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+```
+
+## 7. Splicing similarity against expression similarity
+
+> Does similarity of splicing defects match similarity of gene expression
+> defects? Does bulk splicing hit the same gene sets as bulk DGE?
+
+Three levels: edit pairs, genes, gene sets. All bulk. The screen comparison is in [gene_concordance.html](gene_concordance.html) and [cnmf_programs.html](cnmf_programs.html).
+
+```{r q7-pairs, eval = has_features && !is.null(sharing)}
+edit_ids <- edits$edit
+dge_edits <- dge %>%
+  mutate(condition_id = condition_of(contrast)) %>%
+  filter(condition_id %in% edit_ids)
+
+square_from_pairs <- function(pairs, value, labels) {
+  out <- matrix(1, length(labels), length(labels), dimnames = list(labels, labels))
+  pairs <- pairs[pairs$edit_a %in% labels & pairs$edit_b %in% labels, ]
+  out[cbind(pairs$edit_a, pairs$edit_b)] <- pairs[[value]]
+  out[cbind(pairs$edit_b, pairs$edit_a)] <- pairs[[value]]
+  out
+}
+splicing_jaccard <- square_from_pairs(sharing %>% filter(event == "all"), "jaccard", edit_ids)
+
+de_sets <- split(dge_edits$gene_id[dge_edits$FDR <= params$fdr],
+                 dge_edits$condition_id[dge_edits$FDR <= params$fdr])
+de_jaccard <- outer(edit_ids, edit_ids, Vectorize(function(a, b) {
+  union_size <- length(union(de_sets[[a]], de_sets[[b]]))
+  if (union_size == 0) NA_real_ else length(intersect(de_sets[[a]], de_sets[[b]])) / union_size
+}))
+dimnames(de_jaccard) <- list(edit_ids, edit_ids)
+
+de_any <- unique(dge_edits$gene_id[dge_edits$FDR <= params$fdr])
+logfc_wide <- dge_edits %>%
+  filter(gene_id %in% de_any) %>%
+  select(gene_id, condition_id, logFC) %>%
+  pivot_wider(names_from = condition_id, values_from = logFC)
+logfc_rho <- cor(as.matrix(logfc_wide[, edit_ids]), method = "spearman",
+                 use = "pairwise.complete.obs")
+
+# Both Jaccards grow with the number of calls, so the size of each pair, the
+# summed log counts of its two edits, is regressed out of each before the test.
+size_adjusted <- function(similarity, counts, labels) {
+  upper <- upper.tri(similarity)
+  size <- outer(log1p(counts[labels]), log1p(counts[labels]), "+")
+  out <- similarity
+  out[upper] <- resid(lm(rank(similarity[upper]) ~ rank(size[upper])))
+  out[lower.tri(out)] <- t(out)[lower.tri(out)]
+  out
+}
+events_by_edit <- setNames(edits$events_total, edits$edit)
+de_by_edit <- setNames(edits$de_total, edits$edit)
+
+mantel_rows <- lapply(list(list("all non-synonymous edits", edit_ids),
+                           list("missense only", missense$edit)), function(subset) {
+  labels <- subset[[2]]
+  tests <- list(
+    "splicing Jaccard against DE gene Jaccard" =
+      mantel_spearman(labels, splicing_jaccard, de_jaccard, draws = params$permutations),
+    "splicing Jaccard against logFC Spearman over DE genes" =
+      mantel_spearman(labels, splicing_jaccard, logfc_rho, draws = params$permutations),
+    "the same Jaccards, call counts regressed out" =
+      mantel_spearman(labels, size_adjusted(splicing_jaccard[labels, labels], events_by_edit, labels),
+                      size_adjusted(de_jaccard[labels, labels], de_by_edit, labels),
+                      draws = params$permutations))
+  bind_rows(lapply(names(tests), function(name)
+    tibble(edits = subset[[1]], comparison = name, n_edits = length(labels),
+           pairs = tests[[name]]$n_pairs, mantel_rho = tests[[name]]$rho,
+           permutation_p = tests[[name]]$p_value)))
+})
+knitr::kable(bind_rows(mantel_rows), digits = 3,
+             caption = "Mantel tests over edit pairs; edit labels permuted, not pairs")
+```
+
+Pairs that share an edit are not independent, which is why the labels are permuted jointly. The raw Jaccards share a size effect: two edits with many calls overlap more on both sides by chance. The size adjusted row is the one that says whether the same edits pair up.
+
+```{r q7-pairs-figure, eval = has_features && !is.null(sharing), fig.width = 5, fig.height = 4.5}
+upper <- upper.tri(splicing_jaccard)
+tibble(splicing = splicing_jaccard[upper], expression = de_jaccard[upper],
+       g241ter = (row(splicing_jaccard)[upper] == match("G241ter", edit_ids)) |
+         (col(splicing_jaccard)[upper] == match("G241ter", edit_ids))) %>%
+  ggplot(aes(splicing, expression, shape = g241ter)) +
+  geom_point(alpha = 0.8) +
+  scale_shape_manual(values = c(`FALSE` = 16, `TRUE` = 1), name = "pair with G241ter") +
+  labs(x = "splicing events shared (Jaccard)", y = "DE genes shared (Jaccard)",
+       title = "Edit pairs, bulk splicing against bulk expression")
+```
+
+Genes: whether the genes an edit splices are also the genes it changes in expression, per edit. The universe is the genes edgeR tested for that edit. Expressed genes are more likely to be called on both sides, so an odds ratio above 1 is expected from depth alone and one near 1 is the informative result.
+
+```{r q7-genes, eval = has_features}
+spliced_genes <- gene_calls %>% filter(condition_id %in% edit_ids) %>% distinct(condition_id, gene)
+bind_rows(lapply(edit_ids, function(edit_name) {
+  tested <- dge_edits %>%
+    filter(condition_id == edit_name) %>%
+    group_by(gene_name) %>%
+    summarise(de = any(FDR <= params$fdr), .groups = "drop") %>%
+    mutate(spliced = gene_name %in% spliced_genes$gene[spliced_genes$condition_id == edit_name])
+  counts <- table(factor(tested$spliced, c(TRUE, FALSE)), factor(tested$de, c(TRUE, FALSE)))
+  test <- fisher.test(counts)
+  tibble(edit = edit_name, spliced = sum(tested$spliced), de = sum(tested$de),
+         both = counts[1, 1],
+         expected = sum(tested$spliced) * sum(tested$de) / nrow(tested),
+         odds_ratio = unname(test$estimate), p = test$p.value)
+})) %>%
+  knitr::kable(digits = 3, caption = "Spliced genes among DE genes, Fisher per edit")
+```
+
+Gene sets: the spliced genes of each edit tested for over-representation in the same MSigDB sets camera used for expression (H, GO BP, Reactome, sizes 10 to 500 within the tested genes), against camera's own result for that edit. The two tests differ, over-representation of a gene list against a competitive rank test over all genes, so the comparison is of rankings: the Spearman of the two -log10 p over every set, and how many sets are in both top 100 lists (about `r round(100 * 100 / 8000, 1)` expected by chance).
+
+```{r q7-gene-sets, eval = has_features && file.exists(params$camera)}
+camera <- readRDS(params$camera)
+set_overlap <- bind_rows(lapply(edit_ids, function(edit_name) {
+  universe <- unique(dge_edits$gene_name[dge_edits$condition_id == edit_name])
+  hits <- intersect(spliced_genes$gene[spliced_genes$condition_id == edit_name], universe)
+  in_universe <- lapply(camera$geneSets, intersect, universe)
+  size <- lengths(in_universe)
+  usable <- names(in_universe)[size >= 10 & size <= 500]
+  overlap <- vapply(in_universe[usable], function(genes) length(intersect(genes, hits)), 1L)
+  ora_p <- phyper(overlap - 1, size[usable], length(universe) - size[usable], length(hits),
+                  lower.tail = FALSE)
+  camera_result <- camera$cameraRes[[paste0(edit_name, "_vs_intergenic")]]
+  if (is.null(camera_result)) return(NULL)
+  tibble(edit = edit_name, set = usable, size = size[usable], overlap = overlap,
+         spliced_genes = length(hits), ora_p = ora_p, ora_fdr = p.adjust(ora_p, "BH"),
+         camera_p = camera_result[usable, "PValue"], camera_fdr = camera_result[usable, "FDR"])
+}))
+
+set_overlap %>%
+  group_by(edit) %>%
+  summarise(spliced_genes = first(spliced_genes), sets = n(),
+            splicing_sets = sum(ora_fdr <= params$fdr),
+            expression_sets = sum(camera_fdr <= params$fdr),
+            both = sum(ora_fdr <= params$fdr & camera_fdr <= params$fdr),
+            rank_rho = cor(-log10(ora_p), -log10(camera_p), method = "spearman"),
+            top_100_shared = length(intersect(set[order(ora_p)][1:100],
+                                              set[order(camera_p)][1:100])),
+            .groups = "drop") %>%
+  knitr::kable(digits = 2, caption = sprintf(
+    "Gene sets at FDR %s: splicing over-representation against camera on expression",
+    params$fdr))
+
+set_overlap %>%
+  filter(edit %in% c("K700E", "W658C", "G241ter")) %>%
+  group_by(edit) %>%
+  slice_min(ora_p, n = 8, with_ties = FALSE) %>%
+  transmute(edit, set, size, overlap, ora_fdr, camera_fdr) %>%
+  knitr::kable(digits = 3, caption = "Leading splicing sets for three edits, with camera's FDR")
+```
+
+Over-representation of spliced genes favours long, highly expressed genes, which carry more junctions to call; the universe of genes rMATS could have called is not in these tables, so read the splicing side as a ranking, not a calibrated FDR.
+
+## 8. HEAT 4-8 edits and the structure
+
+> W658, K700 and K741 sit at the start of the second helix of HEAT 5, 6 and 7,
+> pointing at the pre-mRNA. N626 and K666 are close to the pre-mRNA but more
+> buried, with low editing. A708, R739 and L747 are further away. Can the
+> effects of being HEAT 4-8, and of the distance, be shown?
+
+Distance is to the nearest pre-mRNA heavy atom in 9K1R (ADR 0029). Eight edits: every correlation below is descriptive, and a rho of 0.6 at n = 8 is not distinguishable from none. N626D and K666R are under `r params$low_editing_pct` percent editing, so their counts are low for a reason unrelated to position.
+
+```{r q8-structure, eval = has_features}
+heat_edits <- missense %>% filter(group == "HEAT 4-8", !is.na(structure_pre_mrna_a))
+heat_edits %>%
+  arrange(structure_pre_mrna_a) %>%
+  transmute(edit, pre_mrna_A = structure_pre_mrna_a, editing = editing_gdna_pct,
+            events_total, events_a3ss, window_upstream = cryptic_window_upstream,
+            window_per_editing = cryptic_window_upstream / editing_gdna_pct,
+            de_total, fitness_d19 = fitness_score_d19) %>%
+  knitr::kable(digits = 2, caption = "HEAT 4-8 missense edits, nearest to the pre-mRNA first")
+
+modelled <- missense %>% filter(!is.na(structure_pre_mrna_a))
+bind_rows(
+  lapply(c("events_total", "events_a3ss", "cryptic_window_upstream", "de_total",
+           "fitness_score_d19"), function(column)
+    partial_row(heat_edits, "structure_pre_mrna_a", column, "editing_gdna_pct",
+                paste("HEAT 4-8, distance against", column))),
+  lapply(c("events_a3ss", "cryptic_window_upstream"), function(column)
+    partial_row(modelled, "structure_pre_mrna_a", column, "editing_gdna_pct",
+                paste("all modelled missense, distance against", column)))) %>%
+  knitr::kable(digits = 3, caption = "Spearman, and partial with gDNA editing held fixed")
+```
+
+The three second helix edits against the rest of HEAT 4-8, on the events they share. The overlap coefficient divides by the smaller set, so it is less tied to how many events each edit calls than the Jaccard is.
+
+```{r q8-trio, eval = has_features && !is.null(sharing)}
+helix_start <- c("W658C", "K700E", "K741E")
+sharing %>%
+  filter(event %in% c("all", "A3SS"), edit_a %in% heat_edits$edit, edit_b %in% heat_edits$edit) %>%
+  mutate(pair = case_when(edit_a %in% helix_start & edit_b %in% helix_start ~ "both helix start",
+                          edit_a %in% helix_start | edit_b %in% helix_start ~ "one helix start",
+                          TRUE ~ "neither")) %>%
+  group_by(event, pair) %>%
+  summarise(pairs = n(), median_overlap_coefficient = median(overlap_coefficient),
+            median_jaccard = median(jaccard), .groups = "drop") %>%
+  knitr::kable(digits = 3, caption = "Event sharing among HEAT 4-8 edit pairs")
+```
+
+```{r q8-structure-figure, eval = has_features, fig.width = 5.5, fig.height = 4.5}
+heat_edits %>%
+  mutate(position = ifelse(edit %in% helix_start, "second helix start", "other HEAT 4-8"),
+         editing_class = ifelse(edit %in% low_editing,
+                                sprintf("editing under %d%%", params$low_editing_pct),
+                                "editing above")) %>%
+  ggplot(aes(structure_pre_mrna_a, events_total)) +
+  geom_point(aes(colour = position, shape = editing_class), size = 2.5) +
+  repel_label(heat_edits, aes(label = edit), size = 2.6) +
+  scale_y_log10() +
+  scale_colour_manual(values = c(`second helix start` = "#7B3294", `other HEAT 4-8` = "grey40"),
+                      name = NULL) +
+  scale_shape_manual(values = c(16, 1), name = NULL) +
+  labs(x = "distance to the pre-mRNA (A)", y = "splicing events called (count, log scale)",
+       title = "HEAT 4-8 edits against the RNA")
+```
+
+## 9. DE genes against splicing events, editing held fixed
+
+> Is the number of DEG and splicing events correlated after removing editing
+> efficiency? And with fitness?
+
+Yes for both counts. The dose correlation is weak to begin with (rho of editing with events and with DE genes near zero), so holding it fixed changes little. The RNA allele fraction gives the same answer as gDNA editing.
+
+```{r q9-counts, eval = has_features}
+without_nonsense <- edits %>% filter(consequence == "missense")
+bind_rows(lapply(list(c("events_total", "de_total"), c("events_total", "fitness_score_d19"),
+                      c("de_total", "fitness_score_d19")), function(pair) {
+  bind_rows(lapply(c("editing_gdna_pct", "rna_allele_fraction"), function(dose) {
+    bind_rows(partial_row(edits, pair[1], pair[2], dose,
+                          sprintf("%s against %s, %s fixed", pair[1], pair[2], dose)),
+              partial_row(without_nonsense, pair[1], pair[2], dose,
+                          sprintf("%s against %s, %s fixed, no G241ter", pair[1], pair[2], dose)))
+  }))
+})) %>%
+  knitr::kable(digits = 3)
+```
+
+```{r q9-counts-figure, eval = has_features, fig.width = 5.5, fig.height = 4.5}
+ggplot(edits, aes(events_total, de_total)) +
+  geom_point(aes(size = editing_gdna_pct), alpha = 0.8) +
+  repel_label(edits, aes(label = edit), size = 2.6) +
+  scale_x_log10() +
+  scale_y_log10() +
+  scale_size_continuous(name = "gDNA editing (%)") +
+  labs(x = "splicing events called (count, log scale)", y = "DE genes called (count, log scale)",
+       title = "The two bulk readouts per edit")
+```
+
+## 10. Splicing and fitness
+
+> Is there any splicing effect associated with fitness defects, with the
+> editing confound removed or checked?
+
+The total count tracks the day 19 fitness score only marginally once editing is held fixed, and DE genes track it better. By class, only A5SS survives a Holm correction over the six class readouts; A3SS, the A3SS share and the upstream window count do not relate to fitness. So nothing here ties the cryptic acceptor phenotype to the fitness cost, and splicing adds little beyond the DE count.
+
+```{r q10-fitness, eval = has_features}
+class_columns <- c("events_se", "events_a5ss", "events_a3ss", "events_mxe", "events_ri",
+                   "cryptic_window_upstream")
+by_class <- bind_rows(lapply(class_columns, function(column)
+  partial_row(edits, column, "fitness_score_d19", "editing_gdna_pct", column))) %>%
+  mutate(holm_p = p.adjust(permutation_p, "holm"))
+knitr::kable(by_class, digits = 3,
+             caption = "Per class against fitness at day 19, gDNA editing held fixed, Holm over the six rows")
+
+bind_rows(
+  partial_row(edits, "events_total", "fitness_score_d19", "editing_gdna_pct",
+              "events, day 19, editing fixed"),
+  partial_row(edits, "events_total", "fitness_score_d6", "editing_gdna_pct",
+              "events, day 6, editing fixed"),
+  partial_row(without_nonsense, "a3ss_share", "fitness_score_d19", "editing_gdna_pct",
+              "A3SS share, day 19, editing fixed, no G241ter"),
+  partial_row(edits, "events_total", "fitness_score_d19", "de_total",
+              "events, day 19, DE genes fixed"),
+  partial_row(edits, "de_total", "fitness_score_d19", "events_total",
+              "DE genes, day 19, events fixed")) %>%
+  knitr::kable(digits = 3)
+```
+
+Day 6 is when the RNA was taken and day 19 is 13 days of selection later; a difference between the two rows is the survivorship reading. G241ter is the strongest point on both axes and is left out where it would carry a correlation on its own.
 
 # Accessory
 

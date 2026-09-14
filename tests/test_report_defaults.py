@@ -32,6 +32,10 @@ DYNAMIC = {"commit", "report_commits", "excluded", "collections",
 # fault every time.
 COMMIT_PINNED = {"fitness", "mixscape"}
 
+# Screen tables named in config.euler.yaml, outside the repository; the overlay
+# points them at a temporary directory, so no fixed default can match either.
+SCREEN_CONFIG_PATHS = {"screen_de_padj", "pertperm_stats"}
+
 
 def single_cell_overlay(tmp_path):
     """The arm is off by default, so its report is otherwise never formatted."""
@@ -115,7 +119,7 @@ def test_a_default_path_is_the_path_the_rule_passes(formatted):
     for rmd, passed in formatted.items():
         defaults = declared_defaults(rmd)
         for name, value in passed.items():
-            if name in DYNAMIC or name in COMMIT_PINNED:
+            if name in DYNAMIC or name in COMMIT_PINNED or name in SCREEN_CONFIG_PATHS:
                 continue
             if name not in defaults:
                 continue

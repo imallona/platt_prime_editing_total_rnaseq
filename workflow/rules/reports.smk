@@ -5,7 +5,7 @@ Included last, so the module target functions it reads are already defined.
 
 
 FIGURES_DIR = results("reports", "figures")
-FIGURE_NAMES = ["figure_3", "figure_4", "supplementary_figure_3_1",
+FIGURE_NAMES = ["figure_3", "figure_4", "figure_n", "supplementary_figure_3_1",
                 "supplementary_figure_3_2",
                 "variant_figure_3_cohorts_all_classes", "supplementary_figure_4_1",
                 "variant_figure_4_transcriptome_only",
@@ -93,8 +93,10 @@ rule assembled_figures:
         condition_names="workflow/report/conditions.R",
         outliers="workflow/report/outliers.R",
         rmats_helpers="workflow/report/rmats.R",
+        correlations="workflow/report/correlations.R",
         panels="workflow/report/figures.R",
         figure4_panels="workflow/report/figure4_panels.R",
+        figure_n_panels="workflow/report/figure_n_panels.R",
         rmd="workflow/report/assembled_figures.Rmd",
     output:
         html=results("reports", "assembled_figures.html"),

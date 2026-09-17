@@ -846,6 +846,10 @@ edit_features:
   # modules above. Every call is measured against the control against control
   # contrast, so its value is the threshold. ADR 0036.
   screen_dir: config/dropout_screen
+  # Node order for the Sankey of the assembled figures, written by hand with
+  # workflow/scripts/sankey_node_order.R. wompwomp is not in qc-report.yaml, so
+  # the order is stored rather than solved at render time.
+  sankey_node_order: config/sankey_node_order.tsv
   background_contrast: chr10_vs_chr6a
   read_set: all_reads
   gene_set_fdr: 0.05

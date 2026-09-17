@@ -102,3 +102,21 @@ check_track_event_called <- function(chosen) {
               all(!is.na(chosen$joined_reads) & chosen$joined_reads > 0))
   invisible(chosen)
 }
+
+# The Sankey's node order is stored in config, not solved at render time, so it
+# goes stale when the feature table gains an edit or a cNMF program is
+# relabelled. Every level the figure draws has to be in the table.
+check_sankey_order <- function(features, order, effects_path) {
+  with_days <- sankey_day_calls(features, effects_path)
+  stopifnot("the screen table has no row for an edit of the feature table" =
+              !any(is.na(with_days[[paste0("day_", attr(with_days, "sankey_days")[1])]])))
+  drawn <- list(cnmf_program_name = sankey_program_name(features),
+                splicing_profile = ifelse(is.na(features$splicing_profile),
+                                          SANKEY_MISSING, features$splicing_profile))
+  for (stage in names(drawn)) {
+    missing <- setdiff(unique(drawn[[stage]]), order[[stage]])
+    stopifnot("the stored sankey node order does not name every level drawn" =
+                length(missing) == 0)
+  }
+  invisible(drawn)
+}

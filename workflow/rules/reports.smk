@@ -10,7 +10,7 @@ FIGURE_NAMES = ["figure_3", "figure_4", "figure_n", "supplementary_figure_3_1",
                 "variant_figure_3_cohorts_all_classes", "supplementary_figure_4_1",
                 "variant_figure_4_transcriptome_only",
                 "variant_supplementary_figure_4_1_sharing", "variant_figure_4_cnmf",
-                "variant_figure_4_pca"]
+                "variant_figure_4_pca", "variant_figure_4_sankey"]
 
 
 def figures_enabled():
@@ -83,6 +83,8 @@ rule assembled_figures:
         sashimi_events=op.join(SASHIMI_DIR, "tracks", "events.tsv"),
         sashimi_junctions=op.join(SASHIMI_DIR, "tracks", "junctions.tsv"),
         features=FEATURES_TABLE,
+        sankey_order=FEATURES["sankey_node_order"],
+        screen_effects=op.join(FEATURES["screen_dir"], "variant_effects.tsv"),
         uniprot=STRUCTURE["uniprot"],
         optional=[path for path in (FIGURE_CONCORDANCE, FIGURE_CONCORDANCE_SIGNS,
                                     FIGURE_COHORT_PAIRS, FIGURE_COHORT_SAMPLES,
@@ -97,6 +99,7 @@ rule assembled_figures:
         panels="workflow/report/figures.R",
         figure4_panels="workflow/report/figure4_panels.R",
         figure_n_panels="workflow/report/figure_n_panels.R",
+        sankey="workflow/report/sankey.R",
         rmd="workflow/report/assembled_figures.Rmd",
     output:
         html=results("reports", "assembled_figures.html"),
@@ -174,6 +177,8 @@ rule assembled_figures:
                 sashimi_events = '{input.sashimi_events}',
                 sashimi_junctions = '{input.sashimi_junctions}',
                 features = '{input.features}',
+                sankey_order = '{input.sankey_order}',
+                screen_effects = '{input.screen_effects}',
                 uniprot = '{input.uniprot}',
                 figure_dir = '{params.figure_dir}',
                 fdr = {params.fdr},

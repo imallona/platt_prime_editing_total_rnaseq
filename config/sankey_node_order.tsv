@@ -1,0 +1,18 @@
+# Node order per stage for the edit Sankey of the assembled figures.
+# Written by workflow/scripts/sankey_node_order.R, which is run by hand.
+# wompwomp 0.99.0, tsp solver, best of seeds 1 to 20.
+# source: results-euler/reports/edit_features.tsv
+# crossings: 111 here, 137 in level order.
+# written: 2026-09-17
+stage	level	rank
+cnmf_program_name	7 integrated stress response	1
+cnmf_program_name	0 ribosome biogenesis	2
+cnmf_program_name	11 stem and neural	3
+cnmf_program_name	6 G2/M	4
+cnmf_program_name	2 iron and lipid handling	5
+cnmf_program_name	9 membrane transport and adhesion	6
+cnmf_program_name	4 cholesterol and fatty acid synthesis	7
+cnmf_program_name	8 transcription and splicing regulators	8
+splicing_profile	A3SS upstream	9
+splicing_profile	SE	10
+splicing_profile	none	11

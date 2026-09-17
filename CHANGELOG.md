@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026-09-17
+
+### Edit Sankey
+
+- `sankey.R`: one ribbon per edit over screen day, pre-mRNA contact, splicing, cNMF program (ADR 0038)
+- Stage titles stagger onto two rows when one is wider than its stage
+- `variant_figure_4_sankey`, edits named at the right, K700E outlined
+- `sankey_svg`: ribbons grouped per edit, named on hover, no script
+- `sankey_node_order.R` writes `config/sankey_node_order.tsv` with wompwomp, run by hand
+- `check_sankey_order` stops a render the stored order has gone stale for
+- Figures rule reads the order table and `variant_effects.tsv`
+
 ## 2026-09-14
 
 ### Questions report

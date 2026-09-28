@@ -1,432 +1,351 @@
-# A Sankey over one row per edit, drawn with ggplot2 alone.
+# Two Sankeys over the same edits, one equal lane per edit, coloured by the first
+# day the dropout screen called the edit depleted. Both run protein region, edit
+# and consequence; one then splits each lane over the cNMF programs whose usage
+# rises against the intergenic controls, the other over the classes of the
+# edit's significant splicing events. ADR 0040.
 #
-# Every ribbon carries one edit, so all ribbons have the same width and a node
-# is as tall as the edits it holds. Coordinates are millimetres on the printed
-# page and the panel is drawn under coord_fixed, so a lane is the same height
-# whatever the stage count.
-#
-# ggalluvial draws this in a tenth of the code and is not in qc-report.yaml. The
-# reason to write it out is the absolute sizing the assembled figures need:
-# lane_mm, node_mm and the label gutters are page millimetres here, which is
-# what keeps a Sankey in a patchwork slot from shrinking its lanes.
-#
-# Sourced after theme.R for font, minor_pt and minor_mm, and after
-# figure4_panels.R for category_colours.
-#
-# sankey_panel returns its geometry as an attribute, and sankey_svg writes the
-# same geometry as an SVG whose ribbons name their edit on hover. ggiraph would
-# do that from the ggplot, but 0.8 is broken against the ggplot2 3.5 this report
-# is pinned to and 0.9 needs ggplot2 4.0.
+# Coordinates are page millimetres under coord_fixed, and the panel returns its
+# extent as the sankey_mm attribute for the absolute patchwork slot. Sourced
+# after theme.R for font, minor_pt and minor_mm.
 
-SANKEY_MISSING <- "none"
+SANKEY_REGIONS <- c("N-terminal", "HEAT 1-3", "HEAT 4-8", "HEAT 9-12", "HEAT 13-20")
+SANKEY_EVENT_CLASSES <- c("A3SS upstream", "A3SS downstream", "SE", "MXE", "RI", "A5SS")
+SANKEY_NO_EVENTS <- "no events"
+SANKEY_NO_PROGRAM <- "no program beyond controls"
+SANKEY_NOT_DEPLETED <- "not depleted"
+SANKEY_NODE_FILL <- "#dcdcdc"
+SANKEY_STAGES <- c("region", "edit", "consequence", "target")
 
-# One factor per stage column, NA folded into a visible level so an edit without
-# a splicing call still crosses the figure.
-sankey_stage_factor <- function(values, levels_order = NULL) {
-  text <- as.character(values)
-  text[is.na(text) | text == ""] <- SANKEY_MISSING
-  named <- if (is.null(levels_order)) sort(unique(text[text != SANKEY_MISSING])) else
-    intersect(levels_order, text)
-  # A caller-supplied order may already place the missing level; only append it
-  # when it does not.
-  tail_level <- if (any(text == SANKEY_MISSING) && !SANKEY_MISSING %in% named)
-    SANKEY_MISSING
-  factor(text, levels = c(named, tail_level))
+# Region of a residue on the 20 HEAT repeats of sf3b1_heat_repeats.py; hotspot
+# regions H4 to H8 and H9 to H12 after Seiler et al. 2018. A linker residue
+# goes with the repeat before it.
+sankey_region <- function(residue, repeats) {
+  number <- vapply(residue, function(position) {
+    if (position < min(repeats$start)) return(0L)
+    inside <- which(repeats$start <= position & repeats$end >= position)
+    if (!length(inside)) inside <- max(which(repeats$end < position))
+    as.integer(repeats[["repeat"]][inside[1]])
+  }, integer(1))
+  SANKEY_REGIONS[findInterval(number, c(0, 1, 4, 9, 13))]
 }
 
-# Node blocks for one stage: a y interval per level, stacked in level order with
-# a gap between blocks, and the whole stage centred on zero.
-sankey_stage_nodes <- function(level, rank, lane_mm, node_gap_mm) {
-  counts <- table(level)
-  counts <- counts[counts > 0]
-  heights <- as.numeric(counts) * lane_mm
-  gaps <- node_gap_mm * (seq_along(heights) - 1)
-  tops <- cumsum(c(0, head(heights, -1))) + gaps
-  total <- sum(heights) + node_gap_mm * (length(heights) - 1)
-  nodes <- data.frame(level = factor(names(counts), levels = levels(level)),
-                      n = as.numeric(counts),
-                      ymax = total / 2 - tops,
-                      stringsAsFactors = FALSE)
-  nodes$ymin <- nodes$ymax - heights
-  slot <- numeric(length(level))
-  for (index in seq_len(nrow(nodes))) {
-    inside <- which(level == nodes$level[index])
-    inside <- inside[order(rank[inside])]
-    slot[inside] <- nodes$ymax[index] - (seq_along(inside) - 0.5) * lane_mm
-  }
-  list(nodes = nodes, centre = slot)
+sankey_fitness_levels <- function(first_day) {
+  c(paste("depleted from day", sort(unique(first_day[!is.na(first_day)]))),
+    SANKEY_NOT_DEPLETED)
 }
 
-# Item positions and node blocks for every stage. `stages` is a data.frame with
-# one row per item and one column per stage, already factors.
-#
-# Two sweeps of the barycentre heuristic re-rank the items by where they sit in
-# the neighbouring stages, which is what pulls the crossings down when the
-# middle stage has many small nodes. The sweep only reorders items inside a
-# node; the node order is the level order the caller set.
-sankey_layout <- function(stages, lane_mm = 2, node_gap_mm = 1.6, sweeps = 2) {
-  rank <- seq_len(nrow(stages))
-  positions <- NULL
-  nodes <- NULL
-  for (pass in seq_len(sweeps + 1)) {
-    positions <- matrix(0, nrow(stages), ncol(stages),
-                        dimnames = list(NULL, names(stages)))
-    nodes <- list()
-    for (index in seq_along(stages)) {
-      built <- sankey_stage_nodes(stages[[index]], rank, lane_mm, node_gap_mm)
-      positions[, index] <- built$centre
-      built$nodes$stage <- names(stages)[index]
-      built$nodes$stage_index <- index
-      nodes[[index]] <- built$nodes
+# Dark for the earliest depletion to light for the latest; blue for never.
+sankey_fitness_colours <- function(levels) {
+  depleted <- setdiff(levels, SANKEY_NOT_DEPLETED)
+  setNames(c(colorRampPalette(c("#7a1840", "#e58db3"))(length(depleted)), "#2f6fc0"),
+           c(depleted, SANKEY_NOT_DEPLETED))
+}
+
+# Fitness levels present, earliest depletion first and never last.
+sankey_fitness_keys <- function(fitness) {
+  keys <- unique(fitness)
+  day <- suppressWarnings(as.numeric(sub("depleted from day ", "", keys, fixed = TRUE)))
+  keys[order(is.na(day), day)]
+}
+
+# One row per edit: the stages before the split, and the lane colour.
+sankey_edits <- function(features, repeats) {
+  levels <- sankey_fitness_levels(features$fitness_first_day)
+  fitness <- ifelse(is.na(features$fitness_first_day), SANKEY_NOT_DEPLETED,
+                    paste("depleted from day", features$fitness_first_day))
+  data.frame(edit = features$edit, residue = features$residue,
+             region = sankey_region(features$residue, repeats),
+             consequence = features$consequence, fitness = fitness,
+             fill = unname(sankey_fitness_colours(levels)[fitness]),
+             stringsAsFactors = FALSE)
+}
+
+# The cNMF call. Centred log2 ratios of mean usage per variant, against the mean
+# of the intergenic controls, so a rise in one program does not force apparent
+# falls in the others. A program counts when its rise exceeds the largest rise
+# of any control against the other controls, times the square root of the
+# median control cell count over the edit's. Up to max_programs per edit,
+# strongest first, the lane split in proportion to their rises.
+sankey_program_pieces <- function(usage, labels, edits, subset = "all_moi1",
+                                  control_prefix = "inter_", max_programs = 3) {
+  usage <- usage[usage$subset == subset, ]
+  log_usage <- log2(tapply(usage$mean_usage, list(usage$variant, usage$program), sum))
+  n_cells <- tapply(usage$n_cells, usage$variant, `[`, 1)
+  clr <- log_usage - rowMeans(log_usage)
+  controls <- grep(paste0("^", control_prefix), rownames(clr), value = TRUE)
+  if (length(controls) < 3) stop("fewer than three controls match ", control_prefix)
+  control_rise <- t(sapply(controls, function(control)
+    clr[control, ] - colMeans(clr[setdiff(controls, control), , drop = FALSE])))
+  control_ceiling <- apply(control_rise, 2, max)
+  control_cells <- median(n_cells[controls])
+  label <- setNames(paste(sub("program_", "", labels$program), labels$label),
+                    labels$program)
+
+  screen_name <- sub("ter$", "*", edits$edit)
+  missing <- setdiff(screen_name, rownames(clr))
+  if (length(missing)) stop("no cNMF usage for ", paste(missing, collapse = ", "))
+  do.call(rbind, lapply(seq_len(nrow(edits)), function(row) {
+    rise <- clr[screen_name[row], ] - colMeans(clr[controls, , drop = FALSE])
+    ceiling <- control_ceiling * sqrt(control_cells / n_cells[[screen_name[row]]])
+    beyond <- names(rise)[rise > ceiling]
+    beyond <- head(beyond[order(-rise[beyond])], max_programs)
+    if (!length(beyond)) {
+      closest <- names(which.max(rise - ceiling))
+      return(data.frame(
+        edit = edits$edit[row], target = SANKEY_NO_PROGRAM, share = 1,
+        text = sprintf("no program beyond controls (closest %s, %+.2f log2 against %.2f)",
+                       label[[closest]], rise[[closest]], ceiling[[closest]])))
     }
-    if (pass <= sweeps) rank <- rank(-rowMeans(positions), ties.method = "first")
-  }
-  list(positions = positions, nodes = do.call(rbind, nodes), rank = rank)
+    share <- rise[beyond] / sum(rise[beyond])
+    data.frame(edit = edits$edit[row], target = unname(label[beyond]), share = unname(share),
+               text = sprintf("%s %+.2f log2 (ceiling %.2f)", label[beyond],
+                              rise[beyond], ceiling[beyond]))
+  }))
 }
 
-# A sigmoid between two heights, so a ribbon leaves and meets a node flat.
+# Share of the edit's significant events per class, A3SS divided by the edit's
+# upstream share. An edit without events keeps one piece so its lane is drawn.
+sankey_splicing_pieces <- function(features) {
+  upstream <- ifelse(is.na(features$a3ss_upstream_share), 0, features$a3ss_upstream_share)
+  counts <- cbind(features$events_a3ss * upstream, features$events_a3ss * (1 - upstream),
+                  features$events_se, features$events_mxe, features$events_ri,
+                  features$events_a5ss)
+  counts[is.na(counts)] <- 0
+  colnames(counts) <- SANKEY_EVENT_CLASSES
+  do.call(rbind, lapply(seq_len(nrow(features)), function(row) {
+    one <- counts[row, ]
+    if (sum(one) == 0) {
+      return(data.frame(edit = features$edit[row], target = SANKEY_NO_EVENTS, share = 1,
+                        text = "no significant events"))
+    }
+    one <- one[one > 0]
+    data.frame(edit = features$edit[row], target = names(one), share = unname(one / sum(one)),
+               text = sprintf("%s %.0f of %d", names(one), one, as.integer(sum(counts[row, ]))))
+  }))
+}
+
+# Links per gap: whole lanes for region to edit and edit to consequence, one
+# piece per edit and target after.
+sankey_links <- function(edits, pieces) {
+  whole <- function(gap, from, to) {
+    data.frame(gap = gap, from = edits[[from]], to = edits[[to]], edit = edits$edit,
+               value = 1, stringsAsFactors = FALSE)
+  }
+  rbind(whole(1, "region", "edit"), whole(2, "edit", "consequence"),
+        data.frame(gap = 3, from = edits$consequence[match(pieces$edit, edits$edit)],
+                   to = pieces$target, edit = pieces$edit, value = pieces$share,
+                   stringsAsFactors = FALSE))
+}
+
+# Node blocks and link ends for fixed node orders. Outgoing links stack in the
+# order of their target node and, within one target, of the height the edit
+# arrived at; incoming links stack in the order of their source height.
+sankey_place <- function(links, orders, lane_mm, node_gap_mm) {
+  nodes <- do.call(rbind, lapply(seq_along(SANKEY_STAGES), function(index) {
+    levels <- orders[[SANKEY_STAGES[index]]]
+    size <- vapply(levels, function(level) max(
+      sum(links$value[links$gap == index - 1 & links$to == level]),
+      sum(links$value[links$gap == index & links$from == level])), numeric(1))
+    heights <- size * lane_mm
+    tops <- cumsum(c(0, head(heights, -1))) + node_gap_mm * (seq_along(levels) - 1)
+    total <- tail(tops, 1) + tail(heights, 1)
+    data.frame(stage = index, level = levels, rank = seq_along(levels),
+               ymax = total / 2 - tops, ymin = total / 2 - tops - heights,
+               stringsAsFactors = FALSE)
+  }))
+  node_key <- paste(nodes$stage, nodes$level)
+  top_of <- setNames(nodes$ymax, node_key)
+  rank_of <- setNames(nodes$rank, node_key)
+  links$y0 <- NA_real_
+  links$y1 <- NA_real_
+  stack <- function(rows, top) top - cumsum(c(0, head(links$value[rows], -1))) * lane_mm
+  for (gap in 1:3) {
+    rows <- which(links$gap == gap)
+    source_key <- paste(gap, links$from[rows])
+    target_rank <- rank_of[paste(gap + 1, links$to[rows])]
+    arrived <- if (gap == 1) -match(links$edit[rows], orders$edit) else {
+      previous <- links[links$gap == gap - 1, ]
+      previous$y1[match(links$edit[rows], previous$edit)]
+    }
+    for (key in unique(source_key)) {
+      mine <- which(source_key == key)
+      ordered <- rows[mine][order(target_rank[mine], -arrived[mine])]
+      links$y0[ordered] <- stack(ordered, top_of[[key]])
+    }
+    target_key <- paste(gap + 1, links$to[rows])
+    for (key in unique(target_key)) {
+      mine <- rows[target_key == key]
+      ordered <- mine[order(-links$y0[mine])]
+      links$y1[ordered] <- stack(ordered, top_of[[key]])
+    }
+  }
+  links$half <- links$value * lane_mm / 2
+  list(nodes = nodes, links = links)
+}
+
+sankey_crossings <- function(placed) {
+  links <- placed$links
+  sum(vapply(unique(links$gap), function(gap) {
+    one <- links[links$gap == gap, ]
+    if (nrow(one) < 2) return(0)
+    centre0 <- one$y0 - one$half
+    centre1 <- one$y1 - one$half
+    pairs <- utils::combn(nrow(one), 2)
+    sum((centre0[pairs[1, ]] - centre0[pairs[2, ]]) *
+          (centre1[pairs[1, ]] - centre1[pairs[2, ]]) < 0)
+  }, numeric(1)))
+}
+
+sankey_permutations <- function(values) {
+  if (length(values) <= 1) return(list(values))
+  do.call(c, lapply(seq_along(values), function(index)
+    lapply(sankey_permutations(values[-index]), function(rest) c(values[index], rest))))
+}
+
+# Swaps of two levels of one stage, kept while they lower the crossing count.
+sankey_swap_search <- function(links, orders, stage, lane_mm, node_gap_mm,
+                               allowed = function(order, a, b) TRUE) {
+  count <- function(candidate) sankey_crossings(sankey_place(links, candidate, lane_mm, node_gap_mm))
+  current <- count(orders)
+  if (length(orders[[stage]]) < 2) return(list(orders = orders, count = current))
+  improved <- TRUE
+  while (improved) {
+    improved <- FALSE
+    for (swap in as.data.frame(utils::combn(length(orders[[stage]]), 2))) {
+      if (!allowed(orders[[stage]], swap[1], swap[2])) next
+      trial <- orders
+      trial[[stage]][swap] <- trial[[stage]][rev(swap)]
+      trial_count <- count(trial)
+      if (trial_count < current) {
+        orders <- trial
+        current <- trial_count
+        improved <- TRUE
+      }
+    }
+  }
+  list(orders = orders, count = current)
+}
+
+# Node orders with few crossings. Regions keep protein order, consequences try
+# every order, and the edits within a region and the targets take swaps.
+# edit_order fixes the edits, so a second Sankey reads against the first.
+sankey_search <- function(edits, pieces, target_levels, edit_order = NULL,
+                          lane_mm = 3.2, node_gap_mm = 2.4) {
+  links <- sankey_links(edits, pieces)
+  region_rank <- match(edits$region, SANKEY_REGIONS)
+  same_region <- function(order, a, b) {
+    edits$region[match(order[a], edits$edit)] == edits$region[match(order[b], edits$edit)]
+  }
+  best <- list(count = Inf)
+  for (consequence_order in sankey_permutations(unique(edits$consequence))) {
+    orders <- list(region = intersect(SANKEY_REGIONS, edits$region),
+                   edit = if (is.null(edit_order))
+                     edits$edit[order(region_rank, edits$consequence, edits$residue)]
+                   else edit_order,
+                   consequence = consequence_order,
+                   target = target_levels)
+    for (round in 1:2) {
+      if (is.null(edit_order)) {
+        orders <- sankey_swap_search(links, orders, "edit", lane_mm, node_gap_mm,
+                                     same_region)$orders
+      }
+      result <- sankey_swap_search(links, orders, "target", lane_mm, node_gap_mm)
+      orders <- result$orders
+    }
+    if (result$count < best$count) best <- list(count = result$count, orders = orders)
+  }
+  c(best, list(links = links, lane_mm = lane_mm, node_gap_mm = node_gap_mm))
+}
+
+sankey_target_start <- function(edits, pieces) {
+  rank <- match(edits$region[match(pieces$edit, edits$edit)], SANKEY_REGIONS)
+  names(sort(tapply(rank, pieces$target, mean)))
+}
+
 sankey_sigmoid <- function(x0, x1, y0, y1, steps = 40) {
   t <- seq(0, 1, length.out = steps)
-  data.frame(x = x0 + t * (x1 - x0),
-             y = y0 + (y1 - y0) * (1 - cos(pi * t)) / 2)
+  data.frame(x = x0 + t * (x1 - x0), y = y0 + (y1 - y0) * (1 - cos(pi * t)) / 2)
 }
 
-# One closed polygon per item per stage gap. `x_left` and `x_right` are the
-# right edge of one node column and the left edge of the next.
-sankey_ribbons <- function(layout, x_left, x_right, lane_mm, item, steps = 40) {
-  half <- lane_mm / 2
-  pieces <- list()
-  for (index in seq_len(ncol(layout$positions) - 1)) {
-    for (row in seq_len(nrow(layout$positions))) {
-      spine <- sankey_sigmoid(x_left[index], x_right[index],
-                              layout$positions[row, index],
-                              layout$positions[row, index + 1], steps)
-      pieces[[length(pieces) + 1]] <- data.frame(
-        item = item[row],
-        gap = index,
-        group = paste(item[row], index, sep = "|"),
-        edge = rep(c("upper", "lower"), each = nrow(spine)),
-        x = c(spine$x, rev(spine$x)),
-        y = c(spine$y + half, rev(spine$y - half)),
-        stringsAsFactors = FALSE)
-    }
-  }
-  do.call(rbind, pieces)
-}
+# The panel, with its page extent as the sankey_mm attribute and its geometry as
+# sankey_parts for sankey_svg.
+panel_split_sankey <- function(edits, pieces, search, target_title,
+                               block_mm = c(20, 13, 18, 46), gap_mm = c(12, 12, 16)) {
+  placed <- sankey_place(search$links, search$orders, search$lane_mm, search$node_gap_mm)
+  titles <- c("protein region", "edit", "consequence", target_title)
+  left <- cumsum(c(0, head(block_mm, -1) + gap_mm))
+  nodes <- placed$nodes
+  nodes$xmin <- left[nodes$stage]
+  nodes$xmax <- left[nodes$stage] + block_mm[nodes$stage]
+  is_edit <- nodes$stage == 2
+  nodes$fill <- ifelse(is_edit, edits$fill[match(nodes$level, edits$edit)], SANKEY_NODE_FILL)
+  counts <- vapply(seq_len(nrow(nodes)), function(row) {
+    stage <- SANKEY_STAGES[nodes$stage[row]]
+    if (stage == "target") return(length(unique(pieces$edit[pieces$target == nodes$level[row]])))
+    if (stage == "edit") return(1L)
+    sum(edits[[stage]] == nodes$level[row])
+  }, integer(1))
+  nodes$text <- ifelse(is_edit, nodes$level, sprintf("%s (%d)", nodes$level, counts))
 
-# Horizontal geometry, one row per stage. A stage takes a node block and a label
-# gutter of `label_mm`, then a gap before the next stage.
-#
-# `inside` widens the node block over its gutter and puts the label on the
-# block. A 2 mm block with the label beside it leaves the text lying on the
-# ribbons, which is unreadable once a stage has eight small nodes; the wide
-# block is the alluvial stratum look and keeps the text on a flat fill.
-sankey_columns <- function(label_mm, node_mm, gap_mm, inside) {
-  block <- ifelse(inside, node_mm + label_mm, node_mm)
-  pitch <- node_mm + label_mm + rep_len(gap_mm, length(label_mm))
-  left <- cumsum(c(0, head(pitch, -1)))
-  data.frame(left = left, right = left + block,
-             label = ifelse(inside, left + 0.8, left + node_mm + 0.8),
-             pitch = pitch)
-}
-
-# `stages` is a named list of columns of `features`; the name is the stage title
-# and the value is the column. `levels_order` gives the node order per stage
-# where the alphabetical default is wrong (days, event classes).
-sankey_panel <- function(features, stages, colour_column, colour_values,
-                         label_mm, node_mm = 2, gap_mm = 5, lane_mm = 2,
-                         node_gap_mm = 1.6, levels_order = list(),
-                         label_inside = FALSE, label_style = "name", sweeps = 2,
-                         label_size = minor_mm, label_angle = 0, item_label_mm = 0,
-                         highlight = character(), highlight_colour = "black",
-                         title_size = minor_mm, node_fill = "#dcdcdc") {
-  # The per-stage vectors may arrive named, from indexing a lookup by stage
-  # column; a name on a width leaks into the data frames built from it.
-  label_mm <- unname(label_mm)
-  gap_mm <- unname(gap_mm)
-  label_angle <- unname(label_angle)
-  label_inside <- unname(label_inside)
-  frame <- as.data.frame(lapply(stages, function(column) {
-    sankey_stage_factor(features[[column]], levels_order[[column]])
+  links <- placed$links
+  ribbons <- do.call(rbind, lapply(seq_len(nrow(links)), function(row) {
+    link <- links[row, ]
+    x0 <- left[link$gap] + block_mm[link$gap]
+    x1 <- left[link$gap + 1]
+    upper <- sankey_sigmoid(x0, x1, link$y0, link$y1)
+    lower <- sankey_sigmoid(x0, x1, link$y0 - 2 * link$half, link$y1 - 2 * link$half)
+    data.frame(edit = link$edit, group = row, fill = edits$fill[edits$edit == link$edit],
+               x = c(upper$x, rev(lower$x)), y = c(upper$y, rev(lower$y)))
   }))
-  names(frame) <- names(stages)
-  layout <- sankey_layout(frame, lane_mm, node_gap_mm, sweeps)
-  inside <- rep_len(label_inside, length(stages))
-  columns <- sankey_columns(label_mm, node_mm, gap_mm, inside)
 
-  nodes <- layout$nodes
-  nodes$xmin <- columns$left[nodes$stage_index]
-  nodes$xmax <- columns$right[nodes$stage_index]
-  nodes$label_x <- columns$label[nodes$stage_index]
-  # A repeated stage, such as one column per screen day, carries the level name
-  # once and the count after that; the name at every stage is wider than the
-  # gutter and the labels run into each other.
-  style <- rep_len(label_style, length(stages))[nodes$stage_index]
-  nodes$text <- ifelse(style == "count", as.character(nodes$n),
-                       ifelse(nodes$n > 1, sprintf("%s (%d)", nodes$level, nodes$n),
-                              as.character(nodes$level)))
-  # A repeated binary stage, one per screen day, has no room for "detrimental"
-  # across a gutter. Turned upright it fits a 4 mm block and stays on the fill.
-  nodes$angle <- rep_len(label_angle, length(stages))[nodes$stage_index]
-  nodes$hjust <- ifelse(nodes$angle == 0, 0, 0.5)
-  nodes$label_x <- ifelse(nodes$angle == 0, nodes$label_x,
-                          (nodes$xmin + nodes$xmax) / 2)
-
-  item <- as.character(features$edit)
-  unknown <- setdiff(highlight, item)
-  if (length(unknown)) {
-    stop("no edit named ", paste(unknown, collapse = ", "), call. = FALSE)
-  }
-  ribbons <- sankey_ribbons(layout, columns$right, columns$left[-1], lane_mm, item)
-  place <- match(ribbons$item, item)
-  ribbons[[colour_column]] <- droplevels(features[[colour_column]][place])
-  colour_values <- colour_values[levels(ribbons[[colour_column]])]
-  # What the html shows on hover: the edit and the node it sits in at every
-  # stage, so one ribbon can be read without following it through the crossings.
-  path <- apply(sapply(frame, as.character), 1,
-                function(row) paste(row, collapse = ", "))
-  ribbons$tooltip <- sprintf("%s: %s", item, path)[place]
-
-  # One name per edit at its lane in the last stage, clear of that stage's own
-  # label gutter, and the highlighted edits outlined so the eye can follow one
-  # ribbon through the crossings.
-  last <- length(stages)
-  items <- data.frame(x = columns$right[last] +
-                        (if (inside[last]) 0 else label_mm[last]) + 0.8,
-                      y = layout$positions[, last],
-                      text = item,
-                      face = ifelse(item %in% highlight, "bold", "plain"),
-                      stringsAsFactors = FALSE)
-  # The two long edges, not a closed polygon: a polygon outline puts a cap
-  # across each end of every ribbon segment, which reads as a box.
-  outlined <- ribbons[ribbons$item %in% highlight, ]
-  outlined$edge_group <- paste(outlined$group, outlined$edge)
-
-  # The stage titles sit inside the panel, so the panel carries their height
-  # and a plot title above would land on top of them. Figures here are tagged
-  # and captioned instead of titled.
-  #
-  # A title wider than its stage runs into the next one, which happens as soon
-  # as a narrow stage such as the screen days sits beside a named one. Each
-  # title takes the upper row if it clears the last title placed there, and the
-  # lower row otherwise; the width is estimated from the character count, since
-  # the device is not open yet.
-  title_width <- nchar(names(stages)) * label_size * .pt / 2.845 * 0.55
-  row <- integer(length(stages))
-  filled <- c(-Inf, -Inf)
-  for (index in seq_along(stages)) {
-    row[index] <- if (columns$left[index] >= filled[1]) 1 else 2
-    filled[row[index]] <- columns$left[index] + title_width[index] + 1
-  }
-  title_step <- label_size * .pt / 2.845 * 1.4
-  title_y <- max(nodes$ymax) + 2.6 + (max(row) - 1) * title_step
-  titles <- data.frame(x = columns$left,
-                       y = title_y - (row - 1) * title_step,
-                       text = names(stages), stringsAsFactors = FALSE)
-
-  # coord_fixed scales the data range to whatever the device gives it, so a
-  # millimetre of data is only a millimetre on the page when the panel is that
-  # many millimetres wide. The limits are set here and the extent is returned as
-  # an attribute, for the absolute patchwork slot.
-  width_mm <- (if (tail(inside, 1)) max(columns$right) else
-    max(columns$right) + tail(label_mm, 1)) + item_label_mm
-  top <- title_y + 1.8
-  bottom <- min(nodes$ymin) - 1
-  height_mm <- top - bottom
+  top <- max(nodes$ymax) + 3
+  bottom <- min(nodes$ymin)
+  width_mm <- tail(left, 1) + tail(block_mm, 1)
+  keys <- sankey_fitness_keys(edits$fitness)
+  key_fill <- edits$fill[match(keys, edits$fitness)]
+  key_x <- cumsum(c(0, head(nchar(keys), -1) * 1.45 + 8))
+  key_frame <- data.frame(x = key_x, y = bottom - 4, text = keys, fill = key_fill)
 
   panel <- ggplot() +
-    geom_polygon(data = ribbons,
-                 aes(x = .data$x, y = .data$y, group = .data$group,
-                     fill = .data[[colour_column]]),
-                 alpha = 0.55, colour = NA) +
-    geom_rect(data = nodes,
-              aes(xmin = .data$xmin, xmax = .data$xmax, ymin = .data$ymin,
-                  ymax = .data$ymax),
-              fill = node_fill, colour = NA) +
-    geom_text(data = nodes,
-              aes(x = .data$label_x, y = (.data$ymin + .data$ymax) / 2,
-                  label = .data$text, angle = .data$angle, hjust = .data$hjust),
-              size = label_size, family = font, colour = "black") +
-    geom_path(data = outlined,
-              aes(x = .data$x, y = .data$y, group = .data$edge_group),
-              colour = highlight_colour, linewidth = size_lines) +
-    geom_text(data = if (item_label_mm > 0) items else items[0, ],
-              aes(x = .data$x, y = .data$y, label = .data$text,
-                  fontface = .data$face),
-              hjust = 0, size = label_size, family = font, colour = "black") +
-    geom_text(data = titles, aes(x = .data$x, y = .data$y, label = .data$text),
-              hjust = 0, vjust = 0, size = title_size, family = font,
-              fontface = "plain", colour = "black") +
-    scale_fill_manual(values = colour_values, name = NULL, drop = FALSE) +
-    coord_fixed(clip = "off", xlim = c(0, width_mm), ylim = c(bottom, top),
+    geom_polygon(data = ribbons, aes(x = .data$x, y = .data$y, group = .data$group,
+                                     fill = .data$fill), alpha = 0.55) +
+    geom_rect(data = nodes, aes(xmin = .data$xmin, xmax = .data$xmax,
+                                ymin = .data$ymin, ymax = .data$ymax, fill = .data$fill),
+              alpha = 0.85) +
+    geom_text(data = nodes, aes(x = .data$xmin + 0.8, y = (.data$ymin + .data$ymax) / 2,
+                                label = .data$text),
+              hjust = 0, size = minor_mm, family = font) +
+    annotate("text", x = left, y = top, label = titles, hjust = 0, vjust = 0,
+             size = minor_mm, family = font) +
+    geom_rect(data = key_frame, aes(xmin = .data$x, xmax = .data$x + 2.4,
+                                    ymin = .data$y - 1.2, ymax = .data$y + 1.2,
+                                    fill = .data$fill), alpha = 0.55) +
+    geom_text(data = key_frame, aes(x = .data$x + 3.4, y = .data$y, label = .data$text),
+              hjust = 0, size = minor_mm, family = font) +
+    scale_fill_identity() +
+    coord_fixed(clip = "off", xlim = c(0, width_mm), ylim = c(bottom - 6, top + 2),
                 expand = FALSE) +
     theme_void() +
-    theme(legend.position = "bottom",
-          legend.text = element_text(size = minor_pt, family = font),
-          legend.key.size = unit(3, "mm"),
-          plot.margin = margin(1, 1, 1, 1, "mm"))
-  structure(panel, sankey_mm = c(width = width_mm, height = height_mm),
-            sankey_parts = list(ribbons = ribbons, nodes = nodes, items = items,
-                                titles = titles, outlined = outlined,
-                                colour_column = colour_column,
-                                colour_values = colour_values,
-                                bottom = bottom, top = top, lane_mm = lane_mm,
-                                label_size = label_size,
-                                node_fill = node_fill,
-                                highlight_colour = highlight_colour))
+    theme(plot.margin = margin(1, 1, 1, 1, "mm"))
+  structure(panel, sankey_mm = c(width = width_mm, height = top - bottom + 8),
+            sankey_parts = list(nodes = nodes, ribbons = ribbons, left = left, top = top,
+                                bottom = bottom, titles = titles, width = width_mm,
+                                crossings = search$count))
 }
 
-# Node order per stage, from config/sankey_node_order.tsv. The order is stored
-# rather than solved at render time: wompwomp is not in qc-report.yaml, and its
-# tsp solver returns a different order on every seed.
-# workflow/scripts/sankey_node_order.R writes the table.
-read_sankey_order <- function(path) {
-  table <- read.delim(path, comment.char = "#")
-  missing <- setdiff(c("stage", "level", "rank"), names(table))
-  if (length(missing)) {
-    stop("sankey order table has no ", paste(missing, collapse = ", "), call. = FALSE)
-  }
-  split(table$level[order(table$rank)], table$stage[order(table$rank)])
+# Hover text per edit: its stages and the numbers behind each piece.
+sankey_tooltips <- function(edits, pieces_list) {
+  vapply(seq_len(nrow(edits)), function(row) {
+    parts <- vapply(names(pieces_list), function(name) {
+      pieces <- pieces_list[[name]]
+      sprintf("%s: %s", name, paste(pieces$text[pieces$edit == edits$edit[row]],
+                                    collapse = "; "))
+    }, character(1))
+    sprintf("%s, residue %d, %s, %s, %s. %s.", edits$edit[row], as.integer(edits$residue[row]),
+            edits$region[row], edits$consequence[row], edits$fitness[row],
+            paste(parts, collapse = ". "))
+  }, character(1))
 }
-
-SANKEY_CALLS <- c("detrimental", "fit")
-
-# "7 integrated stress response" from cnmf_program and cnmf_program_label. The
-# number is the factorisation's own, which the heatmaps and the usage tables
-# carry; the name alone cannot be looked up in them.
-# config/sankey_node_order.tsv stores these strings, so the generator script
-# calls this too.
-sankey_program_name <- function(features) {
-  number <- sub("^program_", "", features$cnmf_program)
-  ifelse(is.na(features$cnmf_program_label), number,
-         paste(number, features$cnmf_program_label))
-}
-
-# One column per screen day, holding the screen's own call for that day, added
-# to the feature table as day_4 upward. The call is read from the screen table
-# rather than expanded forward from fitness_first_day: expanding assumes an edit
-# called depleted stays depleted, which holds for the 16 edits of this run and
-# is not a property the screen guarantees.
-sankey_day_calls <- function(features, effects_path) {
-  effects <- read.delim(effects_path)
-  effects$edit <- sub("[*]", "ter", effects$variant)
-  effects <- effects[effects$edit %in% features$edit, ]
-  # The screen writes the flag as TRUE and FALSE; read.delim gives a logical
-  # from that and a character from anything else.
-  effects$depleted <- toupper(as.character(effects$depleted)) == "TRUE"
-  days <- sort(unique(effects$day))
-  for (day in days) {
-    on_day <- effects[effects$day == day, ]
-    call <- on_day$depleted[match(features$edit, on_day$edit)]
-    features[[paste0("day_", day)]] <- ifelse(call, "detrimental", "fit")
-  }
-  attr(features, "sankey_days") <- days
-  features
-}
-
-# Distance from the edited residue to the nearest pre-mRNA atom, split at a
-# contact distance rather than at a quantile. 5 Angstrom is a contact, not a cut
-# read off these 16 edits, and a second cut further out would be: the values run
-# 3.2 to 19 with nothing between 11 and 17 to divide on.
-#
-# The branch point column is not the one used. For A1076V and A1190E the nearest
-# pre-mRNA atom is the branch point adenine and the two columns are equal, while
-# K700E is 3.2 Angstrom from the pre-mRNA and 54.5 from the branch point. Those
-# are contacts with different parts of the intron.
-SANKEY_CONTACT_A <- 5
-SANKEY_CONTACT_BINS <- c("under 5 A", "5 A or more", "no model")
-
-# An edit outside the model keeps a node: G241ter truncates the protein and
-# T358A and P363P sit outside the modelled region.
-sankey_contact_bin <- function(features) {
-  distance <- features$structure_pre_mrna_a
-  ifelse(is.na(distance), "no model",
-         ifelse(distance < SANKEY_CONTACT_A, "under 5 A", "5 A or more"))
-}
-
-# Structure, then the splicing the contact changes, then the cell state that
-# follows. The program last also puts the edit names beside their program block,
-# so the last gap crosses nothing. It costs 6 crossings against putting the
-# program in the middle, 111 against 105.
-SANKEY_TAIL_STAGES <- c(`pre-mRNA` = "contact_bin",
-                        splicing = "splicing_profile",
-                        `cNMF program` = "cnmf_program_name")
-
-# One ribbon per edit across the screen days and the two transcriptome
-# partitions, coloured by the readouts the edit is called in.
-#
-# `highlight` names the edits whose ribbon is outlined and whose name is bold.
-# The lane is 2.6 mm rather than 2 so the 16 names on the right clear each other.
-# The stages before the tail, as a named list of columns. `fitness` picks how
-# much of the screen to show: every day it scored, the first day it called the
-# edit depleted, or the call alone.
-sankey_head_stages <- function(features, fitness) {
-  days <- attr(features, "sankey_days")
-  switch(fitness,
-         all = setNames(as.list(paste0("day_", days)), paste("day", days)),
-         first = list(`first depleted day` = "first_day"),
-         called = list(fitness = "fitness_call"),
-         stop("unknown fitness stage ", fitness, call. = FALSE))
-}
-
-SANKEY_FIRST_DAYS <- function(days) c(paste0("d", days), "never")
-
-# `tail_stages` sets the order of the stages after the screen, and `fitness` how
-# the screen itself is shown.
-panel_edit_sankey <- function(features, order, effects_path, highlight = "K700E",
-                              tail_stages = SANKEY_TAIL_STAGES, fitness = "all") {
-  features <- sankey_day_calls(features, effects_path)
-  days <- attr(features, "sankey_days")
-  # Only the modes that show them, so a table without fitness_first_day still
-  # draws the per-day stages.
-  if (fitness %in% c("first", "called")) {
-    features$first_day <- ifelse(is.na(features$fitness_first_day), "never",
-                                 paste0("d", features$fitness_first_day))
-    features$fitness_call <- ifelse(features$first_day == "never", "fit",
-                                    "detrimental")
-  }
-  features$cnmf_program_name <- sankey_program_name(features)
-  features$contact_bin <- sankey_contact_bin(features)
-  features$category <- factor(features$category, levels = names(category_colours))
-  head_stages <- sankey_head_stages(features, fitness)
-  stages <- c(head_stages, as.list(tail_stages))
-  tail_label_mm <- c(contact_bin = 4.4, cnmf_program_name = 42,
-                     splicing_profile = 20)[tail_stages]
-  tail_gap_mm <- c(contact_bin = 7, cnmf_program_name = 12,
-                   splicing_profile = 8)[tail_stages]
-  tail_angle <- c(contact_bin = 90, cnmf_program_name = 0,
-                  splicing_profile = 0)[tail_stages]
-  # Every stage carries its label on its block except the last, whose gutter is
-  # free: the edit names come after it, not more ribbons.
-  inside <- c(rep(TRUE, length(head_stages) + length(tail_stages) - 1), FALSE)
-  head_order <- switch(
-    fitness,
-    all = setNames(rep(list(SANKEY_CALLS), length(days)), paste0("day_", days)),
-    first = list(first_day = SANKEY_FIRST_DAYS(days)),
-    called = list(fitness_call = SANKEY_CALLS))
-  head_label_mm <- if (fitness == "all") rep(4.4, length(days)) else 4.4
-  head_gap_mm <- if (fitness == "all") rep(4, length(days)) else 7
-  sankey_panel(features, stages, "category", category_colours,
-               label_mm = c(head_label_mm, tail_label_mm),
-               gap_mm = c(head_gap_mm, tail_gap_mm),
-               lane_mm = 2.6, node_gap_mm = 2,
-               levels_order = c(head_order,
-                                list(contact_bin = SANKEY_CONTACT_BINS), order),
-               label_inside = inside,
-               label_angle = c(rep(90, length(head_stages)), tail_angle),
-               item_label_mm = 13,
-               highlight = intersect(highlight, features$edit))
-}
-
-# The panel as an SVG whose ribbons answer which edit they carry.
-#
-# Every segment of one edit goes in a group carrying the edit's name, so
-# hovering anywhere on a ribbon dims the others and the browser shows the edit
-# and the node it sits in at every stage. The dimming is a CSS rule on the
-# hovered group's siblings, so the page needs no script.
-#
-# knitr prints the result with knitr::asis_output; the figure files the rule
-# writes stay the static render of the same panel.
 
 svg_escape <- function(text) {
   for (pair in list(c("&", "&amp;"), c("<", "&lt;"), c(">", "&gt;"))) {
@@ -435,93 +354,49 @@ svg_escape <- function(text) {
   text
 }
 
-# Page millimetres to SVG user units, y flipped: the layout counts up from the
-# bottom and SVG counts down from the top.
-svg_points <- function(x, y, top, scale) {
-  paste(sprintf("%.2f,%.2f", scale * x, scale * (top - y)), collapse = " ")
-}
-
-sankey_svg <- function(panel, scale = 4, dim_opacity = 0.15) {
+# The panel as an SVG with one group per edit: its ribbons, its edit block and
+# its hover text. Hovering a group dims the others through CSS; the page needs
+# no script. knitr prints it with knitr::asis_output.
+sankey_svg <- function(panel, tooltips, scale = 4, dim_opacity = 0.15) {
   parts <- attr(panel, "sankey_parts")
-  extent <- attr(panel, "sankey_mm")
-  top <- parts$top
-  size <- scale * c(extent[["width"]] + 2, extent[["height"]] + 6)
-  fill_of <- parts$colour_values[as.character(parts$ribbons[[parts$colour_column]])]
-
-  ribbons <- split(seq_len(nrow(parts$ribbons)), parts$ribbons$item)
-  groups <- vapply(names(ribbons), function(item) {
-    rows <- ribbons[[item]]
-    polygons <- vapply(split(rows, parts$ribbons$group[rows]), function(one) {
+  text_px <- scale * minor_pt * 25.4 / 72
+  y_top <- parts$top + 4
+  px <- function(x) scale * x
+  py <- function(y) scale * (y_top - y)
+  nodes <- parts$nodes
+  edit_nodes <- nodes[nodes$stage == 2, ]
+  groups <- vapply(edit_nodes$level, function(edit) {
+    one <- parts$ribbons[parts$ribbons$edit == edit, ]
+    polygons <- vapply(split(one, one$group), function(piece)
       sprintf('<polygon points="%s" fill="%s" fill-opacity="0.55"/>',
-              svg_points(parts$ribbons$x[one], parts$ribbons$y[one], top, scale),
-              fill_of[one][1])
-    }, character(1))
-    sprintf('<g class="edit"><title>%s</title>%s</g>',
-            svg_escape(parts$ribbons$tooltip[rows][1]),
-            paste(polygons, collapse = ""))
+              paste(sprintf("%.1f,%.1f", px(piece$x), py(piece$y)), collapse = " "),
+              piece$fill[1]), character(1))
+    node <- edit_nodes[edit_nodes$level == edit, ]
+    sprintf(paste0('<g class="edit"><title>%s</title>%s',
+                   '<rect x="%.1f" y="%.1f" width="%.1f" height="%.1f" fill="%s" fill-opacity="0.85"/>',
+                   '<text x="%.1f" y="%.1f">%s</text></g>'),
+            svg_escape(tooltips[[edit]]), paste(polygons, collapse = ""),
+            px(node$xmin), py(node$ymax), px(node$xmax - node$xmin),
+            scale * (node$ymax - node$ymin), node$fill, px(node$xmin + 0.8),
+            py((node$ymin + node$ymax) / 2) + text_px / 3, svg_escape(edit))
   }, character(1))
-
-  nodes <- sprintf(
-    '<rect x="%.2f" y="%.2f" width="%.2f" height="%.2f" fill="%s"/>',
-    scale * parts$nodes$xmin, scale * (top - parts$nodes$ymax),
-    scale * (parts$nodes$xmax - parts$nodes$xmin),
-    scale * (parts$nodes$ymax - parts$nodes$ymin), parts$node_fill)
-
-  # Point sizes: the ggplot text size is in millimetres of cap height.
-  text_px <- scale * parts$label_size * .pt / 2.845
-  node_text <- sprintf(
-    '<text x="%.2f" y="%.2f" font-size="%.1f" text-anchor="%s"%s>%s</text>',
-    scale * parts$nodes$label_x,
-    scale * (top - (parts$nodes$ymin + parts$nodes$ymax) / 2) + text_px / 3,
-    text_px, ifelse(parts$nodes$angle == 0, "start", "middle"),
-    ifelse(parts$nodes$angle == 0, "",
-           sprintf(' transform="rotate(-90 %.2f %.2f)"',
-                   scale * parts$nodes$label_x,
-                   scale * (top - (parts$nodes$ymin + parts$nodes$ymax) / 2))),
-    svg_escape(parts$nodes$text))
-
-  item_text <- sprintf(
-    '<text x="%.2f" y="%.2f" font-size="%.1f" font-weight="%s">%s</text>',
-    scale * parts$items$x, scale * (top - parts$items$y) + text_px / 3, text_px,
-    ifelse(parts$items$face == "bold", "bold", "normal"),
-    svg_escape(parts$items$text))
-
-  titles <- sprintf('<text x="%.2f" y="%.2f" font-size="%.1f">%s</text>',
-                    scale * parts$titles$x, scale * (top - parts$titles$y),
-                    text_px, svg_escape(parts$titles$text))
-
-  outlines <- if (nrow(parts$outlined)) {
-    vapply(split(parts$outlined, parts$outlined$edge_group), function(edge) {
-      sprintf('<polyline points="%s" fill="none" stroke="%s" stroke-width="%.2f"/>',
-              svg_points(edge$x, edge$y, top, scale), parts$highlight_colour,
-              scale * size_lines)
-    }, character(1))
-  } else character()
-
-  # The fill legend, which the ggplot draws below the panel and this has to
-  # place itself, on one row under the last lane.
-  keys <- names(parts$colour_values)
-  key_y <- scale * (top - parts$bottom) + 2.2 * text_px
-  key_x <- scale * seq(0, by = extent[["width"]] / max(length(keys), 1),
-                       length.out = length(keys))
-  legend <- c(
-    sprintf('<rect x="%.2f" y="%.2f" width="%.2f" height="%.2f" fill="%s" fill-opacity="0.55"/>',
-            key_x, key_y - text_px, text_px, text_px, unname(parts$colour_values)),
-    sprintf('<text x="%.2f" y="%.2f" font-size="%.1f">%s</text>',
-            key_x + 1.4 * text_px, key_y, text_px, svg_escape(keys)))
-
-  style <- sprintf(
-    "svg.sankey text { font-family: %s; fill: black; }
-     svg.sankey g.edit { cursor: pointer; }
-     svg.sankey:hover g.edit { opacity: %s; }
-     svg.sankey g.edit:hover { opacity: 1; }", font, dim_opacity)
-
+  other <- nodes[nodes$stage != 2, ]
+  rects <- sprintf('<rect x="%.1f" y="%.1f" width="%.1f" height="%.1f" fill="%s"/>',
+                   px(other$xmin), py(other$ymax), px(other$xmax - other$xmin),
+                   scale * (other$ymax - other$ymin), SANKEY_NODE_FILL)
+  labels <- sprintf('<text x="%.1f" y="%.1f">%s</text>', px(other$xmin + 0.8),
+                    py((other$ymin + other$ymax) / 2) + text_px / 3, svg_escape(other$text))
+  titles <- sprintf('<text x="%.1f" y="%.1f">%s</text>', px(parts$left), py(parts$top),
+                    svg_escape(parts$titles))
+  style <- sprintf(paste("svg.sankey text { font-family: %s; fill: black; }",
+                         "svg.sankey g.edit { cursor: pointer; }",
+                         "svg.sankey:hover g.edit { opacity: %s; }",
+                         "svg.sankey g.edit:hover { opacity: 1; }"), font, dim_opacity)
   knitr::asis_output(paste0(
     '<svg class="sankey" xmlns="http://www.w3.org/2000/svg" ',
-    sprintf('viewBox="0 0 %.0f %.0f" width="100%%">', size[1], size[2]),
+    sprintf('viewBox="0 0 %.0f %.0f" width="100%%" style="font-size:%.1fpx">',
+            px(parts$width + 2), py(parts$bottom - 2), text_px),
     "<style>", style, "</style>",
-    paste(groups, collapse = ""), paste(nodes, collapse = ""),
-    paste(node_text, collapse = ""), paste(item_text, collapse = ""),
-    paste(titles, collapse = ""), paste(outlines, collapse = ""),
-    paste(legend, collapse = ""), "</svg>"))
+    paste(rects, collapse = ""), paste(labels, collapse = ""),
+    paste(groups, collapse = ""), paste(titles, collapse = ""), "</svg>"))
 }

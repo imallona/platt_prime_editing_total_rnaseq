@@ -537,6 +537,116 @@ rule event_sharing:
         """
 
 
+rule significant_events:
+    """Every event collect_rmats counts, with its gene, and the testable genes.
+
+    Gene level input for comparing splicing with expression. ADR 0039.
+    """
+    input:
+        events=expand(
+            op.join(RMATS_DIR, "{read_set}", "{contrast}", "{event}.MATS.JC.txt"),
+            read_set=RMATS_READ_SETS,
+            contrast=sorted(RMATS_CONTRASTS),
+            event=RMATS_EVENTS,
+        ),
+        stats=EVENT_STATS,
+        script="workflow/scripts/significant_events.py",
+    output:
+        events=op.join(RMATS_DIR, "significant_events.tsv"),
+        tested=op.join(RMATS_DIR, "tested_genes.tsv"),
+    params:
+        fdr=RMATS["fdr"],
+        min_delta_psi=RMATS["min_delta_psi"],
+        min_reads=RMATS["min_reads_per_replicate"],
+        psi_floor=EVENT_FILTER["psi_floor"],
+        min_mean_reads=EVENT_FILTER["min_mean_reads"],
+    threads: 1
+    resources:
+        runtime=30,
+        mem_mb=8000,
+    conda:
+        "../envs/utils.yaml"
+    log:
+        op.join(LOGS, "splicing", "significant_events.log"),
+    shell:
+        """
+        exec > {log} 2>&1
+        python {input.script} \
+            --mats {input.events} \
+            --events-output {output.events} \
+            --tested-output {output.tested} \
+            --fdr {params.fdr} \
+            --min-delta-psi {params.min_delta_psi} \
+            --min-reads-per-replicate {params.min_reads} \
+            --event-stats {input.stats} \
+            --psi-floor {params.psi_floor} \
+            --min-mean-reads {params.min_mean_reads}
+        """
+
+
+rule library_psi:
+    """Per-library PSI of the events called in several edits. ADR 0041."""
+    input:
+        events=op.join(RMATS_DIR, "significant_events.tsv"),
+        contrasts=op.join(RMATS_DIR, "contrasts.tsv"),
+        mats=expand(
+            op.join(RMATS_DIR, "all_reads", "{contrast}", "{event}.MATS.JC.txt"),
+            contrast=sorted(RMATS_CONTRASTS),
+            event=RMATS_EVENTS,
+        ),
+        script="workflow/scripts/library_psi.py",
+    output:
+        table=op.join(RMATS_DIR, "library_psi.tsv"),
+    params:
+        min_edits=config["expression"]["expression_splicing"]["min_edits"],
+        background=config["edit_features"]["background_contrast"],
+    threads: 1
+    resources:
+        runtime=30,
+        mem_mb=8000,
+    conda:
+        "../envs/utils.yaml"
+    log:
+        op.join(LOGS, "splicing", "library_psi.log"),
+    shell:
+        """
+        exec > {log} 2>&1
+        python {input.script} \
+            --events {input.events} \
+            --contrasts {input.contrasts} \
+            --mats {input.mats} \
+            --min-edits {params.min_edits} \
+            --background {params.background} \
+            --output {output.table}
+        """
+
+
+rule event_consequence:
+    """Frame and CDS position of each significant event. ADR 0041."""
+    input:
+        events=op.join(RMATS_DIR, "significant_events.tsv"),
+        gtf=ANNOTATION_GTF,
+        script="workflow/scripts/event_consequence.py",
+    output:
+        table=op.join(RMATS_DIR, "event_consequence.tsv"),
+    threads: 1
+    resources:
+        runtime=30,
+        mem_mb=8000,
+    conda:
+        "../envs/utils.yaml"
+    log:
+        op.join(LOGS, "splicing", "event_consequence.log"),
+    shell:
+        """
+        exec > {log} 2>&1
+        python {input.script} \
+            --events {input.events} \
+            --gtf {input.gtf} \
+            --output {output.table}
+        """
+
+
 rule collect_rmats:
     """Event class by contrast, counted at the configured thresholds.
 

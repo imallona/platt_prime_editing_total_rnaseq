@@ -390,6 +390,227 @@ rule questions_report:
         """
 
 
+EXPRESSION_SPLICING = EXPRESSION["expression_splicing"]
+EXPRESSION_SPLICING_DIR = op.join(EXPRESSION_DIR, "expression_splicing")
+EXPRESSION_SPLICING_TABLES = [
+    "pls_axes.tsv", "pls_agreement.tsv", "pls_null.tsv", "pls_scores.tsv",
+    "pls_leave_one_out.tsv", "pls_genes.tsv", "pls_events.tsv", "pls_top_gene_logfc.tsv",
+    "pls_top_event_dpsi.tsv", "cis_genes.tsv", "cis_tests.tsv", "cis_pooled.tsv",
+    "cis_share.tsv", "consequence_counts.tsv", "regulator_enrichment.tsv",
+    "regulator_autoregulation.tsv", "regulator_logfc.tsv", "within_edit.tsv",
+    "within_summary.tsv", "modules.tsv", "library_logcpm.tsv"]
+
+
+rule expression_splicing:
+    """Splicing against differential expression across edits. ADR 0041."""
+    input:
+        features=lambda w: FEATURES_TABLE,
+        differential=expand(
+            op.join(EXPRESSION_DIR, "edger_dge_results_{contrast}.tsv"),
+            contrast=sorted(EXPRESSION_CONTRASTS)),
+        counts=op.join(EXPRESSION_DIR, "gene_counts.tsv"),
+        samples=config["samples"],
+        library_psi=op.join(RMATS_DIR, "library_psi.tsv"),
+        events=op.join(RMATS_DIR, "significant_events.tsv"),
+        consequence=op.join(RMATS_DIR, "event_consequence.tsv"),
+        direction=op.join(CRYPTIC_DIR, CONFIGURED, "acceptor_direction_events.tsv"),
+        allele_fraction=results("qc", "allele_fraction.tsv"),
+        functions="workflow/scripts/expression_splicing_functions.R",
+        script="workflow/scripts/expression_splicing.R",
+    output:
+        tables=[op.join(EXPRESSION_SPLICING_DIR, name) for name in EXPRESSION_SPLICING_TABLES],
+    params:
+        output_dir=EXPRESSION_SPLICING_DIR,
+        # Written by edger_dge but not declared by it, ADR 0036.
+        gene_sets=op.join(EXPRESSION_DIR, "camera_gsa.rds"),
+        de_fdr=EXPRESSION["fdr"],
+        min_edits=EXPRESSION_SPLICING["min_edits"],
+        strict_edits=EXPRESSION_SPLICING["sensitivity_min_edits"],
+        permutations=EXPRESSION_SPLICING["permutations"],
+        bootstraps=EXPRESSION_SPLICING["bootstraps"],
+        axes=EXPRESSION_SPLICING["axes"],
+        seed=EXPRESSION_SPLICING["seed"],
+        background=config["edit_features"]["background_contrast"],
+    threads: 1
+    resources:
+        mem_mb_per_cpu=16000,
+        runtime=120,
+    conda:
+        "../envs/edger.yaml"
+    log:
+        op.join(LOGS, "expression", "expression_splicing.log"),
+    shell:
+        """
+        exec > {log} 2>&1
+        Rscript {input.script} \
+            --output-dir={params.output_dir} \
+            --features={input.features} \
+            --de-dir={EXPRESSION_DIR} \
+            --samples={input.samples} \
+            --library-psi={input.library_psi} \
+            --significant-events={input.events} \
+            --direction-events={input.direction} \
+            --allele-fraction={input.allele_fraction} \
+            --consequence={input.consequence} \
+            --gene-sets={params.gene_sets} \
+            --counts={input.counts} \
+            --de-fdr={params.de_fdr} \
+            --min-edits={params.min_edits} \
+            --sensitivity-min-edits={params.strict_edits} \
+            --permutations={params.permutations} \
+            --bootstraps={params.bootstraps} \
+            --seed={params.seed} \
+            --axes={params.axes} \
+            --background={params.background}
+        """
+
+
+rule expression_splicing_report:
+    """Whether splicing and the transcriptome move together, and how. ADR 0041."""
+    input:
+        tables=[op.join(EXPRESSION_SPLICING_DIR, name) for name in EXPRESSION_SPLICING_TABLES],
+        features=lambda w: FEATURES_TABLE,
+        theme="workflow/report/theme.R",
+        rmd="workflow/report/expression_splicing.Rmd",
+    output:
+        html=results("reports", "expression_splicing.html"),
+    params:
+        table_dir=EXPRESSION_SPLICING_DIR,
+        figure_dir=results("reports", "figures", "expression_splicing"),
+        cnmf_usage=lambda w: optional_table(op.join(SC_DIR, "cnmf_usage_by_variant.tsv"),
+                                            single_cell_enabled()),
+        cnmf_labels=lambda w: optional_table(op.join(SC_DIR, "cnmf_program_labels.tsv"),
+                                             single_cell_enabled()),
+        permutations=EXPRESSION_SPLICING["permutations"],
+        bootstraps=EXPRESSION_SPLICING["bootstraps"],
+        min_edits=EXPRESSION_SPLICING["min_edits"],
+        de_fdr=EXPRESSION["fdr"],
+        commit=report_version("workflow/report/expression_splicing.Rmd"),
+    threads: 1
+    resources:
+        mem_mb_per_cpu=8000,
+        runtime=30,
+    conda:
+        "../envs/qc-report.yaml"
+    log:
+        op.join(LOGS, "expression", "expression_splicing_report.log"),
+    shell:
+        """
+        exec > {log} 2>&1
+        Rscript -e "rmarkdown::render(
+            input = normalizePath('{input.rmd}'),
+            output_file = basename('{output.html}'),
+            output_dir = normalizePath(dirname('{output.html}')),
+            knit_root_dir = getwd(),
+            params = list(
+                table_dir = '{params.table_dir}',
+                features = '{input.features}',
+                figure_dir = '{params.figure_dir}',
+                cnmf_usage = '{params.cnmf_usage}',
+                cnmf_labels = '{params.cnmf_labels}',
+                permutations = {params.permutations},
+                bootstraps = {params.bootstraps},
+                min_edits = {params.min_edits},
+                de_fdr = {params.de_fdr},
+                commit = '{params.commit}'))"
+        """
+
+
+MOFA = EXPRESSION["mofa"]
+MOFA_DIR = op.join(EXPRESSION_DIR, "mofa")
+MOFA_TABLES = ["views.tsv", "factor_scores.tsv", "variance_explained.tsv", "weights.tsv",
+               "factor_lead.tsv", "factor_covariates.tsv", "stability_seeds.tsv",
+               "stability_leave_one_edit_out.tsv", "edit_scores.tsv", "edit_groups.tsv"]
+
+
+rule mofa:
+    """MOFA2 over the libraries: expression, regulators, splicing by class. ADR 0042."""
+    input:
+        logcpm=op.join(EXPRESSION_SPLICING_DIR, "library_logcpm.tsv"),
+        events=op.join(EXPRESSION_SPLICING_DIR, "pls_events.tsv"),
+        library_psi=op.join(RMATS_DIR, "library_psi.tsv"),
+        samples=config["samples"],
+        allele_fraction=results("qc", "allele_fraction.tsv"),
+        script="workflow/scripts/mofa_views.py",
+    output:
+        tables=[op.join(MOFA_DIR, name) for name in MOFA_TABLES],
+    params:
+        output_dir=MOFA_DIR,
+        edits=lambda w: " ".join(c for c in CONDITIONS
+                                 if CONDITION_TABLE.loc[c, "group"] == "edited"),
+        factors=MOFA["factors"],
+        seeds=MOFA["seeds"],
+        iterations=MOFA["iterations"],
+        min_view_features=MOFA["min_view_features"],
+    threads: 1
+    resources:
+        mem_mb_per_cpu=16000,
+        runtime=480,
+    conda:
+        "../envs/mofa.yaml"
+    log:
+        op.join(LOGS, "expression", "mofa.log"),
+    shell:
+        """
+        exec > {log} 2>&1
+        python {input.script} \
+            --logcpm {input.logcpm} \
+            --library-psi {input.library_psi} \
+            --pls-events {input.events} \
+            --samples {input.samples} \
+            --allele-fraction {input.allele_fraction} \
+            --edits {params.edits} \
+            --factors {params.factors} \
+            --seeds {params.seeds} \
+            --iterations {params.iterations} \
+            --min-view-features {params.min_view_features} \
+            --output-dir {params.output_dir}
+        """
+
+
+rule mofa_report:
+    """Edits grouped by shared expression and splicing factors. ADR 0042."""
+    input:
+        tables=[op.join(MOFA_DIR, name) for name in MOFA_TABLES],
+        features=lambda w: FEATURES_TABLE,
+        theme="workflow/report/theme.R",
+        rmd="workflow/report/mofa.Rmd",
+    output:
+        html=results("reports", "mofa.html"),
+    params:
+        table_dir=MOFA_DIR,
+        figure_dir=results("reports", "figures", "mofa"),
+        cnmf_usage=lambda w: optional_table(op.join(SC_DIR, "cnmf_usage_by_variant.tsv"),
+                                            single_cell_enabled()),
+        cnmf_labels=lambda w: optional_table(op.join(SC_DIR, "cnmf_program_labels.tsv"),
+                                             single_cell_enabled()),
+        commit=report_version("workflow/report/mofa.Rmd"),
+    threads: 1
+    resources:
+        mem_mb_per_cpu=8000,
+        runtime=30,
+    conda:
+        "../envs/qc-report.yaml"
+    log:
+        op.join(LOGS, "expression", "mofa_report.log"),
+    shell:
+        """
+        exec > {log} 2>&1
+        Rscript -e "rmarkdown::render(
+            input = normalizePath('{input.rmd}'),
+            output_file = basename('{output.html}'),
+            output_dir = normalizePath(dirname('{output.html}')),
+            knit_root_dir = getwd(),
+            params = list(
+                table_dir = '{params.table_dir}',
+                features = '{input.features}',
+                figure_dir = '{params.figure_dir}',
+                cnmf_usage = '{params.cnmf_usage}',
+                cnmf_labels = '{params.cnmf_labels}',
+                commit = '{params.commit}'))"
+        """
+
+
 def expression_targets():
     """The integration report needs rMATS, so it is dropped when rMATS is off."""
     if not as_bool(EXPRESSION["enabled"], "expression.enabled"):
@@ -398,6 +619,8 @@ def expression_targets():
     if as_bool(RMATS["enabled"], "splicing.rmats.enabled"):
         targets.append(results("reports", "integration.html"))
         targets.append(results("reports", "questions.html"))
+        targets.append(results("reports", "expression_splicing.html"))
+        targets.append(results("reports", "mofa.html"))
     return targets
 
 

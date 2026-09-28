@@ -108,6 +108,12 @@ flowchart TB
   rmats_manifest --> integration_report
   edger_dge --> questions_report
   collect_rmats --> questions_report
+  rmats_run --> significant_events --> library_psi --> expression_splicing --> expression_splicing_report
+  significant_events --> event_consequence --> expression_splicing
+  edger_dge --> expression_splicing
+  acceptor_direction --> expression_splicing
+  expression_splicing --> mofa --> mofa_report
+  library_psi --> mofa
 
   fastqc --> multiqc
   star_log_copy --> multiqc
@@ -233,7 +239,7 @@ On a Slurm cluster one batch job drives the run: `sbatch slurm/00_probe.sh` once
 - `results/structure/` each edit placed in PDB 5IFE, 9K1R and 6FF7
 - `results/reports/` one html per report, `figures/` the manuscript figures as pdf and svg
 
-Published behind the lab password on bs-platt03: the reports at http://platt-bioinfo.ethz.ch/reports/sf3b1/, synced from the Euler render, and the edit Sankey ladder at http://platt-bioinfo.ethz.ch/reports/sf3b1_sankey/index.html, which no rule writes. The ladder shows the same 16 edits over three to nine stages and was built by hand from the tables of 2026-09-11; `variant_figure_4_sankey` inside the reports is its last rung. See ADR 0038.
+Published behind the lab password on bs-platt03: the reports at http://platt-bioinfo.ethz.ch/reports/sf3b1/, synced from the Euler render, and the edit Sankey ladder at http://platt-bioinfo.ethz.ch/reports/sf3b1_sankey/index.html, which no rule writes. The ladder is the ADR 0038 Sankey, built by hand from the tables of 2026-09-11. `variant_figure_4_sankey` inside the reports is now the split Sankey of ADR 0040.
 
 ## Caveats
 

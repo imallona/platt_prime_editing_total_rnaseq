@@ -1,5 +1,38 @@
 # Changelog
 
+## 2026-09-28
+
+### Gene level splicing calls
+
+- `significant_events.py`: called events with their gene (ADR 0039)
+- `tested_genes.tsv`: genes testable per contrast and class
+- Rule `significant_events`, counts equal to `rmats_summary.tsv`
+- `event_id` column in `significant_events.tsv`
+
+### Splicing and expression
+
+- `expression_splicing.html`: PLS axes, splicing against expression (ADR 0041)
+- `library_psi.py`: per-library PSI, recurrent events
+- `event_consequence.py`: CDS frame class per event
+- Direct against indirect splicing reruns
+- Same-gene decay and regulator enrichment tests
+- Within-edit coupling, design degrees of freedom
+- cNMF and fitness as external checks
+
+### MOFA2
+
+- `mofa_views.py`, `mofa.html`, untested (ADR 0042)
+- Views: expression, regulators, splicing per class
+- `mofa.yaml` env, mofapy2 from PyPI
+
+### Split edit Sankey
+
+- Two Sankeys: programs, splicing classes (ADR 0040)
+- Lanes coloured by first depleted day
+- Programs by centred log ratio, scaled ceiling
+- Node order searched at render time
+- Stored order table and script removed
+
 ## 2026-09-17
 
 ### Edit Sankey

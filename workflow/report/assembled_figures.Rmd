@@ -38,8 +38,8 @@ params:
   sashimi_events: "results/splicing/sashimi/tracks/events.tsv"
   sashimi_junctions: "results/splicing/sashimi/tracks/junctions.tsv"
   features: "results/reports/edit_features.tsv"
-  sankey_order: "config/sankey_node_order.tsv"
-  screen_effects: "config/dropout_screen/variant_effects.tsv"
+  cnmf_usage: "results/single_cell/cnmf_usage_by_variant.tsv"
+  cnmf_labels: "results/single_cell/cnmf_program_labels.tsv"
   uniprot: "config/sf3b1_uniprot_O75533.json"
   background_contrast: "chr10_vs_chr6a"
   figure_dir: "results/reports/figures"
@@ -868,38 +868,75 @@ Variant of figure 4b. (a) Fitness against transcriptome. (b) PCA of the standard
 
 `r figure_link("variant_figure_4_pca")`
 
-## Variant of figure 4: partitions as a Sankey
+## Variant of figure 4: edits as two Sankeys
+
+One lane per edit, coloured by the first day the dropout screen called it depleted. After the consequence the lane splits, so widths are shares within one edit and are not comparable between edits; the numbers are in the hover. Programs are compared as centred log2 ratios of mean cNMF usage over all moi 1 cells carrying the guide, against the mean of the intergenic controls. A program counts when its rise exceeds the largest rise of any control against the other controls, scaled by the square root of the median control cell count over the edit's; at most three per edit, the lane split in proportion to the rises. Splicing splits the lane by the edit's share of significant events per class, A3SS split by the upstream share.
 
 ```{r variant-4-sankey-panels}
-sankey_order <- read_sankey_order(params$sankey_order)
-check_sankey_order(features, sankey_order, params$screen_effects)
-panel_v4sa <- try_panel("partition sankey",
-                        panel_edit_sankey(features, sankey_order,
-                                          params$screen_effects))
-sankey_mm <- attr(panel_v4sa, "sankey_mm")
+repeats <- read_optional(params$heat_repeats)
+cnmf_usage <- read_optional(params$cnmf_usage)
+cnmf_labels <- read_optional(params$cnmf_labels)
+sankey_rows <- tryCatch(sankey_edits(features, repeats),
+                        error = function(condition) NULL)
+
+program_pieces <- tryCatch(
+  sankey_program_pieces(as.data.frame(cnmf_usage), as.data.frame(cnmf_labels), sankey_rows),
+  error = function(condition) NULL)
+program_search <- tryCatch(
+  sankey_search(sankey_rows, program_pieces, sankey_target_start(sankey_rows, program_pieces)),
+  error = function(condition) NULL)
+panel_v4sa <- try_panel("programs sankey",
+                        panel_split_sankey(sankey_rows, program_pieces, program_search,
+                                           "programs rising against controls"))
+
+splicing_pieces <- tryCatch(sankey_splicing_pieces(features), error = function(condition) NULL)
+splicing_search <- tryCatch(
+  sankey_search(sankey_rows, splicing_pieces,
+                intersect(c(SANKEY_EVENT_CLASSES, SANKEY_NO_EVENTS), splicing_pieces$target),
+                edit_order = program_search$orders$edit),
+  error = function(condition) NULL)
+panel_v4sb <- try_panel("splicing sankey",
+                        panel_split_sankey(sankey_rows, splicing_pieces, splicing_search,
+                                           "splicing event classes"))
+
+sankey_extent <- function(panel) {
+  extent <- attr(panel, "sankey_mm")
+  if (is.null(extent)) c(width = 150, height = 60) else extent
+}
+sankey_a_mm <- sankey_extent(panel_v4sa)
+sankey_b_mm <- sankey_extent(panel_v4sb)
 ```
 
-```{r variant-4-sankey, fig.width = 7.09, fig.height = 3.15, out.width = "100%"}
+```{r variant-4-sankey, fig.width = 7.09, fig.height = 8.5, out.width = "100%"}
 variant_4_sankey <- wrap_plots(
-  A = panel_v4sa, design = "A#",
-  widths = grid::unit.c(unit(sankey_mm[["width"]], "mm"), unit(1, "null"))) +
+  A = panel_v4sa, B = panel_v4sb, design = "A#\nB#",
+  widths = grid::unit.c(unit(max(sankey_a_mm[["width"]], sankey_b_mm[["width"]]), "mm"),
+                        unit(1, "null")),
+  heights = grid::unit.c(unit(sankey_a_mm[["height"]], "mm"),
+                         unit(sankey_b_mm[["height"]], "mm"))) +
   plot_annotation(tag_levels = "a") &
   print_tags
 
-variant_4_sankey_png <- save_guarded(variant_4_sankey, "variant_figure_4_sankey",
-                                     params$figure_dir, width = 180 / 25.4,
-                                     height = (sankey_mm[["height"]] + 12) / 25.4)
+variant_4_sankey_png <- save_guarded(
+  variant_4_sankey, "variant_figure_4_sankey", params$figure_dir, width = 180 / 25.4,
+  height = (sankey_a_mm[["height"]] + sankey_b_mm[["height"]] + 16) / 25.4)
 knitr::include_graphics(variant_4_sankey_png, rel_path = FALSE)
 ```
 
 ```{r variant-4-sankey-interactive, results = "asis"}
-# The html gets the same geometry as a live SVG: hovering a ribbon names the
-# edit and dims the rest, which is the only way to follow one edit through the
-# crossings on screen. The figure files stay the static render above.
-sankey_svg(panel_v4sa)
+if (!is.null(sankey_rows)) {
+  sankey_hover <- setNames(
+    sankey_tooltips(sankey_rows, Filter(Negate(is.null),
+                                        list(programs = program_pieces,
+                                             splicing = splicing_pieces))),
+    sankey_rows$edit)
+  for (panel in list(panel_v4sa, panel_v4sb)) {
+    if (!is.null(attr(panel, "sankey_parts"))) cat(sankey_svg(panel, sankey_hover), "\n")
+  }
+}
 ```
 
-One ribbon per edit, the same width for every edit, so a node is as tall as the edits it holds. (a) The dropout screen's call at each of its days, the distance from the edited residue to the nearest pre-mRNA atom split at a 5 Angstrom contact, the edit's dominant splicing class with the upstream and downstream A3SS profiles apart, and the cNMF program whose usage moves most against the intergenic controls. Ribbons are coloured by the readouts the edit is called in and named at the right; K700E is outlined. Hovering a ribbon in this page names its edit and its node at every stage. Node order from workflow/scripts/sankey_node_order.R.
+(a) Protein region on the 20 HEAT repeats of 9K1R, edit, consequence, and the cNMF programs rising against the controls. (b) The same edits in the same order, split by splicing event class. Hovering an edit in this page names its programs and event counts.
 
 `r figure_link("variant_figure_4_sankey")`
 

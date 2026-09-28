@@ -1,6 +1,6 @@
 # ADR 0038: edit Sankey and its stored node order
 
-Status: accepted
+Status: superseded by ADR 0040
 Date: 2026-09-17
 
 ## Context

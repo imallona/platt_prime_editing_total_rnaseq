@@ -1,0 +1,133 @@
+---
+title: "Shared expression and splicing factors"
+subtitle: "SF3B1 prime editing, HAP1 day 6, total RNA-seq, MOFA2"
+author: "Izaskun Mallona"
+date: "`r paste(format(Sys.time(), '%Y-%m-%d %H:%M %Z'), '| report commit', params$commit)`"
+output:
+  html_document:
+    toc: true
+    toc_float: true
+    code_folding: hide
+params:
+  table_dir: "results/expression/mofa"
+  features: "results/reports/edit_features.tsv"
+  figure_dir: "results/reports/figures/mofa"
+  cnmf_usage: ""
+  cnmf_labels: ""
+  commit: "unknown"
+---
+
+```{r setup, include = FALSE}
+knitr::opts_chunk$set(echo = TRUE, warning = FALSE, message = FALSE)
+suppressPackageStartupMessages({library(dplyr); library(tidyr); library(ggplot2); library(patchwork)})
+source("workflow/report/theme.R")
+dir.create(params$figure_dir, showWarnings = FALSE, recursive = TRUE)
+read_table <- function(name) utils::read.delim(file.path(params$table_dir, name), check.names = FALSE)
+show_figure <- function(plot, name, width_mm, height_mm) {
+  path <- file.path(params$figure_dir, paste0(name, ".png"))
+  ggsave(path, plot, width = width_mm / 25.4, height = height_mm / 25.4, dpi = 300, bg = "white")
+  ggsave(file.path(params$figure_dir, paste0(name, ".pdf")), plot, width = width_mm / 25.4,
+         height = height_mm / 25.4, device = cairo_pdf)
+  knitr::include_graphics(normalizePath(path), rel_path = FALSE)
+}
+```
+
+```{r load}
+views <- read_table("views.tsv")
+variance <- read_table("variance_explained.tsv")
+weights <- read_table("weights.tsv")
+lead <- read_table("factor_lead.tsv")
+covariates <- read_table("factor_covariates.tsv")
+seeds <- read_table("stability_seeds.tsv")
+loo <- read_table("stability_leave_one_edit_out.tsv")
+edit_scores <- read_table("edit_scores.tsv")
+groups <- read_table("edit_groups.tsv")
+features <- utils::read.delim(params$features)
+factors <- setdiff(colnames(edit_scores), "edit")
+```
+
+<div style="background: #b3261e; color: white; padding: 10px; text-align: center; font-size: 20px;">Preliminary data - not final</div>
+
+# Design
+
+MOFA2 over `r views$libraries[1]` libraries. Views: expression (recurrent DE genes), splicing regulators, and splicing PSI per rMATS class; features centred on the controls. Factors are co-variation; which side leads is read from the top features (direct SF3B1 events, regulators), not from the model.
+
+```{r views}
+knitr::kable(views)
+```
+
+# Variance explained
+
+```{r figure-variance, fig.width = 5, fig.height = 3.5}
+v <- variance %>% mutate(factor = factor(factor, levels = factors), r2 = 100 * r2)
+p <- ggplot(v, aes(factor, view, fill = r2)) +
+  geom_tile() + geom_text(aes(label = ifelse(r2 >= 1, sprintf("%.0f", r2), "")),
+                          size = minor_mm, family = font) +
+  scale_fill_gradient(low = "white", high = "#b8336a", name = "variance explained (%)") +
+  labs(x = "factor", y = "view") + custom_theme_bottom +
+  theme(axis.line = element_blank(), axis.ticks = element_blank())
+show_figure(p, "variance", 120, 80)
+```
+
+Variance explained per view and factor (%).
+
+# Stability
+
+```{r stability}
+seeds %>% left_join(loo %>% transmute(factor, loo_min = apply(select(., -factor), 1, min)),
+                    by = "factor") %>%
+  knitr::kable(digits = 2, caption = "Best |r| of factor scores with other seeds and without each edit (min over edits)")
+covariates %>% knitr::kable(digits = 2, caption = "Factor scores against top-up pool and allele fraction (r)")
+```
+
+# Edit groups
+
+```{r figure-groups, fig.width = 7, fig.height = 4}
+s <- edit_scores %>% pivot_longer(-edit, names_to = "factor", values_to = "score") %>%
+  left_join(groups %>% select(edit, group), by = "edit") %>%
+  mutate(factor = factor(factor, levels = factors),
+         edit = factor(edit, levels = groups$edit[order(groups$group)]))
+limit <- max(abs(s$score))
+p <- ggplot(s, aes(factor, edit, fill = score)) + geom_tile() +
+  facet_grid(group ~ ., scales = "free_y", space = "free_y") +
+  scale_fill_gradient2(low = "#2f6fc0", high = "#b8336a", mid = "white", limits = c(-limit, limit),
+                       name = "mean factor score (a.u.)") +
+  labs(x = "factor", y = "edit") + custom_theme_bottom +
+  theme(axis.line = element_blank(), axis.ticks = element_blank())
+show_figure(p, "edit_groups", 150, 110)
+```
+
+Mean factor score per edit; rows split by edit group (Ward, k by silhouette `r sprintf("%.2f", groups$silhouette[1])`).
+
+# Actors per factor
+
+```{r actors, results = "asis"}
+for (f in factors) {
+  top <- weights %>% mutate(w = .data[[f]]) %>% group_by(view) %>%
+    slice_max(abs(w), n = 8) %>% ungroup() %>%
+    transmute(view, feature = label, direct, weight = round(w, 3))
+  cat(sprintf("\n\n## %s\n\n", f))
+  l <- lead %>% filter(factor == f)
+  cat(sprintf("Direct SF3B1 events among top 50 events: %.0f%%; regulators among top 50 genes: %.0f%%.\n\n",
+              100 * l$direct_share_top_events, 100 * l$regulator_share_top_genes))
+  print(knitr::kable(top))
+}
+```
+
+# External checks
+
+Outside the model. Caveat: bulk at day 6; strongly detrimental edits may already be depleted.
+
+```{r external}
+fitness <- features$fitness_score_d19[match(edit_scores$edit, features$edit)]
+tibble(factor = factors,
+       `fitness day 19, Spearman rho` = sapply(factors, function(f)
+         cor(edit_scores[[f]], fitness, method = "spearman", use = "complete.obs"))) %>%
+  knitr::kable(digits = 2)
+```
+
+# Session
+
+```{r session}
+sessionInfo()
+```

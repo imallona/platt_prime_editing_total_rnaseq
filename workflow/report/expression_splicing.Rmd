@@ -1,0 +1,516 @@
+---
+title: "Splicing and expression across SF3B1 edits"
+subtitle: "SF3B1 prime editing, HAP1 day 6, total RNA-seq"
+author: "Izaskun Mallona"
+date: "`r paste(format(Sys.time(), '%Y-%m-%d %H:%M %Z'), '| report commit', params$commit)`"
+output:
+  html_document:
+    toc: true
+    toc_float: true
+    toc_depth: 2
+    code_folding: hide
+params:
+  table_dir: "results/expression/expression_splicing"
+  features: "results/reports/edit_features.tsv"
+  figure_dir: "results/reports/figures/expression_splicing"
+  cnmf_usage: "results/single_cell/cnmf_usage_by_variant.tsv"
+  cnmf_labels: "results/single_cell/cnmf_program_labels.tsv"
+  permutations: 5000
+  bootstraps: 1000
+  min_edits: 2
+  de_fdr: 0.05
+  commit: "unknown"
+---
+
+```{r setup, include = FALSE}
+knitr::opts_chunk$set(echo = TRUE, warning = FALSE, message = FALSE)
+suppressPackageStartupMessages({
+  library(dplyr)
+  library(tidyr)
+  library(ggplot2)
+  library(patchwork)
+  library(ggrepel)
+})
+source("workflow/report/theme.R")
+dir.create(params$figure_dir, showWarnings = FALSE, recursive = TRUE)
+
+read_table <- function(name) {
+  utils::read.delim(file.path(params$table_dir, name), check.names = FALSE)
+}
+read_optional <- function(path) {
+  if (!nzchar(path) || !file.exists(path)) return(NULL)
+  utils::read.delim(path, check.names = FALSE)
+}
+
+# Print size in millimetres; the page shows the PNG, PDF beside it.
+show_figure <- function(plot, name, width_mm, height_mm) {
+  png_path <- file.path(params$figure_dir, paste0(name, ".png"))
+  ggsave(png_path, plot, width = width_mm / 25.4, height = height_mm / 25.4, dpi = 300,
+         bg = "white")
+  ggsave(file.path(params$figure_dir, paste0(name, ".pdf")), plot, width = width_mm / 25.4,
+         height = height_mm / 25.4, device = cairo_pdf)
+  knitr::include_graphics(normalizePath(png_path), rel_path = FALSE)
+}
+p_text <- function(p) ifelse(p < 0.001, formatC(p, format = "e", digits = 1), sprintf("%.3f", p))
+point_size <- 1.1
+label_size <- minor_mm
+```
+
+```{r load}
+features <- utils::read.delim(params$features)
+axes <- read_table("pls_axes.tsv")
+main <- axes %>% filter(analysis == "main")
+agreement <- read_table("pls_agreement.tsv")
+null <- read_table("pls_null.tsv")
+scores <- read_table("pls_scores.tsv")
+loo <- read_table("pls_leave_one_out.tsv")
+genes <- read_table("pls_genes.tsv")
+events <- read_table("pls_events.tsv")
+top_gene_logfc <- read_table("pls_top_gene_logfc.tsv")
+top_event_dpsi <- read_table("pls_top_event_dpsi.tsv")
+cis <- read_table("cis_genes.tsv")
+cis_tests <- read_table("cis_tests.tsv")
+cis_pooled <- read_table("cis_pooled.tsv")
+cis_share <- read_table("cis_share.tsv")
+consequence_counts <- read_table("consequence_counts.tsv")
+enrichment <- read_table("regulator_enrichment.tsv")
+autoregulation <- read_table("regulator_autoregulation.tsv")
+within <- read_table("within_edit.tsv")
+within_summary <- read_table("within_summary.tsv")
+
+significant_axes <- main$axis[seq_len(min(which(c(main$permutation_p, 1) >= 0.05)) - 1)]
+edit_order <- scores$edit[order(scores$expression_1)]
+region <- ifelse(features$residue >= 605 & features$residue <= 797, "HEAT 4-8",
+                 ifelse(features$residue >= 802 & features$residue <= 965, "HEAT 9-12",
+                        "elsewhere"))
+edit_group <- setNames(ifelse(features$consequence == "synonymous", "synonymous",
+                              ifelse(features$consequence == "nonsense", "nonsense", region)),
+                       features$edit)
+group_colours <- c(`HEAT 4-8` = "#b8336a", `HEAT 9-12` = "#d89a1a", elsewhere = "#2f6fc0",
+                   nonsense = "#5c5c5c", synonymous = "#00a08a")
+```
+
+<div style="background: #b3261e; color: white; padding: 10px; text-align: center; font-size: 20px;">Preliminary data - not final</div>
+
+# Question
+
+Are splicing and expression changes linked, in which direction, and through which mechanism. One timepoint (day 6), 16 edits, 3 libraries each: co-variation is measured, direction is argued from mechanism, nothing is a causal test.
+
+# Summary
+
+```{r summary-numbers}
+direct_axes <- axes %>% filter(analysis == "direct_events")
+indirect_axes <- axes %>% filter(analysis == "indirect_events")
+direct_agreement <- agreement %>% filter(analysis == "direct_events")
+toward <- cis_pooled %>% filter(grepl("^toward", comparison))
+away <- cis_pooled %>% filter(grepl("^away", comparison))
+axis2_regulators <- enrichment %>% filter(edit == "axis 2", grepl("^axis genes", flagged_set))
+g241_regulators <- enrichment %>% filter(edit == "G241ter", flagged_set == "spliced genes")
+```
+
+- Two shared axes between edits (permutation p `r paste(p_text(main$permutation_p[significant_axes]), collapse = ", ")`): axis 1, `r sprintf("%.0f%%", 100 * main$share[1])` of the cross-covariance, HEAT 4-8 edits; axis 2, `r sprintf("%.0f%%", 100 * main$share[2])`, G241ter and T358A.
+- The `r direct_axes$events[1]` direct SF3B1 events alone give axis 1 (agreement `r sprintf("%.3f", direct_agreement$gene_salience_r[1])`, p `r p_text(direct_axes$permutation_p[1])`), not axis 2 (p `r p_text(direct_axes$permutation_p[2])`).
+- Splicing regulators are enriched on axis 2 (odds ratio `r sprintf("%.1f", axis2_regulators$odds_ratio)`, BH `r p_text(axis2_regulators$fdr)`) and among G241ter's spliced genes (`r sprintf("%.2f", g241_regulators$odds_ratio)`, BH `r p_text(g241_regulators$fdr)`), not on axis 1.
+- No same-gene decay signature: toward a premature stop `r sprintf("%+.3f", toward$difference)` log2 fold change against in frame (p `r p_text(toward$p)`), away `r sprintf("%+.3f", away$difference)` (p `r p_text(away$p)`).
+- No replicate-level coupling: `r within_summary$bh_below_0.1` of `r within_summary$pairs` module-event pairs at BH 0.1.
+
+# Data
+
+16 edits against the pooled intergenic controls. Expression: edgeR log2 fold change, genes DE (FDR `r params$de_fdr`) in at least `r params$min_edits` edits (`r main$genes[1]`). Splicing: rMATS deltaPSI, events called in at least `r params$min_edits` edits (`r main$events[1]`). Both z-scored per variable across edits.
+
+# Shared axes
+
+PLS correlation (Krishnan et al. 2011); null from `r params$permutations` permutations of the splicing view's edit labels.
+
+Caveat: 16 edits; one dominant edit can carry an axis (panel b).
+
+```{r axes-table}
+main %>%
+  head(6) %>%
+  transmute(axis, `singular value` = singular_value, `share of cross-covariance` = share,
+            `permutation p` = permutation_p, `expression and splicing score r` = score_r) %>%
+  knitr::kable(digits = 3)
+```
+
+```{r figure-axes, fig.width = 7.09, fig.height = 5.2, out.width = "100%"}
+null_points <- null %>% filter(axis <= 6)
+panel_null <- ggplot() +
+  geom_violin(data = null_points, aes(factor(axis), singular_value), fill = "grey85",
+              colour = NA, scale = "width") +
+  geom_point(data = main %>% filter(axis <= 6), aes(factor(axis), singular_value),
+             size = point_size + 0.4) +
+  labs(x = "axis", y = "singular value (z-scored units)", title = "Observed against permuted") +
+  custom_theme
+
+score_panel <- function(a) {
+  data <- scores %>% mutate(group = edit_group[edit])
+  ggplot(data, aes(.data[[paste0("expression_", a)]], .data[[paste0("splicing_", a)]])) +
+    geom_hline(yintercept = 0, colour = "grey70", linewidth = size_lines) +
+    geom_vline(xintercept = 0, colour = "grey70", linewidth = size_lines) +
+    geom_point(aes(colour = group), size = point_size + 0.4) +
+    geom_text_repel(aes(label = edit), size = label_size, family = font, segment.size = 0.2,
+                    min.segment.length = 0, max.overlaps = Inf, force = 3,
+                    box.padding = 0.35, seed = 1) +
+    scale_colour_manual(values = group_colours, name = NULL) +
+    labs(x = sprintf("expression score, axis %d (z-scored units)", a),
+         y = sprintf("splicing score, axis %d (z-scored units)", a),
+         title = sprintf("Axis %d", a)) +
+    custom_theme + square
+}
+loo_long <- loo %>%
+  pivot_longer(-edit, names_to = "axis", values_to = "agreement") %>%
+  filter(axis %in% paste0("axis_", seq_len(max(2, length(significant_axes))))) %>%
+  mutate(axis = sub("axis_", "axis ", axis),
+         edit = factor(edit, levels = edit_order))
+panel_loo <- ggplot(loo_long, aes(agreement, edit, shape = axis)) +
+  geom_vline(xintercept = 0.8, colour = "grey70", linewidth = size_lines) +
+  geom_point(size = point_size) +
+  scale_x_continuous(limits = c(0, 1)) +
+  scale_shape_manual(values = c(16, 1, 4), name = NULL) +
+  labs(x = "gene salience |r| with the full fit (fraction)", y = "edit left out",
+       title = "Leave one edit out") +
+  custom_theme_bottom
+
+figure_axes <- (panel_null | panel_loo) / (score_panel(1) | score_panel(2)) +
+  plot_layout(guides = "collect", heights = c(0.8, 1)) +
+  plot_annotation(tag_levels = "a") &
+  theme(plot.tag = element_text(size = major_pt, face = "bold", family = font),
+        legend.position = "bottom")
+show_figure(figure_axes, "axes", 180, 175)
+```
+
+(a) Singular values, observed (points) and permuted (violins). (b) Axis recovered without each edit. (c, d) Edit scores.
+
+Edit scores against edit traits, Spearman rho.
+
+```{r axis-traits}
+traits <- features[match(scores$edit, features$edit), ]
+trait_table <- sapply(1:2, function(a) c(
+  `DE genes (log10)` = cor(scores[[paste0("expression_", a)]], log10(traits$de_total + 1),
+                           method = "spearman"),
+  `significant events (log10)` = cor(scores[[paste0("expression_", a)]],
+                                     log10(traits$events_total + 1), method = "spearman"),
+  `A3SS upstream share` = cor(scores[[paste0("expression_", a)]], traits$a3ss_upstream_share,
+                              method = "spearman", use = "complete.obs"),
+  `editing efficiency, gDNA` = cor(scores[[paste0("expression_", a)]], traits$editing_gdna_pct,
+                                   method = "spearman", use = "complete.obs")))
+colnames(trait_table) <- c("axis 1", "axis 2")
+knitr::kable(trait_table, digits = 2)
+```
+
+## Sensitivity
+
+Per allele: effects divided by RNA allele fraction. Recurrence 3: called in at least 3 edits. No synonymous: I641I and P363P out. Agreement: |r| of gene saliences with the main axes.
+
+```{r sensitivity}
+axes %>%
+  filter(analysis != "main", axis <= 2) %>%
+  select(analysis, axis, share, permutation_p, genes, events, edits) %>%
+  left_join(agreement %>% transmute(analysis, axis, agreement = gene_salience_r,
+                                    `edit score agreement` = edit_score_r),
+            by = c("analysis", "axis")) %>%
+  knitr::kable(digits = 3)
+```
+
+# Genes and events on the axes
+
+Bootstrap ratio: salience over its SD across `r params$bootstraps` edit resamples; |ratio| > 3 is stable.
+
+```{r top-tables}
+top_features <- function(a, n = 12) {
+  ratio <- paste0("ratio.axis_", a)
+  list(
+    genes = genes %>% arrange(desc(abs(.data[[ratio]]))) %>% head(n) %>%
+      transmute(gene = gene_name, `bootstrap ratio` = .data[[ratio]]),
+    events = events %>% arrange(desc(abs(.data[[ratio]]))) %>% head(n) %>%
+      transmute(gene = gene_name, class = event, direct, `edits called` = edits_called,
+                `bootstrap ratio` = .data[[ratio]]))
+}
+stable <- sapply(1:2, function(a) c(
+  genes = sum(abs(genes[[paste0("ratio.axis_", a)]]) > 3),
+  events = sum(abs(events[[paste0("ratio.axis_", a)]]) > 3)))
+colnames(stable) <- c("axis 1", "axis 2")
+knitr::kable(stable, caption = "Genes and events with |bootstrap ratio| above 3")
+for (a in 1:2) {
+  print(knitr::kable(top_features(a)$events, digits = 1,
+                     caption = sprintf("Axis %d, events", a)))
+  print(knitr::kable(top_features(a)$genes, digits = 1,
+                     caption = sprintf("Axis %d, genes", a)))
+}
+```
+
+```{r figure-heatmaps, fig.width = 7.09, fig.height = 7.5, out.width = "100%"}
+heat <- function(wide, value_name, limit, title, label_of) {
+  long <- wide %>%
+    pivot_longer(-edit, names_to = "feature", values_to = "value") %>%
+    mutate(edit = factor(edit, levels = edit_order),
+           label = label_of[feature],
+           feature = factor(feature, levels = rev(unique(feature))),
+           value = pmax(pmin(value, limit), -limit))
+  ggplot(long, aes(edit, feature, fill = value)) +
+    geom_tile() +
+    # Axis 1 rows above, axis 2 rows below.
+    geom_hline(yintercept = length(unique(long$feature)) - 24.5, linewidth = 0.4) +
+    scale_fill_gradient2(low = "#2f6fc0", high = "#b8336a", mid = "white",
+                         limits = c(-limit, limit), name = value_name) +
+    scale_y_discrete(labels = function(x) label_of[x]) +
+    labs(x = "edit", y = NULL, title = title) +
+    custom_theme +
+    theme(axis.text.x = element_text(angle = 90, hjust = 1, vjust = 0.5),
+          axis.line = element_blank(), axis.ticks = element_blank(),
+          legend.position = "bottom", legend.key.width = unit(6, "mm"))
+}
+gene_label <- setNames(genes$gene_name, genes$gene_id)
+event_label <- setNames(paste(events$gene_name, events$event), events$key)
+figure_heat <- heat(top_gene_logfc, "log2 fold change", 0.6,
+                    "Genes, top 25 per axis", gene_label) |
+  heat(top_event_dpsi, "deltaPSI (fraction)", 0.3, "Events, top 25 per axis", event_label)
+show_figure(figure_heat, "heatmaps", 180, 190)
+```
+
+Top 25 genes and events per axis by |bootstrap ratio|; axis 1 above the line. Colours capped.
+
+# Direct and indirect splicing
+
+Direct: A3SS moved onto an upstream acceptor 10 to 30 nt away (ADR 0028), placed by sequence, upstream of expression by mechanism. Indirect: all other events.
+
+```{r direct-table}
+axes %>%
+  filter(analysis %in% c("direct_events", "indirect_events"), axis <= 2) %>%
+  select(analysis, axis, events, share, permutation_p) %>%
+  left_join(agreement %>% transmute(analysis, axis, `agreement with main axis` = gene_salience_r),
+            by = c("analysis", "axis")) %>%
+  knitr::kable(digits = 3)
+```
+
+```{r figure-direct, fig.width = 7.09, fig.height = 3, out.width = "100%"}
+direct_long <- events %>%
+  mutate(type = ifelse(direct, "direct (upstream cryptic A3SS)", paste("indirect,", event))) %>%
+  select(type, `axis 1` = ratio.axis_1, `axis 2` = ratio.axis_2) %>%
+  pivot_longer(-type, names_to = "axis", values_to = "ratio")
+type_order <- direct_long %>% count(type) %>% arrange(type != "direct (upstream cryptic A3SS)", desc(n)) %>% pull(type)
+direct_long$type <- factor(direct_long$type, levels = rev(type_order))
+counts <- direct_long %>% filter(axis == "axis 1") %>% count(type)
+figure_direct <- ggplot(direct_long, aes(ratio, type)) +
+  geom_vline(xintercept = c(-3, 3), colour = "grey70", linewidth = size_lines) +
+  geom_boxplot(outlier.size = 0.3, linewidth = size_lines, width = 0.6) +
+  facet_wrap(~ axis, nrow = 1) +
+  scale_y_discrete(labels = function(x) sprintf("%s (%d)", x, counts$n[match(x, counts$type)])) +
+  labs(x = "bootstrap ratio (salience / bootstrap SD)", y = NULL) +
+  custom_theme
+show_figure(figure_direct, "direct_indirect", 180, 70)
+```
+
+Event bootstrap ratios by type; counts in brackets; lines at |ratio| 3.
+
+# Same-gene consequence
+
+Events classed on GENCODE CDS: outside CDS, retained intron, frameshift, in frame; productive form is the annotated one. Decay predicts lower expression toward a premature stop. Caveat: stop codon position is not modelled.
+
+```{r consequence-counts}
+consequence_counts %>%
+  pivot_wider(names_from = event, values_from = Freq) %>%
+  knitr::kable(caption = "Significant events by consequence and class, all edits")
+```
+
+```{r figure-cis, fig.width = 7.09, fig.height = 3.6, out.width = "100%"}
+groups <- c("toward premature stop", "away from premature stop", "in frame", "outside CDS")
+enough <- cis_tests %>% filter(toward >= 5, in_frame >= 5) %>% pull(edit)
+cis_plot <- cis %>%
+  filter(edit %in% enough, group %in% groups) %>%
+  mutate(group = factor(group, levels = rev(groups)),
+         edit = factor(edit, levels = edit_order))
+figure_cis <- ggplot(cis_plot, aes(logFC, group)) +
+  geom_vline(xintercept = 0, colour = "grey70", linewidth = size_lines) +
+  geom_boxplot(outlier.size = 0.2, linewidth = size_lines, width = 0.6) +
+  facet_wrap(~ edit, nrow = 2) +
+  scale_x_continuous(breaks = c(-0.5, 0, 0.5)) +
+  coord_cartesian(xlim = c(-0.6, 0.6)) +
+  labs(x = "log2 fold change of the spliced gene", y = NULL) +
+  custom_theme
+show_figure(figure_cis, "same_gene", 180, 95)
+```
+
+Edits with at least 5 genes per compared group; strongest event per gene.
+
+```{r cis-tables}
+cis_pooled %>%
+  transmute(comparison, `difference (log2 fold change)` = difference, se, p,
+            genes, `in-frame genes` = in_frame_genes) %>%
+  knitr::kable(digits = 4, caption = "Pooled over edits, edit as a factor")
+
+# Per class, since nonsense mediated decay is expected most for retained introns.
+per_class <- do.call(rbind, lapply(c("RI", "SE", "A3SS", "A5SS", "MXE"), function(event_class) {
+  one <- cis %>% filter(event == event_class, group != "premature stop, form unclear")
+  if (n_distinct(one$group) < 2) return(NULL)
+  reference <- if ("in frame" %in% one$group) "in frame" else "outside CDS"
+  one$group <- relevel(factor(one$group), ref = reference)
+  coefficients <- summary(lm(logFC ~ group + edit, data = one))$coefficients
+  rows <- grep("^group", rownames(coefficients))
+  tibble(class = event_class, comparison = paste(sub("^group", "", rownames(coefficients)[rows]),
+                                                 "minus", reference),
+         `difference (log2 fold change)` = coefficients[rows, "Estimate"],
+         p = coefficients[rows, "Pr(>|t|)"])
+}))
+knitr::kable(per_class, digits = 4, caption = "Per event class, edit as a factor")
+retained <- cis %>% filter(event == "RI", group != "outside CDS")
+cis_tests %>%
+  left_join(cis_share, by = "edit") %>%
+  transmute(edit, `genes toward premature stop` = toward, `genes in frame` = in_frame,
+            `median logFC toward` = median_toward, `median logFC in frame` = median_in_frame,
+            `Wilcoxon p` = p, BH = fdr, `down DE genes` = down_genes,
+            `down DE genes with a premature stop event` = with_premature_stop,
+            share) %>%
+  arrange(match(edit, rev(edit_order))) %>%
+  knitr::kable(digits = 3)
+```
+
+Retained introns in CDS: deltaPSI against logFC, rho `r sprintf("%.2f", cor(retained$delta_psi, retained$logFC, method = "spearman"))` (`r nrow(retained)` genes), opposite to decay. Counts are exonic.
+
+# Splicing regulators
+
+Regulators: GO RNA splicing and Reactome mRNA splicing. Enrichment within logCPM deciles (Cochran-Mantel-Haenszel).
+
+```{r regulators-table}
+enrichment %>%
+  mutate(odds_ratio = round(odds_ratio, 2)) %>%
+  transmute(set = edit, flagged = flagged_set, universe, `flagged genes` = flagged,
+            regulators = members, both, `odds ratio` = odds_ratio, p, BH = fdr) %>%
+  knitr::kable(digits = 4)
+```
+
+```{r figure-regulators, fig.width = 7.09, fig.height = 5, out.width = "100%"}
+auto_genes <- autoregulation %>% count(gene_name, sort = TRUE) %>% pull(gene_name)
+auto_genes <- head(auto_genes, 40)
+auto_plot <- autoregulation %>%
+  filter(gene_name %in% auto_genes) %>%
+  group_by(edit, gene_name) %>%
+  summarise(logFC = logFC[1], premature = any(consequence %in% c("frameshift", "retained intron") &
+                                                toward_nonproductive %in% c(TRUE, "True")),
+            .groups = "drop") %>%
+  mutate(edit = factor(edit, levels = edit_order),
+         gene_name = factor(gene_name, levels = rev(auto_genes)))
+figure_regulators <- ggplot(auto_plot, aes(edit, gene_name, fill = pmax(pmin(logFC, 1), -1))) +
+  geom_tile() +
+  geom_point(data = auto_plot %>% filter(premature), size = 0.5, colour = "black") +
+  scale_fill_gradient2(low = "#2f6fc0", high = "#b8336a", mid = "white", limits = c(-1, 1),
+                       name = "log2 fold change") +
+  labs(x = "edit", y = NULL) +
+  custom_theme +
+  theme(axis.text.x = element_text(angle = 90, hjust = 1, vjust = 0.5),
+        axis.line = element_blank(), axis.ticks = element_blank(),
+        legend.position = "bottom", legend.key.width = unit(6, "mm"))
+show_figure(figure_regulators, "regulators", 110, 140)
+```
+
+Regulators spliced and DE in the same edit. Dot: event toward a premature stop.
+
+# Replicate-level coupling
+
+Module score against event PSI across libraries, condition means removed; covariates top-up pool, log library size, two residual expression PCs, allele fraction; df from the design.
+
+```{r within-table}
+within_summary %>%
+  transmute(pairs, `fraction p < 0.05` = below_05, `fraction p < 0.01` = below_01,
+            `null fraction (Storey, lambda 0.5)` = pi0, `pairs at BH 0.1` = bh_below_0.1,
+            `residual df` = residual_df,
+            `residual expression variance on PC1 (fraction)` = technical_1_share) %>%
+  knitr::kable(digits = 3)
+```
+
+```{r figure-within, fig.width = 3.5, fig.height = 2.6}
+figure_within <- ggplot(within, aes(p)) +
+  geom_histogram(breaks = seq(0, 1, 0.05), fill = "grey60", colour = "white",
+                 linewidth = 0.1) +
+  geom_hline(yintercept = nrow(within) / 20, linetype = "dashed", linewidth = size_lines) +
+  labs(x = "p value, module score against event PSI (within edits)",
+       y = "module and event pairs (count)") +
+  custom_theme
+show_figure(figure_within, "within_edit", 85, 60)
+```
+
+Dashed: null expectation.
+
+# External checks
+
+Outside every model. cNMF usage: centred log ratio against the intergenic controls, other cells. Caveat: bulk at day 6; strongly detrimental edits may already be depleted, understating their effects.
+
+```{r external}
+usage <- read_optional(params$cnmf_usage)
+labels <- read_optional(params$cnmf_labels)
+has_cnmf <- !is.null(usage) && !is.null(labels)
+```
+
+```{r external-cnmf, eval = has_cnmf, fig.width = 7.09, fig.height = 3.2, out.width = "100%"}
+usage <- usage[usage$subset == "all_moi1", ]
+log_usage <- log2(tapply(usage$mean_usage, list(usage$variant, usage$program), sum))
+clr <- log_usage - rowMeans(log_usage)
+controls <- grep("^inter_", rownames(clr))
+screen_name <- sub("ter$", "*", scores$edit)
+present <- screen_name %in% rownames(clr)
+rise <- sweep(clr[screen_name[present], , drop = FALSE], 2,
+              colMeans(clr[controls, , drop = FALSE]))
+program_label <- paste(sub("program_", "", colnames(rise)),
+                       labels$label[match(colnames(rise), labels$program)])
+cnmf_r <- expand.grid(program = seq_along(program_label), axis = 1:2) %>%
+  rowwise() %>%
+  mutate(rho = cor(rise[, program], scores[[paste0("expression_", axis)]][present],
+                   method = "spearman"),
+         p = cor.test(rise[, program], scores[[paste0("expression_", axis)]][present],
+                      method = "spearman", exact = FALSE)$p.value) %>%
+  ungroup() %>%
+  mutate(program = factor(program_label[program],
+                          levels = program_label[order(sapply(seq_along(program_label), function(i)
+                            cor(rise[, i], scores$expression_1[present], method = "spearman")))]),
+         axis = paste("axis", axis), bh = p.adjust(p, "BH"))
+fitness <- features$fitness_score_d19[match(scores$edit, features$edit)]
+fitness_r <- sapply(1:2, function(a) cor(scores[[paste0("expression_", a)]], fitness,
+                                         method = "spearman", use = "complete.obs"))
+panel_cnmf <- ggplot(cnmf_r, aes(rho, program, shape = axis)) +
+  geom_vline(xintercept = 0, colour = "grey70", linewidth = size_lines) +
+  geom_point(size = point_size) +
+  scale_shape_manual(values = c(16, 1), name = NULL) +
+  scale_x_continuous(limits = c(-1, 1)) +
+  labs(x = "Spearman rho, program usage rise against edit score", y = NULL,
+       title = "cNMF programs, single cell screen") +
+  custom_theme_bottom
+panel_fitness <- ggplot(scores %>% mutate(fitness = fitness, group = edit_group[edit]),
+                        aes(expression_2, fitness)) +
+  geom_point(aes(colour = group), size = point_size + 0.4) +
+  geom_text_repel(aes(label = edit), size = label_size, family = font, segment.size = 0.2,
+                  max.overlaps = 20) +
+  scale_colour_manual(values = group_colours, name = NULL) +
+  labs(x = "expression score, axis 2 (z-scored units)",
+       y = "fitness score, day 19 (screen score)", title = "Dropout screen") +
+  custom_theme_bottom + square +
+  guides(colour = guide_legend(nrow = 2))
+show_figure((panel_cnmf | panel_fitness) + plot_annotation(tag_levels = "a") &
+              theme(plot.tag = element_text(size = major_pt, face = "bold", family = font)),
+            "external", 180, 85)
+```
+
+```{r external-table, eval = has_cnmf}
+tibble(check = c("fitness day 19, axis 1", "fitness day 19, axis 2"),
+       `Spearman rho` = fitness_r) %>% knitr::kable(digits = 2)
+cnmf_r %>% filter(bh < 0.1) %>% arrange(axis, desc(abs(rho))) %>%
+  transmute(axis, program, rho, p, BH = bh) %>%
+  knitr::kable(digits = 3, caption = "Programs at BH 0.1")
+```
+
+# Interpretation
+
+- Axis 1 starts at splicing: the direct, sequence-placed events alone define it. Indirect events co-move.
+- The route from axis 1 splicing to expression is in trans: no same-gene decay signature; at most `r sprintf("%.0f%%", 100 * max(cis_share$share, na.rm = TRUE))` of an edit's down-regulated genes carry an event toward a premature stop.
+- Axis 2 points toward splicing: indirect events only, tracks DE count, enriched for splicing regulators. Fits the splicing machinery or cell state shaping splicing, or feedback.
+- Candidate loop: in HEAT 4-8 edits SUGP1, the SF3B1 branch site partner whose loss gives the hotspot cryptic acceptors, is spliced away from its retained intron and frameshift forms and rises. Observed only.
+- Links are properties of edits; 3 libraries per edit do not resolve gene pairs.
+
+# Methods
+
+rMATS calls as `collect_rmats` (ADR 0007, 0008); edgeR quasi-likelihood per edit; PLS as the SVD of X'Y/(n - 1) via thin SVDs; `event_consequence.py` on GENCODE CDS. Tables in `results/expression/expression_splicing/`. ADR 0041.
+
+# Session
+
+```{r session}
+sessionInfo()
+```

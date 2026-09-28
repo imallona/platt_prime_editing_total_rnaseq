@@ -49,6 +49,10 @@ FIGURE_BACKGROUND = optional_table(
     op.join(STRUCTURE_OUT, f"sf3b1_background_{FIGURE_BOUND}.tsv"),
     structure_enabled())
 FIGURE_HEAT_REPEATS = optional_table(HEAT_REPEATS, structure_enabled())
+FIGURE_CNMF_USAGE = optional_table(
+    op.join(SC_DIR, "cnmf_usage_by_variant.tsv"), single_cell_enabled())
+FIGURE_CNMF_LABELS = optional_table(
+    op.join(SC_DIR, "cnmf_program_labels.tsv"), single_cell_enabled())
 
 
 rule assembled_figures:
@@ -83,14 +87,13 @@ rule assembled_figures:
         sashimi_events=op.join(SASHIMI_DIR, "tracks", "events.tsv"),
         sashimi_junctions=op.join(SASHIMI_DIR, "tracks", "junctions.tsv"),
         features=FEATURES_TABLE,
-        sankey_order=FEATURES["sankey_node_order"],
-        screen_effects=op.join(FEATURES["screen_dir"], "variant_effects.tsv"),
         uniprot=STRUCTURE["uniprot"],
         optional=[path for path in (FIGURE_CONCORDANCE, FIGURE_CONCORDANCE_SIGNS,
                                     FIGURE_COHORT_PAIRS, FIGURE_COHORT_SAMPLES,
                                     FIGURE_COHORT_SETS,
                                     FIGURE_PLACEMENT, FIGURE_BACKGROUND,
-                                    FIGURE_HEAT_REPEATS) if path],
+                                    FIGURE_HEAT_REPEATS, FIGURE_CNMF_USAGE,
+                                    FIGURE_CNMF_LABELS) if path],
         theme="workflow/report/theme.R",
         condition_names="workflow/report/conditions.R",
         outliers="workflow/report/outliers.R",
@@ -118,6 +121,8 @@ rule assembled_figures:
         placement=FIGURE_PLACEMENT,
         background=FIGURE_BACKGROUND,
         heat_repeats=FIGURE_HEAT_REPEATS,
+        cnmf_usage=FIGURE_CNMF_USAGE,
+        cnmf_labels=FIGURE_CNMF_LABELS,
         sashimi_dir=SASHIMI_DIR,
         figure_dir=FIGURES_DIR,
         fdr=RMATS["fdr"],
@@ -177,8 +182,8 @@ rule assembled_figures:
                 sashimi_events = '{input.sashimi_events}',
                 sashimi_junctions = '{input.sashimi_junctions}',
                 features = '{input.features}',
-                sankey_order = '{input.sankey_order}',
-                screen_effects = '{input.screen_effects}',
+                cnmf_usage = '{params.cnmf_usage}',
+                cnmf_labels = '{params.cnmf_labels}',
                 uniprot = '{input.uniprot}',
                 figure_dir = '{params.figure_dir}',
                 fdr = {params.fdr},

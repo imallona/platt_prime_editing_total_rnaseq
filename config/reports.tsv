@@ -10,7 +10,7 @@ multiqc.html	Alignment and QC	MultiQC	The raw FastQC, STAR, Picard and RSeQC out
 edger_dge.html	Expression	Differential gene expression	edgeR quasi-likelihood tests of each edit against the intergenic controls, over the STAR gene counts.
 integration.html	Expression	Expression and splicing together	The two readouts on the same contrasts, and both against editing dose and depth.
 expression_splicing.html	Expression	Splicing and expression across edits	Shared axes of splicing and expression change across edits (PLS), direct against indirect splicing, same-gene decay, splicing regulators, replicate-level coupling, with the single cell programs and fitness as external checks.
-mofa.html	Expression	Shared expression and splicing factors	MOFA2 over the libraries with expression, splicing regulators and splicing per class as views; edits grouped by the factors they share.
+mofa.html	Expression	Shared expression and splicing factors	MOFA2 over the edited libraries with expression and splicing per class as views, controls projected; hotspot splicing factor, edit clusters, structure and fitness.
 questions.html	Expression	Questions of 2026-08-19 and 2026-09-11	Outliers, K666R, the A3SS share by residue; the mixscape KO fraction against editing and its NTC challenge; A3SS share and acceptor direction in HEAT 4-8; splicing against expression similarity by pair, gene and gene set; distance to the pre-mRNA; DE, splicing and fitness with editing held fixed.
 splicing_calibration.html	Splicing	rMATS calibration	The splicing thresholds chosen against the control comparison.
 splicing_rmats.html	Splicing	Differential splicing, rMATS-turbo	Event counts, effect sizes and the per contrast tables.

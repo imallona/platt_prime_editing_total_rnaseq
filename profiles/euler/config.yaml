@@ -27,6 +27,8 @@ default-resources:
   slurm_account: es_platt
   # Euler documents --mem-per-cpu and not --mem. This is per core, so 4000 with
   # threads: 12 requests 48 GB in total.
+  # The slurm plugin prefers mem_mb_per_cpu over mem_mb, so with this default
+  # set a rule's mem_mb is ignored. Rules declare mem_mb_per_cpu.
   mem_mb_per_cpu: 4000
   # Minutes. Euler's default is 60 and its ceiling is 21600.
   runtime: 60

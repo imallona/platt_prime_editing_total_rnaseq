@@ -1,3 +1,5 @@
+# numpy and scipy repeated under pip, which otherwise upgrades scipy for a newer
+# anndata; mofapy2 0.7.1 calls scipy.where, which scipy 1.17 no longer has.
 name: mofa
 channels:
   - conda-forge
@@ -12,3 +14,6 @@ dependencies:
   # mofapy2 is on PyPI only; compute nodes reach it through eth_proxy.
   - pip:
       - mofapy2==0.7.1
+      - anndata==0.10.9
+      - numpy==1.26.4
+      - scipy==1.11.4

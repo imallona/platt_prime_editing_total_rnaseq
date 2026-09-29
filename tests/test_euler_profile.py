@@ -51,3 +51,20 @@ def test_requested_sizes_fit_the_smallest_node():
         extra = str(resources.get("slurm_extra", ""))
         for size in re.findall(r"--tmp=(\d+)", extra):
             assert int(size) <= 842000, rule
+
+
+def test_no_rule_declares_mem_mb():
+    """The profile's default mem_mb_per_cpu takes precedence over a rule's mem_mb.
+
+    significant_events declared mem_mb=8000 and was submitted with 4000 MB.
+    """
+    declared = []
+    for path in sorted(RULES_DIR.glob("*.smk")):
+        current = None
+        for line in path.read_text().splitlines():
+            header = RULE_HEADER.match(line)
+            if header:
+                current = header.group(1)
+            elif current and re.match(r"\s+mem_mb\s*=", line):
+                declared.append(f"{path.name}:{current}")
+    assert not declared, "declare mem_mb_per_cpu instead: " + ", ".join(declared)

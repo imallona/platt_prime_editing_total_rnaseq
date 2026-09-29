@@ -562,8 +562,8 @@ rule significant_events:
         min_mean_reads=EVENT_FILTER["min_mean_reads"],
     threads: 1
     resources:
-        runtime=30,
-        mem_mb=8000,
+        runtime=60,
+        mem_mb_per_cpu=8000,
     conda:
         "../envs/utils.yaml"
     log:
@@ -603,7 +603,7 @@ rule library_psi:
     threads: 1
     resources:
         runtime=30,
-        mem_mb=8000,
+        mem_mb_per_cpu=8000,
     conda:
         "../envs/utils.yaml"
     log:
@@ -632,7 +632,7 @@ rule event_consequence:
     threads: 1
     resources:
         runtime=30,
-        mem_mb=8000,
+        mem_mb_per_cpu=8000,
     conda:
         "../envs/utils.yaml"
     log:

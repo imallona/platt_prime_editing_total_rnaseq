@@ -475,6 +475,9 @@ expression:
     seeds: 5
     iterations: 1000
     min_view_features: 20
+    # Edit clusters in the report, fixed rather than chosen by silhouette: a
+    # one-edit cluster scores 0, so the mean favours merging G241ter. ADR 0043.
+    edit_clusters: 3
 
 coverage:
   # RPM or None, the only two STAR offers. RPM divides by uniquely mapped reads,

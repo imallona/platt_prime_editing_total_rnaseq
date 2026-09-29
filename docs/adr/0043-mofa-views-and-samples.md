@@ -19,6 +19,7 @@ mofapy2 scales a view by the standard deviation of all its entries, so a gene we
 - No regulator view. Regulators enter the expression view only when they pass the same DE rule as any gene. Their share among each factor's top genes and the gene set test on the expression weights annotate the factors after the fit.
 - SF3B1 genes and events are excluded from every view (`sf3b1.symbol`).
 - A refit with the stricter selection, features called in at least `sensitivity_min_edits` (3) edits, is compared factor by factor, next to the seed and leave-one-edit-out refits.
+- Edit clusters are cut at k = 3 (`mofa.edit_clusters`). The mean silhouette peaks at k = 2 (0.57 in the prototype) because an edit alone in its cluster scores 0; k = 3 (0.49) separates G241ter, which the expression profile also favours.
 - The report marks the correlations with the number of DE genes and splicing events as expected by construction. The tests against residue position, the 9K1R distances, dose, fitness and cNMF usage are external to the selection.
 
 ## Consequences

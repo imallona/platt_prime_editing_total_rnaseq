@@ -96,8 +96,8 @@ edit_context <- function(features, placement, repeats, covariates, edits, hotspo
     summarise(topped_up = mean(topped_up), libraries = n(), .groups = "drop")
   tibble(edit = edits) %>%
     left_join(features %>% select(edit, residue, consequence, editing_gdna_pct,
-                                  rna_allele_fraction, fitness_score_d19, de_total,
-                                  events_total), by = "edit") %>%
+                                  rna_allele_fraction, fitness_score_d19, fitness_first_day,
+                                  fitness_slope_only, de_total, events_total), by = "edit") %>%
     left_join(placement %>% transmute(edit = condition_id, pre_mrna_A = as.numeric(pre_mrna_A),
                                       branch_point_A = as.numeric(branch_point_A),
                                       u2_snrna_A = as.numeric(u2_snrna_A),
@@ -272,7 +272,8 @@ panel_type_strip <- function(types, factors) {
   ggplot(types %>% mutate(factor = factor(factor, levels = factors)),
          aes(factor, "factor type", fill = type)) +
     geom_tile(colour = "white", linewidth = 0.2) +
-    scale_fill_manual(values = type_colours, drop = TRUE, name = "factor type") +
+    scale_fill_manual(values = type_colours, drop = TRUE, name = "factor type",
+                      guide = guide_legend(nrow = 2)) +
     coord_fixed(expand = FALSE) +
     labs(x = NULL, y = NULL) +
     print_theme + tile_axes +
@@ -314,17 +315,17 @@ panel_edit_scores <- function(edit_scores, rows, factors) {
 
 # Context columns, each shaded by its rank among the edits and printed with its
 # value, so one key serves columns of different units.
-context_columns <- c(heat_repeat = "HEAT repeat", pre_mrna_A = "pre-mRNA (\u00c5)",
+context_columns <- c(pre_mrna_A = "pre-mRNA (\u00c5)",
                      editing_gdna_pct = "gDNA editing (%)",
                      rna_allele_fraction = "RNA allele (%)", topped_up = "topped up (%)",
-                     fitness_score_d19 = "fitness d19", de_total = "DE genes",
+                     de_total = "DE genes",
                      events_total = "splicing events")
 
 panel_edit_context <- function(context, rows) {
   data <- context %>%
-    transmute(edit, heat_repeat, pre_mrna_A, editing_gdna_pct,
+    transmute(edit, pre_mrna_A, editing_gdna_pct,
               rna_allele_fraction = 100 * rna_allele_fraction, topped_up = 100 * topped_up,
-              fitness_score_d19, de_total, events_total) %>%
+              de_total, events_total) %>%
     pivot_longer(-edit, names_to = "column", values_to = "value") %>%
     group_by(column) %>%
     mutate(percentile = 100 * (rank(value, na.last = "keep") - 1) /
@@ -332,7 +333,6 @@ panel_edit_context <- function(context, rows) {
     ungroup() %>%
     mutate(label = case_when(is.na(value) ~ "",
                              column %in% c("de_total", "events_total") ~ count_label(value),
-                             column == "fitness_score_d19" ~ sprintf("%.1f", value),
                              TRUE ~ sprintf("%.0f", value)),
            column = factor(context_columns[column], levels = context_columns),
            edit = factor(edit, levels = rows))
@@ -351,8 +351,60 @@ panel_edit_context <- function(context, rows) {
           legend.title.position = "top")
 }
 
-# Two trees facing each other with each edit joined across.
+# One column per HEAT repeat that holds an edit: whether the edit lies in it.
+panel_edit_heat <- function(context, rows) {
+  hit <- sort(unique(na.omit(context$heat_repeat)))
+  data <- expand.grid(edit = context$edit, heat = hit, stringsAsFactors = FALSE) %>%
+    left_join(context %>% select(edit, heat_repeat), by = "edit") %>%
+    mutate(inside = ifelse(!is.na(heat_repeat) & heat_repeat == heat, "yes", "no"),
+           heat = factor(paste("HEAT", heat), levels = paste("HEAT", hit)),
+           edit = factor(edit, levels = rows))
+  ggplot(data, aes(heat, edit, fill = inside)) +
+    geom_tile(colour = "white", linewidth = 0.2) +
+    scale_fill_manual(values = c(yes = "#6f42a3", no = "#f2f2f2"), name = "edit in repeat",
+                      guide = guide_legend(nrow = 2)) +
+    scale_x_discrete(position = "top") +
+    coord_fixed(expand = FALSE) +
+    labs(x = NULL, y = NULL) +
+    print_theme + tile_axes +
+    theme(axis.text.y = element_blank(), axis.text.x.top = element_text(angle = 90, hjust = 0,
+                                                                      vjust = 0.5),
+          legend.position = "bottom", legend.title.position = "top")
+}
+
+# Earliest screen day with a fitness defect; depleted by slope alone otherwise.
+fitness_defect <- function(first_day, slope_only) {
+  day <- suppressWarnings(as.integer(as.character(first_day)))
+  slope <- as.character(slope_only) %in% c("True", "TRUE", "true")
+  label <- ifelse(!is.na(day), paste("day", day), ifelse(slope, "slope only", "none"))
+  days <- sort(unique(day[!is.na(day)]))
+  factor(label, levels = c(paste("day", days), "slope only", "none"))
+}
+
+panel_edit_fitness <- function(context, rows) {
+  data <- context %>%
+    transmute(edit = factor(edit, levels = rows), column = "fitness defect",
+              defect = fitness_defect(fitness_first_day, fitness_slope_only))
+  ramp <- grDevices::colorRampPalette(c("#1d3f6e", "#9bbbe0"))(nlevels(data$defect) - 1)
+  ggplot(data, aes(column, edit, fill = defect)) +
+    geom_tile(colour = "white", linewidth = 0.2) +
+    scale_fill_manual(values = setNames(c(ramp, "#f2f2f2"), levels(data$defect)),
+                      name = "earliest fitness defect", guide = guide_legend(nrow = 2)) +
+    scale_x_discrete(position = "top") +
+    coord_fixed(expand = FALSE) +
+    labs(x = NULL, y = NULL) +
+    print_theme + tile_axes +
+    theme(axis.text.y = element_blank(), axis.text.x.top = element_text(angle = 90, hjust = 0,
+                                                                      vjust = 0.5),
+          legend.position = "bottom", legend.title.position = "top")
+}
+
+# Two trees facing each other with each edit joined across. The right tree is
+# rotated, not rebuilt, to follow the left leaf order, so fewer lines cross.
 panel_tanglegram <- function(left, right, left_title, right_title) {
+  right <- as.hclust(reorder(as.dendrogram(right),
+                             wts = match(right$labels, left$labels[left$order]),
+                             agglo.FUN = mean))
   edits <- left$labels
   n <- length(edits)
   scale_tree <- function(tree, flip) {
@@ -382,9 +434,10 @@ panel_tanglegram <- function(left, right, left_title, right_title) {
     print_theme + no_axes
 }
 
-panel_silhouette <- function(silhouettes) {
+panel_silhouette <- function(silhouettes, chosen_k) {
   ggplot(silhouettes, aes(k, silhouette, colour = readout)) +
     annotate("rect", xmin = -Inf, xmax = Inf, ymin = -Inf, ymax = 0.25, fill = "grey93") +
+    geom_vline(xintercept = chosen_k, linewidth = 0.25, colour = "grey30") +
     geom_hline(yintercept = c(0.25, 0.5), linetype = "dashed", linewidth = 0.25,
                colour = "grey55") +
     geom_line(linewidth = 0.4) +
@@ -394,7 +447,8 @@ panel_silhouette <- function(silhouettes) {
     scale_y_continuous(limits = c(0, max(0.6, max(silhouettes$silhouette) + 0.05)),
                        expand = c(0, 0)) +
     labs(x = "number of edit clusters (k)", y = "mean silhouette width") +
-    print_theme + square + legend_inside(c(1, 1))
+    print_theme + square +
+    theme(legend.position = "bottom", legend.title.position = "top")
 }
 
 panel_co_clustering <- function(together, rows) {

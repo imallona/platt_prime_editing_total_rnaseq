@@ -607,6 +607,7 @@ rule mofa_report:
         cnmf_labels=lambda w: optional_table(op.join(SC_DIR, "cnmf_program_labels.tsv"),
                                              single_cell_enabled()),
         hotspot=lambda w: "{} {}".format(*config["sf3b1"]["windows"]["cancer_hotspot"]),
+        edit_clusters=MOFA["edit_clusters"],
         commit=report_version("workflow/report/mofa.Rmd"),
     threads: 1
     resources:
@@ -637,6 +638,7 @@ rule mofa_report:
                 cnmf_usage = '{params.cnmf_usage}',
                 cnmf_labels = '{params.cnmf_labels}',
                 hotspot = '{params.hotspot}',
+                edit_clusters = {params.edit_clusters},
                 commit = '{params.commit}'))"
         """
 

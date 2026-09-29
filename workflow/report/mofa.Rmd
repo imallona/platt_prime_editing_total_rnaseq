@@ -21,6 +21,7 @@ params:
   cnmf_usage: "results/single_cell/cnmf_usage_by_variant.tsv"
   cnmf_labels: "results/single_cell/cnmf_program_labels.tsv"
   hotspot: "625 742"
+  edit_clusters: 3
   commit: "unknown"
 ---
 
@@ -139,12 +140,14 @@ profiles <- lapply(c(joint = "joint", splicing = "splicing", expression = "expre
                    function(r) edit_profile(as.data.frame(score_matrix), readouts, kept, r))
 trees <- lapply(profiles, function(p) hclust(dist(p), method = "ward.D2"))
 silhouettes <- silhouette_by_k(profiles)
+k_edits <- as.integer(params$edit_clusters)
 best <- silhouettes %>% filter(readout == "joint") %>% slice_max(silhouette, n = 1, with_ties = FALSE)
+chosen <- silhouettes %>% filter(readout == "joint", k == k_edits)
 edited_libraries <- library_scores %>% filter(fitted)
-together <- co_clustering(edited_libraries, readouts, kept, best$k)
+together <- co_clustering(edited_libraries, readouts, kept, k_edits)
 agreement <- tree_agreement(trees$splicing, trees$expression)
 rows <- trees$joint$labels[trees$joint$order]
-best_members <- split(names(cutree(trees$joint, best$k)), cutree(trees$joint, best$k))
+members <- split(names(cutree(trees$joint, k_edits)), cutree(trees$joint, k_edits))
 pre_mrna_test <- structure_tests %>% filter(factor == splicing_factor, startsWith(feature, "pre-mRNA"))
 ```
 
@@ -156,7 +159,7 @@ MOFA2 over the `r views$libraries[1]` edited libraries of `r length(edits)` edit
 
 - Splicing factor, `r splicing_factor`: up to `r sprintf("%.0f", 100 * max(readouts$splicing[readouts$factor == splicing_factor]))`% of a splicing view and `r sprintf("%.0f", 100 * readouts$expression[readouts$factor == splicing_factor])`% of an expression view. Missense edits in residues `r hotspot[1]`-`r hotspot[2]` against other missense edits: Mann-Whitney p = `r signif(hotspot_test[[splicing_factor]]$p.value, 2)`. Against pre-mRNA distance: Spearman rho = `r sprintf("%.2f", pre_mrna_test$rho)`, n = `r pre_mrna_test$n`, BH = `r signif(pre_mrna_test$bh, 2)`.
 - Expression factor, `r expression_factor`: against DE genes rho = `r sprintf("%.2f", structure_tests$rho[structure_tests$factor == expression_factor & structure_tests$feature == "DE genes"])`, against fitness rho = `r sprintf("%.2f", structure_tests$rho[structure_tests$factor == expression_factor & structure_tests$feature == "fitness day 19"])`; hotspot p = `r signif(hotspot_test[[expression_factor]]$p.value, 2)`. Correlations with the number of DE genes or splicing events are expected by construction: features are DE or called in at least 2 edits, so edits with more calls supply more of them (ADR 0043).
-- Edit clusters: best mean silhouette `r sprintf("%.2f", best$silhouette)` at k = `r best$k` (below 0.25 is no substantial structure): `r paste(sapply(best_members, paste, collapse = ", "), collapse = " | ")`. Splicing and expression trees agree at cophenetic r = `r sprintf("%.2f", agreement$r)`, permutation p = `r signif(agreement$p, 2)`.
+- Edit clusters at k = `r k_edits`, set in config: `r paste(sapply(members, paste, collapse = ", "), collapse = " | ")`. Mean silhouette `r sprintf("%.2f", chosen$silhouette)`; the highest is `r sprintf("%.2f", best$silhouette)` at k = `r best$k` (below 0.25 is no substantial structure). Splicing and expression trees agree at cophenetic r = `r sprintf("%.2f", agreement$r)`, permutation p = `r signif(agreement$p, 2)`.
 
 # Factors
 
@@ -207,20 +210,24 @@ show(overview, "mofa_overview", 175, 4 * max(n_views, n_cov) + 45)
 
 # Edits by factor
 
-Rows follow the Ward tree of the joint profile (kept factors, each weighted by the square root of its larger readout R2). Context columns are shaded by rank among the edits and print their value; pre-mRNA distance is the nearest atom in PDB 9K1R, empty where the residue is not modelled. Scores are means over each edit's libraries.
+Rows follow the Ward tree of the joint profile (kept factors, each weighted by the square root of its larger readout R2). HEAT columns mark the repeat an edit lies in (9K1R boundaries); edits outside every repeat have none. Fitness defect is the earliest screen day an edit is called depleted, or depleted by slope alone. Context columns are shaded by rank among the edits and print their value; pre-mRNA distance is the nearest atom in PDB 9K1R, empty where the residue is not modelled. Scores are means over each edit's libraries.
 
 ```{r figure-edits}
 n <- length(rows)
+n_heat <- length(unique(na.omit(context$heat_repeat)))
 edits_figure <- wrap_plots(
   A = panel_type_strip(types %>% filter(factor %in% kept), kept),
   B = panel_tree_left(trees$joint),
   C = panel_edit_scores(edit_scores, rows, kept),
+  E = panel_edit_heat(context, rows),
+  F = panel_edit_fitness(context, rows),
   D = panel_edit_context(context, rows),
-  design = "#A#\nBCD",
-  widths = unit(c(16, cell_mm * length(kept), 2 * cell_mm * length(context_columns)), "mm"),
+  design = "#A###\nBCEFD",
+  widths = unit(c(16, cell_mm * length(kept), cell_mm * n_heat, cell_mm,
+                  2 * cell_mm * length(context_columns)), "mm"),
   heights = cells(c(1, n)), guides = "collect") &
   theme(legend.position = "bottom", legend.box = "horizontal")
-show(edits_figure, "mofa_edits", 170, 4 * (n + 1) + 58)
+show(edits_figure, "mofa_edits", 180, 4 * (n + 1) + 58)
 ```
 
 Mean factor score per edit (left) and edit context (right).
@@ -264,13 +271,13 @@ structure_tests %>% filter(factor %in% story) %>%
 
 # Edit clusters
 
-Silhouette below 0.25 (grey band) means no substantial cluster structure. Co-clustering: libraries resampled within edit, 1000 times, joint profile cut at k = `r best$k`. Tanglegram trees use the splicing and the expression profile alone; agreement is the correlation of cophenetic distances against 10^4 label permutations.
+k = `r k_edits` is set in config (`mofa.edit_clusters`), not chosen by silhouette: an edit alone in its cluster scores 0 by convention, so the mean silhouette favours fewer clusters when one edit stands apart. Silhouette below 0.25 (grey band) means no substantial cluster structure. Co-clustering: libraries resampled within edit, 1000 times, joint profile cut at k = `r k_edits`. Tanglegram trees use the splicing and the expression profile alone; agreement is the correlation of cophenetic distances against 10^4 label permutations.
 
 ```{r figure-clusters}
 clusters_figure <- wrap_plots(
   A = panel_tanglegram(trees$splicing, trees$expression, "splicing profile",
                        "expression profile") + labs(tag = "a"),
-  B = panel_silhouette(silhouettes) + labs(tag = "b"),
+  B = panel_silhouette(silhouettes, k_edits) + labs(tag = "b"),
   C = panel_co_clustering(together, rows) + labs(tag = "c"),
   design = "AC\nBC", widths = unit(c(85, 64), "mm"), heights = unit(c(75, 50), "mm")) &
   print_tags

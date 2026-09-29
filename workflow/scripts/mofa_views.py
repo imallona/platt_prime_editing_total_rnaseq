@@ -1,11 +1,14 @@
-"""MOFA2 over the libraries: expression, regulators, and one view per splicing class.
+"""MOFA2 over the edited libraries: expression and one view per splicing class.
 
-Samples are the libraries. Views: logCPM of the recurrent DE genes that are not
-splicing regulators, logCPM of the regulators, and PSI of the recurrent events
-split by rMATS class (a class under --min-view-features joins `other splicing`).
-Every feature is centred on the control libraries. Factors are refit over
---seeds and leaving each edit out; edits are grouped on their mean factor
-scores. ADR 0042.
+Samples are the edited libraries; the control libraries take no part in the fit
+and are projected onto its weights afterwards. Views: logCPM of the genes DE in
+at least --min-edits edits, and PSI of the events called in at least --min-edits
+edits split by rMATS class (a class under --min-view-features joins `other
+splicing`). The edited gene is excluded. Each feature is centred on the fitted
+libraries and each view scaled to unit variance over them, here rather than
+inside mofapy2, so the controls can be put through the same transform. Factors
+are refit over --seeds, leaving each edit out, and at --strict-edits. ADR 0042,
+ADR 0043.
 """
 
 import argparse
@@ -19,56 +22,69 @@ from sklearn.metrics import silhouette_score
 TOP = 50
 
 
-def read_views(logcpm_path, psi_path, events_path, samples_path, edits, min_view_features):
+def as_flag(values):
+    return values.astype(str).str.lower().isin(["true", "1"])
+
+
+def event_edit_counts(events_path, background):
+    """Number of edits each event is called in, as library_psi.py counts them."""
+    events = pd.read_table(events_path)
+    edited = events[events["contrast"] != background]
+    return edited.groupby("key")["contrast"].nunique()
+
+
+def read_views(logcpm_path, psi_path, samples_path, event_counts, min_edits,
+               min_view_features, exclude_gene):
+    """Raw views over every library, features called in at least min_edits edits."""
     samples = pd.read_table(samples_path)
     samples = samples[samples["qc_flag"].isna() | (samples["qc_flag"] == "")]
     condition = samples.set_index("sample_id")["condition_id"]
 
     logcpm = pd.read_table(logcpm_path)
+    logcpm = logcpm[(logcpm["n_edits"] >= min_edits) & (logcpm["gene_name"] != exclude_gene)]
     info = logcpm[["gene_id", "gene_name", "regulator"]].set_index("gene_id")
-    expression = logcpm.drop(columns=["gene_name", "regulator"]).set_index("gene_id").T
+    expression = (logcpm.drop(columns=["gene_name", "regulator", "n_edits"])
+                  .set_index("gene_id").T)
 
     psi_long = pd.read_table(psi_path)
+    called = event_counts[event_counts >= min_edits].index
+    psi_long = psi_long[psi_long["key"].isin(called) & (psi_long["gene_name"] != exclude_gene)]
     psi = psi_long.pivot_table(index="sample_id", columns="key", values="psi")
     event_class = psi_long.drop_duplicates("key").set_index("key")["event"]
     event_gene = psi_long.drop_duplicates("key").set_index("key")["gene_name"]
 
     libraries = sorted(set(expression.index) & set(psi.index) & set(condition.index))
-    expression = expression.loc[libraries]
-    psi = psi.loc[libraries]
-    controls = [s for s in libraries if condition[s] not in edits]
-    if not controls:
-        raise SystemExit("no control libraries")
-
-    def centred(m):
-        m = m - m.loc[controls].mean()
-        return m.loc[:, m.std() > 0]
-
-    regulator = info["regulator"].astype(str).str.lower().isin(["true", "1"])
-    views = {
-        "expression": centred(expression.loc[:, ~regulator.reindex(expression.columns).values]),
-        "regulators": centred(expression.loc[:, regulator.reindex(expression.columns).values]),
-    }
+    views = {"expression": expression.loc[libraries]}
     other = []
     for cls in sorted(event_class.unique()):
         keys = [k for k in psi.columns if event_class[k] == cls]
         if len(keys) >= min_view_features:
-            views[f"splicing {cls}"] = centred(psi[keys])
+            views[f"splicing {cls}"] = psi.loc[libraries, keys]
         else:
             other.extend(keys)
     if other:
-        views["other splicing"] = centred(psi[other])
-    names = {"expression": info["gene_name"], "regulators": info["gene_name"]}
-    for view in views:
-        if view not in names:
-            names[view] = event_gene
-    return views, names, condition.loc[libraries], libraries
+        views["other splicing"] = psi.loc[libraries, other]
+    names = {view: info["gene_name"] if view == "expression" else event_gene for view in views}
+    regulators = set(info.index[as_flag(info["regulator"])])
+    return views, names, regulators, condition.loc[libraries], libraries
+
+
+def standardise(views, fitted):
+    """Centre each feature on the fitted libraries, scale each view to unit
+    variance over them, and apply the same transform to every library."""
+    out = {}
+    for view, m in views.items():
+        reference = m.loc[fitted]
+        keep = reference.std() > 0
+        centred = m.loc[:, keep] - reference.loc[:, keep].mean()
+        out[view] = centred / np.nanstd(centred.loc[fitted].to_numpy(dtype=float))
+    return out
 
 
 def fit(views, libraries, factors, seed, iterations):
     from mofapy2.run.entry_point import entry_point
     ent = entry_point()
-    ent.set_data_options(scale_views=True)
+    ent.set_data_options(scale_views=False, center_groups=False)
     ent.set_data_matrix(
         data=[[views[v].loc[libraries].to_numpy(dtype=float)] for v in views],
         views_names=list(views), groups_names=["libraries"],
@@ -85,12 +101,22 @@ def fit(views, libraries, factors, seed, iterations):
     return z, w
 
 
+def project(views, libraries, w):
+    """Least squares scores of libraries outside the fit, over their observed features."""
+    loadings = np.vstack(w)
+    scores = []
+    for library in libraries:
+        y = np.concatenate([views[v].loc[library].to_numpy(dtype=float) for v in views])
+        observed = ~np.isnan(y)
+        scores.append(np.linalg.lstsq(loadings[observed], y[observed], rcond=None)[0])
+    return np.array(scores).reshape(len(libraries), loadings.shape[1])
+
+
 def variance_explained(views, libraries, z, w):
-    """R2 per view and factor, over the centred and view-scaled data, NaN ignored."""
+    """R2 per view and factor over the fitted libraries, NaN ignored."""
     rows = []
     for m, view in enumerate(views):
         y = views[view].loc[libraries].to_numpy(dtype=float)
-        y = y / np.nanstd(y)
         observed = ~np.isnan(y)
         total = np.nansum(y ** 2)
         for k in range(z.shape[1]):
@@ -131,6 +157,11 @@ def main():
     parser.add_argument("--logcpm", required=True)
     parser.add_argument("--library-psi", required=True)
     parser.add_argument("--pls-events", required=True, help="pls_events.tsv, for the direct flag")
+    parser.add_argument("--significant-events", required=True)
+    parser.add_argument("--background", required=True, help="control against control contrast")
+    parser.add_argument("--min-edits", type=int, default=2)
+    parser.add_argument("--strict-edits", type=int, default=3)
+    parser.add_argument("--exclude-gene", default="SF3B1")
     parser.add_argument("--samples", required=True)
     parser.add_argument("--allele-fraction", required=True)
     parser.add_argument("--edits", nargs="+", required=True)
@@ -144,20 +175,27 @@ def main():
     out = Path(args.output_dir)
     out.mkdir(parents=True, exist_ok=True)
     edits = set(args.edits)
-    views, names, condition, libraries = read_views(
-        args.logcpm, args.library_psi, args.pls_events, args.samples, edits,
-        args.min_view_features)
+    counts = event_edit_counts(args.significant_events, args.background)
+    raw, names, regulators, condition, libraries = read_views(
+        args.logcpm, args.library_psi, args.samples, counts, args.min_edits,
+        args.min_view_features, args.exclude_gene)
+    edited = [s for s in libraries if condition[s] in edits]
+    controls = [s for s in libraries if condition[s] not in edits]
+    views = standardise(raw, edited)
     pd.DataFrame({"view": list(views), "features": [v.shape[1] for v in views.values()],
-                  "libraries": len(libraries)}).to_csv(out / "views.tsv", sep="\t", index=False)
-    print({v: views[v].shape for v in views})
+                  "libraries": len(edited)}).to_csv(out / "views.tsv", sep="\t", index=False)
+    print({v: views[v].shape for v in views}, f"{len(edited)} fitted, {len(controls)} projected")
 
-    z, w = fit(views, libraries, args.factors, 1, args.iterations)
+    z, w = fit(views, edited, args.factors, 1, args.iterations)
     k = z.shape[1]
     factor_names = [f"F{i + 1}" for i in range(k)]
-    scores = pd.DataFrame(z, index=libraries, columns=factor_names)
-    scores.insert(0, "condition", condition.loc[libraries].values)
+    scores = pd.concat([pd.DataFrame(z, index=edited, columns=factor_names),
+                        pd.DataFrame(project(views, controls, w), index=controls,
+                                     columns=factor_names)])
+    scores.insert(0, "fitted", scores.index.isin(edited))
+    scores.insert(0, "condition", condition.loc[scores.index].values)
     scores.rename_axis("sample_id").to_csv(out / "factor_scores.tsv", sep="\t")
-    variance = variance_explained(views, libraries, z, w)
+    variance = variance_explained(views, edited, z, w)
     variance["factor"] = "F" + variance["factor"].astype(str)
     variance.to_csv(out / "variance_explained.tsv", sep="\t", index=False)
 
@@ -177,47 +215,50 @@ def main():
     # Which side a factor's top features sit on: share of direct SF3B1 events
     # among its top splicing weights, regulators among its top gene weights.
     splicing = weights[weights["view"].str.contains("splicing")]
-    genes = weights[weights["view"].isin(["expression", "regulators"])]
+    genes = weights[weights["view"] == "expression"]
     lead = []
     for f in factor_names:
         top_events = splicing.reindex(splicing[f].abs().sort_values(ascending=False).index).head(TOP)
         top_genes = genes.reindex(genes[f].abs().sort_values(ascending=False).index).head(TOP)
         lead.append({"factor": f, "direct_share_top_events": float(top_events["direct"].mean()),
-                     "regulator_share_top_genes": float((top_genes["view"] == "regulators").mean())})
+                     "regulator_share_top_genes": float(top_genes["feature"].isin(regulators).mean())})
     pd.DataFrame(lead).to_csv(out / "factor_lead.tsv", sep="\t", index=False)
 
-    # Technical and dose covariates against every factor.
+    # Technical and dose covariates against every factor, over the fitted libraries.
     samples = pd.read_table(args.samples).set_index("sample_id")
     allele = pd.read_table(args.allele_fraction)
-    allele = allele[allele["own_site"].astype(str).isin(["True", "true"])]
-    dose = allele.set_index("sample_id")["alt_fraction"].reindex(libraries).fillna(0)
+    allele = allele[as_flag(allele["own_site"])]
+    dose = allele.set_index("sample_id")["alt_fraction"].reindex(edited)
     covariates = pd.DataFrame({
-        "topped_up": samples.loc[libraries, "pools"].astype(str).str.contains(",").astype(float),
-        "allele_fraction": dose.values}, index=libraries)
+        "topped_up": samples.loc[edited, "pools"].astype(str).str.contains(",").astype(float),
+        "allele_fraction": dose.values}, index=edited)
     covariate_r = pd.DataFrame(
-        {c: [np.corrcoef(scores[f], covariates[c])[0, 1] for f in factor_names]
+        {c: [scores.loc[edited, f].corr(covariates[c]) for f in factor_names]
          for c in covariates}, index=factor_names)
     covariate_r.rename_axis("factor").to_csv(out / "factor_covariates.tsv", sep="\t")
 
-    # Stability over seeds and without each edit.
+    # Stability over seeds, without each edit, and at the stricter selection.
     stability = {"factor": factor_names}
     for seed in range(2, args.seeds + 1):
-        other, _ = fit(views, libraries, args.factors, seed, args.iterations)
+        other, _ = fit(views, edited, args.factors, seed, args.iterations)
         stability[f"seed_{seed}"] = best_match(z, other)
     pd.DataFrame(stability).to_csv(out / "stability_seeds.tsv", sep="\t", index=False)
     loo = {"factor": factor_names}
     for edit in sorted(edits):
-        kept = [s for s in libraries if condition[s] != edit]
-        other, _ = fit({v: views[v].loc[kept] for v in views}, kept, args.factors, 1,
-                       args.iterations)
-        index = [libraries.index(s) for s in kept]
-        loo[edit] = best_match(z[index], other)
+        kept = [s for s in edited if condition[s] != edit]
+        other, _ = fit(standardise(raw, kept), kept, args.factors, 1, args.iterations)
+        loo[edit] = best_match(z[[edited.index(s) for s in kept]], other)
     pd.DataFrame(loo).to_csv(out / "stability_leave_one_edit_out.tsv", sep="\t", index=False)
+    strict, _, _, _, _ = read_views(args.logcpm, args.library_psi, args.samples, counts,
+                                    args.strict_edits, args.min_view_features, args.exclude_gene)
+    other, _ = fit(standardise(strict, edited), edited, args.factors, 1, args.iterations)
+    pd.DataFrame({"factor": factor_names, "strict_selection": best_match(z, other)}).to_csv(
+        out / "sensitivity.tsv", sep="\t", index=False)
 
     # Edit groups on the factors that explain at least 2% of some view.
     shown = variance.groupby("factor")["r2"].max()
     shown = [f for f in factor_names if shown[f] >= 0.02]
-    edit_scores = scores[scores["condition"].isin(edits)].groupby("condition")[factor_names].mean()
+    edit_scores = scores.loc[edited].groupby("condition")[factor_names].mean()
     edit_scores.rename_axis("edit").to_csv(out / "edit_scores.tsv", sep="\t")
     edit_groups(edit_scores[shown]).to_csv(out / "edit_groups.tsv", sep="\t", index=False)
     print(f"{k} factors; groups written")

@@ -520,15 +520,17 @@ MOFA = EXPRESSION["mofa"]
 MOFA_DIR = op.join(EXPRESSION_DIR, "mofa")
 MOFA_TABLES = ["views.tsv", "factor_scores.tsv", "variance_explained.tsv", "weights.tsv",
                "factor_lead.tsv", "factor_covariates.tsv", "stability_seeds.tsv",
-               "stability_leave_one_edit_out.tsv", "edit_scores.tsv", "edit_groups.tsv"]
+               "stability_leave_one_edit_out.tsv", "sensitivity.tsv", "edit_scores.tsv",
+               "edit_groups.tsv"]
 
 
 rule mofa:
-    """MOFA2 over the libraries: expression, regulators, splicing by class. ADR 0042."""
+    """MOFA2 over the edited libraries: expression and splicing by class. ADR 0042, 0043."""
     input:
         logcpm=op.join(EXPRESSION_SPLICING_DIR, "library_logcpm.tsv"),
         events=op.join(EXPRESSION_SPLICING_DIR, "pls_events.tsv"),
         library_psi=op.join(RMATS_DIR, "library_psi.tsv"),
+        significant=op.join(RMATS_DIR, "significant_events.tsv"),
         samples=config["samples"],
         allele_fraction=results("qc", "allele_fraction.tsv"),
         script="workflow/scripts/mofa_views.py",
@@ -542,6 +544,10 @@ rule mofa:
         seeds=MOFA["seeds"],
         iterations=MOFA["iterations"],
         min_view_features=MOFA["min_view_features"],
+        min_edits=EXPRESSION_SPLICING["min_edits"],
+        strict_edits=EXPRESSION_SPLICING["sensitivity_min_edits"],
+        background=config["edit_features"]["background_contrast"],
+        exclude_gene=config["sf3b1"]["symbol"],
     threads: 1
     resources:
         mem_mb_per_cpu=16000,
@@ -557,6 +563,11 @@ rule mofa:
             --logcpm {input.logcpm} \
             --library-psi {input.library_psi} \
             --pls-events {input.events} \
+            --significant-events {input.significant} \
+            --background {params.background} \
+            --min-edits {params.min_edits} \
+            --strict-edits {params.strict_edits} \
+            --exclude-gene {params.exclude_gene} \
             --samples {input.samples} \
             --allele-fraction {input.allele_fraction} \
             --edits {params.edits} \

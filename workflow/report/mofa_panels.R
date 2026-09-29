@@ -490,16 +490,17 @@ panel_library_r <- function(correlations, factors) {
 
 panel_library_scores <- function(library_scores, covariates, story, order_by) {
   data <- library_scores %>%
-    select(sample_id, condition, all_of(story)) %>%
+    select(sample_id, condition, fitted, all_of(story)) %>%
     left_join(covariates %>% select(sample_id, topped_up), by = "sample_id") %>%
     pivot_longer(all_of(story), names_to = "factor", values_to = "score") %>%
-    mutate(pool = ifelse(topped_up == 1, "topped up", "one pool"))
+    mutate(pool = ifelse(topped_up == 1, "topped up", "one pool"),
+           library = ifelse(fitted, "edited, fitted", "control, projected"))
   levels <- data %>% filter(factor == order_by) %>% group_by(condition) %>%
     summarise(m = mean(score), .groups = "drop") %>% arrange(m) %>% pull(condition)
   data <- data %>% mutate(condition = factor(condition, levels = levels),
                           factor = factor(paste(factor, "score (a.u.)"),
                                           levels = paste(story, "score (a.u.)")))
-  ggplot(data, aes(condition, score, colour = pool)) +
+  ggplot(data, aes(condition, score, colour = pool, shape = library)) +
     geom_hline(yintercept = 0, linewidth = 0.25, colour = "grey75") +
     stat_summary(fun = mean, geom = "crossbar", width = 0.6, linewidth = 0.2,
                  colour = "grey40") +
@@ -507,6 +508,7 @@ panel_library_scores <- function(library_scores, covariates, story, order_by) {
     facet_wrap(~ factor, ncol = 1, scales = "free_y", strip.position = "left") +
     scale_colour_manual(values = c(`one pool` = "#467db8", `topped up` = "#b5700a"),
                         name = NULL) +
+    scale_shape_manual(values = c(`edited, fitted` = 16, `control, projected` = 1), name = NULL) +
     labs(x = NULL, y = NULL) +
     print_theme + rotated_x +
     theme(legend.position = "bottom", strip.placement = "outside")

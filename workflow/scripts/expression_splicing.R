@@ -217,10 +217,12 @@ psi <- tapply(psi_long$psi, list(psi_long$key, psi_long$sample_id), mean)
 libraries <- intersect(intersect(colnames(counts), colnames(psi)), names(library_condition))
 dge <- calcNormFactors(DGEList(counts[, libraries]))
 library_log_cpm <- cpm(dge, log = TRUE, prior.count = 2)
-# TMM logCPM per library for the MOFA views: the recurrent DE genes and the regulators.
-mofa_genes <- unique(c(colnames(x), regulators[regulators %in% rownames(library_log_cpm)]))
+# TMM logCPM per library for MOFA: the recurrent DE genes, with the number of
+# edits each is DE in so the MOFA script can apply a stricter rule. ADR 0043.
+mofa_genes <- colnames(x)[colnames(x) %in% rownames(library_log_cpm)]
 write_tsv(data.frame(gene_id = mofa_genes, gene_name = de$gene_name[mofa_genes],
                      regulator = mofa_genes %in% regulators,
+                     n_edits = rowSums(de$fdr[mofa_genes, , drop = FALSE] < de_fdr),
                      round(library_log_cpm[mofa_genes, ], 4), check.names = FALSE),
           "library_logcpm.tsv")
 z <- t(scale(t(library_log_cpm[unlist(module_genes), ])))

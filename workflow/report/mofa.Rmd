@@ -53,7 +53,8 @@ lead <- read_table("factor_lead.tsv")
 seeds <- read_table("stability_seeds.tsv")
 loo <- read_table("stability_leave_one_edit_out.tsv")
 edit_scores <- read_table("edit_scores.tsv")
-library_scores <- read_table("factor_scores.tsv")
+library_scores <- read_table("factor_scores.tsv") %>% mutate(fitted = as.logical(fitted))
+sensitivity <- read_table("sensitivity.tsv")
 features <- utils::read.delim(params$features)
 samples <- utils::read.delim(params$samples)
 star <- utils::read.delim(params$star_metrics)
@@ -73,7 +74,7 @@ stopifnot("edit scores and the feature table name different edits" =
 
 ```{r compute}
 covariates <- library_covariates(samples, star, allele, library_scores$sample_id)
-library_r <- library_correlations(library_scores, covariates, factors)
+library_r <- library_correlations(library_scores %>% filter(fitted), covariates, factors)
 library_r_wide <- library_r %>% pivot_wider(names_from = covariate, values_from = r)
 readouts <- readout_variance(variance)
 types <- factor_types(readouts, library_r_wide) %>%
@@ -139,7 +140,7 @@ profiles <- lapply(c(joint = "joint", splicing = "splicing", expression = "expre
 trees <- lapply(profiles, function(p) hclust(dist(p), method = "ward.D2"))
 silhouettes <- silhouette_by_k(profiles)
 best <- silhouettes %>% filter(readout == "joint") %>% slice_max(silhouette, n = 1, with_ties = FALSE)
-edited_libraries <- library_scores %>% filter(condition %in% edits)
+edited_libraries <- library_scores %>% filter(fitted)
 together <- co_clustering(edited_libraries, readouts, kept, best$k)
 agreement <- tree_agreement(trees$splicing, trees$expression)
 rows <- trees$joint$labels[trees$joint$order]
@@ -151,20 +152,21 @@ pre_mrna_test <- structure_tests %>% filter(factor == splicing_factor, startsWit
 
 # Summary
 
-MOFA2 over `r views$libraries[1]` libraries and `r length(edits)` edits; `r length(factors)` factors, `r length(kept)` kept after dropping technical and minor ones.
+MOFA2 over the `r views$libraries[1]` edited libraries of `r length(edits)` edits; the `r sum(!library_scores$fitted)` control libraries take no part in the fit and are projected onto its weights for display; `r length(factors)` factors, `r length(kept)` kept after dropping technical and minor ones.
 
-- Hotspot splicing program, `r splicing_factor`: up to `r sprintf("%.0f", 100 * max(readouts$splicing[readouts$factor == splicing_factor]))`% of a splicing view and `r sprintf("%.0f", 100 * readouts$expression[readouts$factor == splicing_factor])`% of an expression view. Missense edits in residues `r hotspot[1]`-`r hotspot[2]` against other missense edits: Mann-Whitney p = `r signif(hotspot_test[[splicing_factor]]$p.value, 2)`. Against pre-mRNA distance: Spearman rho = `r sprintf("%.2f", pre_mrna_test$rho)`, n = `r pre_mrna_test$n`, BH = `r signif(pre_mrna_test$bh, 2)`.
-- Perturbation program, `r expression_factor`: expression and splicing together; against DE genes rho = `r sprintf("%.2f", structure_tests$rho[structure_tests$factor == expression_factor & structure_tests$feature == "DE genes"])`, against fitness rho = `r sprintf("%.2f", structure_tests$rho[structure_tests$factor == expression_factor & structure_tests$feature == "fitness day 19"])`; hotspot p = `r signif(hotspot_test[[expression_factor]]$p.value, 2)`.
+- Splicing factor, `r splicing_factor`: up to `r sprintf("%.0f", 100 * max(readouts$splicing[readouts$factor == splicing_factor]))`% of a splicing view and `r sprintf("%.0f", 100 * readouts$expression[readouts$factor == splicing_factor])`% of an expression view. Missense edits in residues `r hotspot[1]`-`r hotspot[2]` against other missense edits: Mann-Whitney p = `r signif(hotspot_test[[splicing_factor]]$p.value, 2)`. Against pre-mRNA distance: Spearman rho = `r sprintf("%.2f", pre_mrna_test$rho)`, n = `r pre_mrna_test$n`, BH = `r signif(pre_mrna_test$bh, 2)`.
+- Expression factor, `r expression_factor`: against DE genes rho = `r sprintf("%.2f", structure_tests$rho[structure_tests$factor == expression_factor & structure_tests$feature == "DE genes"])`, against fitness rho = `r sprintf("%.2f", structure_tests$rho[structure_tests$factor == expression_factor & structure_tests$feature == "fitness day 19"])`; hotspot p = `r signif(hotspot_test[[expression_factor]]$p.value, 2)`. Correlations with the number of DE genes or splicing events are expected by construction: features are DE or called in at least 2 edits, so edits with more calls supply more of them (ADR 0043).
 - Edit clusters: best mean silhouette `r sprintf("%.2f", best$silhouette)` at k = `r best$k` (below 0.25 is no substantial structure): `r paste(sapply(best_members, paste, collapse = ", "), collapse = " | ")`. Splicing and expression trees agree at cophenetic r = `r sprintf("%.2f", agreement$r)`, permutation p = `r signif(agreement$p, 2)`.
 
 # Factors
 
-Type: a readout counts when its largest view R2 is at least 2% and at least a quarter of the other readout's; technical when |r| with top-up or input reads is at least 0.4 over libraries. Gene sets: rank-sum test of expression weights, BH within factor; (-) puts the set on the negative weight side, so higher in edits with negative scores. Stability: best |r| with a refit.
+Type: a readout counts when its largest view R2 is at least 2% and at least a quarter of the other readout's; technical when |r| with top-up or input reads is at least 0.4 over libraries. Gene sets: rank-sum test of expression weights, BH within factor; (-) puts the set on the negative weight side, so higher in edits with negative scores. Stability: best |r| with a refit over other seeds, without each edit, and with features called in at least 3 edits. Regulators (GO RNA splicing, Reactome mRNA splicing) are genes of the expression view like any other; their share among the top 50 genes is an annotation.
 
 ```{r factor-table}
 types %>%
   left_join(top_edits, by = "factor") %>%
   left_join(seed_min, by = "factor") %>%
+  left_join(sensitivity, by = "factor") %>%
   left_join(loo_min %>% transmute(factor, loo = sprintf("%.2f (%s)", r, left_out)), by = "factor") %>%
   left_join(lead, by = "factor") %>%
   left_join(top_sets, by = "factor") %>%
@@ -175,8 +177,10 @@ types %>%
   transmute(factor, type, `expression R2 (%)` = round(100 * expression),
             `splicing R2 (%)` = round(100 * splicing), `largest edit scores` = edits,
             `seed min` = round(seed_min, 2), `leave one edit out min` = loo,
+            `features in 3 or more edits` = round(strict_selection, 2),
             `r top-up` = round(topped_up, 2), `r input reads` = round(depth, 2),
             `direct events in top 50 (%)` = round(100 * direct_share_top_events),
+            `regulators in top 50 genes (%)` = round(100 * regulator_share_top_genes),
             `gene sets` = coalesce(sets, ""), `fitness rho` = round(fitness_rho, 2),
             `best cNMF rho` = coalesce(cnmf, "")) %>%
   knitr::kable()
@@ -184,7 +188,7 @@ types %>%
 
 # Variance and technical covariates
 
-The covariates are correlated with factor scores outside the model. Controls have no edited site and enter the editing and allele columns as 0. Read length is dropped when all libraries share it.
+The covariates are correlated with factor scores outside the model, over the edited libraries. Read length is dropped when all libraries share it.
 
 ```{r figure-overview}
 n_views <- nrow(views)
@@ -223,7 +227,7 @@ Mean factor score per edit (left) and edit context (right).
 
 # Structure
 
-Post hoc: `r nrow(structure_tests)` Spearman tests over at most `r length(edits)` edits, `r sum(!is.na(context$pre_mrna_A))` with a modelled residue; BH across all of them in the table below. The hotspot window is `r hotspot[1]`-`r hotspot[2]`, from config.
+Post hoc: `r nrow(structure_tests)` Spearman tests over at most `r length(edits)` edits, `r sum(!is.na(context$pre_mrna_A))` with a modelled residue; BH across all of them in the table below. The hotspot window is `r hotspot[1]`-`r hotspot[2]`, from config. Panels a and b test against position and structure, which the feature selection does not use. Panel c is expected by construction (features are DE in at least 2 edits); panel d is external, but fitness and the number of DE genes are themselves correlated.
 
 ```{r figure-structure, eval = has_structure}
 structure_data <- scores_by_edit %>%
@@ -277,7 +281,7 @@ show(clusters_figure, "mofa_clusters", 180, 175)
 
 # Replicates
 
-One point per library; bars are edit means. Colour marks libraries sequenced from two pools.
+One point per library; bars are means. Colour marks libraries sequenced from two pools; open points are control libraries, projected and not fitted.
 
 ```{r figure-libraries}
 show(panel_library_scores(library_scores, covariates, story, splicing_factor),

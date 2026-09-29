@@ -1,6 +1,6 @@
 # ADR 0042: MOFA2 over the libraries
 
-Status: proposed
+Status: accepted; views and samples amended by ADR 0043
 Date: 2026-09-28
 
 ## Context

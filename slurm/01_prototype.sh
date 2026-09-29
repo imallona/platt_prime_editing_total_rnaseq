@@ -46,7 +46,7 @@ module load eth_proxy
 CONDA_BASE="${CONDA_BASE:-/cluster/project/platt/$USER/miniforge3}"
 SNAKEMAKE_ENV="${SNAKEMAKE_ENV:-/cluster/project/platt/$USER/envs/snakemake}"
 
-source "$CONDA_BASE/bin/activate"
+source "$CONDA_BASE/etc/profile.d/conda.sh"
 conda activate "$SNAKEMAKE_ENV"
 
 cd "${SLURM_SUBMIT_DIR:-$PWD}"

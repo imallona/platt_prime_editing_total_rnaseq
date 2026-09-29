@@ -138,3 +138,17 @@ def test_no_guard_pipes_into_grep_q(script):
              if re.search(r"\|\s*grep\s+-[a-zA-Z]*q", line)]
     assert not piped, (
         f"{script.name} pipes into grep -q: " + "; ".join(piped))
+
+
+@pytest.mark.parametrize("script", SCRIPTS, ids=lambda p: p.name)
+def test_conda_is_not_activated_through_bin_activate(script):
+    """A sourced bin/activate reads the script's arguments as an environment.
+
+    `sbatch 08_reports_incremental.sh TARGETS=...` passed its first argument
+    to conda as an environment name. Job 15542975 died that way.
+    profile.d/conda.sh takes no arguments.
+    """
+    sourced = [line.strip() for line in script.read_text().splitlines()
+               if re.match(r"\s*(source|\.)\s+\S*bin/activate", line)]
+    assert not sourced, (
+        f"{script.name} sources bin/activate: " + "; ".join(sourced))

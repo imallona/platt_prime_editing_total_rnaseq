@@ -12,24 +12,37 @@ params:
   table_dir: "results/expression/mofa"
   features: "results/reports/edit_features.tsv"
   figure_dir: "results/reports/figures/mofa"
-  cnmf_usage: ""
-  cnmf_labels: ""
+  samples: "config/samples.tsv"
+  star_metrics: "results/qc/star_metrics.wide.tsv"
+  allele_fraction: "results/qc/allele_fraction.tsv"
+  placement: "results/structure/sf3b1_placement_9K1R.tsv"
+  heat_repeats: "results/structure/sf3b1_heat_repeats_9K1R.tsv"
+  gene_sets: "results/expression/camera_gsa.rds"
+  cnmf_usage: "results/single_cell/cnmf_usage_by_variant.tsv"
+  cnmf_labels: "results/single_cell/cnmf_program_labels.tsv"
+  hotspot: "625 742"
   commit: "unknown"
 ---
 
 ```{r setup, include = FALSE}
 knitr::opts_chunk$set(echo = TRUE, warning = FALSE, message = FALSE)
-suppressPackageStartupMessages({library(dplyr); library(tidyr); library(ggplot2); library(patchwork)})
+suppressPackageStartupMessages({
+  library(dplyr); library(tidyr); library(ggplot2); library(patchwork); library(readr)
+})
 source("workflow/report/theme.R")
+source("workflow/report/palette.R")
+source("workflow/report/figures.R")
+source("workflow/report/mofa_panels.R")
 dir.create(params$figure_dir, showWarnings = FALSE, recursive = TRUE)
 read_table <- function(name) utils::read.delim(file.path(params$table_dir, name), check.names = FALSE)
-show_figure <- function(plot, name, width_mm, height_mm) {
-  path <- file.path(params$figure_dir, paste0(name, ".png"))
-  ggsave(path, plot, width = width_mm / 25.4, height = height_mm / 25.4, dpi = 300, bg = "white")
-  ggsave(file.path(params$figure_dir, paste0(name, ".pdf")), plot, width = width_mm / 25.4,
-         height = height_mm / 25.4, device = cairo_pdf)
-  knitr::include_graphics(normalizePath(path), rel_path = FALSE)
+mm <- function(x) x / 25.4
+show <- function(figure, name, width_mm, height_mm) {
+  knitr::include_graphics(save_figure(figure, name, params$figure_dir, mm(width_mm),
+                                      mm(height_mm)), rel_path = FALSE)
 }
+palette_table <- read_palette("config/palette.tsv")
+consequence_colours <- palette_scope(palette_table, "consequence")
+hotspot <- as.integer(strsplit(params$hotspot, " ")[[1]])
 ```
 
 ```{r load}
@@ -37,94 +50,275 @@ views <- read_table("views.tsv")
 variance <- read_table("variance_explained.tsv")
 weights <- read_table("weights.tsv")
 lead <- read_table("factor_lead.tsv")
-covariates <- read_table("factor_covariates.tsv")
 seeds <- read_table("stability_seeds.tsv")
 loo <- read_table("stability_leave_one_edit_out.tsv")
 edit_scores <- read_table("edit_scores.tsv")
-groups <- read_table("edit_groups.tsv")
+library_scores <- read_table("factor_scores.tsv")
 features <- utils::read.delim(params$features)
+samples <- utils::read.delim(params$samples)
+star <- utils::read.delim(params$star_metrics)
+allele <- utils::read.delim(params$allele_fraction)
+placement <- read_optional(params$placement)
+repeats <- read_optional(params$heat_repeats)
+gene_sets <- readRDS(params$gene_sets)$geneSets
+cnmf_usage <- read_optional(params$cnmf_usage)
+cnmf_labels <- read_optional(params$cnmf_labels)
+
+has_structure <- !is.null(placement) && !is.null(repeats)
 factors <- setdiff(colnames(edit_scores), "edit")
+edits <- edit_scores$edit
+stopifnot("edit scores and the feature table name different edits" =
+            all(edits %in% features$edit))
+```
+
+```{r compute}
+covariates <- library_covariates(samples, star, allele, library_scores$sample_id)
+library_r <- library_correlations(library_scores, covariates, factors)
+library_r_wide <- library_r %>% pivot_wider(names_from = covariate, values_from = r)
+readouts <- readout_variance(variance)
+types <- factor_types(readouts, library_r_wide) %>%
+  mutate(factor = factor(factor, levels = factors)) %>% arrange(factor) %>%
+  mutate(factor = as.character(factor))
+kept <- types$factor[types$type %in% c("splicing-led", "joint", "expression-led")]
+biological <- types %>% filter(factor %in% kept)
+splicing_factor <- biological$factor[which.max(biological$splicing)]
+rest <- biological %>% filter(factor != splicing_factor)
+expression_factor <- rest$factor[which.max(rest$expression)]
+story <- c(splicing_factor, expression_factor)
+
+context <- edit_context(features, placement, repeats, covariates, edits, hotspot)
+scores_by_edit <- edit_scores %>% left_join(context, by = "edit")
+
+set_tests <- gene_set_tests(weights, gene_sets, factors)
+top_sets <- set_tests %>% filter(bh < 0.05) %>% group_by(factor) %>%
+  slice_min(p, n = 2, with_ties = FALSE) %>%
+  summarise(sets = paste0(short_set_name(set), " (", ifelse(z > 0, "+", "-"), ")",
+                          collapse = "; "), .groups = "drop")
+
+rise <- if (!is.null(cnmf_usage) && !is.null(cnmf_labels)) cnmf_rise(cnmf_usage, cnmf_labels)
+external <- bind_rows(
+  lapply(factors, function(f) spearman_table(edit_scores[[f]],
+    features$fitness_score_d19[match(edits, features$edit)]) %>%
+      mutate(factor = f, measure = "fitness day 19")),
+  if (!is.null(rise)) bind_rows(lapply(factors, function(f) bind_rows(lapply(colnames(rise),
+    function(program) spearman_table(edit_scores[[f]], rise[match(edits, rownames(rise)), program]) %>%
+      mutate(factor = f, measure = paste("cNMF", program))))))
+) %>% mutate(bh = p.adjust(p, "BH"))
+best_cnmf <- external %>% filter(startsWith(measure, "cNMF")) %>% group_by(factor) %>%
+  slice_min(p, n = 1, with_ties = FALSE) %>% ungroup()
+
+loo_long <- loo %>% pivot_longer(-factor, names_to = "left_out", values_to = "r")
+loo_min <- loo_long %>% group_by(factor) %>% slice_min(r, n = 1, with_ties = FALSE) %>% ungroup()
+seed_min <- seeds %>% transmute(factor, seed_min = apply(select(., -factor), 1, min))
+
+top_edits <- edit_scores %>% pivot_longer(-edit, names_to = "factor", values_to = "score") %>%
+  group_by(factor) %>% slice_max(abs(score), n = 3, with_ties = FALSE) %>%
+  summarise(edits = paste(sprintf("%s %+.1f", edit, score), collapse = ", "), .groups = "drop")
+
+structure_features <- c(pre_mrna_A = "pre-mRNA distance (\u00c5)",
+                        branch_point_A = "branch point A distance (\u00c5)",
+                        u2_snrna_A = "U2 snRNA distance (\u00c5)",
+                        burial_percentile = "burial (percentile)", residue = "residue",
+                        editing_gdna_pct = "gDNA editing (%)",
+                        rna_allele_fraction = "RNA allele fraction",
+                        fitness_score_d19 = "fitness day 19", de_total = "DE genes",
+                        events_total = "splicing events")
+structure_tests <- bind_rows(lapply(kept, function(f) bind_rows(lapply(names(structure_features),
+  function(x) spearman_table(scores_by_edit[[f]], scores_by_edit[[x]]) %>%
+    mutate(factor = f, feature = structure_features[[x]]))))) %>%
+  mutate(bh = p.adjust(p, "BH"))
+missense <- scores_by_edit %>% filter(consequence == "missense")
+hotspot_test <- lapply(story, function(f) wilcox.test(missense[[f]][missense$hotspot],
+                                                      missense[[f]][!missense$hotspot],
+                                                      exact = FALSE))
+names(hotspot_test) <- story
+
+score_matrix <- as.matrix(tibble::column_to_rownames(edit_scores, "edit")[, kept, drop = FALSE])
+profiles <- lapply(c(joint = "joint", splicing = "splicing", expression = "expression"),
+                   function(r) edit_profile(as.data.frame(score_matrix), readouts, kept, r))
+trees <- lapply(profiles, function(p) hclust(dist(p), method = "ward.D2"))
+silhouettes <- silhouette_by_k(profiles)
+best <- silhouettes %>% filter(readout == "joint") %>% slice_max(silhouette, n = 1, with_ties = FALSE)
+edited_libraries <- library_scores %>% filter(condition %in% edits)
+together <- co_clustering(edited_libraries, readouts, kept, best$k)
+agreement <- tree_agreement(trees$splicing, trees$expression)
+rows <- trees$joint$labels[trees$joint$order]
+best_members <- split(names(cutree(trees$joint, best$k)), cutree(trees$joint, best$k))
+pre_mrna_test <- structure_tests %>% filter(factor == splicing_factor, startsWith(feature, "pre-mRNA"))
 ```
 
 <div style="background: #b3261e; color: white; padding: 10px; text-align: center; font-size: 20px;">Preliminary data - not final</div>
 
-# Design
+# Summary
 
-MOFA2 over `r views$libraries[1]` libraries. Views: expression (recurrent DE genes), splicing regulators, and splicing PSI per rMATS class; features centred on the controls. Factors are co-variation; which side leads is read from the top features (direct SF3B1 events, regulators), not from the model.
+MOFA2 over `r views$libraries[1]` libraries and `r length(edits)` edits; `r length(factors)` factors, `r length(kept)` kept after dropping technical and minor ones.
 
-```{r views}
-knitr::kable(views)
+- Hotspot splicing program, `r splicing_factor`: up to `r sprintf("%.0f", 100 * max(readouts$splicing[readouts$factor == splicing_factor]))`% of a splicing view and `r sprintf("%.0f", 100 * readouts$expression[readouts$factor == splicing_factor])`% of an expression view. Missense edits in residues `r hotspot[1]`-`r hotspot[2]` against other missense edits: Mann-Whitney p = `r signif(hotspot_test[[splicing_factor]]$p.value, 2)`. Against pre-mRNA distance: Spearman rho = `r sprintf("%.2f", pre_mrna_test$rho)`, n = `r pre_mrna_test$n`, BH = `r signif(pre_mrna_test$bh, 2)`.
+- Perturbation program, `r expression_factor`: expression and splicing together; against DE genes rho = `r sprintf("%.2f", structure_tests$rho[structure_tests$factor == expression_factor & structure_tests$feature == "DE genes"])`, against fitness rho = `r sprintf("%.2f", structure_tests$rho[structure_tests$factor == expression_factor & structure_tests$feature == "fitness day 19"])`; hotspot p = `r signif(hotspot_test[[expression_factor]]$p.value, 2)`.
+- Edit clusters: best mean silhouette `r sprintf("%.2f", best$silhouette)` at k = `r best$k` (below 0.25 is no substantial structure): `r paste(sapply(best_members, paste, collapse = ", "), collapse = " | ")`. Splicing and expression trees agree at cophenetic r = `r sprintf("%.2f", agreement$r)`, permutation p = `r signif(agreement$p, 2)`.
+
+# Factors
+
+Type: a readout counts when its largest view R2 is at least 2% and at least a quarter of the other readout's; technical when |r| with top-up or input reads is at least 0.4 over libraries. Gene sets: rank-sum test of expression weights, BH within factor; (-) puts the set on the negative weight side, so higher in edits with negative scores. Stability: best |r| with a refit.
+
+```{r factor-table}
+types %>%
+  left_join(top_edits, by = "factor") %>%
+  left_join(seed_min, by = "factor") %>%
+  left_join(loo_min %>% transmute(factor, loo = sprintf("%.2f (%s)", r, left_out)), by = "factor") %>%
+  left_join(lead, by = "factor") %>%
+  left_join(top_sets, by = "factor") %>%
+  left_join(external %>% filter(measure == "fitness day 19") %>% select(factor, fitness_rho = rho),
+            by = "factor") %>%
+  left_join(best_cnmf %>% transmute(factor, cnmf = sprintf("%.2f (%s)", rho, sub("^cNMF ", "", measure))),
+            by = "factor") %>%
+  transmute(factor, type, `expression R2 (%)` = round(100 * expression),
+            `splicing R2 (%)` = round(100 * splicing), `largest edit scores` = edits,
+            `seed min` = round(seed_min, 2), `leave one edit out min` = loo,
+            `r top-up` = round(topped_up, 2), `r input reads` = round(depth, 2),
+            `direct events in top 50 (%)` = round(100 * direct_share_top_events),
+            `gene sets` = coalesce(sets, ""), `fitness rho` = round(fitness_rho, 2),
+            `best cNMF rho` = coalesce(cnmf, "")) %>%
+  knitr::kable()
 ```
 
-# Variance explained
+# Variance and technical covariates
 
-```{r figure-variance, fig.width = 5, fig.height = 3.5}
-v <- variance %>% mutate(factor = factor(factor, levels = factors), r2 = 100 * r2)
-p <- ggplot(v, aes(factor, view, fill = r2)) +
-  geom_tile() + geom_text(aes(label = ifelse(r2 >= 1, sprintf("%.0f", r2), "")),
-                          size = minor_mm, family = font) +
-  scale_fill_gradient(low = "white", high = "#b8336a", name = "variance explained (%)") +
-  labs(x = "factor", y = "view") + custom_theme_bottom +
-  theme(axis.line = element_blank(), axis.ticks = element_blank())
-show_figure(p, "variance", 120, 80)
+The covariates are correlated with factor scores outside the model. Controls have no edited site and enter the editing and allele columns as 0. Read length is dropped when all libraries share it.
+
+```{r figure-overview}
+n_views <- nrow(views)
+n_cov <- length(unique(library_r$covariate))
+overview <- wrap_plots(
+  A = panel_type_strip(types, factors) + labs(tag = "a"),
+  B = panel_variance(variance, types, factors),
+  C = panel_library_r(library_r, factors) + labs(tag = "b"),
+  design = "AC\nBC", widths = cells(c(length(factors), length(factors))),
+  heights = cells(c(1, max(n_views, n_cov))), guides = "collect") &
+  print_tags & theme(legend.position = "bottom", legend.box = "horizontal")
+show(overview, "mofa_overview", 175, 4 * max(n_views, n_cov) + 45)
 ```
 
-Variance explained per view and factor (%).
+(a) Factor type and variance explained per view. (b) Factor scores against library covariates.
 
-# Stability
+# Edits by factor
 
-```{r stability}
-seeds %>% left_join(loo %>% transmute(factor, loo_min = apply(select(., -factor), 1, min)),
-                    by = "factor") %>%
-  knitr::kable(digits = 2, caption = "Best |r| of factor scores with other seeds and without each edit (min over edits)")
-covariates %>% knitr::kable(digits = 2, caption = "Factor scores against top-up pool and allele fraction (r)")
+Rows follow the Ward tree of the joint profile (kept factors, each weighted by the square root of its larger readout R2). Context columns are shaded by rank among the edits and print their value; pre-mRNA distance is the nearest atom in PDB 9K1R, empty where the residue is not modelled. Scores are means over each edit's libraries.
+
+```{r figure-edits}
+n <- length(rows)
+edits_figure <- wrap_plots(
+  A = panel_type_strip(types %>% filter(factor %in% kept), kept),
+  B = panel_tree_left(trees$joint),
+  C = panel_edit_scores(edit_scores, rows, kept),
+  D = panel_edit_context(context, rows),
+  design = "#A#\nBCD",
+  widths = unit(c(16, cell_mm * length(kept), 2 * cell_mm * length(context_columns)), "mm"),
+  heights = cells(c(1, n)), guides = "collect") &
+  theme(legend.position = "bottom", legend.box = "horizontal")
+show(edits_figure, "mofa_edits", 170, 4 * (n + 1) + 58)
 ```
 
-# Edit groups
+Mean factor score per edit (left) and edit context (right).
 
-```{r figure-groups, fig.width = 7, fig.height = 4}
-s <- edit_scores %>% pivot_longer(-edit, names_to = "factor", values_to = "score") %>%
-  left_join(groups %>% select(edit, group), by = "edit") %>%
-  mutate(factor = factor(factor, levels = factors),
-         edit = factor(edit, levels = groups$edit[order(groups$group)]))
-limit <- max(abs(s$score))
-p <- ggplot(s, aes(factor, edit, fill = score)) + geom_tile() +
-  facet_grid(group ~ ., scales = "free_y", space = "free_y") +
-  scale_fill_gradient2(low = "#2f6fc0", high = "#b8336a", mid = "white", limits = c(-limit, limit),
-                       name = "mean factor score (a.u.)") +
-  labs(x = "factor", y = "edit") + custom_theme_bottom +
-  theme(axis.line = element_blank(), axis.ticks = element_blank())
-show_figure(p, "edit_groups", 150, 110)
+# Structure
+
+Post hoc: `r nrow(structure_tests)` Spearman tests over at most `r length(edits)` edits, `r sum(!is.na(context$pre_mrna_A))` with a modelled residue; BH across all of them in the table below. The hotspot window is `r hotspot[1]`-`r hotspot[2]`, from config.
+
+```{r figure-structure, eval = has_structure}
+structure_data <- scores_by_edit %>%
+  mutate(window = ifelse(hotspot, "hotspot window", "other"))
+window_colours <- c(`hotspot window` = "#6f42a3", other = "#b5700a")
+structure_figure <- wrap_plots(
+  A = panel_along_sf3b1(context, edit_scores, repeats, hotspot, splicing_factor,
+                        consequence_colours) + labs(tag = "a"),
+  B = panel_score_against(structure_data, "pre_mrna_A", splicing_factor,
+                          "distance to pre-mRNA in 9K1R (\u00c5)",
+                          sprintf("%s mean score (a.u.)", splicing_factor), "window",
+                          window_colours, NULL, "editing_gdna_pct", "gDNA editing (%)") +
+    labs(tag = "b"),
+  C = panel_score_against(structure_data, "de_total", expression_factor,
+                          "DE genes (count, pseudo-log)",
+                          sprintf("%s mean score (a.u.)", expression_factor), "consequence",
+                          consequence_colours, NULL, log_x = TRUE) + labs(tag = "c"),
+  D = panel_score_against(structure_data, "fitness_score_d19", expression_factor,
+                          "fitness score day 19 (a.u.)",
+                          sprintf("%s mean score (a.u.)", expression_factor), "consequence",
+                          consequence_colours, NULL) + labs(tag = "d"),
+  design = "AAA\nBCD", widths = unit(c(50, 50, 50), "mm"), heights = unit(c(38, 50), "mm")) &
+  print_tags
+show(structure_figure, "mofa_structure", 180, 138)
 ```
 
-Mean factor score per edit; rows split by edit group (Ward, k by silhouette `r sprintf("%.2f", groups$silhouette[1])`).
+(a) `r splicing_factor` along SF3B1. (b) `r splicing_factor` against pre-mRNA distance. (c, d) `r expression_factor` against DE genes and fitness.
 
-# Actors per factor
+```{r structure-table}
+structure_tests %>% filter(factor %in% story) %>%
+  transmute(factor, feature, n, rho = round(rho, 2), p = signif(p, 2), BH = signif(bh, 2)) %>%
+  arrange(factor, p) %>% knitr::kable()
+```
 
-```{r actors, results = "asis"}
-for (f in factors) {
-  top <- weights %>% mutate(w = .data[[f]]) %>% group_by(view) %>%
-    slice_max(abs(w), n = 8) %>% ungroup() %>%
-    transmute(view, feature = label, direct, weight = round(w, 3))
-  cat(sprintf("\n\n## %s\n\n", f))
-  l <- lead %>% filter(factor == f)
-  cat(sprintf("Direct SF3B1 events among top 50 events: %.0f%%; regulators among top 50 genes: %.0f%%.\n\n",
-              100 * l$direct_share_top_events, 100 * l$regulator_share_top_genes))
-  print(knitr::kable(top))
-}
+# Edit clusters
+
+Silhouette below 0.25 (grey band) means no substantial cluster structure. Co-clustering: libraries resampled within edit, 1000 times, joint profile cut at k = `r best$k`. Tanglegram trees use the splicing and the expression profile alone; agreement is the correlation of cophenetic distances against 10^4 label permutations.
+
+```{r figure-clusters}
+clusters_figure <- wrap_plots(
+  A = panel_tanglegram(trees$splicing, trees$expression, "splicing profile",
+                       "expression profile") + labs(tag = "a"),
+  B = panel_silhouette(silhouettes) + labs(tag = "b"),
+  C = panel_co_clustering(together, rows) + labs(tag = "c"),
+  design = "AC\nBC", widths = unit(c(85, 64), "mm"), heights = unit(c(75, 50), "mm")) &
+  print_tags
+show(clusters_figure, "mofa_clusters", 180, 175)
+```
+
+(a) Edit trees from the splicing and the expression profile. (b) Mean silhouette width by k. (c) Co-clustering over resampled libraries.
+
+# Replicates
+
+One point per library; bars are edit means. Colour marks libraries sequenced from two pools.
+
+```{r figure-libraries}
+show(panel_library_scores(library_scores, covariates, story, splicing_factor),
+     "mofa_libraries", 170, 85)
+```
+
+`r splicing_factor` and `r expression_factor` scores per library.
+
+# Top features
+
+Ten largest weights per readout. Filled points are direct SF3B1 events (pls_events.tsv).
+
+```{r figure-weights}
+weights_figure <- wrap_plots(
+  A = panel_top_weights(weights, splicing_factor) + labs(tag = "a"),
+  B = panel_top_weights(weights, expression_factor) + labs(tag = "b") +
+    theme(legend.position = "none"),
+  design = "AB") &
+  print_tags
+show(weights_figure, "mofa_weights", 180, 120)
+```
+
+(a) `r splicing_factor` and (b) `r expression_factor` weights.
+
+```{r gene-set-table}
+set_tests %>% filter(factor %in% story, bh < 0.05) %>% group_by(factor) %>%
+  slice_min(p, n = 8, with_ties = FALSE) %>% ungroup() %>%
+  transmute(factor, `gene set` = set, genes = size, z = round(z, 1), BH = signif(bh, 2)) %>%
+  knitr::kable()
 ```
 
 # External checks
 
-Outside the model. Caveat: bulk at day 6; strongly detrimental edits may already be depleted.
+Outside the model; cNMF usage is a centred log ratio against the intergenic controls, other cells. Bulk at day 6: strongly detrimental edits may already be depleted. Values printed where BH < 0.1 over all `r nrow(external)` tests.
 
-```{r external}
-fitness <- features$fitness_score_d19[match(edit_scores$edit, features$edit)]
-tibble(factor = factors,
-       `fitness day 19, Spearman rho` = sapply(factors, function(f)
-         cor(edit_scores[[f]], fitness, method = "spearman", use = "complete.obs"))) %>%
-  knitr::kable(digits = 2)
+```{r figure-external}
+show(panel_external(external, factors), "mofa_external", 110,
+     25 + 4 * length(unique(external$measure)) + 20)
 ```
+
+Factor scores against fitness and cNMF program usage.
 
 # Session
 

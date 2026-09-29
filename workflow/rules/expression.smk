@@ -573,17 +573,29 @@ rule mofa_report:
     input:
         tables=[op.join(MOFA_DIR, name) for name in MOFA_TABLES],
         features=lambda w: FEATURES_TABLE,
+        samples=config["samples"],
+        star_metrics=results("qc", "star_metrics.wide.tsv"),
+        allele_fraction=results("qc", "allele_fraction.tsv"),
         theme="workflow/report/theme.R",
+        figures="workflow/report/figures.R",
+        panels="workflow/report/mofa_panels.R",
         rmd="workflow/report/mofa.Rmd",
     output:
         html=results("reports", "mofa.html"),
     params:
         table_dir=MOFA_DIR,
         figure_dir=results("reports", "figures", "mofa"),
+        placement=lambda w: optional_table(
+            op.join(STRUCTURE_OUT, "sf3b1_placement_{}.tsv".format(
+                STRUCTURE.get("bound", ["9K1R"])[0])), structure_enabled()),
+        heat_repeats=lambda w: optional_table(HEAT_REPEATS, structure_enabled()),
+        # Written by edger_dge but not declared by it, ADR 0036.
+        gene_sets=op.join(EXPRESSION_DIR, "camera_gsa.rds"),
         cnmf_usage=lambda w: optional_table(op.join(SC_DIR, "cnmf_usage_by_variant.tsv"),
                                             single_cell_enabled()),
         cnmf_labels=lambda w: optional_table(op.join(SC_DIR, "cnmf_program_labels.tsv"),
                                              single_cell_enabled()),
+        hotspot=lambda w: "{} {}".format(*config["sf3b1"]["windows"]["cancer_hotspot"]),
         commit=report_version("workflow/report/mofa.Rmd"),
     threads: 1
     resources:
@@ -605,8 +617,15 @@ rule mofa_report:
                 table_dir = '{params.table_dir}',
                 features = '{input.features}',
                 figure_dir = '{params.figure_dir}',
+                samples = '{input.samples}',
+                star_metrics = '{input.star_metrics}',
+                allele_fraction = '{input.allele_fraction}',
+                placement = '{params.placement}',
+                heat_repeats = '{params.heat_repeats}',
+                gene_sets = '{params.gene_sets}',
                 cnmf_usage = '{params.cnmf_usage}',
                 cnmf_labels = '{params.cnmf_labels}',
+                hotspot = '{params.hotspot}',
                 commit = '{params.commit}'))"
         """
 

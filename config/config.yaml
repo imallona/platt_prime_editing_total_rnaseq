@@ -700,6 +700,17 @@ structure:
     9K1Y:
       url: https://files.rcsb.org/download/9K1Y.cif.gz
       sha256: a4ff9fa8d103ec9024bf9a78548095c9526e3746746f847d265e0ae8e362485d
+    ma-cojyq:
+      url: https://www.modelarchive.org/doi/10.5452/ma-cojyq.cif.gz
+      sha256: 2315b073c86ef8b9a4779410bf105f458353b846c4ee68b41246fa8cde3e921d
+  # A predicted complex, not a structure: the AlphaFold-Multimer model of the
+  # SF3B1 HEAT domain (453 to 1304) with SUGP1 of Zhang et al. 2023 (Genes Dev
+  # 37:968), from ModelArchive. Heavy atom distances in angstrom; the paper
+  # calls residues under 6 A neighbouring. ADR 0045.
+  sugp1:
+    model: ma-cojyq
+    contact_A: 4
+    neighbouring_A: 6
   # Mutant entries of the same complex on the same RNA construct as 9K1R, each
   # superposed on it and read for where the tract goes. Zhang et al. 2025:
   # 9K1W is K700E at 3.5 A, 9K1Y is R625H at 3.1 A. ADR 0030.

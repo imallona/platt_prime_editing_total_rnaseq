@@ -126,6 +126,45 @@ rule sf3b1_heat_repeats:
         """
 
 
+SUGP1 = STRUCTURE.get("sugp1", {})
+SUGP1_EDITS = op.join(STRUCTURE_OUT, "sf3b1_sugp1_edits.tsv")
+
+
+def sugp1_enabled():
+    return structure_enabled() and bool(SUGP1)
+
+
+rule sf3b1_sugp1_interface:
+    """Distance of every SF3B1 residue and edit to SUGP1 in the predicted complex. ADR 0045."""
+    input:
+        cif=lambda w: op.join(STRUCTURE_DIR, SUGP1["model"] + ".cif"),
+        conditions=config["conditions"],
+        script="workflow/scripts/sf3b1_sugp1_interface.py",
+        helper="workflow/scripts/mmcif.py",
+    output:
+        residues=op.join(STRUCTURE_OUT, "sf3b1_sugp1_residues.tsv"),
+        edits=SUGP1_EDITS,
+    params:
+        contact=lambda w: SUGP1["contact_A"],
+        neighbouring=lambda w: SUGP1["neighbouring_A"],
+    threads: 1
+    resources:
+        mem_mb_per_cpu=4000,
+        runtime=10,
+    conda:
+        "../envs/utils.yaml"
+    log:
+        op.join(LOGS, "structure", "sf3b1_sugp1_interface.log"),
+    shell:
+        """
+        exec > {log} 2>&1
+        python workflow/scripts/sf3b1_sugp1_interface.py \
+            --cif {input.cif} --conditions {input.conditions} \
+            --contact-A {params.contact} --neighbouring-A {params.neighbouring} \
+            --residues-output {output.residues} --edits-output {output.edits}
+        """
+
+
 rule sf3b1_pymol:
     """A PyMOL script colouring the edits on the core and one bound entry.
 

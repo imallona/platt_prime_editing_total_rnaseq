@@ -2,6 +2,20 @@
 
 ## 2026-10-09
 
+### Frame-disrupting splicing
+
+- `mofa.html`: genes moved toward stop-prone isoforms per edit (ADR 0046)
+- Regulators against other genes, one call per gene, Fisher per edit
+- Checks: in-frame events as control, percent by event class, Wilson intervals
+- Regulator panel c reads `event_consequence.tsv`: all events, stop-prone only
+
+### SUGP1 interface
+
+- `sf3b1_sugp1_interface.py`: residue and edit distances to SUGP1 (ADR 0045)
+- ModelArchive ma-cojyq pinned in `structure.entries`
+- `mofa.html`: section SUGP1
+- `mofa_report` takes the all-days usage and SUGP1 tables as inputs
+
 ### Screen programs and regulators in the MOFA report
 
 - `mofa.html`: screen tree against splicing and expression trees (ADR 0044)

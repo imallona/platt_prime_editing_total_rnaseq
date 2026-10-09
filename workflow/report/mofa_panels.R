@@ -289,13 +289,71 @@ regulator_correlations <- function(logfc, edit_scores, factors) {
   pairwise_spearman(changes, scores) %>% rename(gene_name = row, factor = column)
 }
 
-# Edits in which a regulator is DE, has a significant event, and has a
-# frame-disrupting event: PSI moves toward the isoform with a frameshift or a
-# retained intron in the CDS. toward_nonproductive is missing for in-frame events.
-regulator_calls <- function(genes, logcpm, autoregulation) {
-  spliced <- autoregulation %>% group_by(gene_name) %>%
+# event_consequence.tsv with the edit named and two flags per event.
+# stop_prone: a frameshift or a retained intron in the CDS. toward: PSI moves
+# toward the form the annotated CDS does not have; NA where that form is
+# ambiguous.
+read_consequence <- function(consequence, edits) {
+  consequence %>%
+    mutate(edit = sub("_vs_.*$", "", contrast),
+           stop_prone = consequence %in% c("frameshift", "retained intron"),
+           kind = case_when(stop_prone ~ "stop-prone", consequence == "in frame" ~ "in frame",
+                            TRUE ~ "outside CDS"),
+           toward = case_when(toward_nonproductive %in% c(TRUE, "True") ~ TRUE,
+                              toward_nonproductive %in% c(FALSE, "False") ~ FALSE)) %>%
+    filter(edit %in% edits)
+}
+
+# One row per edit and gene with a stop-prone event of known direction: whether
+# the gene's event with the largest |delta PSI| moves toward the stop-prone form.
+stop_prone_genes <- function(events, regulators) {
+  events %>% filter(stop_prone, !is.na(toward)) %>%
+    group_by(edit, gene_name) %>% slice_max(abs(delta_psi), n = 1, with_ties = FALSE) %>%
+    ungroup() %>%
+    transmute(edit, gene_name, toward, regulator = gene_name %in% regulators)
+}
+
+# Wilson 95% interval of a proportion, in percent.
+wilson_percent <- function(moved, n, z = 1.96) {
+  p <- moved / n
+  centre <- (p + z^2 / (2 * n)) / (1 + z^2 / n)
+  half <- z * sqrt(p * (1 - p) / n + z^2 / (4 * n^2)) / (1 + z^2 / n)
+  tibble(low = 100 * (centre - half), high = 100 * (centre + half))
+}
+
+# Genes moved toward the form absent from the annotated CDS, per edit and level
+# of `group` (a column of events), one call per gene from its strongest event
+# within the group. Events without a direction are left out.
+direction_by <- function(events, group) {
+  events %>% filter(!is.na(toward)) %>%
+    group_by(edit, .data[[group]], gene_name) %>%
+    slice_max(abs(delta_psi), n = 1, with_ties = FALSE) %>%
+    group_by(edit, .data[[group]]) %>%
+    summarise(genes = n(), moved = sum(toward), .groups = "drop") %>%
+    mutate(percent = 100 * moved / genes) %>%
+    bind_cols(wilson_percent(.$moved, .$genes))
+}
+
+# Per edit: genes moved toward the stop-prone form, among regulators and among
+# the other genes, with Fisher's test between the two and BH over edits.
+stop_prone_summary <- function(genes, edits) {
+  bind_rows(lapply(edits, function(e) {
+    own <- genes[genes$edit == e, ]
+    counts <- table(factor(own$regulator, c(TRUE, FALSE)), factor(own$toward, c(TRUE, FALSE)))
+    testable <- all(rowSums(counts) > 0)
+    tibble(edit = e, genes = nrow(own), toward = sum(own$toward),
+           regulators = sum(counts["TRUE", ]), regulators_toward = counts["TRUE", "TRUE"],
+           others = sum(counts["FALSE", ]), others_toward = counts["FALSE", "TRUE"],
+           p = if (testable) fisher.test(counts)$p.value else NA_real_)
+  })) %>% mutate(bh = p.adjust(p, "BH"))
+}
+
+# Edits in which a regulator is DE, has a significant event of any kind, and
+# has a stop-prone event moving toward the stop-prone form.
+regulator_calls <- function(genes, logcpm, events) {
+  spliced <- events %>% group_by(gene_name) %>%
     summarise(spliced = n_distinct(edit),
-              frame_disrupting = n_distinct(edit[toward_nonproductive %in% c(TRUE, "True")]),
+              frame_disrupting = n_distinct(edit[stop_prone & toward %in% TRUE]),
               .groups = "drop")
   tibble(gene_name = genes) %>%
     left_join(logcpm %>% distinct(gene_name, de = n_edits), by = "gene_name") %>%
@@ -801,7 +859,7 @@ panel_regulator_programs <- function(percentiles, genes, top = 99) {
 
 # The four regulator panels for one set of genes. row_order: "alphabetical" or
 # "given". Returns the figure and its height in mm.
-figure_regulators <- function(genes, logfc, correlations, logcpm, autoregulation, spectra,
+figure_regulators <- function(genes, logfc, correlations, logcpm, events, spectra,
                               edits, factors, row_order = "alphabetical") {
   percentiles <- if (!is.null(spectra)) program_percentiles(spectra, genes)
   genes <- switch(row_order, alphabetical = sort(genes), given = genes)
@@ -811,11 +869,75 @@ figure_regulators <- function(genes, logfc, correlations, logcpm, autoregulation
   figure <- wrap_plots(
     A = panel_regulator_logfc(logfc, genes, edits) + labs(tag = "a"),
     B = panel_regulator_rho(correlations, genes, factors) + labs(tag = "b"),
-    C = panel_regulator_calls(regulator_calls(genes, logcpm, autoregulation), genes) +
+    C = panel_regulator_calls(regulator_calls(genes, logcpm, events), genes) +
       labs(tag = "c"),
     D = programs,
     design = "ABCD", widths = cells(c(length(edits), length(factors), 3, n_programs)),
     heights = cells(length(genes)), guides = "collect") &
     print_tags & theme(legend.position = "bottom", legend.box = "horizontal")
   list(figure = figure, height_mm = cell_mm * length(genes) + 52)
+}
+
+# Percent of genes moved toward the stop-prone form per edit, all genes and
+# regulators; blank under min_genes, where a percent rests on too few genes.
+panel_stop_prone <- function(summary, edits, min_genes = 10) {
+  data <- bind_rows(
+    summary %>% transmute(edit, set = "all genes", n = genes, moved = toward),
+    summary %>% transmute(edit, set = "splicing regulators", n = regulators,
+                          moved = regulators_toward)) %>%
+    filter(n >= min_genes) %>%
+    mutate(percent = 100 * moved / n, edit = factor(edit, levels = rev(edits))) %>%
+    bind_cols(wilson_percent(.$moved, .$n))
+  ggplot(data, aes(percent, edit, colour = set)) +
+    geom_vline(xintercept = 50, linewidth = 0.25, linetype = "dashed", colour = "grey60") +
+    geom_linerange(aes(xmin = low, xmax = high), linewidth = 0.25) +
+    geom_point(size = 1.4) +
+    geom_text(aes(x = ifelse(set == "all genes", 103, 116), label = n), size = minor_mm,
+              family = font, hjust = 0, show.legend = FALSE) +
+    scale_colour_manual(values = c(`all genes` = "grey25", `splicing regulators` = "#e1475e"),
+                        name = NULL) +
+    scale_x_continuous(limits = c(0, 126), breaks = seq(0, 100, 25),
+                       expand = expansion(mult = c(0.02, 0))) +
+    scale_y_discrete(drop = FALSE) +
+    labs(x = "genes moved toward the stop-prone form (%); right: genes", y = NULL) +
+    print_theme + theme(legend.position = "bottom")
+}
+
+# Stop-prone against in-frame events of the same edit: points on the diagonal
+# move both kinds alike. Edits under min_genes in either kind are left out.
+panel_direction_control <- function(by_kind, min_genes = 10) {
+  wide <- by_kind %>% filter(kind %in% c("stop-prone", "in frame"), genes >= min_genes) %>%
+    mutate(kind = ifelse(kind == "in frame", "frame", "stop")) %>%
+    pivot_wider(id_cols = edit, names_from = kind,
+                values_from = c(percent, low, high)) %>%
+    filter(!is.na(percent_frame), !is.na(percent_stop))
+  ggplot(wide, aes(percent_frame, percent_stop)) +
+    geom_abline(linewidth = 0.25, linetype = "dashed", colour = "grey60") +
+    geom_linerange(aes(xmin = low_frame, xmax = high_frame), linewidth = 0.2,
+                   colour = "grey55") +
+    geom_linerange(aes(ymin = low_stop, ymax = high_stop), linewidth = 0.2, colour = "grey55") +
+    geom_point(size = 1.2) +
+    ggrepel::geom_text_repel(aes(label = edit), size = minor_mm, family = font,
+                             min.segment.length = 0, segment.size = 0.2, box.padding = 0.2,
+                             max.overlaps = Inf, seed = 1) +
+    scale_x_continuous(limits = c(0, 100)) + scale_y_continuous(limits = c(0, 100)) +
+    labs(x = "in-frame events: genes moved toward\nthe unannotated form (%)",
+         y = "stop-prone events: genes moved toward\nthe stop-prone form (%)") +
+    print_theme + square
+}
+
+# Percent of genes moved toward the stop-prone form by rMATS class, genes printed.
+panel_direction_classes <- function(by_class, edits, min_genes = 10) {
+  data <- by_class %>% filter(genes >= min_genes) %>%
+    mutate(edit = factor(edit, levels = rev(edits)))
+  ggplot(data, aes(event, edit, fill = percent)) +
+    geom_tile(colour = "white", linewidth = 0.2) +
+    geom_text(aes(label = genes), size = minor_mm, family = font) +
+    scale_fill_gradient2(low = diverging[["low"]], mid = diverging[["mid"]],
+                         high = diverging[["high"]], midpoint = 50, limits = c(0, 100),
+                         name = "genes moved toward\nthe stop-prone form (%)") +
+    scale_x_discrete(position = "top") + scale_y_discrete(drop = FALSE) +
+    coord_fixed(expand = FALSE) +
+    labs(x = NULL, y = NULL) +
+    print_theme + tile_axes + upright_top + bottom_key
 }

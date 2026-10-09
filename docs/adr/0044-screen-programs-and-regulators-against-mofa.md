@@ -19,6 +19,6 @@ No refit and no new view. `mofa.html` gains two sections. Program usage is shown
 
 ## Consequences
 
-`mofa_report` reads `regulator_logfc.tsv`, `regulator_autoregulation.tsv` and `library_logcpm.tsv` from `expression_splicing`, and the cNMF spectra scores where the screen is configured. The `mofa` rule and its tables are unchanged.
+`mofa_report` reads `regulator_logfc.tsv` and `library_logcpm.tsv` from `expression_splicing`, `event_consequence.tsv` from rMATS (ADR 0046), and the cNMF spectra scores where the screen is configured. The `mofa` rule and its tables are unchanged.
 
 Limits, stated above the figures: 16 edits; the splicing and expression profiles come from one model fitted on both; a regulator's rank in a program says it rises with the program, not that the protein is lost; a correlation over edits gives no direction. On the 2026-09-29 tables the day 6 screen tree agrees with the splicing tree at r = 0.49 (p = 0.0045), and at r = 0.12 without K700E; with all days pooled, r = 0.33 (p = 0.0067) and 0.18 without K700E.

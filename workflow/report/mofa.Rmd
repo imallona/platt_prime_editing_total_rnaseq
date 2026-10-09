@@ -21,9 +21,10 @@ params:
   cnmf_usage: "results/single_cell/cnmf_usage_by_variant.tsv"
   cnmf_labels: "results/single_cell/cnmf_program_labels.tsv"
   cnmf_usage_all_days: ""
+  sugp1_edits: "results/structure/sf3b1_sugp1_edits.tsv"
   cnmf_spectra: ""
   regulator_logfc: "results/expression/expression_splicing/regulator_logfc.tsv"
-  regulator_autoregulation: "results/expression/expression_splicing/regulator_autoregulation.tsv"
+  event_consequence: "results/splicing/rmats/event_consequence.tsv"
   library_logcpm: "results/expression/expression_splicing/library_logcpm.tsv"
   regulators: "TARDBP SRSF1 SRSF2 RBM17"
   hotspot: "625 742"
@@ -72,9 +73,10 @@ gene_sets <- readRDS(params$gene_sets)$geneSets
 cnmf_usage <- read_optional(params$cnmf_usage)
 cnmf_labels <- read_optional(params$cnmf_labels)
 cnmf_usage_all_days <- read_optional(params$cnmf_usage_all_days)
+sugp1_edits <- read_optional(params$sugp1_edits)
 cnmf_spectra <- read_optional(params$cnmf_spectra)
 regulator_logfc <- utils::read.delim(params$regulator_logfc, check.names = FALSE)
-regulator_autoregulation <- utils::read.delim(params$regulator_autoregulation)
+event_consequence <- utils::read.delim(params$event_consequence)
 library_logcpm <- utils::read.delim(params$library_logcpm, check.names = FALSE)
 
 has_structure <- !is.null(placement) && !is.null(repeats)
@@ -187,6 +189,7 @@ screen_summary <- if (has_screen) paste(sapply(names(screens), function(set) spr
   set, agreement_text(screens[[set]]$splicing), agreement_text(screens[[set]]$expression))),
   collapse = ". ") else "not available"
 
+events <- read_consequence(event_consequence, edits)
 named <- strsplit(params$regulators, " ")[[1]]
 regulator_r <- regulator_correlations(regulator_logfc, edit_scores, factors)
 listed <- intersect(named, regulator_r$gene_name)
@@ -197,7 +200,7 @@ most_correlated <- function(factor_name) {
 }
 regulator_table <- function(factor_name) {
   regulator_r %>% filter(factor == factor_name) %>% arrange(desc(abs(rho))) %>%
-    left_join(regulator_calls(.$gene_name, library_logcpm, regulator_autoregulation),
+    left_join(regulator_calls(.$gene_name, library_logcpm, events),
               by = "gene_name") %>%
     transmute(regulator = gene_name, rho = round(rho, 2), BH = signif(bh, 2),
               DE = de, `differentially spliced` = spliced,
@@ -208,7 +211,7 @@ regulator_table <- function(factor_name) {
 edits_by_residue <- features %>% filter(edit %in% edits) %>% arrange(residue) %>% pull(edit)
 draw_regulators <- function(genes, shown = kept, row_order = "alphabetical") {
   figure_regulators(genes, regulator_logfc, regulator_r, library_logcpm,
-                    regulator_autoregulation, cnmf_spectra, edits_by_residue, shown,
+                    events, cnmf_spectra, edits_by_residue, shown,
                     row_order)
 }
 ```
@@ -462,8 +465,8 @@ Two sets of regulators with the same four panels. Edits in panel a are ordered b
 - (b) Spearman rho between that logFC and the mean factor score, over `r length(edits)` edits. Printed at BH < 0.1, with BH over `r length(unique(regulator_r$gene_name))` regulators and all `r length(factors)` factors. The kept factors are drawn.
 - (c) Three counts per regulator, each a number of edits out of `r length(edits)`.
     - DE: edits with the regulator differentially expressed against the controls. Blank for 0 or 1, because the table read here starts at 2.
-    - Differentially spliced: edits with at least one significant rMATS event inside the regulator gene.
-    - Frame-disrupted: edits with at least one of those events moving PSI toward the isoform with a frameshift or a retained intron in the CDS. A premature stop codon is the expected result and was not checked; this is unrelated to missense changes.
+    - Differentially spliced: edits with at least one significant rMATS event inside the regulator gene, whether or not the gene is DE.
+    - Frame-disrupted: edits with at least one stop-prone event in the gene moving toward the stop-prone form. Stop-prone: a frameshift or a retained intron in the CDS. Toward: PSI moves to the form absent from the annotated CDS. A premature stop codon is the expected result and was not checked; this is unrelated to missense changes.
     - Example: 6, 4 and blank is a regulator DE in 6 edits and differentially spliced in 4, in none of them toward a frame-disrupted isoform.
 - (d) Percentile of the gene among all genes of each screen program, by cNMF spectra score. The programs are the k = 15 ones fitted on the cells of days 4, 6 and 9 together, so this panel is the same for every day. Dot: top 1% of the program. Grey row: gene absent from the screen.
 
@@ -500,6 +503,189 @@ tabs <- unlist(lapply(factors, function(f) {
   knitr::knit_expand(text = tab, factor = f, type = types$type[types$factor == f])
 }))
 cat(knitr::knit_child(text = tabs, quiet = TRUE))
+```
+
+# SUGP1 (mechanistic `r splicing_factor`)
+
+SUGP1 binds the SF3B1 region with the cancer hotspots. Loss of that interaction reproduces the cryptic 3' splice sites of the hotspot mutants ([Zhang et al. 2023, Genes Dev 37:968](https://doi.org/10.1101/gad.351154.123)). Question: do the edits at the predicted interface have that phenotype, and the edits away from it lack it?
+
+```{r sugp1-compute, eval = !is.null(sugp1_edits)}
+sugp1_logfc <- regulator_logfc %>% filter(gene_name == "SUGP1") %>%
+  pivot_longer(-gene_name, names_to = "edit", values_to = "sugp1_logfc") %>% select(-gene_name)
+sugp1 <- sugp1_edits %>%
+  left_join(features %>% select(edit, cryptic_window_upstream, a3ss_upstream_share,
+                                editing_gdna_pct, events_total, de_total, fitness_score_d19),
+            by = "edit") %>%
+  left_join(context %>% select(edit, pre_mrna_A), by = "edit") %>%
+  left_join(edit_scores %>% select(edit, factor_score = all_of(splicing_factor)), by = "edit") %>%
+  left_join(sugp1_logfc, by = "edit") %>%
+  mutate(cryptic_per_editing = cryptic_window_upstream / editing_gdna_pct,
+         a3ss_upstream_pct = 100 * a3ss_upstream_share)
+tested <- sugp1 %>% filter(modelled, consequence == "missense")
+readouts_tested <- c(cryptic_window_upstream = "cryptic upstream A3SS (count)",
+                     cryptic_per_editing = "cryptic upstream A3SS per % gDNA editing",
+                     a3ss_upstream_pct = "upstream A3SS (% of A3SS)",
+                     factor_score = paste(splicing_factor, "score"),
+                     sugp1_logfc = "SUGP1 logFC", events_total = "splicing events (count)",
+                     de_total = "DE genes (count)", fitness_score_d19 = "fitness day 19")
+sugp1_tests <- bind_rows(lapply(names(readouts_tested), function(readout) bind_rows(
+  spearman_table(tested$sugp1_distance_A, tested[[readout]]) %>% mutate(distance = "SUGP1"),
+  spearman_table(tested$pre_mrna_A, tested[[readout]]) %>% mutate(distance = "pre-mRNA")) %>%
+    mutate(readout = readouts_tested[[readout]])))
+interface_colours <- c(contact = "#6f42a3", neighbouring = "#b5700a", outside = "grey45")
+```
+
+- Model: AlphaFold-Multimer prediction of the SF3B1 HEAT domain (residues 453 to 1304) with SUGP1, ModelArchive [ma-cojyq](https://www.modelarchive.org/doi/10.5452/ma-cojyq), from that paper. It is a prediction made without RNA.
+- Distance to SUGP1: least heavy atom distance from the edited residue to any SUGP1 atom. Contact: at most 4 angstrom. Neighbouring: 4 to 6 angstrom, the paper's term. `r if (!is.null(sugp1_edits)) sum(!sugp1_edits$modelled) else 0` edits lie before residue 453 and have no distance.
+- (a) Significant A3SS events with the acceptor moved into the cryptic window upstream, per edit. (b) Mean `r splicing_factor` score. (c) Bulk logFC of SUGP1 against the intergenic controls.
+- Point size: gDNA editing. Dashed lines: 4 and 6 angstrom. rho: Spearman over the points drawn.
+
+Limits. `r if (!is.null(sugp1_edits)) nrow(tested) else 0` missense edits have a distance. Binding was not measured, so a contact residue with a mild substitution may leave the interaction intact. The distances to SUGP1 and to the pre-mRNA are correlated, both being small in the hotspot pocket, and these edits cannot separate the two.
+
+```{r figure-sugp1, eval = !is.null(sugp1_edits)}
+drawn_sugp1 <- sugp1 %>% filter(modelled)
+against_distance <- function(readout, label) {
+  panel_score_against(drawn_sugp1, "sugp1_distance_A", readout,
+                      "distance to SUGP1 in the model (\u00c5, log scale)", label,
+                      "interface", interface_colours, "position against SUGP1", "editing_gdna_pct",
+                      "gDNA editing (%)") +
+    geom_vline(xintercept = c(4, 6), linewidth = 0.25, linetype = "dashed", colour = "grey60") +
+    scale_x_log10(breaks = c(3, 5, 10, 20, 40))
+}
+sugp1_figure <- wrap_plots(
+  A = against_distance("cryptic_window_upstream", "cryptic upstream A3SS (count, pseudo-log)") +
+    scale_y_continuous(transform = pseudo_log, breaks = count_breaks) + labs(tag = "a"),
+  B = against_distance("factor_score", sprintf("%s mean score (a.u.)", splicing_factor)) +
+    labs(tag = "b"),
+  C = against_distance("sugp1_logfc", "SUGP1 log2 fold change") + labs(tag = "c"),
+  design = "ABC", widths = unit(c(50, 50, 50), "mm"), heights = unit(50, "mm"),
+  guides = "collect") &
+  print_tags & theme(legend.position = "bottom", legend.box = "horizontal")
+show(sugp1_figure, "mofa_sugp1", 180, 92)
+```
+
+Edits against their distance to SUGP1 in the predicted complex. (a) Cryptic upstream A3SS events. (b) `r splicing_factor` score. (c) SUGP1 expression.
+
+Spearman over the `r if (!is.null(sugp1_edits)) nrow(tested) else 0` modelled missense edits, each readout against the two distances; raw p, `r if (!is.null(sugp1_edits)) nrow(sugp1_tests) else 0` tests, no correction.
+
+```{r sugp1-tests, eval = !is.null(sugp1_edits)}
+sugp1_tests %>%
+  transmute(readout, distance, value = sprintf("%.2f (p = %s)", rho, signif(p, 2))) %>%
+  pivot_wider(names_from = distance, values_from = value) %>%
+  rename(`rho against distance to SUGP1` = SUGP1,
+         `rho against distance to pre-mRNA` = `pre-mRNA`) %>%
+  knitr::kable()
+```
+
+Per edit, by distance to SUGP1.
+
+```{r sugp1-table, eval = !is.null(sugp1_edits)}
+sugp1 %>% arrange(sugp1_distance_A) %>%
+  transmute(edit, interface, "distance to SUGP1 (\u00c5)" = sugp1_distance_A,
+            `nearest SUGP1 residue` = coalesce(nearest_sugp1_residue, ""), pLDDT = plddt,
+            `gDNA editing (%)` = round(editing_gdna_pct),
+            `cryptic upstream A3SS` = cryptic_window_upstream,
+            `upstream A3SS (% of A3SS)` = round(a3ss_upstream_pct),
+            `factor score` = round(factor_score, 2), `SUGP1 logFC` = round(sugp1_logfc, 2)) %>%
+  knitr::kable()
+```
+
+Significant splicing events inside the SUGP1 gene, per edit. Toward stop-prone form: events moving PSI to the frameshifted or intron-retaining form.
+
+```{r sugp1-events, eval = !is.null(sugp1_edits)}
+events %>% filter(gene_name == "SUGP1") %>%
+  group_by(edit, event, consequence) %>%
+  summarise(events = n(), `mean delta PSI` = round(mean(delta_psi), 2),
+            `toward stop-prone form` = sum(stop_prone & toward %in% TRUE), .groups = "drop") %>%
+  left_join(sugp1 %>% transmute(edit, `SUGP1 logFC` = round(sugp1_logfc, 2)), by = "edit") %>%
+  knitr::kable()
+```
+
+# Frame-disrupting splicing (mechanistic `r expression_factor`)
+
+Question: does an edit move genes toward isoforms expected to end in a premature stop, and are the splicing regulators affected more than other genes?
+
+```{r stop-prone-compute}
+regulator_genes <- unique(regulator_r$gene_name)
+stop_genes <- stop_prone_genes(events, regulator_genes)
+stop_summary <- stop_prone_summary(stop_genes, edits_by_residue) %>%
+  left_join(edit_scores %>% select(edit, factor_score = all_of(expression_factor)), by = "edit") %>%
+  left_join(context %>% select(edit, consequence), by = "edit") %>%
+  mutate(percent = ifelse(genes >= 10, 100 * toward / genes, NA_real_))
+# Edits above 65% that also have the largest |score| of a technical factor.
+stop_shifted <- stop_summary %>% filter(!is.na(percent), percent >= 65)
+by_kind <- direction_by(events, "kind")
+by_class <- direction_by(events %>% filter(stop_prone), "event")
+kind_text <- function(edit_name, which_kind) {
+  row <- by_kind %>% filter(edit == edit_name, kind == which_kind)
+  if (nrow(row)) sprintf("%.0f%% of %d genes", row$percent, row$genes) else "no genes"
+}
+technical_factors <- types$factor[types$type == "technical"]
+technical_notes <- unlist(lapply(technical_factors, function(f) {
+  top <- edit_scores$edit[which.max(abs(edit_scores[[f]]))]
+  if (top %in% stop_shifted$edit) {
+    sprintf("%s has the largest |score| of %s, a technical factor (%.1f)", top, f,
+            edit_scores[[f]][edit_scores$edit == top])
+  }
+}))
+```
+
+- Stop-prone event: a significant event with a frameshift or a retained intron inside the CDS. In-frame events and events outside the CDS are left out.
+- Direction: toward the stop-prone form when PSI moves to the form absent from the annotated CDS. Events with both or neither form annotated have no direction and are left out.
+- One call per edit and gene, from the gene's event with the largest |delta PSI|, so a gene with many events counts once.
+- (a) Percent of those genes moved toward the stop-prone form, for all genes and for the `r length(regulator_genes)` splicing regulators. Bars: Wilson 95% interval. Numbers at the right: genes behind each point, in the colour of the point. Blank under 10 genes. Dashed line: 50%, the value with no preferred direction.
+- (b) The percent over all genes against the mean `r expression_factor` score.
+
+Limits. A premature stop is predicted from the annotation and was not checked on the transcript. Edits with few events have few genes, so their percent is imprecise. Regulators are compared with the other genes by Fisher's exact test per edit, BH over edits (table).`r if (length(technical_notes)) paste0(" ", paste(technical_notes, collapse = "; "), ", so part of the difference between its libraries and the others may be technical.")`
+
+Edits above 65%: `r if (nrow(stop_shifted)) paste(sprintf("%s (%.0f%% of %d genes)", stop_shifted$edit, stop_shifted$percent, stop_shifted$genes), collapse = ", ") else "none"`. The others range from `r sprintf("%.0f", min(stop_summary$percent[!stop_summary$edit %in% stop_shifted$edit], na.rm = TRUE))` to `r sprintf("%.0f", max(stop_summary$percent[!stop_summary$edit %in% stop_shifted$edit], na.rm = TRUE))`%.
+
+```{r figure-stop-prone}
+stop_figure <- wrap_plots(
+  A = panel_stop_prone(stop_summary, edits_by_residue) + labs(tag = "a"),
+  B = panel_score_against(stop_summary, "factor_score", "percent",
+                          sprintf("%s mean score (a.u.)", expression_factor),
+                          "genes moved toward the stop-prone form (%)", "consequence",
+                          consequence_colours, NULL, "genes", "genes with a call") +
+    labs(tag = "b"),
+  design = "AB", widths = unit(c(70, 55), "mm"), heights = unit(64, "mm")) &
+  print_tags
+show(stop_figure, "mofa_stop_prone", 180, 105)
+```
+
+Genes moved toward stop-prone isoforms. (a) Per edit, all genes and splicing regulators. (b) Against the `r expression_factor` score.
+
+## Checks
+
+Two checks of what the percent measures.
+
+- (a) In-frame events as a control. For an in-frame event the form absent from the annotated CDS has no premature stop, so a frame-specific effect would leave in-frame events near 50%. Points on the diagonal: in-frame and stop-prone events move alike, and the percent reflects the direction of the splicing change, with no preference for frame disruption. Bars: Wilson 95% intervals. Edits under 10 genes in either kind are left out.
+- (b) The stop-prone percent by rMATS class, genes printed, blank under 10. For SE the stop-prone form is exon skipping, for RI it is intron retention, for A3SS and A5SS the splice site absent from the annotated CDS. An edit with opposite directions in two classes has a pooled percent near 50%.
+
+For the edits above 65%: `r if (nrow(stop_shifted)) paste(sapply(stop_shifted$edit, function(e) sprintf("%s, stop-prone %s, in-frame %s", e, kind_text(e, "stop-prone"), kind_text(e, "in frame"))), collapse = "; ") else "none"`.
+
+```{r figure-stop-prone-checks}
+checks_figure <- wrap_plots(
+  A = panel_direction_control(by_kind) + labs(tag = "a"),
+  B = panel_direction_classes(by_class, edits_by_residue) + labs(tag = "b"),
+  design = "AB", widths = unit(c(60, cell_mm * 5), "mm"),
+  heights = cells(length(edits_by_residue))) &
+  print_tags
+show(checks_figure, "mofa_stop_prone_checks", 180, 4 * length(edits_by_residue) + 50)
+```
+
+Checks. (a) Stop-prone against in-frame events. (b) Stop-prone percent by event class.
+
+## Regulators against other genes
+
+```{r stop-prone-table}
+stop_summary %>%
+  transmute(edit, `genes with a call` = genes,
+            `toward stop-prone form (%)` = ifelse(genes > 0, round(100 * toward / genes), NA),
+            regulators = sprintf("%d of %d", regulators_toward, regulators),
+            `other genes` = sprintf("%d of %d", others_toward, others),
+            p = signif(p, 2), BH = signif(bh, 2)) %>%
+  knitr::kable()
 ```
 
 # Session

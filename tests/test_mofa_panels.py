@@ -79,8 +79,51 @@ def test_program_percentiles_rank_within_a_program():
 def test_regulator_calls_count_edits_not_events():
     out = lines("""logcpm <- data.frame(gene_name = "A", n_edits = 3);
                    events <- data.frame(edit = c("x", "x", "y"), gene_name = "A",
-                                        toward_nonproductive = c("True", "False", NA));
+                                        stop_prone = c(TRUE, TRUE, FALSE),
+                                        toward = c(TRUE, FALSE, TRUE));
                    calls <- regulator_calls(c("A", "B"), logcpm, events);
                    cat(calls$de, calls$spliced, calls$frame_disrupting)""")
     assert out == ["3", "NA", "2", "0", "1", "0"]
 
+
+
+CONSEQUENCE = """consequence <- data.frame(
+  contrast = c("x_vs_ctrl", "x_vs_ctrl", "x_vs_ctrl", "x_vs_ctrl", "y_vs_ctrl", "z_vs_ctrl"),
+  gene_name = c("A", "A", "B", "C", "A", "A"),
+  delta_psi = c(0.1, -0.4, 0.3, 0.2, 0.2, 0.2),
+  consequence = c("frameshift", "retained intron", "in frame", "frameshift", "frameshift",
+                  "frameshift"),
+  toward_nonproductive = c("True", "False", "True", NA, "True", "True"));
+events <- read_consequence(consequence, c("x", "y"));"""
+
+
+def test_consequence_keeps_named_edits_and_flags_stop_prone_events():
+    out = lines(CONSEQUENCE + "cat(nrow(events), sum(events$stop_prone), sum(is.na(events$toward)))")
+    assert out == ["5", "4", "1"]
+
+
+def test_a_gene_is_called_from_its_strongest_stop_prone_event():
+    out = lines(CONSEQUENCE + """genes <- stop_prone_genes(events, "A");
+                   cat(genes$edit, genes$gene_name, genes$toward, genes$regulator)""")
+    assert out == ["x", "y", "A", "A", "FALSE", "TRUE", "TRUE", "TRUE"]
+
+
+def test_stop_prone_summary_counts_genes_and_tests_only_with_both_groups():
+    out = lines("""genes <- data.frame(edit = "x", gene_name = letters[1:6],
+                                       toward = c(TRUE, TRUE, FALSE, TRUE, FALSE, FALSE),
+                                       regulator = c(TRUE, TRUE, TRUE, FALSE, FALSE, FALSE));
+                   s <- stop_prone_summary(genes, c("x", "y"));
+                   cat(s$genes, s$regulators_toward, s$others_toward, is.na(s$p))""")
+    assert out == ["6", "0", "2", "0", "1", "0", "FALSE", "TRUE"]
+
+
+def test_wilson_interval_matches_a_hand_computed_case():
+    out = lines("w <- wilson_percent(5, 10); cat(round(w$low, 1), round(w$high, 1))")
+    assert out == ["23.7", "76.3"]
+
+
+def test_direction_is_called_once_per_gene_within_a_group():
+    out = lines(CONSEQUENCE + """by <- direction_by(events, "kind");
+                   cat(by$edit, by$kind, by$genes, by$moved)""")
+    assert out == ["x", "x", "y", "in", "frame", "stop-prone", "stop-prone",
+                   "1", "1", "1", "1", "0", "1"]

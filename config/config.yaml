@@ -478,6 +478,15 @@ expression:
     # Edit clusters in the report, fixed rather than chosen by silhouette: a
     # one-edit cluster scores 0, so the mean favours merging G241ter. ADR 0043.
     edit_clusters: 3
+    # Splicing regulators drawn in the report; they take no part in the fit.
+    # TARDBP, SRSF1, SRSF2 and RBM17 are the ones read off screen programs 0,
+    # 1 and 8; the rest are SR proteins, hnRNPs, U2 and 3' splice site
+    # components, and kinases and RBM genes known to be autoregulated by
+    # splicing. A gene outside the regulator sets is dropped. ADR 0044.
+    regulators: [TARDBP, SRSF1, SRSF2, RBM17, SRSF3, SRSF6, SRSF7, SRSF10,
+                 TRA2A, TRA2B, HNRNPA1, HNRNPA2B1, HNRNPC, HNRNPH1, HNRNPL,
+                 PTBP1, FUS, QKI, RBM5, RBM10, RBM39, U2AF1, U2AF2, SF1, ZRSR2,
+                 SF3B3, PHF5A, SUGP1, DHX15, PRPF8, CLK1, CLK4]
 
 coverage:
   # RPM or None, the only two STAR offers. RPM divides by uniquely mapped reads,
@@ -629,6 +638,9 @@ single_cell:
   cnmf_loadings: ""
   # Barcode to guide, from the guide capture run for the same day.
   guide_assignments: ""
+  # The same table for every day of the cNMF fit, day: path. Empty leaves out
+  # the all days usage; the reports then show day 6 only.
+  guide_assignments_by_day: {}
   # Guide id to amino acid name. One pegRNA per variant in this library, so the
   # two are interchangeable here and would not be if a second guide were added.
   pegrna_names: ""

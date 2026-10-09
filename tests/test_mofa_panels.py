@@ -1,0 +1,86 @@
+"""The screen and regulator helpers of the MOFA report, on tables small enough
+to check by hand."""
+
+import os
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+REPORT = ROOT / "workflow" / "report"
+RSCRIPT = os.environ.get("RSCRIPT") or shutil.which("Rscript")
+PACKAGES = ["ggplot2", "dplyr", "tidyr", "readr", "patchwork"]
+
+
+def r_available():
+    if RSCRIPT is None:
+        return False
+    check = "quit(status = !all(sapply(c(%s), requireNamespace, quietly = TRUE)))" % \
+        ", ".join(f'"{p}"' for p in PACKAGES)
+    return subprocess.run([RSCRIPT, "-e", check], capture_output=True).returncode == 0
+
+
+pytestmark = pytest.mark.skipif(not r_available(), reason="needs Rscript with ggplot2")
+
+
+def lines(code):
+    prelude = "suppressMessages({library(ggplot2); library(dplyr); library(tidyr); " \
+              "library(readr); library(patchwork)});"
+    prelude += "".join(f'source("{REPORT / name}");'
+                       for name in ("theme.R", "figures.R", "mofa_panels.R"))
+    result = subprocess.run([RSCRIPT, "-e", prelude + code], capture_output=True,
+                            text=True, cwd=ROOT)
+    assert result.returncode == 0, result.stderr
+    return result.stdout.split()
+
+
+FEATURES = """features <- data.frame(edit = c("a", "b"), events_a3ss = c(10, 1),
+  events_a5ss = c(5, 1), events_se = c(20, 1), events_ri = c(5, 1), events_mxe = c(0, 1),
+  events_total = c(40, 5), a3ss_upstream_share = c(0.5, 1));"""
+
+
+def test_class_shares_are_percent_of_the_edit_events():
+    out = lines(FEATURES + 'cat(event_class_shares(features, "a")["a", ])')
+    assert [float(x) for x in out] == [25, 12.5, 50, 12.5, 0, 50, 40]
+
+
+def test_class_shares_are_missing_below_the_event_floor():
+    out = lines(FEATURES + 'cat(event_class_shares(features, "b")["b", ])')
+    assert out == ["NA"] * 6 + ["5"]
+
+
+def test_pairwise_spearman_pairs_rows_and_corrects_over_the_table():
+    out = lines("""left <- cbind(up = 1:6, down = 6:1); right <- cbind(x = c(1, 2, 3, 4, 5, 7));
+                   tests <- pairwise_spearman(left, right);
+                   cat(tests$rho, nrow(tests), all(tests$bh >= tests$p))""")
+    assert out == ["1", "-1", "2", "TRUE"]
+
+
+def test_screen_agreement_keeps_shared_edits_and_scores_identical_trees_as_one():
+    out = lines("""values <- matrix(c(0, 1, 5, 6, 20, 0, 2, 5, 7, 21), ncol = 2,
+                                    dimnames = list(letters[1:5], NULL));
+                   rise <- rbind(values, extra = c(9, 9));
+                   result <- screen_agreement(list(splicing = values, expression = values), rise);
+                   cat(result$edits, round(result$splicing$r, 6), round(result$splicing$range, 6))""")
+    assert out == ["a", "b", "c", "d", "e", "1", "1", "1"]
+
+
+def test_program_percentiles_rank_within_a_program():
+    out = lines("""spectra <- data.frame(program = c("program_0", "program_1"),
+                                         A = c(0.1, 0.9), B = c(0.2, 0.5), C = c(0.3, 0.1),
+                                         D = c(0.4, 0.2));
+                   ranks <- program_percentiles(spectra, c("A", "missing"));
+                   cat(ranks$program, ranks$percentile)""")
+    assert out == ["0", "1", "25", "100"]
+
+
+def test_regulator_calls_count_edits_not_events():
+    out = lines("""logcpm <- data.frame(gene_name = "A", n_edits = 3);
+                   events <- data.frame(edit = c("x", "x", "y"), gene_name = "A",
+                                        toward_nonproductive = c("True", "False", NA));
+                   calls <- regulator_calls(c("A", "B"), logcpm, events);
+                   cat(calls$de, calls$spliced, calls$frame_disrupting)""")
+    assert out == ["3", "NA", "2", "0", "1", "0"]
+

@@ -1,5 +1,21 @@
 # Changelog
 
+## 2026-10-09
+
+### Screen programs and regulators in the MOFA report
+
+- `mofa.html`: screen tree against splicing and expression trees (ADR 0044)
+- Program usage against rMATS class shares
+- Regulator figures: config list, 15 most correlated per factor
+- Paged table of all regulators per factor
+- Correlations on a brown to teal key
+- Co-clustering percent printed per cell
+- Leave-one-edit-out range for tree agreement
+- Program usage in tabs: all days, day 6 only
+- `cnmf_usage.py`: several days, one assignment table each
+- Rule `cnmf_usage_all_days`, `single_cell.guide_assignments_by_day`
+- `tests/test_mofa_panels.py`
+
 ## 2026-09-28
 
 ### Gene level splicing calls

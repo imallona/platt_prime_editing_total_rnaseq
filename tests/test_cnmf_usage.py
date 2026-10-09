@@ -9,6 +9,7 @@ import sys
 from pathlib import Path
 
 import pandas as pd
+import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "workflow" / "scripts"))
@@ -122,6 +123,36 @@ def run_main(tmp_path, with_annotations):
         argv += ["--annotations", str(write_annotations(tmp_path))]
     cu.main(argv)
     return pd.read_table(usage_out), pd.read_table(spread_out)
+
+
+def test_days_are_pooled_with_the_assignments_of_each_day(tmp_path):
+    """cell1 carries gA on d6 and gB on d4, so the day decides its variant."""
+    d4 = tmp_path / "assignments_d4.tsv"
+    pd.DataFrame([("cell1", 1, "gB", "true")],
+                 columns=["cell", "moi", "assignment", "tested"]).to_csv(
+        d4, sep="\t", index=False)
+    usage_out = tmp_path / "usage_all_days.tsv"
+    cu.main(["--usage", str(write_usage(tmp_path)),
+             "--assignments", str(d4), str(write_assignments(tmp_path)),
+             "--pegrna-names", str(write_pegrna(tmp_path)),
+             "--day", "d4", "d6",
+             "--usage-output", str(usage_out),
+             "--spread-output", str(tmp_path / "spread_all_days.tsv")])
+    usage = pd.read_table(usage_out)
+    first = usage[usage["program"] == PROGRAMMES[0]].set_index("variant")
+    assert first.loc["K700E", "n_cells"] == 2
+    assert first.loc["T358A", "n_cells"] == 4
+    assert abs(first.loc["T358A", "mean_usage"] - (0.6 + 0.1 + 0.2 + 0.9) / 4) < 1e-12
+
+
+def test_days_and_assignments_must_pair(tmp_path):
+    with pytest.raises(ValueError):
+        cu.main(["--usage", str(write_usage(tmp_path)),
+                 "--assignments", str(write_assignments(tmp_path)),
+                 "--pegrna-names", str(write_pegrna(tmp_path)),
+                 "--day", "d4", "d6",
+                 "--usage-output", str(tmp_path / "u.tsv"),
+                 "--spread-output", str(tmp_path / "s.tsv")])
 
 
 def test_main_without_annotations_writes_one_subset(tmp_path):

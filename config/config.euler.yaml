@@ -54,6 +54,10 @@ single_cell:
   cnmf_spectra_scores: /cluster/project/platt/rick_melanie/output_notebooks/cnmf_module_analysis_d4d6d9/cnmf/spectra_scores.k_15.dt_0_35.tsv
   cnmf_loadings: /cluster/project/platt/rick_melanie/output_notebooks/cnmf_module_analysis_d4d6d9/cnmf/loadings.k_15.dt_0_35.tsv
   guide_assignments: /cluster/project/platt/rick_melanie/output/crispr_d6/assignments/output.assignments.tsv
+  guide_assignments_by_day:
+    d4: /cluster/project/platt/rick_melanie/output/crispr_d4/assignments/output.assignments.tsv
+    d6: /cluster/project/platt/rick_melanie/output/crispr_d6/assignments/output.assignments.tsv
+    d9: /cluster/project/platt/rick_melanie/output/crispr_d9/assignments/output.assignments.tsv
   pegrna_names: /cluster/project/platt/rick_melanie/metadata/pegRNA_names.csv
   h5ad: /cluster/project/platt/rick_melanie/output_notebooks/3_perturbation_effect_analysis/combined_moi1_with_mixscape_annotations.h5ad
   # Wilcoxon per variant against intergenic, wide, at single_cell.day.

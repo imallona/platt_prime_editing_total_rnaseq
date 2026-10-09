@@ -7,6 +7,8 @@ readout_colours <- c(expression = "#467db8", splicing = "#e1475e")
 type_colours <- c(`splicing-led` = "#e1475e", joint = "#882d77", `expression-led` = "#467db8",
                   technical = "#999999", minor = "#dddddd")
 diverging <- c(low = "#467db8", mid = "#ffffff", high = "#e1475e")
+# Correlations, so their key differs from the one of scores and fold changes.
+diverging_rho <- c(low = "#8c510a", mid = "#ffffff", high = "#01665e")
 
 # Largest R2 of any view of each readout, per factor.
 readout_variance <- function(variance) {
@@ -206,6 +208,12 @@ co_clustering <- function(library_scores, readouts, kept, k, resamples = 1000, s
   together / resamples
 }
 
+cophenetic_r <- function(first, second) {
+  a <- as.matrix(cophenetic(first))
+  b <- as.matrix(cophenetic(second))[rownames(a), rownames(a)]
+  cor(a[lower.tri(a)], b[lower.tri(a)])
+}
+
 # Correlation of the cophenetic distances of two trees over the same edits, and
 # the share of label permutations of the second tree that reach it.
 tree_agreement <- function(first, second, permutations = 10000, seed = 1) {
@@ -213,12 +221,99 @@ tree_agreement <- function(first, second, permutations = 10000, seed = 1) {
   a <- as.matrix(cophenetic(first))
   b <- as.matrix(cophenetic(second))[rownames(a), rownames(a)]
   lower <- lower.tri(a)
-  observed <- cor(a[lower], b[lower])
+  observed <- cophenetic_r(first, second)
   null <- replicate(permutations, {
     shuffled <- sample(nrow(b))
     cor(a[lower], b[shuffled, shuffled][lower])
   })
   list(r = observed, p = (1 + sum(null >= observed)) / (1 + permutations))
+}
+
+# Spearman of every column of `left` with every column of `right`, rows paired;
+# BH over the whole table.
+pairwise_spearman <- function(left, right) {
+  bind_rows(lapply(colnames(left), function(row) bind_rows(lapply(colnames(right),
+    function(column) spearman_table(left[, row], right[, column]) %>%
+      mutate(row = row, column = column))))) %>%
+    mutate(bh = p.adjust(p, "BH"))
+}
+
+# Percent of an edit's significant events in each class. NA below min_events,
+# where a share rests on too few events.
+event_class_shares <- function(features, edits, min_events = 20) {
+  classes <- c(events_a3ss = "A3SS (% of events)", events_a5ss = "A5SS (% of events)",
+               events_se = "SE (% of events)", events_ri = "RI (% of events)",
+               events_mxe = "MXE (% of events)")
+  chosen <- features[match(edits, features$edit), ]
+  enough <- !is.na(chosen$events_total) & chosen$events_total >= min_events
+  shares <- do.call(cbind, lapply(names(classes), function(column)
+    ifelse(enough, 100 * chosen[[column]] / chosen$events_total, NA_real_)))
+  colnames(shares) <- classes
+  shares <- cbind(shares,
+                  `upstream A3SS (% of A3SS)` = ifelse(enough, 100 * chosen$a3ss_upstream_share,
+                                                       NA_real_),
+                  `events (count)` = chosen$events_total)
+  rownames(shares) <- edits
+  shares
+}
+
+# Ward trees over the edits the screen also holds, and the agreement of the
+# screen tree with each bulk tree. `range` is the agreement with each edit left
+# out in turn: one distant edit can carry a cophenetic correlation.
+screen_agreement <- function(profiles, rise) {
+  shared <- intersect(rownames(profiles$splicing), rownames(rise))
+  ward <- function(values, edits = shared) {
+    hclust(dist(values[edits, , drop = FALSE]), method = "ward.D2")
+  }
+  trees <- list(splicing = ward(profiles$splicing), expression = ward(profiles$expression),
+                screen = ward(rise))
+  against_screen <- function(profile) {
+    left_out <- sapply(shared, function(edit) {
+      rest <- setdiff(shared, edit)
+      cophenetic_r(ward(profile, rest), ward(rise, rest))
+    })
+    c(tree_agreement(ward(profile), trees$screen),
+      list(range = range(left_out), lowest_without = names(which.min(left_out))))
+  }
+  list(trees = trees, edits = shared, splicing = against_screen(profiles$splicing),
+       expression = against_screen(profiles$expression))
+}
+
+# Regulator logFC against factor scores over edits, BH over every regulator
+# and factor, not only the ones drawn.
+regulator_correlations <- function(logfc, edit_scores, factors) {
+  edits <- intersect(edit_scores$edit, colnames(logfc))
+  changes <- t(as.matrix(logfc[, edits]))
+  colnames(changes) <- logfc$gene_name
+  scores <- as.matrix(edit_scores[match(edits, edit_scores$edit), factors, drop = FALSE])
+  pairwise_spearman(changes, scores) %>% rename(gene_name = row, factor = column)
+}
+
+# Edits in which a regulator is DE, has a significant event, and has a
+# frame-disrupting event: PSI moves toward the isoform with a frameshift or a
+# retained intron in the CDS. toward_nonproductive is missing for in-frame events.
+regulator_calls <- function(genes, logcpm, autoregulation) {
+  spliced <- autoregulation %>% group_by(gene_name) %>%
+    summarise(spliced = n_distinct(edit),
+              frame_disrupting = n_distinct(edit[toward_nonproductive %in% c(TRUE, "True")]),
+              .groups = "drop")
+  tibble(gene_name = genes) %>%
+    left_join(logcpm %>% distinct(gene_name, de = n_edits), by = "gene_name") %>%
+    left_join(spliced, by = "gene_name") %>%
+    mutate(across(c(spliced, frame_disrupting), ~ coalesce(.x, 0L)))
+}
+
+# Rank of each gene among all genes of a program, as a percentile of the
+# spectra score.
+program_percentiles <- function(spectra, genes) {
+  scores <- as.matrix(spectra[, -1])
+  rownames(scores) <- spectra[[1]]
+  ranks <- t(apply(scores, 1, function(x) 100 * rank(x) / length(x)))
+  held <- intersect(genes, colnames(ranks))
+  as.data.frame(ranks[, held, drop = FALSE]) %>%
+    tibble::rownames_to_column("program") %>%
+    pivot_longer(-program, names_to = "gene_name", values_to = "percentile") %>%
+    mutate(program = as.integer(sub("program_", "", program)))
 }
 
 # Segments of an hclust tree: leaves at 1..n along `position`, merges at their
@@ -458,6 +553,8 @@ panel_co_clustering <- function(together, rows) {
            share = 100 * share)
   ggplot(data, aes(other, edit, fill = share)) +
     geom_tile(colour = "white", linewidth = 0.2) +
+    geom_text(aes(label = sprintf("%.0f", share)), size = minor_mm, family = font,
+              colour = ifelse(data$share > 60, "white", "black")) +
     scale_fill_gradient(low = "#f7f7f7", high = "#882d77", limits = c(0, 100),
                         name = "resamples in the same cluster (%)") +
     coord_fixed(expand = FALSE) +
@@ -531,8 +628,8 @@ panel_library_r <- function(correlations, factors) {
     geom_tile(colour = "white", linewidth = 0.2) +
     geom_text(aes(label = ifelse(abs(r) >= 0.3, sprintf("%.1f", r), "")), size = minor_mm,
               family = font) +
-    scale_fill_gradient2(low = diverging[["low"]], mid = diverging[["mid"]],
-                         high = diverging[["high"]], limits = c(-1, 1),
+    scale_fill_gradient2(low = diverging_rho[["low"]], mid = diverging_rho[["mid"]],
+                         high = diverging_rho[["high"]], limits = c(-1, 1),
                          name = "Pearson r over libraries") +
     scale_x_discrete(position = "top") +
     coord_fixed(expand = FALSE) +
@@ -598,15 +695,14 @@ panel_top_weights <- function(weights, factor_name, n = 10) {
     print_theme + theme(legend.position = "bottom")
 }
 
-panel_external <- function(external, factors) {
-  data <- external %>% mutate(factor = factor(factor, levels = factors),
-                              measure = factor(measure, levels = rev(unique(measure))))
-  ggplot(data, aes(factor, measure, fill = rho)) +
+# Spearman rho tiles, printed where BH < 0.1.
+panel_rho_tiles <- function(data, column, row) {
+  ggplot(data, aes(.data[[column]], .data[[row]], fill = rho)) +
     geom_tile(colour = "white", linewidth = 0.2) +
-    geom_text(aes(label = ifelse(bh < 0.1, sprintf("%.1f", rho), "")), size = minor_mm,
-              family = font) +
-    scale_fill_gradient2(low = diverging[["low"]], mid = diverging[["mid"]],
-                         high = diverging[["high"]], limits = c(-1, 1),
+    geom_text(aes(label = ifelse(!is.na(bh) & bh < 0.1, sprintf("%.1f", rho), "")),
+              size = minor_mm, family = font) +
+    scale_fill_gradient2(low = diverging_rho[["low"]], mid = diverging_rho[["mid"]],
+                         high = diverging_rho[["high"]], limits = c(-1, 1), na.value = "grey93",
                          name = "Spearman rho over edits") +
     scale_x_discrete(position = "top") +
     coord_fixed(expand = FALSE) +
@@ -614,4 +710,112 @@ panel_external <- function(external, factors) {
     print_theme + tile_axes +
     theme(legend.position = "bottom", legend.key.width = unit(6, "mm"),
           legend.title.position = "top")
+}
+
+panel_external <- function(external, factors) {
+  panel_rho_tiles(external %>% mutate(factor = factor(factor, levels = factors),
+                                      measure = factor(measure, levels = rev(unique(measure)))),
+                  "factor", "measure")
+}
+
+upright_top <- theme(axis.text.x.top = element_text(angle = 90, hjust = 0, vjust = 0.5))
+bottom_key <- theme(legend.position = "bottom", legend.key.width = unit(6, "mm"),
+                    legend.title.position = "top")
+
+panel_program_classes <- function(tests, programs) {
+  panel_rho_tiles(tests %>% mutate(row = factor(row, levels = rev(programs)),
+                                   column = factor(column, levels = unique(column))),
+                  "column", "row") + upright_top
+}
+
+# The regulator panels share their rows: `genes` from top to bottom.
+panel_regulator_logfc <- function(logfc, genes, edits) {
+  data <- logfc %>% filter(gene_name %in% genes) %>%
+    pivot_longer(-gene_name, names_to = "edit", values_to = "logfc") %>%
+    mutate(gene_name = factor(gene_name, levels = rev(genes)),
+           edit = factor(edit, levels = edits))
+  limit <- max(abs(data$logfc))
+  ggplot(data, aes(edit, gene_name, fill = logfc)) +
+    geom_tile(colour = "white", linewidth = 0.2) +
+    scale_fill_gradient2(low = diverging[["low"]], mid = diverging[["mid"]],
+                         high = diverging[["high"]], limits = c(-limit, limit),
+                         name = "bulk log2 fold change") +
+    scale_x_discrete(position = "top") +
+    coord_fixed(expand = FALSE) +
+    labs(x = NULL, y = NULL) +
+    print_theme + tile_axes + upright_top + bottom_key
+}
+
+panel_regulator_rho <- function(correlations, genes, factors) {
+  data <- correlations %>% filter(gene_name %in% genes, factor %in% factors) %>%
+    mutate(gene_name = factor(gene_name, levels = rev(genes)),
+           factor = factor(factor, levels = factors))
+  panel_rho_tiles(data, "factor", "gene_name") + upright_top +
+    theme(axis.text.y = element_blank())
+}
+
+panel_regulator_calls <- function(calls, genes) {
+  columns <- c(de = "DE", spliced = "differentially spliced",
+               frame_disrupting = "frame-disrupted")
+  data <- calls %>% pivot_longer(all_of(names(columns)), names_to = "column",
+                                 values_to = "edits") %>%
+    mutate(gene_name = factor(gene_name, levels = rev(genes)),
+           column = factor(columns[column], levels = columns))
+  ggplot(data, aes(column, gene_name, fill = edits)) +
+    geom_tile(colour = "white", linewidth = 0.2) +
+    geom_text(aes(label = ifelse(is.na(edits) | edits == 0, "", edits)), size = minor_mm,
+              family = font) +
+    scale_fill_gradient(low = "#f7f7f7", high = "#9a9a9a",
+                        limits = c(0, max(1, data$edits, na.rm = TRUE)),
+                        breaks = function(limits) unique(round(pretty(limits))),
+                        na.value = "#f7f7f7", name = "number of edits") +
+    scale_x_discrete(position = "top") +
+    coord_fixed(expand = FALSE) +
+    labs(x = "edits with the gene", y = NULL) +
+    print_theme + tile_axes + upright_top + bottom_key +
+    theme(axis.text.y = element_blank(),
+          axis.title.x.top = element_text(margin = margin(b = 2, unit = "mm")))
+}
+
+panel_regulator_programs <- function(percentiles, genes, top = 99) {
+  # A regulator the screen did not measure keeps its row, in grey.
+  data <- percentiles %>% filter(gene_name %in% genes) %>%
+    mutate(gene_name = factor(gene_name, levels = rev(genes)),
+           program = factor(program, levels = sort(unique(program)))) %>%
+    complete(gene_name, program)
+  ggplot(data, aes(program, gene_name, fill = percentile)) +
+    geom_tile(colour = "white", linewidth = 0.2) +
+    geom_point(data = data %>% filter(percentile >= top),
+               aes(shape = sprintf("top %d%%", 100 - top)), size = 0.9,
+               fill = "white", colour = "black", stroke = 0.2) +
+    scale_shape_manual(values = 21, name = NULL) +
+    scale_fill_gradient(low = "#f7f7f7", high = "#882d77", limits = c(0, 100),
+                        na.value = "grey85", name = "rank in cNMF program (percentile)") +
+    scale_x_discrete(position = "top") +
+    scale_y_discrete(drop = FALSE) +
+    coord_fixed(expand = FALSE) +
+    labs(x = "cNMF program", y = NULL) +
+    print_theme + tile_axes + bottom_key +
+    theme(axis.text.y = element_blank())
+}
+
+# The four regulator panels for one set of genes. row_order: "alphabetical" or
+# "given". Returns the figure and its height in mm.
+figure_regulators <- function(genes, logfc, correlations, logcpm, autoregulation, spectra,
+                              edits, factors, row_order = "alphabetical") {
+  percentiles <- if (!is.null(spectra)) program_percentiles(spectra, genes)
+  genes <- switch(row_order, alphabetical = sort(genes), given = genes)
+  programs <- if (is.null(percentiles)) placeholder_panel("no cNMF spectra") else
+    panel_regulator_programs(percentiles, genes) + labs(tag = "d")
+  n_programs <- if (is.null(percentiles)) 15 else length(unique(percentiles$program))
+  figure <- wrap_plots(
+    A = panel_regulator_logfc(logfc, genes, edits) + labs(tag = "a"),
+    B = panel_regulator_rho(correlations, genes, factors) + labs(tag = "b"),
+    C = panel_regulator_calls(regulator_calls(genes, logcpm, autoregulation), genes) +
+      labs(tag = "c"),
+    D = programs,
+    design = "ABCD", widths = cells(c(length(edits), length(factors), 3, n_programs)),
+    heights = cells(length(genes)), guides = "collect") &
+    print_tags & theme(legend.position = "bottom", legend.box = "horizontal")
+  list(figure = figure, height_mm = cell_mm * length(genes) + 52)
 }

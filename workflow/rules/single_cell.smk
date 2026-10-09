@@ -244,6 +244,57 @@ rule cnmf_usage:
         """
 
 
+# Guide capture is per day, so pooling the days of the factorisation needs one
+# assignment table each.
+ASSIGNMENTS_BY_DAY = {day: op.expandvars(path) for day, path in
+                      (SINGLE_CELL.get("guide_assignments_by_day") or {}).items()}
+USAGE_ALL_DAYS = op.join(SC_DIR, "cnmf_usage_by_variant_all_days.tsv")
+
+
+def all_days_enabled():
+    return (single_cell_enabled() and bool(ASSIGNMENTS_BY_DAY)
+            and all(op.exists(path) for path in ASSIGNMENTS_BY_DAY.values()))
+
+
+rule cnmf_usage_all_days:
+    """Mean program usage per variant over the cells of every day of the cNMF fit."""
+    input:
+        usage=sc_path("cnmf_usage"),
+        assignments=list(ASSIGNMENTS_BY_DAY.values()),
+        pegrna=sc_path("pegrna_names"),
+        annotations=(op.join(SC_DIR, "cell_annotations.tsv")
+                     if h5ad_path() else []),
+    output:
+        usage=USAGE_ALL_DAYS,
+        spread=op.join(SC_DIR, "cnmf_per_cell_spread_all_days.tsv"),
+    params:
+        days=" ".join(ASSIGNMENTS_BY_DAY),
+        perturbed=lambda w: SINGLE_CELL.get("perturbed_level", "KO"),
+        annotations=lambda w, input: (f"--annotations {input.annotations}"
+                                      if input.annotations else ""),
+    threads: 1
+    resources:
+        mem_mb_per_cpu=16000,
+        runtime=60,
+    conda:
+        "../envs/utils.yaml"
+    log:
+        op.join(LOGS, "single_cell", "cnmf_usage_all_days.log"),
+    shell:
+        """
+        exec > {log} 2>&1
+        python workflow/scripts/cnmf_usage.py \
+            --usage {input.usage} \
+            --assignments {input.assignments} \
+            --pegrna-names {input.pegrna} \
+            --day {params.days} \
+            --perturbed-level {params.perturbed} \
+            {params.annotations} \
+            --usage-output {output.usage} \
+            --spread-output {output.spread}
+        """
+
+
 rule cnmf_provenance:
     """What the top gene table is ranked on, and which column is which program.
 

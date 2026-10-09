@@ -6,6 +6,9 @@ variants against the standard error of a mean of that many cells.
 Two cell subsets are written when the inputs allow: every moi 1 cell carrying a
 guide, and the subset mixscape called perturbed. The first includes cells that
 were not edited. The second is selected on having a perturbation signature.
+
+Several days are pooled when --day and --assignments name more than one; the
+guide capture is per day, so each day needs its own assignment table.
 """
 
 import argparse
@@ -55,6 +58,24 @@ def read_guides(path, variant_by_guide):
     return pd.Series(variant.values, index=single["cell"].values).dropna()
 
 
+def read_days(usage_path, days, assignment_paths, variant_by_guide):
+    """Usage and variant of the cells of the named days, indexed by barcode-day.
+
+    A barcode can recur across days, so the day stays in the index.
+    """
+    if len(days) != len(assignment_paths):
+        raise ValueError("--day and --assignments need one value per day")
+    usages, memberships = [], []
+    for day, assignments in zip(days, assignment_paths, strict=True):
+        usage = read_usage(usage_path, day)
+        membership = read_guides(assignments, variant_by_guide)
+        usage.index = usage.index + f"-{day}"
+        membership.index = membership.index + f"-{day}"
+        usages.append(usage)
+        memberships.append(membership)
+    return pd.concat(usages), pd.concat(memberships)
+
+
 def read_variant_names(path):
     """Guide id to amino acid name, from the semicolon separated pegRNA table."""
     names = pd.read_csv(path, sep=";")
@@ -98,12 +119,13 @@ def per_cell_spread(usage, membership, subset):
 def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--usage", required=True)
-    parser.add_argument("--assignments", required=True)
+    parser.add_argument("--assignments", required=True, nargs="+",
+                        help="one guide assignment table per --day, same order")
     parser.add_argument("--pegrna-names", required=True)
     parser.add_argument("--annotations",
                         help="sc_cell_annotations.py output; without it only "
                              f"the {ALL_CELLS} subset is written")
-    parser.add_argument("--day", required=True)
+    parser.add_argument("--day", required=True, nargs="+")
     parser.add_argument("--usage-output", required=True)
     parser.add_argument("--spread-output", required=True)
     parser.add_argument("--perturbed-level", default=PERTURBED_LEVEL)
@@ -112,17 +134,16 @@ def parse_args(argv=None):
 
 def main(argv=None):
     args = parse_args(argv)
-    usage = read_usage(args.usage, args.day)
     variant_by_guide = read_variant_names(args.pegrna_names)
-    membership = read_guides(args.assignments, variant_by_guide)
+    usage, membership = read_days(args.usage, args.day, args.assignments, variant_by_guide)
 
     subsets = [(ALL_CELLS, membership)]
     if args.annotations:
         annotations = pd.read_table(args.annotations)
-        annotations = annotations[annotations["day"].astype(str) == args.day]
-        perturbed = annotations.loc[
-            annotations["mixscape_class_global"] == args.perturbed_level,
-            "barcode"].str.rsplit("-", n=1).str[0]
+        annotations = annotations[annotations["day"].astype(str).isin(args.day)]
+        called = annotations[annotations["mixscape_class_global"] == args.perturbed_level]
+        perturbed = (called["barcode"].str.rsplit("-", n=1).str[0] + "-"
+                     + called["day"].astype(str))
         subsets.append((PERTURBED, membership[membership.index.isin(perturbed)]))
 
     usage_rows = [summarise(usage, m, name) for name, m in subsets]

@@ -941,3 +941,31 @@ panel_direction_classes <- function(by_class, edits, min_genes = 10) {
     labs(x = NULL, y = NULL) +
     print_theme + tile_axes + upright_top + bottom_key
 }
+
+# Cells behind each variant's mean usage, named as the edits are.
+usage_cells <- function(usage) {
+  cells <- usage %>% filter(subset == "all_moi1") %>% distinct(variant, n_cells)
+  setNames(cells$n_cells, sub("\\*$", "ter", cells$variant))
+}
+
+# The points behind the factor to program correlations: one facet per pair,
+# factor score against program usage, one point per edit.
+panel_program_scatter <- function(pairs, rise, edit_scores, cells) {
+  data <- bind_rows(lapply(seq_len(nrow(pairs)), function(i) {
+    edits <- intersect(edit_scores$edit, rownames(rise))
+    tibble(edit = edits, pair = pairs$label[i],
+           score = edit_scores[[pairs$factor[i]]][match(edits, edit_scores$edit)],
+           usage = rise[edits, pairs$program[i]], cells = cells[edits])
+  })) %>% mutate(pair = factor(pair, levels = pairs$label))
+  ggplot(data, aes(score, usage)) +
+    geom_hline(yintercept = 0, linewidth = 0.25, colour = "grey75") +
+    geom_point(aes(size = cells), alpha = 0.8) +
+    ggrepel::geom_text_repel(aes(label = edit), size = minor_mm, family = font,
+                             min.segment.length = 0, segment.size = 0.2, box.padding = 0.15,
+                             max.overlaps = Inf, seed = 1) +
+    scale_size_continuous(range = c(0.4, 2.4), name = "cells of the variant") +
+    facet_wrap(~pair, ncol = 3, scales = "free") +
+    labs(x = "mean factor score (a.u.)",
+         y = "program usage against controls (centred log2 ratio)") +
+    print_theme + theme(legend.position = "bottom", strip.text = element_text(hjust = 0))
+}

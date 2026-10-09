@@ -2,6 +2,11 @@
 
 ## 2026-10-09
 
+### Factor and program scatter plots
+
+- `mofa.html`: edits behind each factor to program correlation, both usage tabs
+- Text: how usage is pooled over days and normalized
+
 ### Frame-disrupting splicing
 
 - `mofa.html`: genes moved toward stop-prone isoforms per edit (ADR 0046)

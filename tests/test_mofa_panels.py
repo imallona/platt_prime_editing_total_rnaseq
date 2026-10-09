@@ -127,3 +127,12 @@ def test_direction_is_called_once_per_gene_within_a_group():
                    cat(by$edit, by$kind, by$genes, by$moved)""")
     assert out == ["x", "x", "y", "in", "frame", "stop-prone", "stop-prone",
                    "1", "1", "1", "1", "0", "1"]
+
+
+def test_usage_cells_are_named_as_the_edits():
+    out = lines("""usage <- data.frame(subset = c("all_moi1", "all_moi1", "mixscape_perturbed"),
+                                       variant = c("G241*", "G241*", "G241*"),
+                                       program = c("program_0", "program_1", "program_0"),
+                                       n_cells = c(40, 40, 7));
+                   cells <- usage_cells(usage); cat(names(cells), cells)""")
+    assert out == ["G241ter", "40"]

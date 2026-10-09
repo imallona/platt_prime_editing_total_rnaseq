@@ -127,6 +127,18 @@ externals <- lapply(rises, function(rise) bind_rows(
     function(program) spearman_table(edit_scores[[f]], rise[match(edits, rownames(rise)), program]) %>%
       mutate(factor = f, measure = paste("cNMF", program))))))) %>%
   mutate(bh = p.adjust(p, "BH")))
+# Factor and program pairs at BH < 0.1 in either usage set, drawn in both tabs.
+program_pairs <- bind_rows(externals) %>%
+  filter(startsWith(measure, "cNMF"), !is.na(bh), bh < 0.1) %>%
+  distinct(factor, program = sub("^cNMF ", "", measure)) %>%
+  arrange(match(factor, factors), as.integer(sub(" .*", "", program)))
+pair_labels <- function(external) {
+  program_pairs %>%
+    left_join(external %>% transmute(factor, program = sub("^cNMF ", "", measure), rho, bh),
+              by = c("factor", "program")) %>%
+    mutate(label = sprintf("%s, %s\nrho = %.2f, BH = %s", factor, program, rho, signif(bh, 2)))
+}
+cells_per_set <- lapply(usage_sets, usage_cells)
 best_cnmf <- lapply(externals, function(external) external %>%
   filter(startsWith(measure, "cNMF")) %>% group_by(factor) %>%
   slice_min(p, n = 1, with_ties = FALSE) %>% ungroup() %>%
@@ -414,7 +426,16 @@ set_tests %>% filter(factor %in% story, bh < 0.05) %>% group_by(factor) %>%
 
 Tests outside the model, Spearman over edits, rho printed at BH < 0.1 within a tab. Bulk RNA is from day 6, when strongly detrimental edits may already be depleted.
 
-cNMF program usage: mean usage of the cells of a variant, as a centred log ratio against the intergenic controls, on the k = 15 programs fitted over days 4, 6 and 9. The tabs differ in the cells averaged: all days pools days 4, 6 and 9; day 6 only matches the day of the bulk RNA.
+cNMF program usage, in four steps.
+
+- Programs: the k = 15 programs of one cNMF fit over the cells of days 4, 6 and 9. Each cell has 15 usages that sum to one.
+- Mean per variant: the mean usage over the moi 1 cells with that variant's guide. Tab "all days" takes the cells of days 4, 6 and 9 in one mean, each cell with equal weight, so a day with more cells of the variant weighs more; it is not a mean of three per-day means. Tab "day 6 only" takes the day 6 cells, the day of the bulk RNA.
+- Centred log ratio: log2 of each mean minus the mean log2 over the 15 programs of that variant. Usage is compositional, so a program can rise here because other programs fall.
+- Against controls: minus the same value averaged over the intergenic control guides. Zero is the control level.
+
+rho is Spearman over the `r length(edits)` bulk edits. It ranks all of them and is not a comparison of one screen cluster with the rest: a program that is low in the screen's termination cluster can still increase with a factor across these edits.
+
+The scatter plots show the points behind every factor and program pair at BH < 0.1 in either tab, with the same pairs in both tabs. Point size: cells of the variant behind the mean.
 
 ```{r external-tabs, results = "asis"}
 tab <- c("## {{set}}", "",
@@ -422,7 +443,13 @@ tab <- c("## {{set}}", "",
          "show(panel_external(externals[['{{set}}']], factors), 'mofa_external_{{slug}}', 110,",
          "     25 + 4 * length(unique(externals[['{{set}}']]$measure)) + 20)",
          "```", "",
-         "Factor scores against fitness and cNMF program usage of {{cells}}.", "")
+         "Factor scores against fitness and cNMF program usage of {{cells}}.", "",
+         "```{r figure-external-points-{{slug}}, eval = nrow(program_pairs) > 0}",
+         "pairs <- pair_labels(externals[['{{set}}']])",
+         "show(panel_program_scatter(pairs, rises[['{{set}}']], edit_scores, cells_per_set[['{{set}}']]),",
+         "     'mofa_external_points_{{slug}}', 180, 52 * ceiling(nrow(pairs) / 3) + 22)",
+         "```", "",
+         "Edits behind each correlation, usage of {{cells}}. Cells per edit: `r paste(range(cells_per_set[['{{set}}']][edits], na.rm = TRUE), collapse = ' to ')`.", "")
 cat(knitr::knit_child(text = unlist(lapply(names(externals), function(set) {
   knitr::knit_expand(text = tab, set = set, slug = slug_of[[set]], cells = cells_of[[set]])
 })), quiet = TRUE))

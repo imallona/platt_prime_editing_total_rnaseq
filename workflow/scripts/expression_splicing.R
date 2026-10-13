@@ -225,6 +225,11 @@ write_tsv(data.frame(gene_id = mofa_genes, gene_name = de$gene_name[mofa_genes],
                      n_edits = rowSums(de$fdr[mofa_genes, , drop = FALSE] < de_fdr),
                      round(library_log_cpm[mofa_genes, ], 4), check.names = FALSE),
           "library_logcpm.tsv")
+# The edits each of those genes is DE in, for a MOFA fit over a subset of the
+# edits. ADR 0047.
+de_calls <- which(de$fdr[mofa_genes, , drop = FALSE] < de_fdr, arr.ind = TRUE)
+write_tsv(data.frame(gene_id = mofa_genes[de_calls[, "row"]],
+                     edit = colnames(de$fdr)[de_calls[, "col"]]), "library_de_calls.tsv")
 z <- t(scale(t(library_log_cpm[unlist(module_genes), ])))
 module_scores <- t(sapply(module_genes, function(g) colMeans(z[g, , drop = FALSE])))
 condition <- factor(library_condition[libraries])

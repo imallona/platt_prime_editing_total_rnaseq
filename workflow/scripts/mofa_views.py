@@ -1,14 +1,15 @@
 """MOFA2 over the edited libraries: expression and one view per splicing class.
 
-Samples are the edited libraries; the control libraries take no part in the fit
-and are projected onto its weights afterwards. Views: logCPM of the genes DE in
-at least --min-edits edits, and PSI of the events called in at least --min-edits
-edits split by rMATS class (a class under --min-view-features joins `other
-splicing`). The edited gene is excluded. Each feature is centred on the fitted
-libraries and each view scaled to unit variance over them, here rather than
-inside mofapy2, so the controls can be put through the same transform. Factors
-are refit over --seeds, leaving each edit out, and at --strict-edits. ADR 0042,
-ADR 0043.
+Samples are the libraries of --edits. Every other library, the controls and any
+edit left out of --edits, takes no part in the fit and is projected onto its
+weights afterwards. Views: logCPM of the genes DE in at least --min-edits of the
+fitted edits, and PSI of the events called in at least --min-edits of them, split
+by rMATS class (a class under --min-view-features joins `other splicing`). The
+edited gene is excluded. Each feature is centred on the fitted libraries and each
+view scaled to unit variance over them, here rather than inside mofapy2, so the
+projected libraries can be put through the same transform. Factors are refit
+over --seeds, leaving each edit out, and at --strict-edits. ADR 0042, ADR 0043,
+ADR 0047.
 """
 
 import argparse
@@ -26,14 +27,21 @@ def as_flag(values):
     return values.astype(str).str.lower().isin(["true", "1"])
 
 
-def event_edit_counts(events_path, background):
-    """Number of edits each event is called in, as library_psi.py counts them."""
+def edit_counts(calls, key, edits):
+    """Number of the given edits each feature is called in."""
+    return calls[calls["edit"].isin(edits)].groupby(key)["edit"].nunique()
+
+
+def read_calls(de_calls_path, events_path, edits):
+    """Gene and event counts over the given edits. A contrast is named after
+    its edit, so the control against control contrast matches none of them."""
     events = pd.read_table(events_path)
-    edited = events[events["contrast"] != background]
-    return edited.groupby("key")["contrast"].nunique()
+    events["edit"] = events["contrast"].str.replace(r"_vs_.*$", "", regex=True)
+    return (edit_counts(pd.read_table(de_calls_path), "gene_id", edits),
+            edit_counts(events, "key", edits))
 
 
-def read_views(logcpm_path, psi_path, samples_path, event_counts, min_edits,
+def read_views(logcpm_path, psi_path, samples_path, gene_counts, event_counts, min_edits,
                min_view_features, exclude_gene):
     """Raw views over every library, features called in at least min_edits edits."""
     samples = pd.read_table(samples_path)
@@ -41,7 +49,8 @@ def read_views(logcpm_path, psi_path, samples_path, event_counts, min_edits,
     condition = samples.set_index("sample_id")["condition_id"]
 
     logcpm = pd.read_table(logcpm_path)
-    logcpm = logcpm[(logcpm["n_edits"] >= min_edits) & (logcpm["gene_name"] != exclude_gene)]
+    de_genes = gene_counts[gene_counts >= min_edits].index
+    logcpm = logcpm[logcpm["gene_id"].isin(de_genes) & (logcpm["gene_name"] != exclude_gene)]
     info = logcpm[["gene_id", "gene_name", "regulator"]].set_index("gene_id")
     expression = (logcpm.drop(columns=["gene_name", "regulator", "n_edits"])
                   .set_index("gene_id").T)
@@ -158,13 +167,13 @@ def main():
     parser.add_argument("--library-psi", required=True)
     parser.add_argument("--pls-events", required=True, help="pls_events.tsv, for the direct flag")
     parser.add_argument("--significant-events", required=True)
-    parser.add_argument("--background", required=True, help="control against control contrast")
+    parser.add_argument("--de-calls", required=True, help="gene_id and edit of every DE call")
     parser.add_argument("--min-edits", type=int, default=2)
     parser.add_argument("--strict-edits", type=int, default=3)
     parser.add_argument("--exclude-gene", default="SF3B1")
     parser.add_argument("--samples", required=True)
     parser.add_argument("--allele-fraction", required=True)
-    parser.add_argument("--edits", nargs="+", required=True)
+    parser.add_argument("--edits", nargs="+", required=True, help="the fitted edits")
     parser.add_argument("--factors", type=int, default=10)
     parser.add_argument("--seeds", type=int, default=5)
     parser.add_argument("--iterations", type=int, default=1000)
@@ -175,22 +184,22 @@ def main():
     out = Path(args.output_dir)
     out.mkdir(parents=True, exist_ok=True)
     edits = set(args.edits)
-    counts = event_edit_counts(args.significant_events, args.background)
+    gene_counts, event_counts = read_calls(args.de_calls, args.significant_events, edits)
     raw, names, regulators, condition, libraries = read_views(
-        args.logcpm, args.library_psi, args.samples, counts, args.min_edits,
+        args.logcpm, args.library_psi, args.samples, gene_counts, event_counts, args.min_edits,
         args.min_view_features, args.exclude_gene)
     edited = [s for s in libraries if condition[s] in edits]
-    controls = [s for s in libraries if condition[s] not in edits]
+    projected = [s for s in libraries if condition[s] not in edits]
     views = standardise(raw, edited)
     pd.DataFrame({"view": list(views), "features": [v.shape[1] for v in views.values()],
                   "libraries": len(edited)}).to_csv(out / "views.tsv", sep="\t", index=False)
-    print({v: views[v].shape for v in views}, f"{len(edited)} fitted, {len(controls)} projected")
+    print({v: views[v].shape for v in views}, f"{len(edited)} fitted, {len(projected)} projected")
 
     z, w = fit(views, edited, args.factors, 1, args.iterations)
     k = z.shape[1]
     factor_names = [f"F{i + 1}" for i in range(k)]
     scores = pd.concat([pd.DataFrame(z, index=edited, columns=factor_names),
-                        pd.DataFrame(project(views, controls, w), index=controls,
+                        pd.DataFrame(project(views, projected, w), index=projected,
                                      columns=factor_names)])
     scores.insert(0, "fitted", scores.index.isin(edited))
     scores.insert(0, "condition", condition.loc[scores.index].values)
@@ -249,8 +258,9 @@ def main():
         other, _ = fit(standardise(raw, kept), kept, args.factors, 1, args.iterations)
         loo[edit] = best_match(z[[edited.index(s) for s in kept]], other)
     pd.DataFrame(loo).to_csv(out / "stability_leave_one_edit_out.tsv", sep="\t", index=False)
-    strict, _, _, _, _ = read_views(args.logcpm, args.library_psi, args.samples, counts,
-                                    args.strict_edits, args.min_view_features, args.exclude_gene)
+    strict, _, _, _, _ = read_views(args.logcpm, args.library_psi, args.samples, gene_counts,
+                                    event_counts, args.strict_edits, args.min_view_features,
+                                    args.exclude_gene)
     other, _ = fit(standardise(strict, edited), edited, args.factors, 1, args.iterations)
     pd.DataFrame({"factor": factor_names, "strict_selection": best_match(z, other)}).to_csv(
         out / "sensitivity.tsv", sep="\t", index=False)

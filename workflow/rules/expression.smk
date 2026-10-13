@@ -398,7 +398,7 @@ EXPRESSION_SPLICING_TABLES = [
     "pls_top_event_dpsi.tsv", "cis_genes.tsv", "cis_tests.tsv", "cis_pooled.tsv",
     "cis_share.tsv", "consequence_counts.tsv", "regulator_enrichment.tsv",
     "regulator_autoregulation.tsv", "regulator_logfc.tsv", "within_edit.tsv",
-    "within_summary.tsv", "modules.tsv", "library_logcpm.tsv"]
+    "within_summary.tsv", "modules.tsv", "library_logcpm.tsv", "library_de_calls.tsv"]
 
 
 rule expression_splicing:
@@ -517,20 +517,35 @@ rule expression_splicing_report:
 
 
 MOFA = EXPRESSION["mofa"]
-MOFA_DIR = op.join(EXPRESSION_DIR, "mofa")
+# One fit per entry of mofa.fits, named after its output directory and report.
+MOFA_FITS = MOFA["fits"]
+MOFA_DIR = op.join(EXPRESSION_DIR, "{fit}")
 MOFA_TABLES = ["views.tsv", "factor_scores.tsv", "variance_explained.tsv", "weights.tsv",
                "factor_lead.tsv", "factor_covariates.tsv", "stability_seeds.tsv",
                "stability_leave_one_edit_out.tsv", "sensitivity.tsv", "edit_scores.tsv",
                "edit_groups.tsv"]
 
 
+def mofa_fitted_edits(wildcards):
+    """The edited conditions of a fit; its projected edits are left out. ADR 0047."""
+    projected = MOFA_FITS[wildcards.fit].get("projected") or []
+    return [c for c in CONDITIONS
+            if CONDITION_TABLE.loc[c, "group"] == "edited" and c not in projected]
+
+
+def mofa_structure_tables(names):
+    return [op.join(STRUCTURE_OUT, name) for name in names] if structure_enabled() else []
+
+
 rule mofa:
-    """MOFA2 over the edited libraries: expression and splicing by class. ADR 0042, 0043."""
+    """MOFA2 over the edited libraries: expression and splicing by class. ADR 0042, 0043,
+    0047."""
     input:
         logcpm=op.join(EXPRESSION_SPLICING_DIR, "library_logcpm.tsv"),
         events=op.join(EXPRESSION_SPLICING_DIR, "pls_events.tsv"),
         library_psi=op.join(RMATS_DIR, "library_psi.tsv"),
         significant=op.join(RMATS_DIR, "significant_events.tsv"),
+        de_calls=op.join(EXPRESSION_SPLICING_DIR, "library_de_calls.tsv"),
         samples=config["samples"],
         allele_fraction=results("qc", "allele_fraction.tsv"),
         script="workflow/scripts/mofa_views.py",
@@ -538,16 +553,16 @@ rule mofa:
         tables=[op.join(MOFA_DIR, name) for name in MOFA_TABLES],
     params:
         output_dir=MOFA_DIR,
-        edits=lambda w: " ".join(c for c in CONDITIONS
-                                 if CONDITION_TABLE.loc[c, "group"] == "edited"),
+        edits=lambda w: " ".join(mofa_fitted_edits(w)),
         factors=MOFA["factors"],
         seeds=MOFA["seeds"],
         iterations=MOFA["iterations"],
         min_view_features=MOFA["min_view_features"],
         min_edits=EXPRESSION_SPLICING["min_edits"],
         strict_edits=EXPRESSION_SPLICING["sensitivity_min_edits"],
-        background=config["edit_features"]["background_contrast"],
         exclude_gene=config["sf3b1"]["symbol"],
+    wildcard_constraints:
+        fit="|".join(MOFA_FITS),
     threads: 1
     resources:
         mem_mb_per_cpu=16000,
@@ -555,7 +570,7 @@ rule mofa:
     conda:
         "../envs/mofa.yaml"
     log:
-        op.join(LOGS, "expression", "mofa.log"),
+        op.join(LOGS, "expression", "{fit}.log"),
     shell:
         """
         exec > {log} 2>&1
@@ -564,7 +579,7 @@ rule mofa:
             --library-psi {input.library_psi} \
             --pls-events {input.events} \
             --significant-events {input.significant} \
-            --background {params.background} \
+            --de-calls {input.de_calls} \
             --min-edits {params.min_edits} \
             --strict-edits {params.strict_edits} \
             --exclude-gene {params.exclude_gene} \
@@ -580,7 +595,7 @@ rule mofa:
 
 
 rule mofa_report:
-    """Edits grouped by shared expression and splicing factors. ADR 0042."""
+    """Edits grouped by shared expression and splicing factors. ADR 0042, 0047."""
     input:
         tables=[op.join(MOFA_DIR, name) for name in MOFA_TABLES],
         features=lambda w: FEATURES_TABLE,
@@ -590,18 +605,29 @@ rule mofa_report:
         regulator_logfc=op.join(EXPRESSION_SPLICING_DIR, "regulator_logfc.tsv"),
         event_consequence=op.join(RMATS_DIR, "event_consequence.tsv"),
         library_logcpm=op.join(EXPRESSION_SPLICING_DIR, "library_logcpm.tsv"),
+        de_calls=op.join(EXPRESSION_SPLICING_DIR, "library_de_calls.tsv"),
+        differential=expand(op.join(EXPRESSION_DIR, "edger_dge_results_{contrast}.tsv"),
+                            contrast=sorted(EXPRESSION_CONTRASTS)),
         # Inputs, not params, so the report waits for them; empty when the arm is off.
         cnmf_usage_all_days=lambda w: [USAGE_ALL_DAYS] if all_days_enabled() else [],
         sugp1_edits=lambda w: [SUGP1_EDITS] if sugp1_enabled() else [],
+        other_placements=lambda w: mofa_structure_tables(
+            "sf3b1_placement_{}.tsv".format(entry) for entry in STRUCTURE.get("bound", [])[1:]),
+        mutant_shifts=lambda w: mofa_structure_tables(
+            "sf3b1_shift_edits_{}.tsv".format(mutant) for mutant in sorted(MUTANTS)),
         theme="workflow/report/theme.R",
         figures="workflow/report/figures.R",
         panels="workflow/report/mofa_panels.R",
         rmd="workflow/report/mofa.Rmd",
     output:
-        html=results("reports", "mofa.html"),
+        html=results("reports", "{fit}.html"),
     params:
         table_dir=MOFA_DIR,
-        figure_dir=results("reports", "figures", "mofa"),
+        figure_dir=results("reports", "figures", "{fit}"),
+        export_dir=results("reports", "tables", "{fit}"),
+        differential_prefix=op.join(EXPRESSION_DIR, "edger_dge_results"),
+        other_placements=lambda w, input: ",".join(input.other_placements),
+        mutant_shifts=lambda w, input: ",".join(input.mutant_shifts),
         placement=lambda w: optional_table(
             op.join(STRUCTURE_OUT, "sf3b1_placement_{}.tsv".format(
                 STRUCTURE.get("bound", ["9K1R"])[0])), structure_enabled()),
@@ -616,8 +642,10 @@ rule mofa_report:
                                               single_cell_enabled()),
         regulators=" ".join(MOFA["regulators"]),
         hotspot=lambda w: "{} {}".format(*config["sf3b1"]["windows"]["cancer_hotspot"]),
-        edit_clusters=MOFA["edit_clusters"],
+        edit_clusters=lambda w: MOFA_FITS[w.fit]["edit_clusters"],
         commit=report_version("workflow/report/mofa.Rmd"),
+    wildcard_constraints:
+        fit="|".join(MOFA_FITS),
     threads: 1
     resources:
         mem_mb_per_cpu=8000,
@@ -625,7 +653,7 @@ rule mofa_report:
     conda:
         "../envs/qc-report.yaml"
     log:
-        op.join(LOGS, "expression", "mofa_report.log"),
+        op.join(LOGS, "expression", "{fit}_report.log"),
     shell:
         """
         exec > {log} 2>&1
@@ -638,6 +666,7 @@ rule mofa_report:
                 table_dir = '{params.table_dir}',
                 features = '{input.features}',
                 figure_dir = '{params.figure_dir}',
+                export_dir = '{params.export_dir}',
                 samples = '{input.samples}',
                 star_metrics = '{input.star_metrics}',
                 allele_fraction = '{input.allele_fraction}',
@@ -648,10 +677,14 @@ rule mofa_report:
                 cnmf_labels = '{params.cnmf_labels}',
                 cnmf_usage_all_days = '{input.cnmf_usage_all_days}',
                 sugp1_edits = '{input.sugp1_edits}',
+                other_placements = '{params.other_placements}',
+                mutant_shifts = '{params.mutant_shifts}',
                 cnmf_spectra = '{params.cnmf_spectra}',
                 regulator_logfc = '{input.regulator_logfc}',
                 event_consequence = '{input.event_consequence}',
                 library_logcpm = '{input.library_logcpm}',
+                de_calls = '{input.de_calls}',
+                differential = '{params.differential_prefix}',
                 regulators = '{params.regulators}',
                 hotspot = '{params.hotspot}',
                 edit_clusters = {params.edit_clusters},
@@ -668,7 +701,7 @@ def expression_targets():
         targets.append(results("reports", "integration.html"))
         targets.append(results("reports", "questions.html"))
         targets.append(results("reports", "expression_splicing.html"))
-        targets.append(results("reports", "mofa.html"))
+        targets.extend(results("reports", fit + ".html") for fit in MOFA_FITS)
     return targets
 
 

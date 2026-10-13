@@ -1,6 +1,6 @@
 ---
 title: "Shared expression and splicing factors"
-subtitle: "SF3B1 prime editing, HAP1 day 6, total RNA-seq, MOFA2"
+subtitle: "SF3B1 prime editing, HAP1 day 6, total RNA-seq, MOFA2, fit `r basename(params$table_dir)`"
 author: "Izaskun Mallona"
 date: "`r paste(format(Sys.time(), '%Y-%m-%d %H:%M %Z'), '| report commit', params$commit)`"
 output:
@@ -12,6 +12,7 @@ params:
   table_dir: "results/expression/mofa"
   features: "results/reports/edit_features.tsv"
   figure_dir: "results/reports/figures/mofa"
+  export_dir: "results/reports/tables/mofa"
   samples: "config/samples.tsv"
   star_metrics: "results/qc/star_metrics.wide.tsv"
   allele_fraction: "results/qc/allele_fraction.tsv"
@@ -22,10 +23,14 @@ params:
   cnmf_labels: "results/single_cell/cnmf_program_labels.tsv"
   cnmf_usage_all_days: ""
   sugp1_edits: "results/structure/sf3b1_sugp1_edits.tsv"
+  other_placements: "results/structure/sf3b1_placement_6FF7.tsv"
+  mutant_shifts: "results/structure/sf3b1_shift_edits_9K1W.tsv,results/structure/sf3b1_shift_edits_9K1Y.tsv"
   cnmf_spectra: ""
   regulator_logfc: "results/expression/expression_splicing/regulator_logfc.tsv"
   event_consequence: "results/splicing/rmats/event_consequence.tsv"
   library_logcpm: "results/expression/expression_splicing/library_logcpm.tsv"
+  de_calls: "results/expression/expression_splicing/library_de_calls.tsv"
+  differential: "results/expression/edger_dge_results"
   regulators: "TARDBP SRSF1 SRSF2 RBM17"
   hotspot: "625 742"
   edit_clusters: 3
@@ -42,6 +47,7 @@ source("workflow/report/palette.R")
 source("workflow/report/figures.R")
 source("workflow/report/mofa_panels.R")
 dir.create(params$figure_dir, showWarnings = FALSE, recursive = TRUE)
+dir.create(params$export_dir, showWarnings = FALSE, recursive = TRUE)
 read_table <- function(name) utils::read.delim(file.path(params$table_dir, name), check.names = FALSE)
 mm <- function(x) x / 25.4
 show <- function(figure, name, width_mm, height_mm) {
@@ -74,6 +80,8 @@ cnmf_usage <- read_optional(params$cnmf_usage)
 cnmf_labels <- read_optional(params$cnmf_labels)
 cnmf_usage_all_days <- read_optional(params$cnmf_usage_all_days)
 sugp1_edits <- read_optional(params$sugp1_edits)
+other_placements <- read_listed(params$other_placements)
+mutant_shifts <- read_listed(params$mutant_shifts)
 cnmf_spectra <- read_optional(params$cnmf_spectra)
 regulator_logfc <- utils::read.delim(params$regulator_logfc, check.names = FALSE)
 event_consequence <- utils::read.delim(params$event_consequence)
@@ -84,6 +92,14 @@ factors <- setdiff(colnames(edit_scores), "edit")
 edits <- edit_scores$edit
 stopifnot("edit scores and the feature table name different edits" =
             all(edits %in% features$edit))
+# Edits left out of the fit, scored on its weights like the controls. ADR 0047.
+de_calls <- utils::read.delim(params$de_calls)
+library_logcpm$n_edits <- as.integer(table(factor(de_calls$gene_id[de_calls$edit %in% edits],
+                                                  levels = library_logcpm$gene_id)))
+projected_edits <- setdiff(intersect(features$edit, library_scores$condition[!library_scores$fitted]),
+                           edits)
+projected_scores <- library_scores %>% filter(condition %in% projected_edits) %>%
+  group_by(edit = condition) %>% summarise(across(all_of(factors), mean), .groups = "drop")
 ```
 
 ```{r compute}
@@ -164,6 +180,11 @@ structure_tests <- bind_rows(lapply(kept, function(f) bind_rows(lapply(names(str
   function(x) spearman_table(scores_by_edit[[f]], scores_by_edit[[x]]) %>%
     mutate(factor = f, feature = structure_features[[x]]))))) %>%
   mutate(bh = p.adjust(p, "BH"))
+# Every factor against every structural feature, over the missense edits.
+structural <- if (has_structure) structural_features(placement, other_placements, mutant_shifts,
+                                                     sugp1_edits)
+structural_grid <- if (has_structure) structural_tests(structural, edit_scores, factors)
+window_colours <- c(`hotspot window` = "#6f42a3", other = "#b5700a")
 missense <- scores_by_edit %>% filter(consequence == "missense")
 hotspot_test <- lapply(story, function(f) wilcox.test(missense[[f]][missense$hotspot],
                                                       missense[[f]][!missense$hotspot],
@@ -232,22 +253,22 @@ draw_regulators <- function(genes, shown = kept, row_order = "alphabetical") {
 
 # Summary
 
-MOFA2 fit on the `r views$libraries[1]` edited libraries of `r length(edits)` edits. The `r sum(!library_scores$fitted)` control libraries are outside the fit and are projected onto its weights for display. `r length(factors)` factors, `r length(kept)` kept after removal of the technical and minor ones.
+MOFA2 fit on the `r views$libraries[1]` libraries of `r length(edits)` edits. The other `r sum(!library_scores$fitted)` libraries, the controls`r if (length(projected_edits)) paste(" and the edits", paste(projected_edits, collapse = ", "))`, are outside the fit and scored on its weights. Features: DE or called in at least 2 fitted edits. `r length(factors)` factors, `r length(kept)` kept (technical and minor removed).
 
-- Splicing-led factor, `r splicing_factor`: up to `r sprintf("%.0f", 100 * max(readouts$splicing[readouts$factor == splicing_factor]))`% of the variance of a splicing view and `r sprintf("%.0f", 100 * readouts$expression[readouts$factor == splicing_factor])`% of the expression view. Missense edits in residues `r hotspot[1]`-`r hotspot[2]` against other missense edits: Mann-Whitney p = `r signif(hotspot_test[[splicing_factor]]$p.value, 2)`. Against pre-mRNA distance: Spearman rho = `r sprintf("%.2f", pre_mrna_test$rho)`, n = `r pre_mrna_test$n`, BH = `r signif(pre_mrna_test$bh, 2)`.
-- Expression-led factor, `r expression_factor`: rho = `r sprintf("%.2f", structure_tests$rho[structure_tests$factor == expression_factor & structure_tests$feature == "DE genes"])` against the number of DE genes, rho = `r sprintf("%.2f", structure_tests$rho[structure_tests$factor == expression_factor & structure_tests$feature == "fitness day 19"])` against fitness; hotspot p = `r signif(hotspot_test[[expression_factor]]$p.value, 2)`. Features are DE or called in at least 2 edits, so a correlation with the number of DE genes or splicing events is expected by construction (ADR 0043).
-- Edit clusters at k = `r k_edits` (config): `r paste(sapply(members, paste, collapse = ", "), collapse = " | ")`. Mean silhouette `r sprintf("%.2f", chosen$silhouette)`; highest `r sprintf("%.2f", best$silhouette)` at k = `r best$k`; below 0.25 there is no substantial structure. Splicing against expression tree: cophenetic r = `r sprintf("%.2f", agreement$r)`, permutation p = `r signif(agreement$p, 2)`.
-- Screen: tree of the edits by cNMF program usage, from the cells of all days and from day 6 alone. `r screen_summary`.
+- Splicing-led factor, `r splicing_factor`: up to `r sprintf("%.0f", 100 * max(readouts$splicing[readouts$factor == splicing_factor]))`% of the variance of a splicing view and `r sprintf("%.0f", 100 * readouts$expression[readouts$factor == splicing_factor])`% of the expression view. Missense edits in residues `r hotspot[1]`-`r hotspot[2]` against other missense edits: Mann-Whitney p = `r signif(hotspot_test[[splicing_factor]]$p.value, 2)`. Pre-mRNA distance: Spearman rho = `r sprintf("%.2f", pre_mrna_test$rho)`, n = `r pre_mrna_test$n`, BH = `r signif(pre_mrna_test$bh, 2)`.
+- Expression-led factor, `r expression_factor`: rho = `r sprintf("%.2f", structure_tests$rho[structure_tests$factor == expression_factor & structure_tests$feature == "DE genes"])` against the number of DE genes, rho = `r sprintf("%.2f", structure_tests$rho[structure_tests$factor == expression_factor & structure_tests$feature == "fitness day 19"])` against fitness; hotspot p = `r signif(hotspot_test[[expression_factor]]$p.value, 2)`. Correlations with the number of DE genes or splicing events are expected by construction (ADR 0043).
+- Edit clusters at k = `r k_edits` (config): `r paste(sapply(members, paste, collapse = ", "), collapse = " | ")`. Mean silhouette `r sprintf("%.2f", chosen$silhouette)`; highest `r sprintf("%.2f", best$silhouette)` at k = `r best$k`; under 0.25, no substantial structure. Splicing against expression tree: cophenetic r = `r sprintf("%.2f", agreement$r)`, permutation p = `r signif(agreement$p, 2)`.
+- Screen: edit tree by cNMF program usage, all days and day 6. `r screen_summary`.
 
 # Factors
 
-- Type: a readout (expression or splicing) is counted for a factor when its largest view R2 is at least 2% and at least a quarter of the R2 of the other readout. A factor is technical when |r| with top-up or input reads is at least 0.4 over libraries.
-- Gene sets: rank-sum test of the expression weights, BH within factor. (-) marks a set on the negative weight side, so higher in edits with negative scores.
+- Type: a readout (expression or splicing) counts for a factor when its largest view R2 is at least 2% and a quarter of the other readout's. Technical: |r| with top-up or input reads at least 0.4 over libraries.
+- Gene sets: rank-sum test of the expression weights, BH within factor. (-): negative weight side, higher in edits with negative scores.
 - Stability: best |r| with a refit on other seeds, without each edit, and with features called in at least 3 edits.
-- Regulators (GO RNA splicing, Reactome mRNA splicing) are ordinary genes of the expression view. Their fraction among the top 50 genes is an annotation.
+- Regulators (GO RNA splicing, Reactome mRNA splicing) are ordinary genes of the expression view; their fraction among the top 50 genes is an annotation.
 
 ```{r factor-table}
-types %>%
+factor_table <- types %>%
   left_join(top_edits, by = "factor") %>%
   left_join(seed_min, by = "factor") %>%
   left_join(sensitivity, by = "factor") %>%
@@ -270,13 +291,13 @@ types %>%
             `regulators in top 50 genes (%)` = round(100 * regulator_share_top_genes),
             `gene sets` = coalesce(sets, ""), `fitness rho` = round(fitness_rho, 2),
             `best cNMF rho, all days` = coalesce(cnmf_all_days, ""),
-            `best cNMF rho, day 6 only` = coalesce(cnmf_day6, "")) %>%
-  knitr::kable()
+            `best cNMF rho, day 6 only` = coalesce(cnmf_day6, ""))
+knitr::kable(factor_table)
 ```
 
 # Variance and technical covariates
 
-Covariates are correlated with factor scores outside the model, over the edited libraries. Read length is dropped when identical in all libraries.
+Covariates against factor scores, outside the model, over the edited libraries. Read length is dropped when identical in all libraries.
 
 ```{r figure-overview}
 n_views <- nrow(views)
@@ -295,11 +316,11 @@ show(overview, "mofa_overview", 175, 4 * max(n_views, n_cov) + 45)
 
 # Edits by factor
 
-- Rows: Ward tree of the joint profile (kept factors, each weighted by the square root of its larger readout R2).
-- Scores: means over the libraries of each edit.
+- Rows: Ward tree of the joint profile (Edit clusters).
+- Scores: mean over the libraries of each edit.
 - HEAT: repeat of the edit (9K1R boundaries); blank outside every repeat.
 - Fitness defect: earliest screen day with the edit called depleted, or depleted by slope alone.
-- Context columns: shaded by rank among the edits, value printed. Pre-mRNA distance is to the nearest atom in PDB 9K1R; blank for residues absent from the model.
+- Context: shaded by rank among the edits, value printed. Pre-mRNA distance: nearest atom in PDB 9K1R, blank for unmodelled residues.
 
 ```{r figure-edits}
 n <- length(rows)
@@ -319,20 +340,17 @@ edits_figure <- wrap_plots(
 show(edits_figure, "mofa_edits", 180, 4 * (n + 1) + 58)
 ```
 
-Mean factor score per edit (left) and edit context (right).
-
 # Structure
 
-Post hoc: `r nrow(structure_tests)` Spearman tests over at most `r length(edits)` edits, `r sum(!is.na(context$pre_mrna_A))` with a modelled residue; BH over all of them, in the table below. Hotspot window `r hotspot[1]`-`r hotspot[2]`, from config.
+Post hoc: `r nrow(structure_tests)` Spearman tests over at most `r length(edits)` edits, `r sum(!is.na(context$pre_mrna_A))` with a modelled residue; BH over all (table below). Hotspot window `r hotspot[1]`-`r hotspot[2]`, from config.
 
-- Panels a and b: position and structure, unused by the feature selection.
-- Panel c: expected by construction (features are DE in at least 2 edits).
-- Panel d: external, but fitness and the number of DE genes are correlated with each other.
+- (a, b) Position and structure, unused by the feature selection.
+- (c) Expected by construction (features are DE in at least 2 edits).
+- (d) External, but fitness and the number of DE genes are correlated.
 
 ```{r figure-structure, eval = has_structure}
 structure_data <- scores_by_edit %>%
   mutate(window = ifelse(hotspot, "hotspot window", "other"))
-window_colours <- c(`hotspot window` = "#6f42a3", other = "#b5700a")
 structure_figure <- wrap_plots(
   A = panel_along_sf3b1(context, edit_scores, repeats, hotspot, splicing_factor,
                         consequence_colours) + labs(tag = "a"),
@@ -362,18 +380,33 @@ structure_tests %>% filter(factor %in% story) %>%
   arrange(factor, p) %>% knitr::kable()
 ```
 
+## Structural features, every factor
+
+`r if (has_structure) nrow(structural_grid) else 0` Spearman tests: `r length(factors)` factors, minor and technical included, against `r if (has_structure) length(structural$labels) else 0` structural features, over the `r if (has_structure) sum(structural$values$edit %in% edits) else 0` fitted missense edits. rho printed at BH < 0.1 over all tests.
+
+- Distances: nearest heavy atom in the entry named; blank outside the model.
+- RNA-bound minus apo: change of the partner distance from the apo core (5IFE) to the RNA-bound entry; negative when closer with RNA bound.
+- Tract distance, mutant minus wild type: change of the residue's distance to the polypyrimidine tract in K700E (9K1W) or R625H (9K1Y).
+- Charge and volume change: mutant minus wild type residue.
+
+Limits. Most distances are small in the hotspot window, so the features are correlated: a factor separating the hotspot edits correlates with many of them. Few tests can pass BH with this number of edits; the tiles are descriptive.
+
+```{r figure-structural-grid, eval = has_structure}
+show(panel_structural_tests(structural_grid, structural, factors), "mofa_structural_grid",
+     60 + 4 * length(factors), 4 * length(structural$labels) + 45)
+```
+
 # Edit clusters
 
-Edits are clustered on their MOFA factor scores: the mean score of the libraries of an edit on the `r length(kept)` kept factors. PSI and logCPM enter only through the fit. The three profiles are the same scores with different factor weights.
+Edits are clustered on their mean MOFA factor scores over libraries, on the `r length(kept)` kept factors. PSI and logCPM are used only through the fit. Three profiles, the same scores with different factor weights:
 
-- Joint profile: each factor multiplied by the square root of the larger of its expression R2 and its largest splicing view R2. The clusters, the silhouette and the co-clustering use it.
-- Splicing profile: each factor multiplied by the square root of its largest splicing view R2, so a factor without splicing variance adds no distance.
-- Expression profile: the same with the expression view R2.
+- Joint: each factor times the square root of the larger of its expression R2 and its largest splicing view R2. Used for the clusters, the silhouette and the co-clustering.
+- Splicing, expression: the same with the largest splicing view R2 or the expression view R2, so a factor without that variance adds no distance.
 
-- k = `r k_edits` comes from config (`mofa.edit_clusters`). An edit alone in its cluster has silhouette 0 by convention, so the mean silhouette is highest at a smaller k when one edit is far from the rest.
-- Silhouette below 0.25 (grey band): no substantial cluster structure.
-- Co-clustering: libraries resampled within edit 1000 times, joint profile cut at k = `r k_edits`. Each cell prints the percent of the 1000 resamples with the two edits in one cluster.
-- Tanglegram: Ward trees of the splicing and the expression profile. Agreement: correlation of cophenetic distances against 10^4 label permutations. Both profiles come from one fit, so the agreement is partly built in.
+- (a) Tanglegram: Ward trees of the splicing and expression profiles. Agreement: cophenetic correlation against 10^4 label permutations, partly expected by construction (one fit).
+- (b) Silhouette under 0.25 (grey band): no substantial cluster structure.
+- k = `r k_edits` from config (`edit_clusters` of the fit under `mofa.fits`). An edit alone in its cluster has silhouette 0 by convention, so with one edit far from the rest the mean silhouette is highest at a smaller k.
+- (c) Co-clustering: libraries resampled within edit 1000 times, joint profile cut at k = `r k_edits`. Cells: percent of resamples with the two edits in one cluster.
 
 ```{r figure-clusters}
 clusters_figure <- wrap_plots(
@@ -386,11 +419,9 @@ clusters_figure <- wrap_plots(
 show(clusters_figure, "mofa_clusters", 180, 175)
 ```
 
-(a) Edit trees from the splicing and the expression profile. (b) Mean silhouette width by k. (c) Co-clustering over resampled libraries.
-
 # Replicates
 
-One point per library; bars are means. Colour: libraries sequenced from two pools. Open points: control libraries, projected onto the weights.
+One point per library; bars: means. Colour: libraries sequenced from two pools. Open points: libraries outside the fit.
 
 ```{r figure-libraries}
 show(panel_library_scores(library_scores, covariates, story, splicing_factor),
@@ -399,9 +430,15 @@ show(panel_library_scores(library_scores, covariates, story, splicing_factor),
 
 `r splicing_factor` and `r expression_factor` scores per library.
 
+```{r projected-table, eval = length(projected_edits) > 0}
+knitr::kable(projected_means(library_scores, edit_scores, projected_edits, factors), digits = 2)
+```
+
+`r if (length(projected_edits)) "Mean score of the libraries outside the fit, per factor, next to the lowest and highest mean of a fitted edit. Zero is the mean fitted library, so an edit without effect is expected near the controls and away from zero."`
+
 # Top features
 
-Ten largest weights per readout. Filled points are direct SF3B1 events (pls_events.tsv).
+Ten largest weights per readout. Filled points: direct SF3B1 events (pls_events.tsv).
 
 ```{r figure-weights}
 weights_figure <- wrap_plots(
@@ -422,20 +459,78 @@ set_tests %>% filter(factor %in% story, bh < 0.05) %>% group_by(factor) %>%
   knitr::kable()
 ```
 
+# Factor annotation {.tabset .tabset-pills}
+
+Per factor, minor and technical included: the features with the largest weights and the regulators and structural features with the largest |rho|, five each, with sign. Selected on the fit, untested.
+
+```{r factor-drivers}
+drivers <- factor_drivers(weights, regulator_r, structural_grid, factors)
+knitr::kable(drivers)
+```
+
+One tab per factor.
+
+- Weights: as in Top features.
+- Gene sets: the eight lowest p at BH < 0.05 within the factor.
+- Structure: the three structural features of largest |rho|, over the fitted missense edits. Colour: hotspot window `r hotspot[1]`-`r hotspot[2]`.
+
+Limits. The three structural features are selected on |rho|, so their printed rho is biased upward. A factor with a low leave-one-edit-out r depends mostly on that edit.
+
+```{r factor-tabs, results = "asis"}
+factor_note <- function(f) {
+  lowest <- loo_min[loo_min$factor == f, ]
+  sprintf("Largest view R2 %.0f%%. Lowest r with a refit: %.2f over seeds, %.2f with one edit left out (%s).",
+          100 * max(variance$r2[variance$factor == f]), seed_min$seed_min[seed_min$factor == f],
+          lowest$r, lowest$left_out)
+}
+factor_sets <- function(f) {
+  set_tests %>% filter(factor == f, bh < 0.05) %>% slice_min(p, n = 8, with_ties = FALSE) %>%
+    transmute(`gene set` = set, genes = size, z = round(z, 1), BH = signif(bh, 2)) %>%
+    knitr::kable()
+}
+structural_data <- if (has_structure) structural$values %>%
+  inner_join(edit_scores, by = "edit") %>%
+  left_join(context %>% transmute(edit, window = ifelse(hotspot, "hotspot window", "other")),
+            by = "edit")
+factor_structure <- function(f) {
+  top <- structural_grid %>% filter(factor == f, !is.na(rho)) %>%
+    slice_max(abs(rho), n = 3, with_ties = FALSE)
+  panels <- lapply(seq_len(nrow(top)), function(i) {
+    panel_score_against(structural_data, top$feature[i], f, top$label[i],
+                        sprintf("%s mean score (a.u.)", f), "window", window_colours, NULL)
+  })
+  wrap_plots(panels, nrow = 1, widths = unit(rep(50, length(panels)), "mm"),
+             heights = unit(50, "mm"), guides = "collect") &
+    theme(legend.position = "bottom")
+}
+tab <- c("## {{factor}} ({{type}})", "", "{{note}}", "",
+         "```{r figure-factor-weights-{{factor}}}",
+         "show(panel_top_weights(weights, '{{factor}}'), 'mofa_factor_weights_{{factor}}', 90, 120)",
+         "```", "",
+         "```{r factor-sets-{{factor}}}", "factor_sets('{{factor}}')", "```", "",
+         "```{r figure-factor-structure-{{factor}}, eval = has_structure}",
+         "show(factor_structure('{{factor}}'), 'mofa_factor_structure_{{factor}}', 180, 92)",
+         "```", "")
+cat(knitr::knit_child(text = unlist(lapply(factors, function(f) {
+  knitr::knit_expand(text = tab, factor = f, type = types$type[types$factor == f],
+                     note = factor_note(f))
+})), quiet = TRUE))
+```
+
 # External checks {.tabset .tabset-pills}
 
-Tests outside the model, Spearman over edits, rho printed at BH < 0.1 within a tab. Bulk RNA is from day 6, when strongly detrimental edits may already be depleted.
+Spearman over edits, outside the model; rho printed at BH < 0.1 within a tab. Bulk RNA is from day 6, when strongly detrimental edits may already be depleted.
 
-cNMF program usage, in four steps.
+cNMF program usage:
 
-- Programs: the k = 15 programs of one cNMF fit over the cells of days 4, 6 and 9. Each cell has 15 usages that sum to one.
-- Mean per variant: the mean usage over the moi 1 cells with that variant's guide. Tab "all days" takes the cells of days 4, 6 and 9 in one mean, each cell with equal weight, so a day with more cells of the variant weighs more; it is not a mean of three per-day means. Tab "day 6 only" takes the day 6 cells, the day of the bulk RNA.
-- Centred log ratio: log2 of each mean minus the mean log2 over the 15 programs of that variant. Usage is compositional, so a program can rise here because other programs fall.
-- Against controls: minus the same value averaged over the intergenic control guides. Zero is the control level.
+- Programs: the k = 15 of one cNMF fit over the cells of days 4, 6 and 9. A cell's 15 usages sum to one.
+- Mean per variant: over the moi 1 cells with its guide. Tab "all days": the cells of days 4, 6 and 9 pooled, each cell with equal weight, so a day with more cells of the variant has more weight. Tab "day 6 only": the day of the bulk RNA.
+- Centred log ratio: log2 of each mean minus the mean log2 over the variant's 15 programs. Usage is compositional: a program can increase because others decrease.
+- Against controls: minus the same value over the intergenic control guides. Zero is the control level.
 
-rho is Spearman over the `r length(edits)` bulk edits. It ranks all of them and is not a comparison of one screen cluster with the rest: a program that is low in the screen's termination cluster can still increase with a factor across these edits.
+rho ranks all `r length(edits)` fitted edits. A program low in the screen's termination cluster can still increase with a factor across them.
 
-The scatter plots show the points behind every factor and program pair at BH < 0.1 in either tab, with the same pairs in both tabs. Point size: cells of the variant behind the mean.
+Scatter plots: every factor and program pair at BH < 0.1 in either tab, the same pairs in both. Point size: cells of the variant.
 
 ```{r external-tabs, results = "asis"}
 tab <- c("## {{set}}", "",
@@ -449,7 +544,7 @@ tab <- c("## {{set}}", "",
          "show(panel_program_scatter(pairs, rises[['{{set}}']], edit_scores, cells_per_set[['{{set}}']]),",
          "     'mofa_external_points_{{slug}}', 180, 52 * ceiling(nrow(pairs) / 3) + 22)",
          "```", "",
-         "Edits behind each correlation, usage of {{cells}}. Cells per edit: `r paste(range(cells_per_set[['{{set}}']][edits], na.rm = TRUE), collapse = ' to ')`.", "")
+         "Edits of each pair, usage of {{cells}}. Cells per edit: `r paste(range(cells_per_set[['{{set}}']][edits], na.rm = TRUE), collapse = ' to ')`.", "")
 cat(knitr::knit_child(text = unlist(lapply(names(externals), function(set) {
   knitr::knit_expand(text = tab, set = set, slug = slug_of[[set]], cells = cells_of[[set]])
 })), quiet = TRUE))
@@ -457,13 +552,12 @@ cat(knitr::knit_child(text = unlist(lapply(names(externals), function(set) {
 
 # Screen programs and event classes {.tabset .tabset-pills}
 
-The screen is outside the fit.
+The screen is outside the fit. Program usage: as in External checks.
 
-- Program usage: mean over the cells of each variant, centred log ratio against the intergenic controls, on the k = 15 programs fitted over days 4, 6 and 9. Tab "all days" averages the cells of days 4, 6 and 9 pooled; tab "day 6 only" averages the day 6 cells, the day of the bulk RNA.
-- (a) Ward trees over the edits present in both data sets. Left: the splicing profile of the edit clusters section (MOFA factor scores weighted by splicing R2). Right: program usage. Agreement: correlation of cophenetic distances, one sided against 10^4 label permutations, repeated with each edit left out.
-- (b) Spearman rho between program usage and the percent of the significant events of an edit in each rMATS class; class percentages are blank below 20 events. Printed at BH < 0.1 over the tests of a tab.
+- (a) Ward trees over the edits in both data sets: splicing profile (left), program usage (right). Agreement: cophenetic correlation, one sided against 10^4 label permutations, repeated with each edit left out.
+- (b) Spearman rho between program usage and the percent of an edit's significant events in each rMATS class; blank under 20 events. Printed at BH < 0.1 over the tests of a tab.
 
-Limits. The splicing and expression profiles come from one model fitted on both, so the two agreements are not independent. The event count increases with editing efficiency and severity, so a program correlated with it is no evidence for an event class. Pooled days mix time points, and a depleted variant has fewer cells at day 9.
+Limits. Both profiles come from one fit, so the two agreements are not independent. The event count increases with editing efficiency and severity: a program correlated with it is no evidence for an event class. Pooled days mix time points; a depleted variant has fewer cells at day 9.
 
 ```{r screen-tabs, results = "asis"}
 tab <- c("## {{set}}", "",
@@ -478,7 +572,7 @@ tab <- c("## {{set}}", "",
          "  print_tags",
          "show(screen_figure, 'mofa_screen_{{slug}}', 180, 4 * length(screen$programs) + 50)",
          "```", "",
-         "Program usage of {{cells}}, `r length(screens[['{{set}}']]$edits)` edits, `r nrow(screens[['{{set}}']]$class_tests)` tests. (a) Edit trees from the splicing profile and from program usage: `r agreement_text(screens[['{{set}}']]$splicing)`. Against the expression profile tree: `r agreement_text(screens[['{{set}}']]$expression)`. (b) Program usage against event class shares.", "")
+         "Program usage of {{cells}}, `r length(screens[['{{set}}']]$edits)` edits, `r nrow(screens[['{{set}}']]$class_tests)` tests. (a) Edit trees from the splicing profile and from program usage: `r agreement_text(screens[['{{set}}']]$splicing)`. Against the expression profile tree: `r agreement_text(screens[['{{set}}']]$expression)`. (b) Program usage against event class percentages.", "")
 cat(knitr::knit_child(text = unlist(lapply(names(screens), function(set) {
   knitr::knit_expand(text = tab, set = set, slug = slug_of[[set]], cells = cells_of[[set]])
 })), quiet = TRUE))
@@ -486,38 +580,34 @@ cat(knitr::knit_child(text = unlist(lapply(names(screens), function(set) {
 
 # Splicing regulators
 
-Two sets of regulators with the same four panels. Edits in panel a are ordered by residue position along SF3B1.
+Two sets of regulators, the same four panels each. Panel a: edits ordered by residue position.
 
-- (a) edgeR logFC against the intergenic controls, for every gene, DE or otherwise.
-- (b) Spearman rho between that logFC and the mean factor score, over `r length(edits)` edits. Printed at BH < 0.1, with BH over `r length(unique(regulator_r$gene_name))` regulators and all `r length(factors)` factors. The kept factors are drawn.
-- (c) Three counts per regulator, each a number of edits out of `r length(edits)`.
-    - DE: edits with the regulator differentially expressed against the controls. Blank for 0 or 1, because the table read here starts at 2.
-    - Differentially spliced: edits with at least one significant rMATS event inside the regulator gene, whether or not the gene is DE.
-    - Frame-disrupted: edits with at least one stop-prone event in the gene moving toward the stop-prone form. Stop-prone: a frameshift or a retained intron in the CDS. Toward: PSI moves to the form absent from the annotated CDS. A premature stop codon is the expected result and was not checked; this is unrelated to missense changes.
-    - Example: 6, 4 and blank is a regulator DE in 6 edits and differentially spliced in 4, in none of them toward a frame-disrupted isoform.
-- (d) Percentile of the gene among all genes of each screen program, by cNMF spectra score. The programs are the k = 15 ones fitted on the cells of days 4, 6 and 9 together, so this panel is the same for every day. Dot: top 1% of the program. Grey row: gene absent from the screen.
+- (a) edgeR logFC against the intergenic controls, DE or otherwise.
+- (b) Spearman rho between that logFC and the mean factor score, over `r length(edits)` edits. Printed at BH < 0.1, BH over `r length(unique(regulator_r$gene_name))` regulators and all `r length(factors)` factors. Kept factors drawn.
+- (c) Edits with the regulator, out of `r length(edits)`.
+    - DE: against the controls. Blank for 0 and for a gene DE in fewer than 2 of all edits, absent from the table read here.
+    - Differentially spliced: a significant rMATS event inside the gene, DE or otherwise.
+    - Frame-disrupted: a stop-prone event in the gene moved toward the stop-prone form (terms under Frame-disrupting splicing); premature stop unchecked. Unrelated to missense changes.
+    - Example: 6, 4 and blank is a regulator DE in 6 edits, differentially spliced in 4, frame-disrupted in none.
+- (d) Percentile of the gene in each screen program, by cNMF spectra score: a property of the fit over days 4, 6 and 9, the same for every day, distinct from program usage. Dot: top 1%. Grey row: gene absent from the screen.
 
-Limits. Rho over `r length(edits)` edits gives no direction of effect. A regulator DE in many edits correlates by construction with the factors following the number of DE genes. A high program rank means higher expression with higher program usage; protein loss cannot be read from it.
+Limits. Rho over `r length(edits)` edits gives no direction of effect. A regulator DE in many edits correlates by construction with factors correlated with the number of DE genes. A high program rank means higher expression with higher usage, no evidence of protein loss.
 
 ## Hand-picked regulators
 
-The `r length(listed)` regulators named in `expression.mofa.regulators` in `config/config.yaml`, chosen before looking at the factors. Rows are alphabetical.`r if (length(setdiff(named, listed))) paste0(" Absent from the regulator gene sets and left out: ", paste(setdiff(named, listed), collapse = ", "), ".")`
+The `r length(listed)` regulators of `expression.mofa.regulators` in `config/config.yaml`, chosen before looking at the factors, in alphabetical order.`r if (length(setdiff(named, listed))) paste0(" Absent from the regulator gene sets and left out: ", paste(setdiff(named, listed), collapse = ", "), ".")`
 
 ```{r figure-regulators}
 listed_figure <- draw_regulators(listed)
 show(listed_figure$figure, "mofa_regulators", 180, listed_figure$height_mm)
 ```
 
-Hand-picked regulators. (a) Bulk logFC per edit. (b) logFC against factor scores. (c) Number of edits with the regulator DE, differentially spliced, or frame-disrupted. (d) Rank in each screen program.
-
 ## Splicing regulators by MOFA factor {.tabset .tabset-pills}
 
-Regulators: the `r length(unique(regulator_r$gene_name))` genes of GO RNA splicing and Reactome mRNA splicing. SF3B1, the edited gene, is one of them. Factors: the `r length(factors)` latent factors of the MOFA2 fit, F1 to F`r length(factors)`. One tab per factor, technical and minor ones included, so a regulator or screen program following a technical factor can be seen.
+Regulators: the `r length(unique(regulator_r$gene_name))` genes of GO RNA splicing and Reactome mRNA splicing, SF3B1 included. Factors: the `r length(factors)` latent factors, F1 to F`r length(factors)`, one tab each, technical and minor included, so a regulator or screen program correlated with a technical factor is visible.
 
-Screen programs in panel d: the k = 15 cNMF programs fitted on the cells of days 4, 6 and 9 together. Panel d shows the weight of a gene in a program (spectra score), a property of the fit over the three days. It is different from the program usage of the figure in "Screen programs and event classes", which is the mean over the day 6 cells of each variant as a centred log ratio against the intergenic controls.
-
-- Figure: rows in the order of the table, by decreasing |rho| against the factor. The `r n_top` largest |rho| against the factor among all `r length(unique(regulator_r$gene_name))` regulators. These rows are selected on one column of panel b, so that column is biased upward for them; the other panels are unselected. Panel b adds the factor of the tab when it is outside the kept ones.
-- Table: all regulators by decreasing |rho| against the factor, with the counts of panel c. The last column marks the hand-picked regulators of the first figure.
+- Figure: the `r n_top` regulators of largest |rho| against the factor, among all `r length(unique(regulator_r$gene_name))`, in table order. That column of panel b is biased upward for them. Panel b adds the factor of the tab when outside the kept ones.
+- Table: all regulators by decreasing |rho| against the factor, with the counts of panel c. Last column: the hand-picked regulators.
 
 ```{r regulator-tabs, results = "asis"}
 tab <- c("### {{factor}} ({{type}})", "",
@@ -534,7 +624,7 @@ cat(knitr::knit_child(text = tabs, quiet = TRUE))
 
 # SUGP1 (mechanistic `r splicing_factor`)
 
-SUGP1 binds the SF3B1 region with the cancer hotspots. Loss of that interaction reproduces the cryptic 3' splice sites of the hotspot mutants ([Zhang et al. 2023, Genes Dev 37:968](https://doi.org/10.1101/gad.351154.123)). Question: do the edits at the predicted interface have that phenotype, and the edits away from it lack it?
+SUGP1 binds the SF3B1 region with the cancer hotspots; loss of that interaction reproduces the cryptic 3' splice sites of the hotspot mutants ([Zhang et al. 2023, Genes Dev 37:968](https://doi.org/10.1101/gad.351154.123)). Question: is that phenotype limited to the edits at the predicted interface?
 
 ```{r sugp1-compute, eval = !is.null(sugp1_edits)}
 sugp1_logfc <- regulator_logfc %>% filter(gene_name == "SUGP1") %>%
@@ -562,12 +652,12 @@ sugp1_tests <- bind_rows(lapply(names(readouts_tested), function(readout) bind_r
 interface_colours <- c(contact = "#6f42a3", neighbouring = "#b5700a", outside = "grey45")
 ```
 
-- Model: AlphaFold-Multimer prediction of the SF3B1 HEAT domain (residues 453 to 1304) with SUGP1, ModelArchive [ma-cojyq](https://www.modelarchive.org/doi/10.5452/ma-cojyq), from that paper. It is a prediction made without RNA.
-- Distance to SUGP1: least heavy atom distance from the edited residue to any SUGP1 atom. Contact: at most 4 angstrom. Neighbouring: 4 to 6 angstrom, the paper's term. `r if (!is.null(sugp1_edits)) sum(!sugp1_edits$modelled) else 0` edits lie before residue 453 and have no distance.
+- Model: AlphaFold-Multimer prediction of the SF3B1 HEAT domain (residues 453 to 1304) with SUGP1, ModelArchive [ma-cojyq](https://www.modelarchive.org/doi/10.5452/ma-cojyq), from that paper; predicted without RNA.
+- Distance to SUGP1: smallest heavy atom distance from the edited residue to SUGP1. Contact: at most 4 angstrom. Neighbouring: 4 to 6 angstrom, the paper's term. `r if (!is.null(sugp1_edits)) sum(!sugp1_edits$modelled) else 0` edits are before residue 453 and have no distance.
 - (a) Significant A3SS events with the acceptor moved into the cryptic window upstream, per edit. (b) Mean `r splicing_factor` score. (c) Bulk logFC of SUGP1 against the intergenic controls.
 - Point size: gDNA editing. Dashed lines: 4 and 6 angstrom. rho: Spearman over the points drawn.
 
-Limits. `r if (!is.null(sugp1_edits)) nrow(tested) else 0` missense edits have a distance. Binding was not measured, so a contact residue with a mild substitution may leave the interaction intact. The distances to SUGP1 and to the pre-mRNA are correlated, both being small in the hotspot pocket, and these edits cannot separate the two.
+Limits. `r if (!is.null(sugp1_edits)) nrow(tested) else 0` missense edits have a distance. Binding was not measured: a contact residue with a mild substitution may leave the interaction intact. The distances to SUGP1 and to the pre-mRNA are correlated, both small in the hotspot pocket, and these edits cannot separate them.
 
 ```{r figure-sugp1, eval = !is.null(sugp1_edits)}
 drawn_sugp1 <- sugp1 %>% filter(modelled)
@@ -617,7 +707,7 @@ sugp1 %>% arrange(sugp1_distance_A) %>%
   knitr::kable()
 ```
 
-Significant splicing events inside the SUGP1 gene, per edit. Toward stop-prone form: events moving PSI to the frameshifted or intron-retaining form.
+Significant splicing events inside the SUGP1 gene, per edit.
 
 ```{r sugp1-events, eval = !is.null(sugp1_edits)}
 events %>% filter(gene_name == "SUGP1") %>%
@@ -630,7 +720,16 @@ events %>% filter(gene_name == "SUGP1") %>%
 
 # Frame-disrupting splicing (mechanistic `r expression_factor`)
 
-Question: does an edit move genes toward isoforms expected to end in a premature stop, and are the splicing regulators affected more than other genes?
+Question: does an edit move genes toward isoforms expected to end in a premature stop, and the splicing regulators more than other genes?
+
+Early stop, as used here:
+
+- A splicing event has two forms: one in the annotated CDS of the gene, one absent from it.
+- Stop-prone: the absent form shifts the reading frame (alternative segment length no multiple of 3) or keeps an intron inside the CDS. Translation is then expected to reach a stop codon before the annotated one: a premature termination codon, the early stop.
+- Consequence: a premature stop more than about 50 nt upstream of the last exon junction makes the transcript a substrate of nonsense-mediated decay. Expected: less protein and, with decay, less mRNA.
+- In frame: segment length a multiple of 3. The protein gains or loses residues; no early stop is expected.
+- Toward: PSI moves to the form absent from the annotated CDS.
+- The class comes from segment lengths and the annotation; the stop codon was not located in the sequence. Misclassified: a frameshift with its stop in the last exon, and an in-frame segment with a stop codon inside.
 
 ```{r stop-prone-compute}
 regulator_genes <- unique(regulator_r$gene_name)
@@ -657,13 +756,12 @@ technical_notes <- unlist(lapply(technical_factors, function(f) {
 }))
 ```
 
-- Stop-prone event: a significant event with a frameshift or a retained intron inside the CDS. In-frame events and events outside the CDS are left out.
-- Direction: toward the stop-prone form when PSI moves to the form absent from the annotated CDS. Events with both or neither form annotated have no direction and are left out.
-- One call per edit and gene, from the gene's event with the largest |delta PSI|, so a gene with many events counts once.
-- (a) Percent of those genes moved toward the stop-prone form, for all genes and for the `r length(regulator_genes)` splicing regulators. Bars: Wilson 95% interval. Numbers at the right: genes behind each point, in the colour of the point. Blank under 10 genes. Dashed line: 50%, the value with no preferred direction.
-- (b) The percent over all genes against the mean `r expression_factor` score.
+- Events: significant and stop-prone. In-frame events, events outside the CDS and events with both or neither form annotated are left out.
+- One call per edit and gene, from the gene's event with the largest |delta PSI|.
+- (a) Percent of those genes moved toward the stop-prone form, for all genes and for the `r length(regulator_genes)` splicing regulators. Bars: Wilson 95% interval. Right: genes per point, in its colour. Blank under 10 genes. Dashed line: 50%, no preferred direction.
+- (b) That percent over all genes against the mean `r expression_factor` score.
 
-Limits. A premature stop is predicted from the annotation and was not checked on the transcript. Edits with few events have few genes, so their percent is imprecise. Regulators are compared with the other genes by Fisher's exact test per edit, BH over edits (table).`r if (length(technical_notes)) paste0(" ", paste(technical_notes, collapse = "; "), ", so part of the difference between its libraries and the others may be technical.")`
+Limits. Edits with few events have few genes and an imprecise percent. Regulators against other genes: Fisher's exact test per edit, BH over edits (table).`r if (length(technical_notes)) paste0(" ", paste(technical_notes, collapse = "; "), ", so part of the difference between its libraries and the others may be technical.")`
 
 Edits above 65%: `r if (nrow(stop_shifted)) paste(sprintf("%s (%.0f%% of %d genes)", stop_shifted$edit, stop_shifted$percent, stop_shifted$genes), collapse = ", ") else "none"`. The others range from `r sprintf("%.0f", min(stop_summary$percent[!stop_summary$edit %in% stop_shifted$edit], na.rm = TRUE))` to `r sprintf("%.0f", max(stop_summary$percent[!stop_summary$edit %in% stop_shifted$edit], na.rm = TRUE))`%.
 
@@ -682,12 +780,44 @@ show(stop_figure, "mofa_stop_prone", 180, 105)
 
 Genes moved toward stop-prone isoforms. (a) Per edit, all genes and splicing regulators. (b) Against the `r expression_factor` score.
 
+## Tests of the early stop
+
+The percent above is compared with 50%, but an edit that mostly skips exons moves most of its genes toward the unannotated form with or without a frame change. Two tests separate the early stop from the direction of the splicing change (ADR 0048).
+
+- (a) Stop-prone against in-frame events of the same rMATS class: Mantel-Haenszel odds ratio of a move toward the unannotated form, over the classes with both kinds. One call per edit, class and gene; 95% interval, BH over edits. Retained introns in the CDS, all stop-prone, are left out. Above 1: stop-prone forms gained more often than in-frame ones.
+- (b) edgeR log2 fold change of the genes moved toward the unannotated form minus that of the genes moved away: Hodges-Lehmann shift, 95% interval, rank-sum test, BH over the points drawn. Blank under 10 genes on either side. Decay predicts a negative shift for stop-prone events and none for in-frame events.
+
+Limits. An edit is present in a fraction of the cells, which dilutes a decrease from decay. Total RNA includes pre-mRNA, so a retained intron adds reads to its gene and offsets the decrease. Genes are shared between edits: the per-edit tests are not independent and no pooled p is given.
+
+```{r figure-stop-prone-tests}
+calls <- direction_calls(events)
+odds <- stop_prone_against_in_frame(calls, edits_by_residue)
+gene_logfc <- read_gene_logfc(params$differential, edits)
+decay <- direction_expression(calls, gene_logfc)
+tests_figure <- wrap_plots(
+  A = panel_stop_prone_odds(odds, edits_by_residue) + labs(tag = "a"),
+  B = panel_direction_expression(decay, edits_by_residue) + labs(tag = "b"),
+  design = "AB", widths = unit(c(60, 60), "mm"), heights = unit(64, "mm")) &
+  print_tags
+show(tests_figure, "mofa_stop_prone_tests", 180, 105)
+```
+
+```{r stop-prone-tests-table}
+odds %>% transmute(edit, classes, `stop-prone genes` = stop_prone, `in-frame genes` = in_frame,
+                   `odds ratio` = signif(odds_ratio, 2),
+                   `95% interval` = sprintf("%s to %s", signif(low, 2), signif(high, 2)),
+                   p = signif(p, 2), BH = signif(bh, 2)) %>% knitr::kable()
+decay %>% filter(!is.na(shift)) %>%
+  transmute(edit, kind, `genes toward` = toward, `genes away` = away,
+            `log2 fold change shift` = round(shift, 2),
+            `95% interval` = sprintf("%.2f to %.2f", low, high), p = signif(p, 2),
+            BH = signif(bh, 2)) %>% knitr::kable()
+```
+
 ## Checks
 
-Two checks of what the percent measures.
-
-- (a) In-frame events as a control. For an in-frame event the form absent from the annotated CDS has no premature stop, so a frame-specific effect would leave in-frame events near 50%. Points on the diagonal: in-frame and stop-prone events move alike, and the percent reflects the direction of the splicing change, with no preference for frame disruption. Bars: Wilson 95% intervals. Edits under 10 genes in either kind are left out.
-- (b) The stop-prone percent by rMATS class, genes printed, blank under 10. For SE the stop-prone form is exon skipping, for RI it is intron retention, for A3SS and A5SS the splice site absent from the annotated CDS. An edit with opposite directions in two classes has a pooled percent near 50%.
+- (a) In-frame events as a control: their unannotated form has no premature stop, so a frame-specific effect would leave them near 50%. On the diagonal in-frame and stop-prone events move alike: the percent is explained by the direction of the splicing change. Bars: Wilson 95% intervals. Edits under 10 genes in either kind are left out.
+- (b) Stop-prone percent by rMATS class, genes printed, blank under 10. Stop-prone form: exon skipping for SE, intron retention for RI, the splice site absent from the annotated CDS for A3SS and A5SS. Opposite directions in two classes give a pooled percent near 50%.
 
 For the edits above 65%: `r if (nrow(stop_shifted)) paste(sapply(stop_shifted$edit, function(e) sprintf("%s, stop-prone %s, in-frame %s", e, kind_text(e, "stop-prone"), kind_text(e, "in frame"))), collapse = "; ") else "none"`.
 
@@ -701,8 +831,6 @@ checks_figure <- wrap_plots(
 show(checks_figure, "mofa_stop_prone_checks", 180, 4 * length(edits_by_residue) + 50)
 ```
 
-Checks. (a) Stop-prone against in-frame events. (b) Stop-prone percent by event class.
-
 ## Regulators against other genes
 
 ```{r stop-prone-table}
@@ -713,6 +841,44 @@ stop_summary %>%
             `other genes` = sprintf("%d of %d", others_toward, others),
             p = signif(p, 2), BH = signif(bh, 2)) %>%
   knitr::kable()
+```
+
+# Tables
+
+Figure tables, as CSV in `r params$export_dir`. `weights.csv`: the weight of every feature on every factor.
+
+```{r export-tables}
+with_names <- function(matrix, id) {
+  data.frame(setNames(list(rownames(matrix)), id), matrix, check.names = FALSE)
+}
+clusters <- cutree(trees$joint, k_edits)
+tables <- list(
+  factors = factor_table, variance_explained = variance, weights = weights,
+  edit_scores = bind_rows(edit_scores %>% mutate(fitted = TRUE),
+                          projected_scores %>% mutate(fitted = FALSE)),
+  library_scores = library_scores, library_covariate_correlations = library_r,
+  edit_context = context, structure_tests = structure_tests,
+  structural_features = structural$values, structural_tests = structural_grid,
+  gene_set_tests = set_tests, fitness_tests = fitness_tests,
+  edit_clusters = tibble(edit = names(clusters), cluster = clusters),
+  silhouettes = silhouettes, co_clustering = with_names(together, "edit"),
+  regulator_correlations = regulator_r, stop_prone_summary = stop_summary,
+  stop_prone_by_kind = by_kind, stop_prone_by_class = by_class,
+  stop_prone_against_in_frame = odds, stop_prone_expression = decay, factor_drivers = drivers,
+  sugp1_edits = get0("sugp1"), sugp1_tests = get0("sugp1_tests"))
+for (set in names(externals)) {
+  slug <- slug_of[[set]]
+  tables[[paste0("external_tests_", slug)]] <- externals[[set]]
+  tables[[paste0("program_usage_", slug)]] <- with_names(rises[[set]], "edit")
+  tables[[paste0("screen_class_tests_", slug)]] <- screens[[set]]$class_tests
+}
+tables <- Filter(Negate(is.null), tables)
+for (name in names(tables)) {
+  utils::write.csv(tables[[name]], file.path(params$export_dir, paste0(name, ".csv")),
+                   row.names = FALSE)
+}
+tibble(file = paste0(names(tables), ".csv"), rows = sapply(tables, nrow),
+       columns = sapply(tables, ncol)) %>% knitr::kable()
 ```
 
 # Session

@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pandas as pd
 import pytest
+import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "workflow" / "scripts"))
@@ -28,8 +29,12 @@ def built_rows(metadata):
 def test_every_metadata_row_names_a_report_rule(built_rows):
     """A row whose html no rule writes would link to nothing."""
     produced = set()
+    config = yaml.safe_load((ROOT / "config" / "config.yaml").read_text())
     for path in (ROOT / "workflow" / "rules").glob("*.smk"):
         text = path.read_text()
+        # The MOFA reports are named after the fits in the config.
+        if '"{fit}.html"' in text:
+            produced.update(fit + ".html" for fit in config["expression"]["mofa"]["fits"])
         for name in built_rows["report"]:
             if f'"{name}"' in text:
                 produced.add(name)

@@ -475,9 +475,20 @@ expression:
     seeds: 5
     iterations: 1000
     min_view_features: 20
-    # Edit clusters in the report, fixed rather than chosen by silhouette: a
-    # one-edit cluster scores 0, so the mean favours merging G241ter. ADR 0043.
-    edit_clusters: 3
+    # One fit per entry, named after its output directory and report. The
+    # libraries of the projected edits take no part in the fit and are scored
+    # on its weights, as the controls are. edit_clusters is the number of edit
+    # clusters in the report, fixed rather than chosen by silhouette: a one-edit
+    # cluster scores 0, so the mean favours merging G241ter. ADR 0043, 0047.
+    fits:
+      mofa:
+        projected: []
+        edit_clusters: 3
+      # edit_clusters is carried over from the fit above and has to be checked
+      # against the silhouette panel of the first run.
+      mofa_no_synonymous:
+        projected: [I641I, P363P]
+        edit_clusters: 3
     # Splicing regulators drawn in the report; they take no part in the fit.
     # TARDBP, SRSF1, SRSF2 and RBM17 are the ones read off screen programs 0,
     # 1 and 8; the rest are SR proteins, hnRNPs, U2 and 3' splice site

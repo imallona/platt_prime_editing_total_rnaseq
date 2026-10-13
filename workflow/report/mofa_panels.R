@@ -703,7 +703,7 @@ panel_library_scores <- function(library_scores, covariates, story, order_by) {
     left_join(covariates %>% select(sample_id, topped_up), by = "sample_id") %>%
     pivot_longer(all_of(story), names_to = "factor", values_to = "score") %>%
     mutate(pool = ifelse(topped_up == 1, "topped up", "one pool"),
-           library = ifelse(fitted, "edited, fitted", "control, projected"))
+           library = ifelse(fitted, "fitted", "projected"))
   levels <- data %>% filter(factor == order_by) %>% group_by(condition) %>%
     summarise(m = mean(score), .groups = "drop") %>% arrange(m) %>% pull(condition)
   data <- data %>% mutate(condition = factor(condition, levels = levels),
@@ -717,7 +717,7 @@ panel_library_scores <- function(library_scores, covariates, story, order_by) {
     facet_wrap(~ factor, ncol = 1, scales = "free_y", strip.position = "left") +
     scale_colour_manual(values = c(`one pool` = "#467db8", `topped up` = "#b5700a"),
                         name = NULL) +
-    scale_shape_manual(values = c(`edited, fitted` = 16, `control, projected` = 1), name = NULL) +
+    scale_shape_manual(values = c(fitted = 16, projected = 1), name = NULL) +
     labs(x = NULL, y = NULL) +
     print_theme + rotated_x +
     theme(legend.position = "bottom", strip.placement = "outside")
@@ -826,10 +826,10 @@ panel_regulator_calls <- function(calls, genes) {
     scale_fill_gradient(low = "#f7f7f7", high = "#9a9a9a",
                         limits = c(0, max(1, data$edits, na.rm = TRUE)),
                         breaks = function(limits) unique(round(pretty(limits))),
-                        na.value = "#f7f7f7", name = "number of edits") +
+                        na.value = "#f7f7f7", name = "edits (count)") +
     scale_x_discrete(position = "top") +
     coord_fixed(expand = FALSE) +
-    labs(x = "edits with the gene", y = NULL) +
+    labs(x = "edits (count)", y = NULL) +
     print_theme + tile_axes + upright_top + bottom_key +
     theme(axis.text.y = element_blank(),
           axis.title.x.top = element_text(margin = margin(b = 2, unit = "mm")))
@@ -899,7 +899,7 @@ panel_stop_prone <- function(summary, edits, min_genes = 10) {
     scale_x_continuous(limits = c(0, 126), breaks = seq(0, 100, 25),
                        expand = expansion(mult = c(0.02, 0))) +
     scale_y_discrete(drop = FALSE) +
-    labs(x = "genes moved toward the stop-prone form (%); right: genes", y = NULL) +
+    labs(x = "genes moved toward the stop-prone form (%); right: genes (count)", y = NULL) +
     print_theme + theme(legend.position = "bottom")
 }
 
@@ -963,9 +963,233 @@ panel_program_scatter <- function(pairs, rise, edit_scores, cells) {
     ggrepel::geom_text_repel(aes(label = edit), size = minor_mm, family = font,
                              min.segment.length = 0, segment.size = 0.2, box.padding = 0.15,
                              max.overlaps = Inf, seed = 1) +
-    scale_size_continuous(range = c(0.4, 2.4), name = "cells of the variant") +
+    scale_size_continuous(range = c(0.4, 2.4), name = "cells of the variant (count)") +
     facet_wrap(~pair, ncol = 3, scales = "free") +
     labs(x = "mean factor score (a.u.)",
          y = "program usage against controls (centred log2 ratio)") +
     print_theme + theme(legend.position = "bottom", strip.text = element_text(hjust = 0))
+}
+
+# Tables of several entries, passed as one comma separated string; NULL when empty.
+read_listed <- function(paths) {
+  paths <- strsplit(paths, ",")[[1]]
+  if (length(paths) == 0) return(NULL)
+  bind_rows(lapply(paths, read_tsv, show_col_types = FALSE))
+}
+
+# Charge at neutral pH and side chain volume in cubic angstrom (Zamyatnin 1972),
+# the values of sf3b1_structure.Rmd.
+residue_charge <- c(K = 1, R = 1, H = 0.5, D = -1, E = -1)
+residue_volume <- c(G = 60, A = 89, S = 89, C = 109, D = 111, P = 113, N = 114, T = 116,
+                    E = 138, V = 140, Q = 144, H = 153, M = 163, I = 167, L = 167,
+                    K = 169, R = 174, F = 190, Y = 194, W = 228)
+
+# One row per missense edit and one column per structural feature, with the
+# axis label of each column. Distances are NA for a residue no entry models.
+# other_placements, mutant_shifts and sugp1 are optional.
+structural_features <- function(placement, other_placements = NULL, mutant_shifts = NULL,
+                                sugp1 = NULL) {
+  entry <- placement$bound_entry[1]
+  values <- placement %>% filter(consequence == "missense") %>%
+    transmute(edit = condition_id, residue = position, branch_point_A, pre_mrna_A, u2_snrna_A,
+              phf5a_bound, sf3b3_bound, sf3b5_bound,
+              phf5a_closing = phf5a_bound - phf5a_apo, sf3b3_closing = sf3b3_bound - sf3b3_apo,
+              sf3b5_closing = sf3b5_bound - sf3b5_apo, burial_percentile,
+              charge_change = coalesce(unname(residue_charge[mutant]), 0) -
+                coalesce(unname(residue_charge[wild_type]), 0),
+              volume_change = unname(residue_volume[mutant] - residue_volume[wild_type]))
+  labels <- c(
+    residue = "residue (position)",
+    branch_point_A = sprintf("branch point A distance, %s (\u00c5)", entry),
+    pre_mrna_A = sprintf("pre-mRNA distance, %s (\u00c5)", entry),
+    u2_snrna_A = sprintf("U2 snRNA distance, %s (\u00c5)", entry),
+    phf5a_bound = sprintf("PHF5A distance, %s (\u00c5)", entry),
+    sf3b3_bound = sprintf("SF3B3 distance, %s (\u00c5)", entry),
+    sf3b5_bound = sprintf("SF3B5 distance, %s (\u00c5)", entry),
+    phf5a_closing = "PHF5A distance, RNA-bound minus apo (\u00c5)",
+    sf3b3_closing = "SF3B3 distance, RNA-bound minus apo (\u00c5)",
+    sf3b5_closing = "SF3B5 distance, RNA-bound minus apo (\u00c5)",
+    burial_percentile = "burial (percentile)",
+    charge_change = "charge change (units)",
+    volume_change = "volume change (\u00c5\u00b3)")
+  for (other in unique(other_placements$bound_entry)) {
+    rows <- other_placements %>% filter(bound_entry == other)
+    for (column in c("branch_point_A", "pre_mrna_A")) {
+      name <- paste(column, other, sep = "_")
+      values[[name]] <- rows[[column]][match(values$edit, rows$condition_id)]
+      labels[[name]] <- sprintf("%s distance, %s (\u00c5)",
+                                c(branch_point_A = "branch point A", pre_mrna_A = "pre-mRNA")[[column]],
+                                other)
+    }
+  }
+  for (mutant in unique(mutant_shifts$mutant_entry)) {
+    rows <- mutant_shifts %>% filter(mutant_entry == mutant)
+    rows <- rows[match(values$edit, rows$condition_id), ]
+    if (!"tract_wild_A" %in% names(values)) {
+      values$tract_wild_A <- rows$tract_wild_A
+      labels[["tract_wild_A"]] <- "tract distance, wild type (\u00c5)"
+    }
+    name <- paste("tract_change", mutant, sep = "_")
+    values[[name]] <- rows$tract_mutant_A - rows$tract_wild_A
+    labels[[name]] <- sprintf("tract distance, %s minus wild type (\u00c5)", mutant)
+  }
+  if (!is.null(sugp1)) {
+    values$sugp1_distance_A <- sugp1$sugp1_distance_A[match(values$edit, sugp1$edit)]
+    labels[["sugp1_distance_A"]] <- "SUGP1 distance, predicted complex (\u00c5)"
+  }
+  list(values = values %>% mutate(across(-edit, as.numeric)), labels = labels)
+}
+
+# Spearman rho of every factor against every structural feature, over the
+# missense edits with a score, BH over the whole grid.
+structural_tests <- function(structural, edit_scores, factors) {
+  scores <- edit_scores[match(structural$values$edit, edit_scores$edit), ]
+  bind_rows(lapply(factors, function(f) bind_rows(lapply(names(structural$labels), function(x) {
+    spearman_table(scores[[f]], structural$values[[x]]) %>% mutate(factor = f, feature = x)
+  })))) %>%
+    mutate(bh = p.adjust(p, "BH"), label = unname(structural$labels[feature]))
+}
+
+panel_structural_tests <- function(tests, structural, factors) {
+  panel_rho_tiles(tests %>% mutate(factor = factor(factor, levels = factors),
+                                   label = factor(label, levels = rev(structural$labels))),
+                  "factor", "label")
+}
+
+# Mean score per factor of each condition outside the fit, intergenic controls
+# pooled, next to the range of the fitted edit means.
+projected_means <- function(library_scores, edit_scores, projected_edits, factors) {
+  outside <- library_scores %>% filter(!fitted) %>%
+    mutate(condition = ifelse(condition %in% projected_edits, condition, "controls")) %>%
+    group_by(condition) %>% summarise(across(all_of(factors), mean), .groups = "drop") %>%
+    pivot_longer(-condition, names_to = "factor", values_to = "score") %>%
+    pivot_wider(names_from = condition, values_from = score)
+  fitted_range <- tibble(factor = factors,
+                         `fitted edits, lowest` = sapply(factors, function(f) min(edit_scores[[f]])),
+                         `fitted edits, highest` = sapply(factors, function(f) max(edit_scores[[f]])))
+  outside %>% left_join(fitted_range, by = "factor")
+}
+
+# One direction call per edit, kind, rMATS class and gene, from the gene's
+# event with the largest |delta PSI| within them.
+direction_calls <- function(events, kinds = c("stop-prone", "in frame")) {
+  events %>% filter(!is.na(toward), kind %in% kinds) %>%
+    group_by(edit, kind, event, gene_name) %>%
+    slice_max(abs(delta_psi), n = 1, with_ties = FALSE) %>% ungroup() %>%
+    select(edit, kind, event, gene_name, toward, delta_psi)
+}
+
+# Per edit: odds of a move toward the form absent from the annotated CDS, for
+# stop-prone against in-frame events within one rMATS class. Mantel-Haenszel
+# over the classes with both kinds, Fisher with one such class; BH over edits.
+# An odds ratio above 1 is a preference for the stop-prone form beyond the
+# direction of the class.
+stop_prone_against_in_frame <- function(calls, edits) {
+  bind_rows(lapply(edits, function(e) {
+    own <- calls[calls$edit == e, ]
+    both <- names(which(tapply(own$kind, own$event, function(k) length(unique(k))) == 2))
+    own <- own[own$event %in% both, ]
+    counts <- table(factor(own$kind, c("stop-prone", "in frame")),
+                    factor(own$toward, c(TRUE, FALSE)), factor(own$event, both))
+    test <- tryCatch(
+      if (length(both) > 1) mantelhaen.test(counts) else fisher.test(counts[, , 1]),
+      error = function(e) NULL)
+    tibble(edit = e, classes = paste(both, collapse = ", "),
+           stop_prone = sum(own$kind == "stop-prone"), in_frame = sum(own$kind == "in frame"),
+           odds_ratio = if (is.null(test)) NA_real_ else unname(test$estimate),
+           low = if (is.null(test)) NA_real_ else test$conf.int[1],
+           high = if (is.null(test)) NA_real_ else test$conf.int[2],
+           p = if (is.null(test)) NA_real_ else test$p.value)
+  })) %>% mutate(bh = p.adjust(p, "BH"))
+}
+
+# edgeR logFC of every gene per edit, from the tables named <prefix>_<edit>_vs_*.tsv.
+read_gene_logfc <- function(prefix, edits) {
+  bind_rows(lapply(edits, function(e) {
+    path <- Sys.glob(sprintf("%s_%s_vs_*.tsv", prefix, e))
+    if (length(path) != 1) return(NULL)
+    read_tsv(path, show_col_types = FALSE) %>% transmute(edit = e, gene_name, logFC)
+  }))
+}
+
+# Per edit and kind: logFC of the genes moved toward the form absent from the
+# annotated CDS minus logFC of the genes moved away from it. Hodges-Lehmann
+# shift with its 95% interval and the rank-sum p, BH over the table. A gene
+# with calls in several classes counts once, by its largest |delta PSI|.
+# Negative for stop-prone events and zero for in-frame ones is the decrease
+# expected from nonsense-mediated decay.
+direction_expression <- function(calls, logfc, min_genes = 10) {
+  genes <- calls %>% group_by(edit, kind, gene_name) %>%
+    slice_max(abs(delta_psi), n = 1, with_ties = FALSE) %>% ungroup() %>%
+    inner_join(logfc, by = c("edit", "gene_name"))
+  genes %>% group_by(edit, kind) %>%
+    group_modify(function(own, key) {
+      toward <- own$logFC[own$toward]
+      away <- own$logFC[!own$toward]
+      row <- tibble(toward = length(toward), away = length(away), shift = NA_real_,
+                    low = NA_real_, high = NA_real_, p = NA_real_)
+      if (min(length(toward), length(away)) < min_genes) return(row)
+      test <- suppressWarnings(wilcox.test(toward, away, conf.int = TRUE, exact = FALSE))
+      row %>% mutate(shift = unname(test$estimate), low = test$conf.int[1],
+                     high = test$conf.int[2], p = test$p.value)
+    }) %>% ungroup() %>% mutate(bh = p.adjust(p, "BH"))
+}
+
+kind_colours <- c(`stop-prone` = "#e1475e", `in frame` = "grey45")
+
+panel_stop_prone_odds <- function(tests, edits) {
+  data <- tests %>% filter(!is.na(odds_ratio), is.finite(low), is.finite(high), low > 0) %>%
+    mutate(edit = factor(edit, levels = rev(edits)), called = ifelse(bh < 0.05, "BH < 0.05", "other"))
+  ggplot(data, aes(odds_ratio, edit, shape = called)) +
+    geom_vline(xintercept = 1, linewidth = 0.25, linetype = "dashed", colour = "grey60") +
+    geom_linerange(aes(xmin = low, xmax = high), linewidth = 0.25) +
+    geom_point(size = 1.4, fill = "white") +
+    scale_shape_manual(values = c(`BH < 0.05` = 16, other = 21),
+                       limits = c("BH < 0.05", "other"), name = NULL) +
+    scale_x_log10(labels = scales::label_number(drop0trailing = TRUE)) +
+    scale_y_discrete(drop = FALSE) +
+    labs(x = "odds ratio, stop-prone against in-frame (log scale)", y = NULL) +
+    print_theme + theme(legend.position = "bottom")
+}
+
+panel_direction_expression <- function(tests, edits) {
+  data <- tests %>% filter(!is.na(shift)) %>%
+    mutate(edit = factor(edit, levels = rev(edits)), kind = factor(kind, levels = names(kind_colours)),
+           called = ifelse(bh < 0.05, "BH < 0.05", "other"))
+  dodge <- position_dodge(width = 0.6)
+  ggplot(data, aes(shift, edit, colour = kind, shape = called)) +
+    geom_vline(xintercept = 0, linewidth = 0.25, linetype = "dashed", colour = "grey60") +
+    geom_linerange(aes(xmin = low, xmax = high), linewidth = 0.25, position = dodge) +
+    geom_point(size = 1.4, fill = "white", position = dodge) +
+    scale_colour_manual(values = kind_colours, name = NULL) +
+    scale_shape_manual(values = c(`BH < 0.05` = 16, other = 21),
+                       limits = c("BH < 0.05", "other"), name = NULL) +
+    scale_y_discrete(drop = FALSE) +
+    labs(x = "gene log2 fold change, toward minus away", y = NULL) +
+    print_theme + theme(legend.position = "bottom", legend.box = "vertical")
+}
+
+# Per factor: the features with the largest weights, the regulators and the
+# structural features with the largest |rho|, each with its sign.
+factor_drivers <- function(weights, regulator_r, structural_grid, factors, n = 5) {
+  signed <- function(names, values) {
+    paste(sprintf("%s (%s)", names, ifelse(values > 0, "+", "-")), collapse = "; ")
+  }
+  top_weights <- function(rows, f) {
+    top <- rows[order(-abs(rows[[f]])), ][seq_len(min(n, nrow(rows))), ]
+    label <- ifelse(is_splicing_view(top$view),
+                    paste(top$label, sub("^splicing |^other splicing$", "", top$view)), top$label)
+    signed(label, top[[f]])
+  }
+  top_rho <- function(rows, name) {
+    top <- rows %>% filter(!is.na(rho)) %>% slice_max(abs(rho), n = n, with_ties = FALSE)
+    signed(top[[name]], top$rho)
+  }
+  bind_rows(lapply(factors, function(f) tibble(
+    factor = f,
+    genes = top_weights(weights[!is_splicing_view(weights$view), ], f),
+    `splicing events` = top_weights(weights[is_splicing_view(weights$view), ], f),
+    regulators = top_rho(regulator_r[regulator_r$factor == f, ], "gene_name"),
+    `structural features` = if (is.null(structural_grid)) "" else
+      top_rho(structural_grid[structural_grid$factor == f, ], "label"))))
 }

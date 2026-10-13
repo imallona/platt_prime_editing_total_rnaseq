@@ -104,7 +104,11 @@ def formatted(tmp_path_factory):
          "--", "all", "literature_all", "single_cell_all"],
         cwd=ROOT, capture_output=True, text=True, timeout=1800)
     assert result.returncode == 0, (result.stdout + result.stderr)[-2500:]
-    return dict(render_calls(result.stdout))
+    # One Rmd is rendered once per MOFA fit, so each Rmd has a list of calls.
+    calls = {}
+    for rmd, passed in render_calls(result.stdout):
+        calls.setdefault(rmd, []).append(passed)
+    return calls
 
 
 def test_the_reports_are_all_reached(formatted):
@@ -116,16 +120,17 @@ def test_the_reports_are_all_reached(formatted):
 
 def test_a_default_path_is_the_path_the_rule_passes(formatted):
     wrong = []
-    for rmd, passed in formatted.items():
+    for rmd, calls in formatted.items():
         defaults = declared_defaults(rmd)
-        for name, value in passed.items():
+        for name in calls[0]:
+            values = {passed[name] for passed in calls}
             if name in DYNAMIC or name in COMMIT_PINNED or name in SCREEN_CONFIG_PATHS:
                 continue
             if name not in defaults:
                 continue
-            if "/" not in value and "/" not in defaults[name]:
+            if "/" not in defaults[name] and not any("/" in value for value in values):
                 continue
-            if defaults[name] != value:
+            if defaults[name] not in values:
                 wrong.append(f"{rmd} {name}: declares {defaults[name]!r}, "
-                             f"gets {value!r}")
+                             f"gets {sorted(values)!r}")
     assert not wrong, "\n".join(wrong)

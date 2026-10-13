@@ -48,9 +48,9 @@ samples <- read_tsv(params$samples, show_col_types = FALSE)
 conditions_table <- read_tsv(params$conditions, show_col_types = FALSE)
 group_of <- setNames(conditions_table$group, conditions_table$condition_id)
 
-# A contrast with nothing chosen gets a header-only chosen.tsv. Guessing types
-# from no rows makes every column character, which then fails to bind to the
-# contrasts that do have rows, so the types are stated here instead.
+# A contrast with no chosen event has a header-only chosen.tsv, read as all
+# character columns, which do not bind to the typed tables of the other
+# contrasts. The types are set explicitly.
 chosen_columns <- cols(IncLevelDifference = col_double(),
                        refiltered_fdr = col_double(),
                        informative = col_double(),
@@ -81,13 +81,11 @@ figures <- bind_rows(lapply(contrasts_here, function(contrast) {
 }))
 ```
 
-Coverage and junction counts at the events rMATS called, drawn by rmats2sashimiplot, named by the rMATS-turbo protocol. Each figure is two tracks, the edited condition and the pooled intergenic control, with arcs labelled by junction read count and the PSI of each group above.
+Drawn with rmats2sashimiplot, as in the rMATS-turbo protocol.
 
-Two kinds of event get a figure: every called event in a gene the literature reports as misspliced in SF3B1 mutants, and the strongest few remaining per contrast by absolute deltaPSI, ranked across the five classes together.
-
-The tracks are pooled over the three or six libraries of a group, so a figure shows the group difference. The replicate spread is in the table under each contrast.
-
-Each contrast carries a table of UCSC browser links, one per drawn event, over the deployed coverage hub. The hub holds stranded coverage and no splicing model, so a link opens the read pileup of both sides of the contrast at that locus.
+- Tracks: the edited condition and the pooled intergenic control, each pooled over its three or six libraries. Arcs have junction read counts, with the PSI of each group above.
+- Events: every called event in a gene reported as misspliced in SF3B1 mutants, plus per contrast the few others with the largest absolute deltaPSI across the five classes.
+- Tables under each contrast: the drawn events with the replicate spread, and UCSC links to the read pileup of both groups in the coverage hub (stranded coverage, no splicing model).
 
 # Main
 
@@ -105,8 +103,8 @@ if (nrow(chosen) == 0) {
 
 ```{r figures, results = "asis"}
 if (nrow(figures) == 0) {
-  cat("No figure was produced. rmats2sashimiplot writes nothing when no event",
-      "was chosen, which is the case when a contrast calls nothing.\n")
+  cat("No figure was produced. rmats2sashimiplot writes nothing for a",
+      "contrast with no called event.\n")
 } else {
   # A contrast with nothing chosen gets no section below, so it is named here.
   empty <- setdiff(contrasts_here, unique(chosen$contrast))
@@ -125,7 +123,7 @@ if (nrow(figures) == 0) {
                FDR = refiltered_fdr, reads = informative, reason) %>%
         arrange(desc(abs(dPSI))),
       digits = 3,
-      caption = sprintf("%s: the events below", contrast)))
+      caption = sprintf("%s: drawn events", contrast)))
 
     for (path in figures$path[figures$contrast == contrast]) {
       cat(sprintf("\n\n![](%s)\n\n", path))
@@ -149,9 +147,7 @@ if (nrow(figures) == 0) {
 
 ## Competing acceptor usage
 
-The annotation-free readout, from the STAR junctions. It measures the ratio between two acceptors sharing one donor, whether or not either is in a transcript model. rMATS tests annotated events and cannot see a shift to an acceptor no transcript contains.
-
-One point per library, so the replicate spread is visible.
+From the STAR junctions: the ratio between two acceptors sharing one donor, annotated or not. rMATS tests annotated events only and misses a shift to an unannotated acceptor.
 
 ```{r competing, fig.width = 10, fig.height = panel_height(n_distinct(windows$label), each = 2.2, ncol = 3)}
 competing_events <- read_tsv(params$competing, show_col_types = FALSE)
@@ -182,6 +178,7 @@ if (nrow(event_psi) == 0) {
 
 ## Columns and read sets
 
-`reads` is the lowest inclusion plus skipping count over the replicates of both groups, so it is the coverage of the weakest library. `FDR` is recomputed over the events that pass the filters, replacing the column rMATS writes; ADR 0008 has the reason.
+- `reads`: lowest inclusion plus skipping count over the replicates of both groups.
+- `FDR`: recomputed over the events passing the filters (ADR 0008).
 
-Only the `all_reads` set is plotted. `reads_125nt` checks whether the eight topped up libraries drive the calls; those counts are in `splicing_rmats.html`.
+Only `all_reads` is plotted. The `reads_125nt` counts, a check on the eight topped up libraries, are in `splicing_rmats.html`.

@@ -1,6 +1,6 @@
 ---
 title: "Questions of 2026-08-19 and 2026-09-11"
-subtitle: "SF3B1 prime editing, HAP1 day 6: outliers, K666R, the A3SS share by residue, mixscape, HEAT 4-8, similarity and severity"
+subtitle: "SF3B1 prime editing, HAP1 day 6: outliers, K666R, the A3SS fraction by residue, mixscape, HEAT 4-8, similarity and severity"
 author: "Izaskun Mallona"
 date: "`r paste(format(Sys.time(), '%Y-%m-%d %H:%M %Z'), '| report commit', params$commit)`"
 output:
@@ -121,7 +121,7 @@ joined <- per_condition_events %>%
   mutate(residue = residue_of(condition_id))
 ```
 
-Recomputed from the tables of the current run. Figures that exist elsewhere are linked, not redrawn: [alignment_qc.html](alignment_qc.html), [integration.html](integration.html), [splicing_rmats.html](splicing_rmats.html), [splicing_sashimi.html](splicing_sashimi.html), [multiqc.html](multiqc.html).
+Recomputed from the tables of the current run. Linked reports: [alignment_qc.html](alignment_qc.html), [integration.html](integration.html), [splicing_rmats.html](splicing_rmats.html), [splicing_sashimi.html](splicing_sashimi.html), [multiqc.html](multiqc.html).
 
 # Main
 
@@ -130,7 +130,7 @@ Recomputed from the tables of the current run. Figures that exist elsewhere are 
 > Does the current DE and splicing analysis include samples that seem outliers
 > (d6_D3_r2, d6_C2_r3)? If so, would it make sense to remove them?
 
-`d6_C2_r3` is out, since the first full run. `d6_D3_r2` is in: its coverage is less even than every library except the two already questioned, but its mapping rate is normal and dropping it leaves G915R with two replicates. It stays, and the run is repeated without it as a sensitivity check.
+`d6_C2_r3` has been excluded since the first full run. `d6_D3_r2` is included: its coverage is less even than every library except the two already questioned, but its mapping rate is normal and dropping it leaves G915R with two replicates. The run is repeated without it as a sensitivity check.
 
 ```{r flags}
 samples %>%
@@ -139,7 +139,7 @@ samples %>%
   knitr::kable(caption = "d6_D3_r2 and d6_C2_r3", digits = 1)
 ```
 
-`d6_C2_r3` is the I641I replicate 3, flagged `low_yield` by `build_sample_tables.py` and dropped by `exclude_qc_flagged`. ADR 0005. Its depth at its own edit site is 2 reads.
+`d6_C2_r3`, I641I replicate 3, is flagged `low_yield` by `build_sample_tables.py` and dropped by `exclude_qc_flagged` (ADR 0005). Its depth at its own edit site is 2 reads.
 
 ```{r alignment-quality}
 star <- read_tsv(params$star_metrics, show_col_types = FALSE) %>%
@@ -168,14 +168,14 @@ quality <- star %>% inner_join(picard, by = "sample_id")
 quality %>%
   arrange(desc(cv_coverage)) %>%
   head(6) %>%
-  knitr::kable(digits = 3, caption = "Six least even libraries, worst first")
+  knitr::kable(digits = 3, caption = "Six libraries with the least even coverage, highest MEDIAN_CV_COVERAGE first")
 ```
 
-Coverage evenness is what separates these libraries. `d6_C2_r3` is extreme on every column. `d6_D3_r2` and `d6_C2_r2` come next at a `MEDIAN_CV_COVERAGE` near 0.66 against a median of `r sprintf("%.2f", median(quality$cv_coverage, na.rm = TRUE))`, a mild 3 prime bias.
+`d6_D3_r2` and `d6_C2_r2` have a `MEDIAN_CV_COVERAGE` near 0.66 against a median of `r sprintf("%.2f", median(quality$cv_coverage, na.rm = TRUE))`, a mild 3 prime bias; `d6_C2_r3` is extreme on every column.
 
-`d6_D3_r2` is the most extreme point on MDS dimension 1 of the expression distances, and its distance to its own replicates is close to its distance to every other library. The distance heatmap and the MDS are in [edger_dge.html](edger_dge.html) and [splicing_rmats.html](splicing_rmats.html).
+`d6_D3_r2` is the most extreme point on MDS dimension 1 of the expression distances, about as far from its own replicates as from every other library ([edger_dge.html](edger_dge.html), [splicing_rmats.html](splicing_rmats.html)).
 
-Dropping `d6_C2_r3` left I641I with two libraries, and those two are further apart than any other pair.
+Without `d6_C2_r3`, I641I has two libraries, further apart than any other pair.
 
 ```{r within-condition}
 counts <- read_tsv(params$counts, show_col_types = FALSE)
@@ -208,17 +208,17 @@ tibble(sample_id = names(to_replicates),
   arrange(desc(mean_distance)) %>%
   head(6) %>%
   knitr::kable(digits = 2,
-               caption = "Conditions whose replicates agree least, expression distance")
+               caption = "Conditions with the largest mean distance between replicates, expression")
 ```
 
-Acting on that would mean dropping a library, finding the next worst pair, and dropping again. The number is reported and the flag is left alone.
+Dropping on this distance would repeat with the next most distant pair, so the number is reported and no flag is changed.
 
 ## 2. K666R
 
 > Do you have any inkling of why K666R might have fewer DEGs than might be
 > expected given the significant splicing event count?
 
-Dilution, mostly. K666R is the least edited condition in the set. An expression change of 0.23 log2 units at 35 percent editing is 0.07 at 11 percent, below what n = 3 reaches, while a near complete acceptor switch in the edited cells still clears the deltaPSI threshold and PSI is measured from thousands of junction reads. Its three replicates also differ five-fold in dose, which widens the within-condition variance.
+Mostly dilution: K666R is the least edited condition. An expression change of 0.23 log2 units at 35 percent editing is 0.07 at 11 percent, below what n = 3 can detect; a near complete acceptor switch in the edited cells still passes the deltaPSI threshold, on thousands of junction reads. Its replicates also differ five-fold in dose, increasing the within-condition variance.
 
 ```{r k666r-table}
 joined %>%
@@ -229,7 +229,7 @@ joined %>%
                caption = "Editing efficiency, splicing events and DE genes per edit")
 ```
 
-Panel C itself is in [integration.html](integration.html), Summary. The table adds the per replicate editing range.
+Panel C is in [integration.html](integration.html), Summary.
 
 ```{r shrunken-response}
 reference_path <- file.path(
@@ -269,9 +269,13 @@ if (!file.exists(reference_path)) {
 }
 ```
 
-A condition with no expression phenotype has a slope near zero and sign agreement near half; the intergenic contrast and G915R do. K666R's slope and sign agreement stay above that, so its expression response is attenuated below the detection threshold.
+With no expression phenotype the slope is near zero and sign agreement near half, as for the intergenic contrast and G915R. K666R is above both: an expression response attenuated below the detection threshold.
 
-Cheapest first: scale effect sizes by the RNA allele fraction, which [alignment_qc.html](alignment_qc.html) reports per library. Test the reference set as a set with roast or camera, which has power at effect sizes per gene FDR misses. Carry the allele fraction as a continuous covariate: K666R spans 3 to 15 percent editing across its own replicates, so the dose response is testable inside the condition.
+Follow-ups, least effort first:
+
+- Scale effect sizes by the RNA allele fraction, per library in [alignment_qc.html](alignment_qc.html).
+- Test the reference set with roast or camera, which have power at effect sizes too small for a per gene FDR.
+- Use the allele fraction as a continuous covariate: K666R spans 3 to 15 percent editing across its replicates.
 
 ## 3. A3SS inside and outside the HEAT repeats
 
@@ -313,11 +317,11 @@ tested <- lapply(windows, function(window) {
 
 knitr::kable(tested, digits = 4,
              caption = sprintf(
-               "A3SS share inside against outside, variants with at least %d events",
+               "A3SS fraction inside against outside the window, variants with at least %d events",
                min_events))
 ```
 
-The unit is the variant. Events within one variant are not independent, and a pooled contingency table would let G241ter, which has half the events outside the window, decide the answer on its own.
+The unit is the variant: pooled, G241ter, with half the events outside the window, would determine the result alone. An absolute SE fraction is annotation-biased (rMATS tests annotated events, SE the commonest class), equally inside and outside the window. Twelve variants is a small count, so read the effect size.
 
 ```{r residue-panel, fig.height = 6}
 shares <- joined %>%
@@ -339,13 +343,13 @@ ggplot(shares, aes(residue, share)) +
   scale_y_continuous(labels = scales::percent) +
   scale_size_continuous(range = c(1.5, 6), name = "events") +
   scale_fill_brewer(palette = "Set2", name = NULL) +
-  labs(x = "residue in SF3B1", y = "share of the significant events (percent)",
-       title = "Event class share along the protein")
+  labs(x = "residue in SF3B1", y = "significant events in the class (percent)",
+       title = "Event class fraction along the protein")
 ```
 
-The same edits placed by event count and median absolute deltaPSI are in the hotspot map of [splicing_rmats.html](splicing_rmats.html).
+Event count and median absolute deltaPSI per edit: hotspot map of [splicing_rmats.html](splicing_rmats.html).
 
-G241ter has the lowest A3SS share and the highest SE share of any condition, which is the reported shape of an SF3B1 knockdown. The missense variants outside the window sit near it.
+G241ter has the lowest A3SS fraction and the highest SE fraction of any condition, the pattern reported for an SF3B1 knockdown. The missense variants outside the window are close to it.
 
 ```{r nonsense}
 joined %>%
@@ -355,32 +359,25 @@ joined %>%
   knitr::kable(digits = 3, caption = "G241ter against K700E")
 ```
 
-rMATS tests annotated events and SE is the commonest annotated class, so an absolute SE share is annotation-biased. Both sides of the inside against outside comparison carry the same bias. Twelve variants is a small count, so read the effect size.
-
 ## Summary figure
 
-Written to `summary_figure.pdf` beside this page, at the print theme and the palette every other figure uses.
+Written to `summary_figure.pdf` beside this page, A4 wide and three quarters of A4 tall.
 
-A, edits at their residue along SF3B1, significant events on y, size the editing efficiency, HEAT 4-8 shaded.
-
-B, event class composition per edit, N terminus first.
-
-C, the literature misspliced genes against the edits, filled by the signed deltaPSI of the strongest called event, blank where nothing was called.
-
-D, DE genes against splicing events, size the editing efficiency.
-
-E, per gene, log fold change against the deltaPSI of the strongest called event in the same gene, one facet per edit. A gene enters only where both sides called it. Same sign means inclusion rises where expression rises. The missense edits sit at chance, G241ter away from it, and more inclusion with less expression is nonsense mediated decay.
-
-F, a sashimi of the strongest A3SS event in a literature gene, from [splicing_sashimi.html](splicing_sashimi.html), drawn once the rerun has produced it.
+- A: edits at their residue along SF3B1; y the significant events, size the editing efficiency, HEAT 4-8 shaded.
+- B: event class composition per edit, N terminus first.
+- C: literature misspliced genes against edits; fill the signed deltaPSI of the strongest called event, blank where nothing was called.
+- D: DE genes against splicing events, size the editing efficiency.
+- E: per gene called by both analyses, log fold change against the deltaPSI of its strongest called event, one facet per edit. Same sign: inclusion rises where expression rises. Missense edits are at chance, G241ter away from it; more inclusion with less expression is nonsense mediated decay.
+- F: sashimi of the strongest A3SS event in a literature gene, from [splicing_sashimi.html](splicing_sashimi.html), drawn once the rerun has produced it.
 
 ```{r summary-data}
-# Signed deltaPSI per literature gene and edit, from the same call rule the rest
-# of the reports use. One event per gene, the one with the largest |dPSI|.
+# Signed deltaPSI per literature gene and edit, with the call rule of the other
+# reports.
 literature_symbols <- read_tsv(params$literature, show_col_types = FALSE) %>%
   pull(gencode_symbol) %>% toupper() %>% unique()
 
-# NULL where the shared event set has not been built, which is a results tree
-# from before ADR 0008 rather than an error.
+# NULL where the shared event set has not been built: a results tree from
+# before ADR 0008.
 event_keys <- if (nzchar(params$event_stats) && file.exists(params$event_stats)) {
   variable_events(read_tsv(params$event_stats, show_col_types = FALSE),
                   params$psi_floor, params$min_mean_reads)
@@ -412,9 +409,8 @@ gene_calls <- bind_rows(lapply(mats_files, function(path) {
 
 literature_calls <- gene_calls %>% filter(toupper(gene) %in% literature_symbols)
 
-# The two readouts on the same gene. A gene enters only where both sides tested
-# it, so a gene dropped by the expression filter for low counts is not counted
-# as a miss.
+# A gene is included only where both analyses tested it, so a gene dropped by
+# the expression filter for low counts is not counted as a miss.
 both_readouts <- gene_calls %>%
   inner_join(dge %>%
                mutate(condition_id = condition_of(contrast)) %>%
@@ -431,7 +427,7 @@ overlap_edits <- both_readouts %>%
 
 ```{r summary-figure, fig.width = 8.27, fig.height = 8.77}
 # ggplot text size is in mm. 2.2 is 6.3 pt and 2.5 is 7.1 pt; below about 6 pt
-# a label stops being legible at print size.
+# a label is not legible at print size.
 label_size <- 2.2
 annotation_size <- 2.5
 
@@ -445,11 +441,10 @@ heat <- windows[[1]]
 drawn <- joined %>%
   filter(!is.na(residue)) %>%
   mutate(consequence = consequence_of[condition_id])
-# Along the protein, in every panel that lists the edits.
+# Edits ordered along the protein in every panel listing them.
 edit_levels <- drawn$condition_id[order(drawn$residue)]
 
-# Through a fill scale rather than annotate(), so the band gets a legend key.
-# A grey box with no entry is not readable as a domain.
+# The band is a fill scale so that it has a legend key.
 heat_label <- sprintf("HEAT 4-8 (%d-%d)", heat$from, heat$to)
 
 panel_a <- ggplot(drawn, aes(residue, events)) +
@@ -485,14 +480,14 @@ panel_b <- ggplot(composition, aes(condition_id, n_significant, fill = event)) +
   scale_fill_manual(values = event_colours, name = NULL) +
   scale_y_continuous(labels = scales::percent) +
   coord_flip() +
-  # coord_flip below, so labs still names the pre-flip aesthetics.
+  # labs names the pre-flip aesthetics.
   labs(x = "edit",
-       y = "share of differentially spliced events (percent)") +
+       y = "differentially spliced events in each class (percent)") +
   custom_theme_right
 
-# The scale is capped below the largest call and the few beyond it saturate.
-# Most calls sit at 0.1 to 0.2, and drawn against a limit of 0.6 they are all
-# pale; the outliers are already named in the tables.
+# The scale is capped at the 90th percentile of |dPSI| and the calls beyond it
+# saturate. Most calls are at 0.1 to 0.2 and would all be pale against a limit
+# of 0.6; the outliers are named in the tables.
 dpsi_limit <- as.numeric(quantile(abs(literature_calls$delta_psi), 0.9))
 
 gene_order <- literature_calls %>%
@@ -510,8 +505,7 @@ panel_c <- literature_calls %>%
   complete(condition_id, gene) %>%
   ggplot(aes(condition_id, gene, fill = delta_psi)) +
   geom_tile(colour = "white", linewidth = 0.3) +
-  # Symmetric on the observed range, not on the possible one: |dPSI| here runs
-  # to about 0.6, and a scale drawn to 1 renders every call as pale.
+  # Symmetric around 0, capped at dpsi_limit.
   scale_fill_gradient2(low = ramp[["dpsi_low"]], mid = ramp[["dpsi_mid"]],
                        high = ramp[["dpsi_high"]], midpoint = 0,
                        na.value = "grey94",
@@ -520,8 +514,8 @@ panel_c <- literature_calls %>%
                        oob = scales::squish) +
   labs(x = "edit", y = "literature misspliced gene") +
   # A colour bar takes its height from legend.key.size, which the print theme
-  # sets to 0.3 lines for discrete keys; at that height the tick labels run into
-  # one block. theme.R records the same trap for markdown_theme.
+  # sets to 0.3 lines for discrete keys; at that height the tick labels overlap.
+  # theme.R has the same note for markdown_theme.
   guides(fill = guide_colourbar(barheight = unit(14, "mm"),
                                 barwidth = unit(2.5, "mm"))) +
   custom_theme_right +
@@ -559,8 +553,8 @@ panel_e <- ggplot(panel_e, aes(delta_psi, logFC)) +
   geom_hline(yintercept = 0, colour = "grey70", linewidth = 0.2) +
   geom_vline(xintercept = 0, colour = "grey70", linewidth = 0.2) +
   geom_point(aes(colour = literature), size = 0.7, alpha = 0.7) +
-  # Placed against the panel edge rather than against the data, so a facet
-  # whose points sit to the right does not push the label off the figure.
+  # Anchored to the panel edge, so the label stays inside the figure whatever
+  # the data range of the facet.
   geom_text(data = agreement, aes(x = -Inf, y = Inf, label = label),
             hjust = -0.05, vjust = 1.4, size = annotation_size,
             family = "Helvetica") +
@@ -573,7 +567,7 @@ panel_e <- ggplot(panel_e, aes(delta_psi, logFC)) +
   theme(aspect.ratio = 1)
 
 # The sashimi is a raster from rmats2sashimiplot and only exists after the
-# splicing run; the figure drops that row when it is absent.
+# splicing run; its row is omitted when it is absent.
 sashimi_png <- head(list.files(params$sashimi_dir, pattern = "\\.png$",
                               recursive = TRUE, full.names = TRUE), 1)
 
@@ -590,13 +584,13 @@ if (length(sashimi_png) == 1 && requireNamespace("png", quietly = TRUE)) {
   layout <- paste0(layout, "FFFFFF\n")
 }
 
-# 0.25 pt rather than the 0.2 pt in theme.R, which is below what most journals
-# accept and thin enough that a rasteriser drops a vertical line outright.
+# The 0.2 pt of theme.R is below what most journals accept, and a rasteriser
+# can omit a vertical line of that width.
 axis_width <- 0.25
 axis_line <- element_line(colour = "black", linewidth = axis_width)
 
-# Ticks and labels sit close to the line. The ggplot defaults are set against a
-# base size of 11 pt, and at 8 pt in a panel this size they leave a visible gap.
+# Ticks and labels close to the line. The ggplot defaults are for a base size of
+# 11 pt and leave a visible gap at 8 pt in a panel of this size.
 tight <- theme(
   axis.line = axis_line,
   axis.ticks = axis_line,
@@ -610,14 +604,13 @@ figure <- wrap_plots(panels, design = layout) +
   plot_annotation(tag_levels = "A") &
   tight &
   theme(plot.tag = element_text(size = 9, face = "bold", family = "Helvetica"),
-        # The height comes out of the gaps between panels, not out of the
-        # panels, so nothing is squashed.
+        # Small margins reduce the gaps between panels and leave the panel
+        # sizes unchanged.
         plot.margin = margin(2, 2, 2, 2),
         legend.box.spacing = unit(2, "pt"),
         legend.margin = margin(0, 0, 0, 0))
 
-# The heatmap is tiles rather than a coordinate space, so a line and ticks would
-# only point at the row and column labels.
+# The heatmap is tiles, so it gets no axis line or ticks.
 figure[[3]] <- figure[[3]] +
   theme(axis.line = element_blank(), axis.ticks = element_blank())
 
@@ -628,8 +621,6 @@ ggsave(file.path(params$figure_dir, "summary_figure.pdf"), figure,
        width = figure_width, height = height, units = "in", device = cairo_pdf)
 figure
 ```
-
-A4 wide and three quarters of A4 tall, so nothing has to be rescaled.
 
 # Questions of 2026-09-11
 
@@ -687,7 +678,7 @@ partial_row <- function(data, x, y, z, label) {
                                                         draws = params$permutations))
 }
 
-# A row of square panels; NULL panels are left out, and NULL when none is left.
+# A row of square panels without the NULL ones; NULL when none remains.
 panel_row <- function(panels) {
   panels <- Filter(Negate(is.null), panels)
   if (!length(panels)) return(NULL)
@@ -703,9 +694,9 @@ HEAT 4-8 is residues `r heat_window[1]` to `r heat_window[2]`.
 > mixscape KO done? Does it make sense like that, if some edits shift gene
 > expression less?
 
-Mixscape (Papalexi et al. 2021), run with pertpy 0.10.0, labels a cell `KO` when it calls it perturbed (`perturbation_type = "KO"`, the default). The KO fraction is the share of a variant's cells with that label.
+Mixscape (Papalexi et al. 2021), run with pertpy 0.10.0, labels a cell `KO` when it calls it perturbed (`perturbation_type = "KO"`, the default). The KO fraction is the proportion of a variant's cells with that label.
 
-`perturbation_signature` subtracts from each cell the mean of its nearest NTC cells. The screen computed a 50 component PCA of the log-normalised matrix and passed `use_rep = "X_pca"` and `n_pcs = 50`, but left `n_dims` at its default of 15. The number of neighbours was not set either, so the default of 20 applies, against 2,271 moi 1 NTC cells at day 6. `mixscape` then needs at least 5 genes over a log fold change of 0.3 for a variant, over all its cells, and fits a two component mixture per variant with one component anchored on NTC; a cell with a posterior over 0.5 gets the KO label.
+`perturbation_signature` subtracts from each cell the mean of its nearest NTC cells: 50 component PCA of the log-normalised matrix (`use_rep = "X_pca"`, `n_pcs = 50`), `n_dims` and neighbours at their defaults of 15 and 20, 2,271 moi 1 NTC cells at day 6. `mixscape` needs at least 5 genes over a log fold change of 0.3 per variant, over all its cells, then fits a two component mixture per variant with one component anchored on NTC; a posterior over 0.5 gives the KO label.
 
 HAP1 is haploid, so gDNA editing approximates the edited cell fraction. A variant above the diagonal has more KO than edited cells.
 
@@ -783,7 +774,7 @@ if (!is.null(effects)) {
 }
 ```
 
-## A3SS share by region
+## A3SS fraction by region
 
 > Do HEAT 4-8 edits have more A3SS than others, excluding termination?
 
@@ -795,11 +786,11 @@ share_model <- glm(cbind(events_a3ss, events_total - events_a3ss) ~ group + edit
 without_low <- missense %>% filter(!edit %in% low_editing)
 share_p <- wilcox.test(a3ss_share ~ group, missense)$p.value
 tibble(
-  test = c("A3SS share, Wilcoxon",
+  test = c("A3SS fraction, Wilcoxon",
            "A3SS count, Wilcoxon",
            "A3SS count per editing percent, Wilcoxon",
-           sprintf("A3SS share without %s, Wilcoxon", paste(low_editing, collapse = " and ")),
-           "A3SS share, quasibinomial with editing, region term"),
+           sprintf("A3SS fraction without %s, Wilcoxon", paste(low_editing, collapse = " and ")),
+           "A3SS fraction, quasibinomial with editing, region term"),
   p = c(share_p,
         suppressWarnings(wilcox.test(events_a3ss ~ group, missense)$p.value),
         wilcox.test(I(events_a3ss / editing_gdna_pct) ~ group, missense)$p.value,
@@ -824,7 +815,7 @@ enough <- missense %>% filter(window_total >= params$min_window_events)
 heat_pooled <- missense %>% filter(group == "HEAT 4-8")
 g915r <- missense %>% filter(edit == "G915R")
 tibble(
-  test = c(sprintf("window upstream share, Wilcoxon, edits with %d or more window events",
+  test = c(sprintf("window upstream fraction, Wilcoxon, edits with %d or more window events",
                    params$min_window_events),
            "G915R window downstream against one half, binomial",
            "G915R window against pooled HEAT 4-8 window, Fisher"),
@@ -851,7 +842,7 @@ panel_window_direction(missense, heat_window, params$min_window_events)
 > Does similarity of splicing defects match similarity of gene expression
 > defects? Does bulk splicing hit the same gene sets as bulk DGE?
 
-Splicing and DE calls both rise with expression. Each comparison is shown raw and matched on edgeR logCPM decile.
+Splicing and DE calls both increase with expression, so each comparison is shown raw and matched on edgeR logCPM decile.
 
 ```{r q7-genes-table, eval = has_features}
 edit_ids <- edits$edit
@@ -978,7 +969,7 @@ set_results %>%
   group_by(edit) %>%
   slice_min(p, n = 6, with_ties = FALSE) %>%
   transmute(edit, set, genes = size, spliced, expected, splicing_fdr = fdr, camera_fdr) %>%
-  knitr::kable(digits = 3, caption = "Leading splicing sets, three edits")
+  knitr::kable(digits = 3, caption = "Six splicing sets with the lowest p per edit, three edits")
 ```
 
 ## HEAT 4-8 edits and structure
@@ -1070,7 +1061,7 @@ bind_rows(
   partial_row(edits, "events_total", "fitness_score_d6", "editing_gdna_pct",
               "events, fitness day 6; editing fixed"),
   partial_row(without_nonsense, "a3ss_share", "fitness_score_d19", "editing_gdna_pct",
-              "A3SS share, fitness day 19; editing fixed; no G241ter"),
+              "A3SS fraction, fitness day 19; editing fixed; no G241ter"),
   partial_row(edits, "events_total", "fitness_score_d19", "de_total",
               "events, fitness day 19; DE genes fixed"),
   partial_row(edits, "de_total", "fitness_score_d19", "events_total",
@@ -1098,8 +1089,8 @@ if (nchar(params$report_commits) == 0) {
 }
 ```
 
-[splicing_sashimi.html](splicing_sashimi.html) replaces `genome_tracks.html`, with rmats2sashimiplot rather than Gviz.
+[splicing_sashimi.html](splicing_sashimi.html) replaces `genome_tracks.html`, with rmats2sashimiplot in place of Gviz.
 
-Every rMATS number moved, in [splicing_rmats.html](splicing_rmats.html), [splicing_event_overlaps_across_edits.html](splicing_event_overlaps_across_edits.html), [splicing_calibration.html](splicing_calibration.html) and [integration.html](integration.html). Events are discovered once over all libraries and quantified against that fixed set, so a zero means tested and not called, and the FDR is recomputed after the coverage filter. ADR 0008, and ADR 0007 on the thresholds that now have to be re-swept.
+Every rMATS number changed, in [splicing_rmats.html](splicing_rmats.html), [splicing_event_overlaps_across_edits.html](splicing_event_overlaps_across_edits.html), [splicing_calibration.html](splicing_calibration.html) and [integration.html](integration.html): events are discovered once over all libraries and quantified against that fixed set, so a zero means tested and not called, and the FDR is recomputed after the coverage filter. ADR 0008; ADR 0007 on the thresholds to recalibrate.
 
 `docs/track_hub.md` covers serving the UCSC hub.

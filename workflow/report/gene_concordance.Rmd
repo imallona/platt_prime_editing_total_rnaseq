@@ -60,11 +60,10 @@ per_edit <- inner_join(matched, mismatched, by = "edit") %>%
   arrange(desc(rho))
 ```
 
-The screen's differential expression is a Wilcoxon rank sum test of each variant against the intergenic cells, over all moi 1 cells at day `r sub("^d", "", params$day)`. The bulk is edgeR on the same edits against the same controls. Both are log2 fold changes per gene.
-
-Each screen edit is also compared against every other edit's bulk result. Those mismatched pairs are the null: two edits of the same gene move many of the same genes, so a positive correlation on its own says nothing. Agreement about a variant means the matched pair beats its mismatches.
-
-`r max(responsive$genes)` genes carry both matrices, the ones called at FDR `r params$fdr` in at least one edit on each platform. The whole gene set is in the accessory table.
+- Screen: Wilcoxon rank sum test of each variant against the intergenic cells, all moi 1 cells at day `r sub("^d", "", params$day)`.
+- Bulk: edgeR, same edits and controls.
+- Both: log2 fold changes over `r max(responsive$genes)` genes, those called at FDR `r params$fdr` in at least one edit on each platform.
+- Null: each screen edit against the bulk of every other edit (mismatched pairs). Edits of one gene share many changed genes, so a positive correlation alone is expected. Agreement on a variant: matched correlation above all its mismatched ones.
 
 ```{r checksum-verdict, results = "asis"}
 checksums <- read_tsv(params$checksums, show_col_types = FALSE)
@@ -78,8 +77,7 @@ cat(if (nrow(changed))
 # Correlation matrix
 
 ```{r matrix-figure, fig.height = row_height(nrow(per_edit), each = 0.45, extra = 2.4)}
-# Along the protein rather than by coefficient, so the same edit sits in the
-# same place here as in every other panel and the matched pairs are the diagonal.
+# Edits ordered along the protein, so the matched pairs are the diagonal.
 edit_order <- by_residue(responsive$bulk_edit)
 
 responsive %>%
@@ -99,11 +97,13 @@ responsive %>%
         axis.text.y = element_text(size = 7)) +
   labs(x = "bulk edit", y = "screen edit",
        title = "Screen log2 fold change against bulk log2 fold change",
-       subtitle = sprintf("Spearman rho over %d genes, edits along the protein. outlined cells are the matched pair",
+       subtitle = sprintf("Spearman rho over %d genes, edits in protein order, matched pairs outlined",
                           max(responsive$genes)))
 ```
 
 # Matched against mismatched
+
+The mismatched pairs share screen columns and gene set: the grey bar is their range, no confidence interval.
 
 ```{r per-edit-figure, fig.height = row_height(nrow(per_edit), each = 0.34)}
 ggplot(per_edit, aes(reorder(edit, rho), rho)) +
@@ -112,12 +112,12 @@ ggplot(per_edit, aes(reorder(edit, rho), rho)) +
   geom_point(aes(colour = beats_every_mismatch), size = 2.6) +
   geom_hline(yintercept = 0, linewidth = 0.3) +
   scale_colour_manual(values = c(`TRUE` = "black", `FALSE` = "grey55"),
-                      labels = c(`TRUE` = "beats every mismatch",
-                                 `FALSE` = "does not"), name = NULL) +
+                      labels = c(`TRUE` = "above every mismatched rho",
+                                 `FALSE` = "at or below the highest mismatched rho"), name = NULL) +
   coord_flip() +
   labs(x = NULL, y = "Spearman rho, screen against bulk log2 fold change",
-       title = "The matched edit against the other 15",
-       subtitle = sprintf("grey bar: the range over the %d mismatched pairs",
+       title = "Matched pair against the 15 mismatched pairs",
+       subtitle = sprintf("grey bar: range over the %d mismatched pairs",
                           nrow(per_edit) - 1))
 ```
 
@@ -127,13 +127,13 @@ per_edit %>%
          beats_every_mismatch, genes_called_both, fraction_same_sign)
 ```
 
-`r sum(per_edit$beats_every_mismatch)` of `r nrow(per_edit)` edits are closer to their own bulk result than to any other.
+`r sum(per_edit$beats_every_mismatch)` of `r nrow(per_edit)` edits are closest to their own bulk result.
 
 # Rho and effect size
 
 Updated 2026-09-04.
 
-rho is taken over one gene set fixed across every edit. An edit that moved few of those genes contributes mostly noise and its correlation shrinks toward zero whether or not the platforms agree about it.
+rho uses one gene set for all edits, so the entries are comparable. An edit calling few genes is measured on genes called in the other edits: mostly noise, with rho near zero whether or not the platforms agree.
 
 ```{r rho-against-effect}
 dge_counts <- tibble::tibble(
@@ -181,15 +181,17 @@ rho_effects %>%
        title = "Correlation against bulk response and dose")
 ```
 
-rho follows the size of the edit's bulk response, Spearman 0.82 against the DE gene count, and much less how much of the population was edited. Subtracting each edit's mismatched mean leaves the first at 0.80: the mismatched pairs sit near zero for every edit and do not shrink with the matched one. The excess follows the gDNA efficiency, 0.61 where the raw rho gives 0.34, which is what dilution predicts.
-
-Attenuation on a fixed gene set and a small response are not separable here. rho ranks the edits by effect size, and a low rho for `K666R`, `I641I` or `P363P` leaves open whether the platforms agree about them. Whether a matched pair beats its mismatches does not depend on the scale of either side.
+- rho against the bulk DE gene count: Spearman 0.82. Much weaker against the edited fraction.
+- Excess (rho minus the edit's mismatched mean) against the DE gene count: 0.80. The mismatched pairs are near zero for every edit.
+- Excess against gDNA efficiency: 0.61, against 0.34 for raw rho, as dilution predicts.
+- rho ranks the edits by effect size, so a low rho for `K666R`, `I641I` or `P363P` leaves open whether the platforms agree on them.
+- Matched against mismatched does not depend on the scale of either side.
 
 # Edit clustering
 
 Updated 2026-09-04.
 
-Every edit against every other within a platform, on the same `r nrow(responsive_lfc) / n_distinct(responsive_lfc$condition_id)` responsive genes. The distance is 1 minus the Spearman correlation of the log fold changes, average linkage.
+Edit against edit within a platform, on the same `r nrow(responsive_lfc) / n_distinct(responsive_lfc$condition_id)` responsive genes. Distance: 1 minus Spearman correlation of the log fold changes, average linkage. Edits of one gene share a response to being edited, so every correlation is positive and only their order is informative.
 
 ```{r variant-clustering-build}
 lfc_matrix <- function(column) {
@@ -209,8 +211,7 @@ edit_tree <- function(column) {
 }
 
 trees <- lapply(c(bulk_lfc = "bulk_lfc", screen_lfc = "screen_lfc"), edit_tree)
-# One order for both panels, the bulk tree's, so the same cell is the same pair
-# in each and the reader compares the two platforms rather than two layouts.
+# Both panels use the order of the bulk tree, so a cell is the same pair in each.
 edit_order <- with(trees$bulk_lfc, tree$labels[tree$order])
 ```
 
@@ -261,11 +262,13 @@ for (side in names(trees)) {
 }
 ```
 
-The tree is the bulk one and both heatmaps carry its order. The cophenetic correlation is the share of the pairwise distance the tree keeps.
+Bulk tree; both heatmaps in its order. Cophenetic correlation: pairwise distances against tree distances.
 
-The closest pairs are the HEAT 4-8 residues on both platforms. The rest do not group. Two edits of the same gene share a response to being edited, so every correlation is positive and only the order carries information.
+Closest pairs on both platforms: the HEAT 4-8 residues. The other edits form no group.
 
 # Sign agreement
+
+`r sum(is.na(per_edit$fraction_same_sign))` edits call no gene at FDR `r params$fdr` on both platforms and are left out.
 
 ```{r sign-figure, fig.height = row_height(sum(!is.na(per_edit$fraction_same_sign)), each = 0.34)}
 per_edit %>%
@@ -275,13 +278,11 @@ per_edit %>%
   geom_hline(yintercept = 0.5, linetype = "dashed", linewidth = 0.4) +
   geom_text(aes(label = genes_called_both), hjust = -0.3, size = 2.8) +
   coord_flip(ylim = c(0, 1.08)) +
-  labs(x = NULL, y = "genes moving the same way in both (fraction)",
-       title = "Direction agreement among the genes both platforms called",
-       subtitle = sprintf("at FDR %s. the number is how many genes that is",
+  labs(x = NULL, y = "genes with the same fold change sign on both platforms (fraction)",
+       title = "Sign agreement among genes called on both platforms",
+       subtitle = sprintf("FDR %s. bar label: genes called on both platforms (count)",
                           params$fdr))
 ```
-
-`r sum(is.na(per_edit$fraction_same_sign))` edits call no gene at FDR `r params$fdr` on both platforms and are left out of this figure.
 
 # Accessory
 
@@ -291,25 +292,19 @@ genes %>%
   select(condition_id, gene, screen_lfc, screen_padj, bulk_lfc, bulk_fdr)
 ```
 
+Same correlation over every gene measured on both platforms, most of them unchanged.
+
 ```{r all-genes-table}
 pairs %>%
   filter(gene_set == "all", pair == "matched") %>%
   select(edit = screen_edit, rho_all_genes = rho, genes)
 ```
 
-The same correlation over every gene both platforms measured, which is mostly the genes neither moved.
-
 # Limits
 
-The screen is 10x Flex and its counts are probe level. A variant that changes splicing under a probe lowers that gene's count without changing its expression, so part of the screen's differential expression is missplicing read as reduced expression, and part of the agreement here is that. ADR 0011 records it.
-
-The screen is single cells at moi 1 with an unedited fraction inside every variant, so its fold changes are diluted by cells that carry the guide and were not edited. The bulk is a clonal population.
-
-The mismatched pairs are not independent of each other: they share the same screen columns and the same gene set, so the grey bar is a range and not a confidence interval.
-
-The two synonymous edits have no expected effect, so a matched correlation near zero for them is expected.
-
-The gene set is fixed across the whole matrix, which makes the entries comparable and means an edit calling few genes is measured on genes chosen by the other edits.
+- Probe level counts (10x Flex): a splicing change under a probe lowers the gene's count at unchanged expression, so part of the screen's differential expression, and of the agreement here, is missplicing (ADR 0011).
+- Dilution: screen (moi 1) by unedited cells with the guide, in every variant; bulk, each condition a population at 10 to 62 percent editing.
+- Synonymous edits: matched correlation near zero expected.
 
 ```{r session}
 sessionInfo()

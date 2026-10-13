@@ -5,26 +5,25 @@ Date: 2026-09-04
 
 ## Context
 
-A bits logo plots information content, `2 - H`, and the plug-in estimate of `H` from n observations is too low, so the height is too high by about `(K - 1) / (2 n ln 2)` bits per position: over the 55 position window, 9.9 bits of bias at 12 windows and 0.8 at 140. The edits span that range, 12 windows for K666R and 140 for K700E, and summed over the window the observed heights rank at Spearman -0.93 against the window count, so a reader comparing two logos was reading n. The report carried only the standard error of a proportion at 0.25, which is symmetric and does not say the height is displaced upward. ggseqlogo applies Schneider's first order correction when given sequences and none when given a frequency matrix, which is what the report passes; at 12 windows that correction removes about a quarter of the bias.
+- A bits logo plots information content, `2 - H`. The plug-in estimate of `H` from n observations is too low, so heights are too high by about `(K - 1) / (2 n ln 2)` bits per position.
+- Over the 55 position window the bias is 9.9 bits at 12 windows (K666R) and 0.8 at 140 (K700E). Summed over the window, observed heights rank at Spearman -0.93 against the window count.
+- The report had only the standard error of a proportion at 0.25, which is symmetric.
+- ggseqlogo applies Schneider's first order correction to sequences and none to a frequency matrix, the report's input. At 12 windows it removes about a quarter of the bias.
 
 ## Decision
 
-`logo_information.py` reports three things per edit beside the logo.
+`logo_information.py` reports per edit, beside the unchanged logo:
 
-The Miller-Madow correction, using the bases seen at a position rather than four. A position where only one base occurs has nothing to correct, and assuming four overcorrects the positions with the strongest signal.
+- The Miller-Madow correction with the bases seen at a position in place of four. Four overcorrects the positions with the strongest signal.
+- A per position null: `information_draws` draws of the edit's window count from its own base composition. 95th percentile, Benjamini-Hochberg across the 55 positions.
+- A leave-one-out pooled null on the whole window: the same number of acceptors drawn from every other edit's windows, `information_draws` times, with Benjamini-Hochberg across the edits.
+- Totals rarefied to the smallest edit's window count, as in the distance section.
 
-A per position null: `information_draws` draws of that edit's own window count from that edit's own base composition, with no positional preference, so a position above the 95th percentile favours a base beyond what the windows are made of. Benjamini-Hochberg across the 55 positions.
-
-A leave-one-out pooled null on the whole window: the same number of acceptors drawn from every other edit's windows, `information_draws` times, and the share of draws reaching this edit's total, with Benjamini-Hochberg across the edits. Leave-one-out, since a pool containing the edit contains most of what is tested.
-
-Rarefaction to the smallest edit's window count, as the distance section already does, so the totals can be read across edits. The logos stay as they are, and the section above them states that a height is read within an edit, not between edits.
+The section above the logos states that a height is read within an edit.
 
 ## Consequences
 
-On the 2026-08-26 configured set, seven edits, no edit's total clears the pooled null; K666R has the smallest p, 0.029, q 0.21.
-
-Rarefied to 12 windows the totals run 18.2 to 24.4 bits with a per draw SD of 1.0 to 2.0, and the Spearman against the window count moves from -0.93 to -0.36. K666R sets the depth, so its value carries no spread.
-
-Outside the AG, the count of positions clearing the per position null rises with the window count, Spearman 0.78: K700E has 9, R739G has 1. The positions are the AG context at -4 and -3, the first exonic bases, and the polypyrimidine tract at -15, -9 and -6 for the two deepest edits.
-
-The per position null is composition only, so a position above it is selected relative to that edit's own windows. The pairwise question stays with `acceptor_profile_distances.py`, ADR 0015.
+- 2026-08-26 configured set, seven edits: no total exceeds the pooled null. K666R has the smallest p, 0.029, q 0.21.
+- Rarefied to 12 windows the totals are 18.2 to 24.4 bits with a per draw SD of 1.0 to 2.0, and the Spearman against the window count goes from -0.93 to -0.36. K666R sets the depth, so its value has no spread.
+- Outside the AG, the number of positions above the per position null rises with the window count, Spearman 0.78: K700E has 9, R739G has 1. They are the AG context at -4 and -3, the first exonic bases, and the polypyrimidine tract at -15, -9 and -6 for the two deepest edits.
+- The per position null is composition only. The pairwise comparison stays in `acceptor_profile_distances.py` (ADR 0015).

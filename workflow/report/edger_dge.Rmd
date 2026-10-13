@@ -112,23 +112,21 @@ This is ARMOR's `scripts/edgeR_dge.Rmd`, by Charlotte Soneson and colleagues [@O
 
 https://github.com/csoneson/ARMOR/blob/main/scripts/edgeR_dge.Rmd
 
-Five things differ:
+Differences from ARMOR:
 
-1. ARMOR quantifies with Salmon and imports through `tximeta`, which carries
-   average transcript lengths. STAR `--quantMode GeneCounts` has none, so
-   `DGEList()` plus `calcNormFactors()` replaces `tximeta::makeDGEList()` and
-   `cpm()` is called without an offset. A gene that switches isoform without
-   changing its total output is invisible here; `splicing_rmats.html` covers
-   isoform level change.
-2. Contrasts and design come from the workflow config, and are the contrasts
-   rMATS tests.
-3. Results go to the workflow's output directory, not the working directory.
-4. The library distance and MDS section is this repository's, matching the two
-   figures in `splicing_rmats.html`.
-5. `msigdbr` is called with a subcategory where the config gives one, so GO
-   biological process can be requested without also pulling GO MF, GO CC and
-   the human phenotype ontology. Two sets built from the SF3B1 literature list
-   are added to the MSigDB ones.
+1. ARMOR quantifies with Salmon and `tximeta`, which gives average transcript
+   lengths. STAR `--quantMode GeneCounts` has none: `DGEList()` plus
+   `calcNormFactors()` replaces `tximeta::makeDGEList()`, `cpm()` has no
+   offset, and TMM is the whole normalization. An isoform switch at constant
+   total output is not detected (`splicing_rmats.html`).
+2. Contrasts and design come from the workflow config; the contrasts are
+   those of rMATS.
+3. Results go to the workflow's output directory.
+4. The library distance and MDS section is this repository's, matching
+   `splicing_rmats.html`.
+5. `msigdbr` takes a subcategory, so GO biological process comes without GO
+   MF, GO CC and the human phenotype ontology. Two SF3B1 literature sets are
+   added.
 
 The filtering, dispersion estimation, quasi-likelihood fit, test loop, MA plots, result tables and camera section are the original.
 
@@ -156,8 +154,8 @@ source("workflow/report/conditions.R")
 palette_table <- read_palette(params$palette)
 theme_set(markdown_theme)
 
-# TRUE and FALSE rather than the level names, because the panels colour by the
-# comparison FDR <= threshold directly.
+# Named TRUE and FALSE because the panels colour by the comparison
+# FDR <= threshold.
 significance_colours <- setNames(palette_scope(palette_table, "significance"),
                                  c("TRUE", "FALSE"))
 
@@ -165,7 +163,7 @@ significance_colours <- setNames(palette_scope(palette_table, "significance"),
 
 ## Load counts
 
-The count matrix is one column per library, pools summed, using the count column that matches the measured strandedness. Gene annotation comes from the same GTF the alignment used.
+One column per library, pools summed, from the STAR count column matching the measured strandedness. Gene annotation is from the alignment GTF.
 
 ```{r edgeR-load-counts}
 counts <- read_tsv(params$matrix, show_col_types = FALSE) %>%
@@ -180,7 +178,7 @@ samples <- read_tsv(params$samples, show_col_types = FALSE) %>%
 stopifnot(setequal(samples$sample_id, colnames(counts)))
 counts <- counts[, samples$sample_id]
 
-# gene_id and gene_name off the GTF gene rows, so the results tables carry
+# gene_id and gene_name from the GTF gene rows, so the results tables have
 # symbols.
 gene_lines <- grep("\tgene\t", readLines(params$gtf), value = TRUE)
 genes <- tibble(
@@ -190,8 +188,8 @@ genes <- tibble(
   gene_type = sub('.*gene_type "([^"]+)".*', "\\1", gene_lines)) %>%
   distinct(gene_id, .keep_all = TRUE)
 
-# STAR counts against the GTF it was given, so every gene should be there. A
-# mismatch means the annotation moved under the counts.
+# STAR counts against the GTF it was given, so every counted gene is in it. A
+# mismatch means this GTF differs from the one used for counting.
 missing <- setdiff(rownames(counts), genes$gene_id)
 if (length(missing) > 0) {
   stop(length(missing), " counted genes are absent from ", params$gtf,
@@ -205,15 +203,15 @@ metadata <- samples %>%
   left_join(conditions_table %>% select(condition_id, protein_change),
             by = "condition_id") %>%
   # Along the protein, N terminus first, so the legend order matches the other
-  # reports. model.matrix reads the level order, so the coefficient names
-  # follow it too.
+  # reports. model.matrix uses the level order, so the coefficient names have
+  # it too.
   mutate(condition_id = factor(condition_id, levels = by_residue(condition_id))) %>%
   as.data.frame()
 rownames(metadata) <- metadata$sample_id
 
 stopifnot(
-  # STAR writes integers; a non-integer here means the matrix was transformed
-  # somewhere upstream and edgeR's model no longer applies.
+  # STAR writes integers. A non-integer means the matrix was transformed
+  # upstream, and edgeR's model does not apply to it.
   all(counts == round(counts)),
   all(counts >= 0),
   !any(is.na(counts)),
@@ -238,7 +236,7 @@ sg
 
 ## Read assignment
 
-A library whose counted share is far below the rest has an expression profile built on fewer reads than its cluster count suggests.
+A library with a counted fraction far below the rest has an expression profile based on fewer reads than its cluster count suggests.
 
 ```{r edgeR-assignment, fig.height = 4.5}
 assignment_colours <- palette_scope(palette_table, "assignment")
@@ -282,8 +280,6 @@ minimize the log-fold changes between the samples for most genes. Here the
 trimmed mean of M-values between each pair of samples (TMM) is used by default
 [@Robinson2010TMM].
 
-STAR gene counts carry no average transcript length offsets, so TMM factors carry the whole normalization.
-
 ```{r edgeR-dge-generate}
 dge0 <- DGEList(counts = assay(sg, "counts"),
                 samples = as.data.frame(colData(sg)),
@@ -299,13 +295,13 @@ if (max(dge0$samples$norm.factors) / min(dge0$samples$norm.factors) > 3) {
   stop("TMM factors span more than three fold, from ",
        round(min(dge0$samples$norm.factors), 3), " to ",
        round(max(dge0$samples$norm.factors), 3),
-       ", so composition differs more than TMM is meant to absorb")
+       ", so composition differs more than TMM can correct")
 }
 
 summary(dge0$samples$norm.factors)
 ```
 
-TMM assumes most genes do not change. A factor far from the rest marks a library whose composition differs enough to affect every comparison it enters. Residual rRNA is the usual reason; `alignment_qc.html` measures it.
+TMM assumes most genes do not change. A factor far from the rest is a library whose composition affects every comparison including it, usually from residual rRNA (`alignment_qc.html`).
 
 ## Calculate logCPMs and add as an assay
 
@@ -327,7 +323,7 @@ assay(sg, "logcpm") <- logcpms
 Next, we specify the design matrix of the experiment, defining which sample
 annotations will be taken into account in the statistical modeling.
 
-`replicate` is the preparation plate. Every condition has one library on each of the three, so it blocks without competing with the condition terms.
+`replicate` is the preparation plate, a balanced blocking term: every condition has one library on each of the three plates.
 
 ```{r edgeR-define-design}
 stopifnot(all(colnames(dge0) == metadata$sample_id))
@@ -335,7 +331,7 @@ stopifnot(all(colnames(dge0) == metadata$sample_id))
 des <- model.matrix(as.formula(params$design), data = metadata)
 
 # A rank deficient design silently drops coefficients and makeContrasts then
-# builds a contrast on a column that carries no information.
+# builds a contrast on a column with no information.
 if (qr(des)$rank < ncol(des)) {
   stop("design ", params$design, " is rank deficient: ", ncol(des),
        " coefficients, rank ", qr(des)$rank)
@@ -380,8 +376,9 @@ coefficient of variation (NB dispersion) and the gene abundance (in logCPMs).
 if (params$dispersion_from == "pooled_controls") {
   # The two intergenic controls are independently edited populations that
   # should be identical. Merging them into one level puts the difference
-  # between them into the residual, so the dispersion carries the population to
-  # population variance the full design cannot see. See ADR 0006.
+  # between them into the residual, so the dispersion includes the population
+  # to population variance, which the full design does not estimate. See
+  # ADR 0006.
   controls <- conditions_table$condition_id[
     conditions_table$consequence %in%
       strsplit(params$control_consequences, ",")[[1]]]
@@ -410,31 +407,29 @@ stopifnot(
 # plot.
 if (sqrt(dge$common.dispersion) < 0.1) {
   message("common BCV ", round(sqrt(dge$common.dispersion), 3),
-          " is below 0.1, which is technical replicate territory; see ADR 0006")
+          " is below 0.1, the range of technical replicates; see ADR 0006")
 }
 
 ## Plot dispersions
 plotBCV(dge)
 ```
 
-The common biological coefficient of variation is
-`r sprintf("%.3f", sqrt(dge$common.dispersion))`, estimated with
-`dispersion_from = "`r params$dispersion_from`"`.
+The common biological coefficient of variation is `r sprintf("%.3f", sqrt(dge$common.dispersion))`, estimated with `dispersion_from = "`r params$dispersion_from`"`.
 
-The three replicates of a condition are three lentiviral transductions of one parental well, so the within-condition residual measures transduction to transduction variation and comes out near 0.05. The difference between two independently edited populations is estimable only from the two intergenic controls. `pooled_controls` merges those two into one level for the dispersion step, so that difference enters the residual. ADR 0006.
+The three replicates of a condition are three lentiviral transductions of one parental well, so the within-condition residual is transduction to transduction variation, near 0.05. `pooled_controls` merges the two intergenic controls into one level for the dispersion step, so the difference between two independently edited populations, estimable only from them, enters the residual. ADR 0006.
 
 # Main
 
 ## Library distances
 
-The expression counterpart of the two figures in `splicing_rmats.html`: there the distance is mean |dPSI| per gene, here it is between whole transcriptional profiles.
+Distances between whole transcriptional profiles, the expression counterpart of the mean |dPSI| figures in `splicing_rmats.html`. Rows and columns are ordered by hierarchical clustering. Colour breaks are quantiles, so the legend ticks are uneven. Bright is close, dark is far.
 
 ```{r edgeR-distances, fig.width = 11, fig.height = 9}
-# leading_logfc is edgeR's own distance, the root mean square of the largest
+# leading_logfc is edgeR's distance, the root mean square of the largest
 # log fold changes between each pair, over top_genes genes chosen per pair. It
-# is what plotMDS uses, and like mean |dPSI| it is an average per gene
-# difference. spearman ignores anything that scales a whole library, and also
-# ignores effect size.
+# plotMDS uses it, and like mean |dPSI| it is an average per gene difference.
+# spearman is unaffected by anything scaling a whole library, and by effect
+# size.
 kept_logcpm <- assay(sg, "logcpm")[keep, ]
 
 if (params$distance_metric == "common_logfc") {
@@ -454,8 +449,7 @@ if (params$distance_metric == "common_logfc") {
 
 stopifnot(!any(is.na(distances)), all(diag(distances) == 0))
 
-# Written out so integration.html draws the same distances rather than a second
-# version of them.
+# Written out so integration.html draws the same distances.
 write.table(distances, file.path(params$outdir, "library_distances.tsv"),
             sep = "\t", quote = FALSE, col.names = NA)
 
@@ -480,15 +474,15 @@ pheatmap(
   cellwidth = 9, cellheight = 9,
   border_color = NA, fontsize_row = 7, fontsize_col = 7,
   treeheight_row = 30, treeheight_col = 30,
-  main = sprintf("Library distances: %s\n%d genes past the expression filter",
+  main = sprintf("Library distances, %s\n%d genes after the expression filter",
                  gsub("\n", " ", distance_label), nrow(dge)))
 ```
 
-Rows and columns are ordered by hierarchical clustering of the same matrix. Colour breaks are quantiles, so each shade covers the same number of pairs and the legend ticks are unevenly spaced. Bright is close, dark is far.
-
 ## Sample MDS
 
-The same numbers in two dimensions.
+The same distances in two dimensions. Labelled libraries are those furthest from the centre of their own condition and those at the edge of either dimension.
+
+Shape is the preparation plate. Separation by shape more than by colour would mean a plate effect larger than the genotype effect, in which case the design needs `replicate`. Splicing changes at 10 to 62 percent editing affect few junctions and need not separate the libraries here.
 
 ```{r edgeR-mds, fig.width = 11, fig.height = 6}
 mds <- mds_points(as.dist(distances[labels, labels])) %>%
@@ -496,8 +490,8 @@ mds <- mds_points(as.dist(distances[labels, labels])) %>%
   left_join(samples, by = "sample_id")
 
 # Two kinds of outlier: a library away from the others in its own condition, and
-# a library at the edge of either dimension. A condition whose replicates sit
-# together far from everything else is invisible to the first rule.
+# a library at the edge of either dimension. The first rule does not label a
+# condition with replicates close together and far from every other library.
 isolated <- dplyr::bind_rows(
   far_from_group(mds, dim1, dim2, condition_id, max_labels = 3),
   outlier_rows(mds, dim1, max_labels = 4),
@@ -516,13 +510,9 @@ ggplot(mds, aes(dim1, dim2, colour = condition_id, shape = replicate)) +
        shape = "plate")
 ```
 
-Labelled are the libraries furthest from the centre of their own condition.
-
-The replicate index is the plate the libraries were prepared on. A plot separating by shape rather than by colour means the plate carries more than the genotype, and `replicate` belongs in the design formula. Splicing changes at 10 to 62 percent editing move a small number of junctions and need not move the transcriptome enough to show as structure here.
-
 ## Define contrasts
 
-The contrasts rMATS tests, from the manifest the workflow writes: each edited condition against the pooled controls, plus the controls against each other.
+The rMATS contrasts, from the workflow's manifest: each edited condition against the pooled controls, plus the controls against each other.
 
 ```{r edgeR-define-contrasts}
 manifest <- read_tsv(params$manifest, show_col_types = FALSE)
@@ -557,7 +547,7 @@ contrast <- vapply(contrast_names,
                    function(nm) contrast_string(manifest[manifest$contrast == nm, ]),
                    "")
 
-# The name has to match the coefficient the contrast actually tests.
+# The name has to match the coefficient tested by the contrast.
 for (nm in names(contrast)) {
   tested <- sub("^([A-Za-z0-9]+)_vs_.*$", "\\1", nm)
   stopifnot(grepl(paste0("condition_id", tested, "\\b"), contrast[[nm]]))
@@ -572,19 +562,18 @@ stopifnot(ncol(contrasts) == length(contrast),
 
 for (nm in names(contrasts)) {
   weights <- contrasts[[nm]]
-  # A contrast must sum to zero, or it carries the overall level rather than a
-  # difference.
+  # A contrast must sum to zero, or it includes the overall level.
   stopifnot(abs(sum(weights)) < 1e-8)
-  # Every weight must land on a condition coefficient. A weight on the plate
-  # terms would compare conditions at different plates.
+  # Every nonzero weight must be on a condition coefficient. A weight on the
+  # plate terms would compare conditions at different plates.
   plate_terms <- grep("^condition_id", colnames(des), invert = TRUE)
   stopifnot(all(weights[plate_terms] == 0))
-  # The positive side is the condition the name promises.
+  # The positive side is the condition in the contrast name.
   tested <- sub("^([A-Za-z0-9]+)_vs_.*$", "\\1", nm)
   stopifnot(weights[match(paste0("condition_id", tested), colnames(des))] > 0)
 }
 
-# Every contrast the manifest declares gets tested, and nothing else does.
+# The tested contrasts are exactly those in the manifest.
 stopifnot(setequal(names(contrasts), unique(manifest$contrast)))
 ```
 
@@ -596,10 +585,10 @@ results for every contrast.
 ```{r edgeR-perform-tests}
 signif3 <- function(x) signif(x, digits = 3)
 edgeR_res <- lapply(contrasts, function(cm) {
-    # glmTreat tests against a fold change rather than against zero. At a BCV
-    # near 0.05 a 10 percent change clears FDR, so testing against zero returns
-    # thousands of genes whose effect is smaller than the difference between two
-    # control populations.
+    # glmTreat tests against a fold change threshold. At a BCV near 0.05 a 10
+    # percent change is significant at the FDR threshold, so a test against zero
+    # returns thousands of genes with an effect smaller than the difference
+    # between two control populations.
     qlf <- if (params$min_lfc > 0) {
         glmTreat(qlfit, contrast = cm, lfc = params$min_lfc)
     } else {
@@ -646,7 +635,7 @@ hit_counts <- tibble(contrast = names(edgeR_res),
 hit_counts
 ```
 
-The control against control row gives the difference between two independently edited populations with no SF3B1 change between them. An edit with fewer hits than that row has not been shown to change expression.
+The control against control row is the difference between two independently edited populations with no SF3B1 change. An edit with fewer hits has not been shown to change expression.
 
 ## Make MA plots
 
@@ -671,7 +660,7 @@ for (nm in names(edgeR_res)) {
 
 ## Volcano plots
 
-Fold change against p value, one panel per contrast.
+The number in each panel is the count of genes at or below the FDR threshold, out of the genes tested.
 
 ```{r edgeR-volcano, fig.width = 14, fig.height = 13}
 volcano <- bind_rows(lapply(names(edgeR_res), function(nm) {
@@ -680,8 +669,8 @@ volcano <- bind_rows(lapply(names(edgeR_res), function(nm) {
         dplyr::mutate(contrast = nm)
 }))
 
-# Labels are the ten strongest calls per contrast, by p-value among the genes
-# that clear the FDR cutoff. More than that is unreadable at this panel size.
+# Labels are the ten lowest p-values per contrast among the genes at or below
+# the FDR cutoff. More than that is unreadable at this panel size.
 labelled <- volcano %>%
     dplyr::filter(FDR <= params$fdr) %>%
     dplyr::group_by(contrast) %>%
@@ -709,8 +698,6 @@ ggplot(volcano, aes(logFC, mlog10PValue)) +
     labs(x = "fold change (log2)", y = "p value (-log10)") +
     theme(legend.position = "bottom")
 ```
-
-The number in each panel is the genes at or below the FDR threshold, out of the genes tested.
 
 ## Write DGE results to text files
 
@@ -822,7 +809,7 @@ m_df <- bind_rows(lapply(genesets, function(x) {
 
 gene_set_list <- lapply(split(m_df, f = m_df$gs_name), function(w) w$gene_symbol)
 
-## The literature list is the SF3B1 specific set MSigDB has no equivalent of.
+## The literature list is an SF3B1 specific set with no MSigDB equivalent.
 ## resolve_gene_list.py already mapped its symbols onto this annotation, so the
 ## names match dge$genes$gene_name without further translation.
 if (isTRUE(params$literature_sets)) {
@@ -907,9 +894,9 @@ camera_hits <- camera_table %>% dplyr::filter(FDR <= params$fdr)
 `r if (!is.null(genesets)) sprintf("%d set and contrast pairs reach FDR %s, over %d sets and %d contrasts.", nrow(camera_hits), params$fdr, dplyr::n_distinct(camera_table$gene_set), dplyr::n_distinct(camera_table$contrast))`
 
 ```{r camera-shape, eval = !is.null(genesets), include = FALSE}
-# MSigDB set names run past 100 characters. The collection prefix becomes a two
-# letter tag and the rest is wrapped, so sets differing only in their tail stay
-# distinguishable.
+# MSigDB set names exceed 100 characters. The collection prefix becomes a two
+# letter tag and the rest is wrapped, so sets differing only in their ending
+# stay distinguishable.
 short_set_name <- function(x, width = 66) {
     tag <- dplyr::case_when(startsWith(x, "HALLMARK_") ~ "H",
                             startsWith(x, "REACTOME_") ~ "RE",
@@ -922,8 +909,7 @@ short_set_name <- function(x, width = 66) {
            character(1), USE.NAMES = FALSE)
 }
 
-# The union of the strongest sets per edit, so a recurring set occupies one
-# row.
+# The union of the lowest FDR sets per edit, so a recurring set has one row.
 top_sets <- camera_hits %>%
     dplyr::group_by(contrast) %>%
     dplyr::slice_min(FDR, n = 5, with_ties = FALSE) %>%
@@ -940,11 +926,13 @@ camera_grid <- camera_table %>%
         label = short_set_name(gene_set),
         condition = factor(condition, levels = by_residue(condition)))
 
-# Every row is as tall as the longest wrapped label, so a name running to two
-# lines does not overlap its neighbours.
+# Every row is as tall as the longest wrapped label, so a two line name does
+# not overlap its neighbours.
 label_lines <- max(vapply(strsplit(camera_grid$label, "\n"), length, integer(1)))
 camera_fig_height <- max(4, 1.5 + 0.21 * label_lines * length(top_sets))
 ```
+
+Rows are the union of the five lowest FDR sets of each edit. Red is more expressed in the edited libraries, blue less; intensity is the FDR. camera reports a direction and a p value, with no effect size. Tags: `H` hallmark, `GO` GO biological process, `RE` Reactome, `LIT` the SF3B1 literature list. Sets are filtered to `r sprintf("%d", params$min_size)` to `r sprintf("%d", params$max_size)` genes before testing.
 
 ```{r camera-plot, eval = !is.null(genesets), fig.width = 11, fig.height = camera_fig_height}
 if (length(top_sets) == 0) {
@@ -959,13 +947,11 @@ if (length(top_sets) == 0) {
             low = unname(ramp["viridis_25"]), mid = "grey95",
             high = palette_scope(palette_table, "significance")[["significant"]],
             midpoint = 0, name = "FDR (-log10)\nsigned by direction") +
-        labs(x = NULL, y = NULL, title = "Strongest gene sets per edit") +
+        labs(x = NULL, y = NULL, title = "Lowest FDR gene sets per edit") +
         theme(axis.text.y = element_text(size = 10, lineheight = 0.9),
               axis.text.x = element_text(angle = 90, hjust = 1, vjust = 0.5))
 }
 ```
-
-Rows are the union of the five strongest sets of each edit, so a set that recurs occupies one row. Red is more expressed in the edited libraries, blue less, and the intensity is the FDR. camera reports a direction and a p value, so the panel does not show how large the shift is. Set names carry a collection tag: `H` hallmark, `GO` GO biological process, `RE` Reactome, `LIT` the SF3B1 literature list. The `r sprintf("%d", params$min_size)` to `r sprintf("%d", params$max_size)` gene size filter is applied before testing.
 
 ```{r camera-table, eval = !is.null(genesets)}
 camera_hits %>%

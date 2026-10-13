@@ -1,16 +1,16 @@
 # SF3B1 prime editing, total RNA-seq
 
-Splicing analysis of HAP1 populations carrying prime edits in SF3B1. 54 stranded, rRNA depleted libraries, day 6, 18 conditions in triplicate. Part of the umbrella repository https://github.com/plattlab/platt_sf3b1_prime_editing, which holds the other SF3B1 prime editing analyses.
+Splicing in HAP1 populations with SF3B1 prime edits: 54 stranded, rRNA depleted libraries, day 6, 18 conditions in triplicate. Umbrella: https://github.com/plattlab/platt_sf3b1_prime_editing
 
-Three questions, in order of how well the data can answer them:
+Questions, best supported first:
 
-- do mutant SF3B1 alleles activate cryptic 3 prime splice sites, 10 to 30 nt upstream of the canonical acceptor
-- do those introns tend to be last introns, which needs a 3 prime end readout rather than a junction one
-- how the event class breakdown compares with the published SF3B1 studies, which all used rMATS-turbo
+- cryptic 3 prime splice sites 10 to 30 nt upstream of the acceptor
+- last introns (needs a 3 prime end readout)
+- event classes against published SF3B1 studies (rMATS-turbo)
 
-`docs/plan.md` is the design and the to-do list, `docs/adr/` the decisions that are expensive to reverse, `docs/euler.md` the Slurm cluster, `docs/track_hub.md` the UCSC hub.
+Docs: `docs/adr/`, `docs/euler.md` (Slurm), `docs/track_hub.md`.
 
-Part of the coding was automated with Claude Opus and Claude Fable (Anthropic) and reviewed by the authors.
+Code partly written with Claude Opus and Claude Fable (Anthropic), author reviewed.
 
 ## Analysis
 
@@ -66,7 +66,7 @@ flowchart TB
   class leaf,papa todo
 ```
 
-The call rule was tuned on the A3SS branch, where the signal is and where the control against control contrast returns nothing. ADR 0009. Dashed boxes are not written.
+rMATS thresholds: ADR 0009. Dashed boxes: not implemented.
 
 ## Rules
 
@@ -179,7 +179,10 @@ flowchart TB
   sf3b1_placement --> assembled_figures
 ```
 
-Each report reads the tables the rules before it write and recomputes nothing. `assembled_figures` renders the manuscript figures to `results/reports/assembled_figures.html` and to PDF and SVG under `results/reports/figures/`. The single cell rules read the screen's own outputs, which this workflow cannot regenerate. The cohort rules reanalyse published data pinned by accession.
+- Reports only read upstream tables.
+- `assembled_figures`: `results/reports/assembled_figures.html`, PDF, SVG in `results/reports/figures/`
+- Screen outputs: external, not regenerated here.
+- Cohort data: published, by accession.
 
 ## Contrasts and readouts
 
@@ -213,11 +216,15 @@ flowchart LR
   class bg note
 ```
 
-Both readouts test the same contrasts. The control against control contrast is the floor the others are read against.
+Splicing and expression: same contrasts. Background: control against control.
 
 ## Inputs
 
-`config/metadata_total_rnaseq.csv` is the library annotation; `make samples` derives `config/samples.tsv` and `config/conditions.tsv` from it. `config/sf3b1_literature_misspliced_genes.csv` is the positive control gene set, compiled by Melanie. `config/palette.tsv` is the colour scheme. The fastq come from openBIS, `docs/openbis.md`; the single cell inputs are named in `config/config.euler.yaml`.
+- `config/metadata_total_rnaseq.csv`: library annotation; `make samples` derives `config/samples.tsv` and `config/conditions.tsv`
+- `config/sf3b1_literature_misspliced_genes.csv`: positive control genes (Melanie)
+- `config/palette.tsv`: colours
+- `docs/openbis.md`: fastq download
+- `config/config.euler.yaml`: single cell paths
 
 ## Running
 
@@ -226,21 +233,37 @@ make test              # unit suite and DAG checks
 make test-integration  # end to end on a synthetic genome, needs STAR
 ```
 
-CI runs both on every push.
+CI runs both.
 
-On a Slurm cluster one batch job drives the run: `sbatch slurm/00_probe.sh` once, then `sbatch slurm/01_prototype.sh` for the 24 library priority subset or `sbatch slurm/07_full_rerun_durable.sh` for all 54. `sbatch slurm/08_reports_incremental.sh` rebuilds the missing reports. `make help` lists the targets. `docs/euler.md` has the rest.
+Slurm (`docs/euler.md`):
+
+- `sbatch slurm/00_probe.sh`: once
+- `sbatch slurm/01_prototype.sh`: 24 priority libraries
+- `sbatch slurm/07_full_rerun_durable.sh`: all 54
+- `sbatch slurm/08_reports_incremental.sh`: missing reports
+- `make help`: targets
 
 ## Outputs
 
-- `results/align/merged/` one BAM per library, a read group per pool
-- `results/coverage/` stranded bigwigs, `results/hub/` the UCSC hub, `results/igv/` the BAMs cut to the literature loci
-- `results/splicing/rmats/` event tables per contrast and read set, sharing between edits, `cryptic/` acceptor windows and logos
-- `results/expression/` gene counts and edgeR results
-- `results/structure/` each edit placed in PDB 5IFE, 9K1R and 6FF7
-- `results/reports/` one html per report, `figures/` the manuscript figures as pdf and svg
+- `results/align/merged/`: BAM per library, read group per pool
+- `results/coverage/`: stranded bigwigs
+- `results/hub/`: UCSC hub
+- `results/igv/`: literature loci BAMs
+- `results/splicing/rmats/`: events per contrast and read set, sharing between edits; `cryptic/`: acceptor windows, logos
+- `results/expression/`: gene counts, edgeR
+- `results/structure/`: edits in PDB 5IFE, 9K1R and 6FF7
+- `results/reports/`: html per report, MOFA per fit in `expression.mofa.fits` (`mofa.html`, `mofa_no_synonymous.html`); `figures/`: pdf, svg
 
-Published behind the lab password on bs-platt03: the reports at http://platt-bioinfo.ethz.ch/reports/sf3b1/, synced from the Euler render, and the edit Sankey ladder at http://platt-bioinfo.ethz.ch/reports/sf3b1_sankey/index.html, which no rule writes. The ladder is the ADR 0038 Sankey, built by hand from the tables of 2026-09-11. `variant_figure_4_sankey` inside the reports is now the split Sankey of ADR 0040.
+bs-platt03, lab password:
+
+- http://platt-bioinfo.ethz.ch/reports/sf3b1/ reports, synced from Euler
+- http://platt-bioinfo.ethz.ch/reports/sf3b1_sankey/index.html Sankey ladder (ADR 0038), hand built from the tables of 2026-09-11
+- `variant_figure_4_sankey`: split Sankey (ADR 0040)
 
 ## Caveats
 
-Editing efficiency runs from 3 to 62 percent, so every effect size is diluted by the unedited fraction, by a different amount per condition. Each condition is one edited population, so variant and population effects cannot be separated; the two intergenic controls differ by 1977 rMATS events with no SF3B1 change between them, and each edit is tested against both pooled. ADR 0002 and 0006. Eight libraries were topped up at 150 bp, so every rMATS contrast also runs on the 125 nt subset. `d6_C2_r3` is excluded for low yield, ADR 0005.
+- Editing efficiency 3 to 62 percent: effect sizes diluted, differently per condition.
+- One population per condition: variant and population effects confounded (ADR 0002, 0006).
+- Intergenic controls differ by 1977 rMATS events; edits tested against both pooled.
+- Eight libraries have 150 bp reads; rMATS also run on the 125 nt subset.
+- `d6_C2_r3` excluded, low yield (ADR 0005).

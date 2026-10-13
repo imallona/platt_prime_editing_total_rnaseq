@@ -1,5 +1,20 @@
 # Changelog
 
+## 2026-10-13
+
+### MOFA fits and factor annotation
+
+- `expression.mofa.fits`: one fit per entry; `mofa_no_synonymous.html` projects I641I and P363P (ADR 0047)
+- Features counted over the fitted edits; `library_de_calls.tsv`
+- `mofa.html`: structural features against every factor, one tab per factor, candidate drivers
+- `mofa.html`: tables behind the figures as CSV in `results/reports/tables/<fit>/`
+- `mofa.html`: early stop defined; stop-prone against in-frame events and expression shift (ADR 0048)
+- `tests/test_mofa_views.py`
+
+### Report prose
+
+- All Rmd reports: shorter text, per-panel lists, caveats above their figure
+
 ## 2026-10-09
 
 ### Factor and program scatter plots

@@ -5,34 +5,23 @@ Date: 2026-08-26
 
 ## Context
 
-The factorisation writes `program_0` to `program_14`, and a hand-written mapping breaks on the next refactorisation, since a different k renumbers the programs. The programs are defined on single cells at moi 1; whether the same gene sets move in the matched total RNA-seq is a second measurement of the same edits.
+The factorisation writes `program_0` to `program_14`, and a different k renumbers them, so a hand-written mapping breaks. The programs are defined on single cells at moi 1. The matched total RNA-seq is a second measurement of the same edits.
 
 ## Decision
 
-Derive the names. `config/cnmf_program_markers.tsv` holds one gene set per cell state, mostly standard markers, and `program_labels.py` gives each program the set its top genes fall into, weighted by rank; under two marker genes it stays `unnamed`. Every axis, legend and facet strip reads `program_7 (integrated stress response)`.
-
-Score the programs in the bulk. `program_bulk_scores.py` reports, per library, the mean z-score of each program's top 30 genes, taken per gene across the 53 libraries on log2 counts per million: per gene, so a highly expressed gene does not dominate; across libraries, so the score is a position relative to the others.
-
-Split the report: the screen's own quality first, then the bulk, with the scores per library, the screen effect against the bulk effect per program across the shared edits, and both against the cryptic acceptor count of the same edit.
-
-Join the two datasets through `config/screen_variant_names.tsv`, since the screen writes a stop as `*` and prefixes the intergenic controls with `inter_`. A wrong join here is silent.
-
-`program_gene_effects.py` writes each program gene's log2 fold change in every edit and the number of cryptic acceptors called in it.
-
-mixscape decides a cell is perturbed against the NTC cells, so no intergenic variant is ever in the perturbed subset and it has no control mean. Effects there are centred on the subset's own mean; a rank correlation is unchanged by subtracting a different constant, and the table records which baseline each subset used.
+- Names are derived. `config/cnmf_program_markers.tsv` has one gene set per cell state, and `program_labels.py` gives each program the set matching its top genes, weighted by rank. Under two marker genes it is `unnamed`. Labels read `program_7 (integrated stress response)`.
+- `program_bulk_scores.py` scores each program per library: the mean z-score of its top 30 genes, per gene across the 53 libraries, on log2 counts per million.
+- Report order: the screen's quality, then the bulk scores per library, the screen effect against the bulk effect per program across the shared edits, and both against the edit's cryptic acceptor count.
+- The datasets are joined through `config/screen_variant_names.tsv`: the screen writes a stop as `*` and prefixes the intergenic controls with `inter_`. A wrong join is silent.
+- `program_gene_effects.py` writes each program gene's log2 fold change per edit and the number of cryptic acceptors called in it.
+- The mixscape perturbed subset has no intergenic variant, because mixscape calls perturbation against the NTC cells. Effects there are centred on the subset mean, which leaves a rank correlation unchanged. The table records the baseline per subset.
 
 ## Consequences
 
-On the 2026-08-25 tables all 15 programs are named. Seven are general cell states: two cell cycle phases, the replication-dependent histones, the integrated stress response, cholesterol synthesis, mitochondrial content and heat shock.
-
-Program numbers are matched to the top gene columns by position, since the usage table numbers from 0 and the top gene table from 1. `program_labels.py` fails when the two disagree in count, which catches a mismatch in length and not one in order.
-
-The order is checked by `cnmf_provenance.py`, added 2026-09-04. cNMF writes two matrices beside the top gene table and records neither which one it was ranked on nor which column is which program. On the 2026-05-06 run the top genes are the `spectra_scores` rows, the z-scored spectra, in order, for all 15 programs at depth 30; the raw `loadings` give a different list, sharing at most 15 of the top 30 and as few as 4, because ranking on them ranks on absolute expression. The rule fails.
-
-The usages are that run's per cell matrix unchanged; `cnmf_usage.py` averages it over the moi 1 cells carrying one tested guide. Its 88,443 rows sum to 1, which the same rule checks. The 30 gene depth applies to the bulk score alone.
-
-A name rests on a gene set overlap, and on less where the set was padded with the program's own top genes. `iron and lipid handling`, `transcription and splicing regulators` and `membrane transport and adhesion` name no recognised cell state and restate their program's top genes, so those three are circular; the report states that above each figure that uses a name. `hits` and `score` are reported, and nothing downstream branches on a name.
-
-The bulk score is a mean over 30 genes. Programs that share genes give correlated scores, as the two cell cycle programs do.
-
-The splicing link is a Spearman across 16 edits, where the cryptic count spans two orders of magnitude and most edits are near zero, so it rests on the few that misspliced at all and shows no direction of cause.
+- 2026-08-25 tables: all 15 programs are named. Seven are general cell states: two cell cycle phases, the replication-dependent histones, the integrated stress response, cholesterol synthesis, mitochondrial content and heat shock.
+- Program numbers are matched to top gene columns by position (usage table from 0, top gene table from 1). `program_labels.py` fails on a count mismatch only.
+- `cnmf_provenance.py`, added 2026-09-04, checks the order. On the 2026-05-06 run the top genes are the `spectra_scores` rows, the z-scored spectra, in order, for all 15 programs at depth 30. The raw `loadings` share at most 15 of the top 30 and as few as 4. The rule fails.
+- The usages are that run's per cell matrix, averaged by `cnmf_usage.py` over the moi 1 cells with one tested guide. Its 88,443 rows sum to 1, checked by the same rule. The 30 gene depth applies to the bulk score alone.
+- Some marker sets were padded with the program's own top genes. `iron and lipid handling`, `transcription and splicing regulators` and `membrane transport and adhesion` name no recognised cell state and are circular; the report states it above each figure using a name. `hits` and `score` are reported, and no code branches on a name.
+- Programs sharing genes give correlated bulk scores, as the two cell cycle programs do.
+- The splicing link is a Spearman across 16 edits with cryptic counts over two orders of magnitude, most near zero. It shows no direction of cause.

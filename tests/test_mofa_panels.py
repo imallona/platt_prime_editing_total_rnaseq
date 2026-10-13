@@ -136,3 +136,66 @@ def test_usage_cells_are_named_as_the_edits():
                                        n_cells = c(40, 40, 7));
                    cells <- usage_cells(usage); cat(names(cells), cells)""")
     assert out == ["G241ter", "40"]
+
+
+PLACEMENT = """placement <- data.frame(
+  condition_id = c("K700E", "A1076V", "I641I"), consequence = c("missense", "missense", "synonymous"),
+  position = c(700, 1076, 641), wild_type = c("K", "A", "I"), mutant = c("E", "V", "I"),
+  bound_entry = "9K1R", branch_point_A = c(54, 7, 41), pre_mrna_A = c(3, 7, 18),
+  u2_snrna_A = c(30, 9, 20), phf5a_apo = c(32, 9, 22), phf5a_bound = c(22, 8, 12),
+  sf3b3_apo = 1, sf3b3_bound = 1, sf3b5_apo = 1, sf3b5_bound = 1, burial_percentile = 50);"""
+
+
+def test_structural_features_are_per_missense_edit_with_the_substitution_change():
+    out = lines(PLACEMENT + """shifts <- data.frame(mutant_entry = "9K1W", condition_id = "K700E",
+                                               tract_wild_A = 3, tract_mutant_A = 11);
+                   s <- structural_features(placement, mutant_shifts = shifts);
+                   cat(s$values$edit, s$values$charge_change, s$values$volume_change,
+                       s$values$phf5a_closing, s$values$tract_change_9K1W,
+                       all(names(s$labels) %in% names(s$values)))""")
+    assert out == ["K700E", "A1076V", "-2", "0", "-31", "51", "-10", "-1", "8", "NA", "TRUE"]
+
+
+def test_projected_means_pool_the_controls_and_name_the_projected_edits():
+    out = lines("""library_scores <- data.frame(
+                     condition = c("chr10", "chr6a", "I641I", "I641I", "K700E"),
+                     fitted = c(FALSE, FALSE, FALSE, FALSE, TRUE), F1 = c(-1, -3, 1, 3, 5));
+                   edit_scores <- data.frame(edit = c("K700E", "W658C"), F1 = c(5, 3));
+                   means <- projected_means(library_scores, edit_scores, "I641I", "F1");
+                   cat(means$controls, means$I641I, means[["fitted edits, lowest"]],
+                       means[["fitted edits, highest"]])""")
+    assert out == ["-2", "2", "3", "5"]
+
+
+CALLS = """calls <- data.frame(
+  edit = "x", event = rep(c("SE", "A3SS"), each = 8),
+  kind = rep(rep(c("stop-prone", "in frame"), each = 4), 2),
+  gene_name = paste0("g", 1:16), delta_psi = 0.2,
+  toward = c(TRUE, TRUE, TRUE, FALSE, TRUE, FALSE, FALSE, FALSE,
+             TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE));"""
+
+
+def test_stop_prone_odds_are_stratified_by_event_class():
+    out = lines(CALLS + """odds <- stop_prone_against_in_frame(calls, "x");
+                   cat(odds$classes, odds$stop_prone, odds$in_frame, odds$odds_ratio > 1)""")
+    assert out == ["A3SS,", "SE", "8", "8", "TRUE"]
+
+
+def test_a_class_with_one_kind_takes_no_part_in_the_odds():
+    out = lines(CALLS + """calls <- rbind(calls, data.frame(edit = "x", event = "RI",
+                     kind = "stop-prone", gene_name = paste0("r", 1:5), delta_psi = 0.2,
+                     toward = TRUE));
+                   odds <- stop_prone_against_in_frame(calls, "x");
+                   cat(odds$stop_prone, odds$in_frame)""")
+    assert out == ["8", "8"]
+
+
+def test_expression_shift_is_toward_minus_away():
+    out = lines("""calls <- data.frame(edit = "x", kind = "stop-prone", event = "SE",
+                     gene_name = paste0("g", 1:20), delta_psi = 0.2,
+                     toward = rep(c(TRUE, FALSE), each = 10));
+                   logfc <- data.frame(edit = "x", gene_name = paste0("g", 1:20),
+                                       logFC = c(seq(-2, -1.1, 0.1), seq(0, 0.9, 0.1)));
+                   shift <- direction_expression(calls, logfc);
+                   cat(shift$toward, shift$away, round(shift$shift, 1), shift$p < 0.05)""")
+    assert out == ["10", "10", "-2", "TRUE"]

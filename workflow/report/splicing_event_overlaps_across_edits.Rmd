@@ -1,6 +1,6 @@
 ---
 title: "Splicing event overlaps across edits"
-subtitle: "SF3B1 prime editing, HAP1 day 6, how much of each rMATS signature is common to several edits"
+subtitle: "SF3B1 prime editing, HAP1 day 6, rMATS events called in several edits"
 author: "Izaskun Mallona"
 date: "`r paste(format(Sys.time(), '%Y-%m-%d %H:%M %Z'), '| report commit', params$commit)`"
 output:
@@ -46,9 +46,8 @@ source("workflow/report/conditions.R")
 # reports and with workflow/scripts/rmats_tables.py.
 source("workflow/report/rmats.R")
 
-# Which events are worth testing, decided once over all libraries rather than
-# inside each contrast, so every contrast corrects across the same family.
-# ADR 0008.
+# The tested events are chosen once over all libraries, so every contrast
+# corrects across the same family. ADR 0008.
 event_keys <- variable_events(
   read_tsv(params$event_stats, show_col_types = FALSE),
   params$psi_floor, params$min_mean_reads)
@@ -59,23 +58,23 @@ theme_set(markdown_theme)
 event_levels <- c("SE", "A5SS", "A3SS", "MXE", "RI")
 ```
 
-Companion to `splicing_rmats.html`, which counts events per edit. Here, whether the same event is called in several edits.
+This report counts the events called in several edits; `splicing_rmats.html` has the counts per edit.
 
-An event is the same event across contrasts when its coordinates are the same. rMATS numbers events per run, so the ID cannot be used: every contrast is its own run and the numbering restarts. The key is the chromosome, the strand and every coordinate column of the class.
+Two contrasts share an event when the chromosome, the strand and every coordinate column of the class match. rMATS IDs restart in every run, and every contrast is its own run.
 
-An event counts for an edit when it clears `r params$fdr` FDR, `r params$min_delta_psi` dPSI and `r params$min_reads_per_replicate` informative reads in every replicate of both groups, the thresholds ADR 0007 sets. Each edit is tested against the intergenic controls pooled, so there is one diagram per event class and the sets in it are the edits. `chr10_vs_chr6a` stays out of the diagrams and is the background subtracted below.
+An event is called at the ADR 0007 thresholds: `r params$fdr` FDR, `r params$min_delta_psi` dPSI and `r params$min_reads_per_replicate` informative reads in every replicate of both groups. Each edit is tested against the pooled intergenic controls. `chr10_vs_chr6a` is left out of the diagrams and is the background subtracted below.
 
-Each condition is an independently edited bulk population. Editing efficiency runs from 10 to 62 percent, so every library is a mixture of edited and unedited cells and every effect size here is a lower bound. At 20 percent editing, a change that is complete in the edited cells shows up as a fifth of itself in the pooled RNA.
+Each condition is an independently edited bulk population at 10 to 62 percent editing, so effect sizes are lower bounds: at 20 percent editing, a change complete in the edited cells is a fifth as large in the pooled RNA.
 
 ```{r load}
 manifest <- read_tsv(params$manifest, show_col_types = FALSE)
 conditions <- read_tsv(params$conditions, show_col_types = FALSE)
 edited <- conditions$condition_id[conditions$group == "edited"]
 
-# One row per edit in the membership matrix and one bar per intersection. 6
-# edits in the first pass, 16 in the full set, and the number of distinct
-# intersections grows much faster than that, so both the height and how many
-# bars are drawn follow it.
+# One row per edit in the membership matrix and one bar per intersection. The
+# number of distinct intersections grows faster than the number of edits (6 in
+# the first pass, 16 in the full set), so the figure height and the number of
+# bars scale with the number of edits.
 upset_fig_height <- max(6, 4 + 0.28 * length(edited))
 # Rounded to a whole number because it is both a count of bars and a %d in the
 # caption, and sprintf takes a double for %d only when it has no fraction.
@@ -109,9 +108,9 @@ files <- list.files(params$rmats_dir, pattern = "\\.MATS\\.JC\\.txt$",
 found <- unique(basename(dirname(files)))
 files <- files[basename(dirname(files)) %in% unique(manifest$contrast)]
 
-# A manifest left over from an earlier contrast definition names contrasts that
-# no longer exist on disk. The filter above then drops everything and the report
-# renders empty panels, so the mismatch is caught here instead.
+# A manifest from an earlier contrast definition names contrasts absent from
+# disk. The filter above then drops every file and the panels render empty, so
+# the mismatch stops the report here.
 if (length(files) == 0) {
   stop("no rMATS table matches the manifest. On disk: ",
        paste(sort(found), collapse = ", "),
@@ -119,7 +118,8 @@ if (length(files) == 0) {
 }
 
 # significant comes from rmats_call_table, which filters on read support and on
-# near-constitutive PSI and then recomputes the FDR over what is left. ADR 0008.
+# near-constitutive PSI and then recomputes the FDR over the remaining events.
+# ADR 0008.
 events <- bind_rows(lapply(files, read_event_table)) %>%
   # Edits along the protein, N terminus first, as in the other reports.
   mutate(condition = factor(condition, levels = by_residue(condition)),
@@ -129,8 +129,8 @@ significant_events <- events %>%
   filter(significant) %>%
   distinct(read_set, contrast, event, condition, control, key, gene)
 
-# The genes the literature reports as misspliced in SF3B1 mutants, in the
-# spelling the annotation uses, which is what rMATS writes in geneSymbol.
+# Genes reported as misspliced in SF3B1 mutants, spelled as in the annotation
+# and in the rMATS geneSymbol column.
 literature_genes <- character(0)
 if (file.exists(params$literature)) {
   literature_genes <- read_tsv(params$literature, show_col_types = FALSE)$gencode_symbol
@@ -139,9 +139,9 @@ if (file.exists(params$literature)) {
 edit_events <- significant_events %>%
   filter(read_set == params$read_set, condition %in% edited)
 
-# The control against control contrast is not an edit. It is the size of what
-# two independently edited populations differ by with no SF3B1 change between
-# them, so it is held aside as the background.
+# The control against control contrast is not an edit. Its calls are the
+# difference between two independently edited populations with no SF3B1 change
+# between them, and are kept as the background.
 background_events <- significant_events %>%
   filter(read_set == params$read_set, !condition %in% edited) %>%
   distinct(event, key) %>%
@@ -161,7 +161,7 @@ definition_colours <- palette_scope(palette_table, "call")
 
 ## Background
 
-How each edit's list splits into calls that are also significant between chr10 and chr6a, and calls that are not.
+`chr10_vs_chr6a` compares two control populations with no SF3B1 change between them, so its calls are the empirical false positives at these thresholds, and there are few of them. Both figures split each edit's calls into those also called there and the rest, as counts and as a fraction.
 
 ```{r control-split, fig.width = 14, fig.height = 5}
 split_counts <- kept_calls %>%
@@ -182,10 +182,6 @@ ggplot(split_counts, aes(condition, n, fill = slice)) +
         legend.position = "bottom")
 ```
 
-The same split as a share: how much of each edit's list the two controls also call between themselves. A tall bar is an edit whose events are mostly the difference between the two control clones.
-
-Read the panel against the size of the background set. `chr10_vs_chr6a` is two control clones with no SF3B1 change between them, so its calls are the empirical false positives at these thresholds, and there are few of them.
-
 ```{r background-size}
 background_events %>%
   count(event, name = "control_calls") %>%
@@ -197,7 +193,7 @@ background_events %>%
 ```{r background-verdict, results = "asis"}
 total_background <- nrow(background_events)
 cat(sprintf(
-  "The two controls call %d event%s in total. An edit's share below is the fraction of its own calls that fall on one of those %d, so with a background this small the panel is near zero everywhere by construction.\n",
+  "The two controls call %d event%s in total. The percent below is the fraction of an edit's calls that are among those %d, so with a background this small the panel is near zero everywhere by construction.\n",
   total_background, if (total_background == 1) "" else "s", total_background))
 ```
 
@@ -218,7 +214,9 @@ ggplot(background_share, aes(condition, share, fill = event)) +
 
 ## Events on literature genes
 
-Literature here means `config/sf3b1_literature_misspliced_genes.csv`, the SF3B1 misspliced genes Melanie annotated from the published work, each row carrying its citations, the mutants it was reported in and the cancer type. It is a hand curated list from published work; nothing in it is a result of this workflow.
+Literature means `config/sf3b1_literature_misspliced_genes.csv`: the SF3B1 misspliced genes annotated by Melanie from published work, with citations, mutants and cancer type per row. No entry is a result of this workflow.
+
+The unit is the event: ten called events in one literature gene count ten, here and in the UpSet bars. `r length(literature_genes)` genes are on the list, against the whole annotation, so the blue fraction is small by construction and comparable between edits.
 
 ```{r literature-per-edit}
 literature_by_edit <- edit_events %>%
@@ -245,11 +243,15 @@ literature_by_edit %>%
        title = "Called events per edit, on literature genes and elsewhere")
 ```
 
-The unit is the event. An edit calling ten events in one literature gene shows ten, which is what the same split does inside the UpSet bars below. `r length(literature_genes)` genes are on the list, against the whole annotation, so the blue share is small by construction and comparable between edits.
-
 ## UpSet per event class
 
-Sets are the edits, membership is significance against the pooled intergenic control, read set `r params$read_set`. A bar over a single dot is an event only that edit has; the bars over several dots are the shared ones. The literature split inside each bar is the same `r length(literature_genes)` annotated genes used above.
+Sets are the edits, membership is significance against the pooled intergenic control, read set `r params$read_set`.
+
+- Bars: events per intersection, coloured by whether the event's gene is on the literature list, with the literature fraction above each bar. An event is in exactly one intersection.
+- Dots: the edits sharing the events of that bar.
+- Table: events and literature genes per intersection. On the 2026-08-26 A3SS tables the G241ter intersection is 6 literature events over 2 literature genes.
+
+Literature is by gene, the same `r length(literature_genes)` genes as above. The csv has no coordinates, so the event may differ from the one reported in the paper. ADR 0013.
 
 ```{r upset, fig.width = 11, fig.height = upset_fig_height, results = "asis"}
 for (event_class in event_levels) {
@@ -260,18 +262,16 @@ for (event_class in event_levels) {
   sets <- split(rows$key, rows$condition)
   sets <- sets[lengths(sets) > 0]
   if (length(sets) < 2) {
-    cat("Fewer than two edits have an event of this class, nothing to intersect.\n\n")
+    cat("Fewer than two edits have an event of this class, so there is no intersection.\n\n")
     next
   }
 
-  # The set of edits each event belongs to, as one string, which is what an
-  # intersection is.
+  # The edits with each event, as one string: its intersection.
   signature_of <- vapply(split(rep(names(sets), lengths(sets)), unlist(sets)),
                          function(x) paste(sort(x), collapse = "&"), character(1))
 
-  # One row per event. A key carrying two gene symbols would join twice and
-  # count that event twice in the bars, so the join is checked rather than
-  # assumed.
+  # One row per event. A key with two gene symbols would join twice and count
+  # that event twice in the bars, so the join is checked.
   key_gene <- rows %>% distinct(key, gene)
   stopifnot(!any(duplicated(key_gene$key)))
 
@@ -281,8 +281,8 @@ for (event_class in event_levels) {
     mutate(in_literature = ifelse(gene %in% literature_genes,
                                   "literature", "other"))
 
-  # Only the largest intersections are drawn, so say what that leaves out rather
-  # than let a truncated figure read as the whole picture.
+  # Only the largest intersections are drawn; the text below gives how many
+  # exist.
   sizes <- events_by_signature %>%
     count(signature, name = "total") %>%
     arrange(desc(total)) %>%
@@ -304,8 +304,8 @@ for (event_class in event_levels) {
     summarise(share = mean(in_literature == "literature"), .groups = "drop") %>%
     left_join(sizes, by = "signature")
 
-  # The membership matrix under the bars. Edits run along the protein, so the
-  # dots of one intersection read in the same order as every other figure.
+  # The membership matrix under the bars. Edits are ordered along the protein,
+  # as in every other figure.
   edit_levels <- rev(by_residue(names(sets)))
   members <- sizes %>%
     mutate(edit = strsplit(signature, "&", fixed = TRUE)) %>%
@@ -313,7 +313,7 @@ for (event_class in event_levels) {
     mutate(edit = factor(edit, levels = edit_levels))
 
   # One line per intersection, from its lowest member to its highest, so a
-  # degree four intersection reads as one mark rather than four.
+  # degree four intersection is one connected mark.
   spans <- members %>%
     group_by(rank) %>%
     summarise(low = min(as.integer(edit)), high = max(as.integer(edit)),
@@ -342,14 +342,13 @@ for (event_class in event_levels) {
                  linewidth = 0.5) +
     geom_point(data = members, aes(factor(rank), edit), colour = "grey25",
                size = 2.6) +
-    labs(x = "intersection, largest first", y = NULL) +
+    labs(x = "intersection (rank, largest first)", y = NULL) +
     theme(panel.grid = element_blank())
 
   print(bar_panel / matrix_panel + plot_layout(heights = c(2, 1.6)))
 
-  # literature events against literature genes, so the blue segment can be
-  # checked against the thing it is counting. More events than genes means a
-  # gene with several events contributed all of them.
+  # Literature events beside literature genes, to check the blue segment. More
+  # events than genes means a gene with several events.
   print(knitr::kable(
     events_by_signature %>%
       semi_join(sizes, by = "signature") %>%
@@ -361,16 +360,10 @@ for (event_class in event_levels) {
                 .groups = "drop") %>%
       arrange(desc(events)),
     digits = 3,
-    caption = sprintf("%s: what the blue segment counts", event_class)))
+    caption = sprintf("%s, literature events and genes per intersection", event_class)))
   cat("\n\n")
 }
 ```
-
-The bars are the intersections, split by whether the event falls in a gene from the literature list, with the literature share above each bar. The dots under a bar are the edits sharing that event.
-
-The unit is the event. A literature gene carrying ten called events contributes ten to the blue segment and ten to the percentage above it. The table under each figure has both counts: on the 2026-08-26 A3SS tables the G241ter intersection is 6 literature events over 2 literature genes. An event belongs to exactly one intersection, so nothing is counted twice across bars.
-
-Literature means the event's gene is on the list; the event itself may differ from the one the paper reported. `config/sf3b1_literature_misspliced_genes.csv` has gene names and no coordinates, so the comparison cannot be made at event level. ADR 0013.
 
 ## Edit clustering on shared events
 
@@ -378,9 +371,9 @@ Updated 2026-09-04.
 
 One distance per pair of edits, from the same called sets as the UpSets.
 
-The Jaccard index is shared over union. It is bounded by the ratio of the two list sizes, so an edit calling 947 events and one calling 65 cannot exceed 0.07. The overlap coefficient is shared over the smaller list and has no such bound.
+The Jaccard index is shared over union. It is bounded by the ratio of the two list sizes: an edit calling 947 events and one calling 65 cannot exceed 0.07. The overlap coefficient is shared over the smaller list and has no such bound.
 
-The null draws each edit a set of its observed size from the events the filters left interpretable in that class, so a pair is compared against two lists of those sizes.
+For the null, each edit gets a random set of its observed size from the events left interpretable by the filters in that class.
 
 ```{r sharing-load}
 sharing_pairs <- read_tsv(params$sharing_pairs, show_col_types = FALSE)
@@ -412,7 +405,7 @@ edit_order <- jaccard_tree$tree$labels[jaccard_tree$tree$order]
 
 ```{r sharing-size-bound, results = "asis"}
 cat(sprintf(
-  "Across the %d pooled pairs the Jaccard index correlates with its own size ceiling at Spearman %.2f and with the smaller list's length at %.2f, so on these data the bound is real but is not what orders the pairs.\n",
+  "Across the %d pooled pairs the Jaccard index correlates with its size bound at Spearman %.2f and with the length of the smaller list at %.2f, so on these data the bound is real but is not what orders the pairs.\n",
   nrow(pooled), spearman_or_na(pooled$jaccard, pooled$size_bound),
   spearman_or_na(pooled$jaccard, pmin(pooled$n_a, pooled$n_b))))
 ```
@@ -439,8 +432,7 @@ heat(jaccard_matrix, "Jaccard index",
        "events shared over events in the smaller edit (fraction)")
 ```
 
-Both panels carry the order of the average linkage clustering on 1 minus the
-Jaccard index.
+Both panels are ordered by average linkage clustering on 1 minus the Jaccard index.
 
 ```{r sharing-dendrogram, fig.width = 10, fig.height = 5}
 par(mar = c(7, 4, 3, 1))
@@ -450,7 +442,7 @@ plot(jaccard_tree$tree, main = NULL, sub = "", xlab = "",
 
 ```{r sharing-cophenetic, results = "asis"}
 cat(sprintf(
-  "Cophenetic correlation %.2f: that much of the pairwise distance survives into the tree.\n",
+  "Cophenetic correlation between the pairwise distances and the tree: %.2f.\n",
   cor(cophenetic(jaccard_tree$tree), jaccard_tree$distance)))
 ```
 
@@ -477,7 +469,7 @@ sharing_pairs %>%
             .groups = "drop")
 ```
 
-`r sum(pooled$q_value <= params$sharing_q)` of the `r nrow(pooled)` pooled pairs share more than two lists of their sizes would. The pairs at the top are the HEAT 4-8 residues. On the overlap coefficient the smaller lists there sit inside the larger ones.
+`r sum(pooled$q_value <= params$sharing_q)` of the `r nrow(pooled)` pooled pairs share more events than two random lists of their sizes would. The pairs at the top are the HEAT 4-8 residues. By the overlap coefficient, the smaller lists of those pairs are contained in the larger ones.
 
 ```{r sharing-set-sizes}
 sharing_sets %>%
@@ -486,11 +478,11 @@ sharing_sets %>%
   arrange(desc(n_events))
 ```
 
-`n_interpretable` is the same for every edit, the events the filters left testable in this read set. The null draws from it.
+`n_interpretable` is the number of events left testable by the filters in this read set, the same for every edit and the source of the null draws.
 
 ## Sharing spectrum
 
-The UpSets collapsed: how many edits carry an event, against how many events are carried by that many edits. A mechanism common to the edits puts counts at high edit numbers, per population effects at 1. Drawn twice, once over every call and once with the control-against-control events removed.
+The UpSets collapsed: the number of events (y) called in a given number of edits (x). A mechanism common to the edits gives events at high edit numbers; effects specific to one population give events at 1. Two bars per number of edits. Also background: events called in the edits and also significant in the control-against-control contrast. Edit specific: events called in the edits only.
 
 ```{r spectrum, fig.width = 11, fig.height = 4.5}
 membership <- bind_rows(
@@ -508,7 +500,7 @@ ggplot(spectrum, aes(factor(n_edits), n_events, fill = definition)) +
   geom_col(position = position_dodge(preserve = "single")) +
   facet_wrap(~ event, nrow = 1, scales = "free_y") +
   scale_fill_manual(values = definition_colours, name = NULL) +
-  labs(x = "edits carrying the event", y = "events") +
+  labs(x = "edits with the event (count)", y = "events (count)") +
   theme(legend.position = "bottom")
 ```
 
@@ -516,7 +508,7 @@ ggplot(spectrum, aes(factor(n_edits), n_events, fill = definition)) +
 
 ## Counts per contrast
 
-Every contrast, the edits and the two controls against each other alike.
+Every contrast, including the two controls against each other.
 
 ```{r counts}
 significant_events %>%
@@ -528,7 +520,7 @@ significant_events %>%
 
 ## Direction agreement
 
-An event called in two edits but moving up in one and down in the other is not a shared signature. This is the sign of dPSI over the events carried by at least two edits, with the control-against-control events removed.
+An event called in two edits with opposite dPSI signs is not a shared signature. The table counts events with one sign and with both, among events called in at least two edits, control-against-control events removed.
 
 ```{r direction}
 directions <- events %>%
@@ -549,8 +541,6 @@ count(directions, event, agreement, name = "n_events") %>%
 
 ## Caveats
 
-Only events rMATS tested are here, and rMATS tests annotated events plus the novel junctions it finds in these libraries, so an unannotated acceptor shift that no library supports strongly is absent by construction.
-
-Sharing is measured on the significance call. An event just under the threshold in one edit and just over it in another reads as not shared, so the spectrum is a lower bound on the real overlap.
-
-The `all_reads` set mixes 125 and 150 nt reads and only some libraries carry the 150 nt ones. Rerender with `read_set = "reads_125nt"` for the same figures on the 125 nt reads alone.
+- rMATS tests annotated events plus the novel junctions found in these libraries, so an unannotated acceptor shift without strong support in any library is absent by construction.
+- Sharing is on the significance call: an event just under the threshold in one edit and just over it in another is not shared, so the spectrum is a lower bound on the real overlap.
+- `all_reads` has 125 and 150 nt reads, the latter in only some libraries. Rerender with `read_set = "reads_125nt"` for the 125 nt reads alone.

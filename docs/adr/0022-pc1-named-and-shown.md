@@ -5,18 +5,21 @@ Date: 2026-08-28
 
 ## Context
 
-ADR 0020 added a third figure that removes one axis from both sides of the screen against bulk comparison, and called that axis severity, on a sign flip and no measurement. Its loadings are signed: the mitochondrial, heat shock, stress and cell cycle programs load positive and the lipid, mesenchymal and stem programs negative, so in the program space it is a contrast between two ends. Its scores rank the edits by how much they moved, at Spearman rho 0.88 against the mean absolute program effect, 0.71 against the edgeR gene count at FDR 0.05, and 0.65 against the significant splicing event count, over the 16 edits: G241ter, K700E and A1076V at the top with 4609, 4642 and 1685 genes called, P363P, I641I and G915R at the bottom with 0, 60 and 192. The component was reported as one number in a sentence.
+The third figure of ADR 0020 removes one axis from both sides of the screen against bulk comparison. ADR 0020 called it severity, on a sign flip and no measurement, and reported it as one number.
+
+- Loadings are signed: the mitochondrial, heat shock, stress and cell cycle programs are positive, the lipid, mesenchymal and stem programs negative.
+- Scores rank the 16 edits by size of response: Spearman rho 0.88 against the mean absolute program effect, 0.71 against the edgeR gene count at FDR 0.05, and 0.65 against the significant splicing event count.
+- Top: G241ter, K700E and A1076V with 4609, 4642 and 1685 genes called. Bottom: P363P, I641I and G915R with 0, 60 and 192.
 
 ## Decision
 
-`pc1_score` in the code and "PC1 score" on the component axes. Where the third figure names what is removed, call it the edit's overall bulk response; the report carries the first correlation inline, and the other two are here, since reading them needs the edgeR and rMATS tables the report does not take.
-
-Add the scree and the PC1 against PC2 scatter as one two panel figure, and the loadings as a table. The sign flip stays, so the axis points the same way between runs.
-
-State that a program clearing the gene set null of ADR 0020 has not been shown to be program specific: a random gene set is scored over the same edits in the same order, so it inherits whatever ordering they carry. The partial correlation asks that question.
+- `pc1_score` in the code, "PC1 score" on the component axes, and "the edit's overall bulk response" where the third figure names what is removed.
+- The report has the first correlation inline. The other two need the edgeR and rMATS tables and are recorded here only.
+- The scree and the PC1 against PC2 scatter are one two panel figure. The loadings are a table.
+- The sign flip stays, so the axis has the same direction between runs.
+- The report states that a program above the gene set null of ADR 0020 has not been shown to be program specific: a random gene set is scored over the same edits in the same order. The partial correlation tests specificity.
 
 ## Consequences
 
-The matrix is 16 edits by 15 programs, so the components are fitted with as many dimensions as observations. PC1 holds 42 percent, PC2 and PC3 are 2.4 and 2.2 in eigenvalue and are not separable, so PC2 is not read on its own.
-
-Two figures where ADR 0020 cut to three.
+- The matrix is 16 edits by 15 programs. PC1 has 42 percent. PC2 and PC3 have eigenvalues 2.4 and 2.2 and are not separable, so PC2 is not read alone.
+- Two figures where ADR 0020 cut to three.

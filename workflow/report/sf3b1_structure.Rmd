@@ -1,6 +1,6 @@
 ---
 title: "SF3B1 edits in the spliceosome structure"
-subtitle: "SF3B1 prime editing, HAP1 day 6: where each edit sits against the branch point, the RNA and the SF3b partners"
+subtitle: "SF3B1 prime editing, HAP1 day 6: position of each edit relative to the branch point, the RNA and the SF3b partners"
 author: "Izaskun Mallona"
 date: "`r paste(format(Sys.time(), '%Y-%m-%d %H:%M %Z'), '| report commit', params$commit)`"
 output:
@@ -47,16 +47,14 @@ source("workflow/report/conditions.R")
 source("workflow/report/correlations.R")
 theme_set(markdown_theme)
 
-# Seiler et al. 2018 drew the HEAT 4-8 hotspots purple and the HEAT 9-12 ones
-# gold. Edits no structure models have no distance and are never drawn, so
-# they are not in the scale. Both hues pass the colour vision and contrast
-# checks on a light surface.
+# HEAT 4-8 purple and HEAT 9-12 gold, as in Seiler et al. 2018. Edits outside
+# every model are not drawn and have no colour. Both hues pass the colour
+# vision and contrast checks on a light surface.
 group_colours <- c(`HEAT 4-8` = "#6f42a3", `other HEAT` = "#b5700a")
 heat_window <- as.integer(strsplit(params$heat_4_8, "-")[[1]])
 
-# The 20 HEAT repeats read off the entry's helices (sf3b1_heat_repeats.py),
-# drawn as bands behind a residue axis: H4 to H8 purple and H9 to H12 gold as
-# the hotspot papers draw them, the rest alternating grey, each named on top.
+# Bands for the 20 HEAT repeats of sf3b1_heat_repeats.py: H4 to H8 purple, H9 to
+# H12 gold, the rest alternating grey, each labelled on top.
 region_fills <- c(`HEAT 4-8` = "#6f42a3", `HEAT 9-12` = "#b5700a")
 repeat_bands <- function(repeats, label_size = 2.4) {
   fill <- ifelse(repeats$region %in% names(region_fills), region_fills[repeats$region],
@@ -93,11 +91,11 @@ conditions <- read_tsv(params$conditions, show_col_types = FALSE)
 
 # Sources
 
-Cretu C, Schmitzova J, Ponce-Salvatierra A, et al. Molecular architecture of SF3b and structural consequences of its cancer-related mutations. Mol Cell 64:307-319 (2016), <https://doi.org/10.1016/j.molcel.2016.08.036>. PDB 5IFE, the human SF3b core at 3.1 A, no RNA.
+Cretu C, Schmitzova J, Ponce-Salvatierra A, et al. Molecular architecture of SF3b and structural consequences of its cancer-related mutations. Mol Cell 64:307-319 (2016), <https://doi.org/10.1016/j.molcel.2016.08.036>. PDB 5IFE, the human SF3b core, 3.1 A, no RNA.
 
-Zhang Y, Yin C, Wang Y, et al. Structure of SF3B core in complex with the intron-U2 snRNA. Nucleic Acids Res (2025), <https://doi.org/10.1093/nar/gkaf759>. PDB 9K1R, the SF3b core with an intron and U2 snRNA at 3.8 A. The RNA-bound entry the figures are drawn from. The same paper reports that K700E and R625H repel the polypyrimidine tract around the mutation sites, and deposits those two mutant structures (9K1W, 9K1Y) and two with intronless histone mRNA (9K1O, 9K1Q); none of the four is read here.
+Zhang Y, Yin C, Wang Y, et al. Structure of SF3B core in complex with the intron-U2 snRNA. Nucleic Acids Res (2025), <https://doi.org/10.1093/nar/gkaf759>. PDB 9K1R, the SF3b core with an intron and U2 snRNA, 3.8 A, used for the figures. Unused: K700E and R625H (9K1W, 9K1Y), intronless histone mRNA (9K1O, 9K1Q).
 
-Haselbach D, Komarov I, Agafonov DE, et al. Structure and conformational dynamics of the human spliceosomal Bact complex. Cell 172:454-464 (2018), <https://doi.org/10.1016/j.cell.2018.01.010>. PDB 6FF7, the human Bact spliceosome at 4.5 A with U2 snRNA and 48 nucleotides of pre-mRNA around the branch point.
+Haselbach D, Komarov I, Agafonov DE, et al. Structure and conformational dynamics of the human spliceosomal Bact complex. Cell 172:454-464 (2018), <https://doi.org/10.1016/j.cell.2018.01.010>. PDB 6FF7, the human Bact spliceosome, 4.5 A, with U2 snRNA and 48 pre-mRNA nucleotides around the branch point.
 
 Cretu C, Agrawal AA, Cook A, et al. Structural basis of splicing modulation by antitumor macrolide compounds. Mol Cell 70:265-273 (2018), <https://doi.org/10.1016/j.molcel.2018.03.011>. The HEAT solenoid closes around the branch helix between the apo core and the spliceosome.
 
@@ -109,25 +107,34 @@ Seiler M, Peng S, Agrawal AA, et al. Somatic mutational landscape of splicing fa
 
 UniProt O75533, entry version 227, committed under `config/`.
 
-# The modelled RNA
+# Terms
 
-"The intron" here is what 9K1R models: 25 nucleotides of a synthetic intron, construct positions 24 to 48, GAACAGAUACUGACACAGUCCCUUU, paired over its middle with 15 nucleotides of U2 snRNA. The branch point adenosine is A36, bulged out of that duplex. Positions 24 to 35 are the intron upstream of the branch point and 37 to 48 the stretch running towards the 3' splice site, which in this construct is the pyrimidines CCCUUU. In 6FF7 it is 48 nucleotides of the MINX pre-mRNA around the branch point A394. Neither is an intron from this experiment.
+- Intron: the RNA of 9K1R, 25 nucleotides of a synthetic intron (positions 24 to 48, GAACAGAUACUGACACAGUCCCUUU), its middle paired to 15 of U2 snRNA. 6FF7: MINX pre-mRNA, branch point A394. Neither is from this experiment.
+- Adenosine: branch point A36 of 9K1R, bulged out of the duplex. Pocket: its site, SF3B1 residues 1070 to 1160.
+- Tract: the pyrimidines 3' of the branch point; positions 37 to 48 end in CCCUUU.
+- Contact: under 4.5 A. Near: under 8 A. Burial: C-alpha atoms within 10 A. Apo: without RNA.
 
 # Findings
 
-In 9K1R the pyrimidine stretch 3' of the branch point runs along the HEAT 4-8 face: K700, K741, K666 and N626 are within 5 A of it and W658 within 8, which is the placement Cretu et al. 2016 and Zhang et al. 2023 describe for the hotspot, and the interaction Zhang et al. 2025 report the hotspot mutations weaken. Every one of those contacts is to U47 or U48, the last two modelled nucleotides, whose B factors are around 122 against 42 at the branch point, so the tract is placed there with much less density behind it than the pocket is. Two other edits line the branch point adenosine pocket instead, A1076V at 7.0 A and A1190E at 7.4 A, and both have small transcriptome effects. G915R is 19 A from the intron and 32 A from the adenosine and touches no RNA and no partner in either entry. G241ter, T358A and P363P are in the disordered N-terminus and have no structure.
+- HEAT 4-8: in 9K1R the tract lies along this face, within 5 A of K700, K741, K666 and N626 and 8 A of W658 (Cretu et al. 2016, Zhang et al. 2023). The hotspot mutations weaken the interaction (Zhang et al. 2025).
+- Pocket: A1076V (7.0 A) and A1190E (7.4 A) are near the adenosine; both have small transcriptome effects.
+- G915R: 19 A from the intron, 32 A from the adenosine, no RNA or partner contact in either entry.
+- G241ter, T358A and P363P: disordered N-terminus, unmodelled.
 
 # Limits
 
-Positions only. Whether a substitution distorts the pocket or the fold is not predicted. A distance is only as good as the density behind the atoms: at the branch point the RNA B factors are around 40, along the pyrimidine tract 120 to 170, so the pocket numbers are firm and the HEAT 4-8 ones are not. SUGP1, the partner the HEAT 4-8 hotspots lose (Zhang 2023), is in neither entry. 6FF7 models 48 pre-mRNA nucleotides around the branch point and none of the intron upstream, so for the HEAT 4-8 edits its RNA distances are distances to RNA the model does not contain; 9K1R models 25 nucleotides of the intron and 15 of U2 snRNA along that face.
+- Positions only; pocket or fold distortion is not predicted.
+- Tract distances have much weaker support than pocket distances. RNA B factors: around 40 at the branch point (42 at the adenosine), 120 to 170 along the tract. The HEAT 4-8 contacts are all to U47 or U48, the last two modelled nucleotides (near 122), and give the tract position without its binding mode.
+- SUGP1 is in neither entry.
+- 6FF7 has no RNA along the HEAT 4-8 face; RNA distances for those edits are from 9K1R.
 
-Checks, per entry: every modelled residue matches the UniProt sequence (829 in 5IFE, 814 in 9K1R, 881 in 6FF7, no mismatch); every edit's wild type matches UniProt; the branch point adenosine was found from the geometry as the pre-mRNA base closest to the pocket residues, is an adenine, and has PHF5A Y36 and SF3B1 K1071 within 8 A of it (Cretu 2016).
+Checks (ADR 0029): modelled residues (829 in 5IFE, 814 in 9K1R, 881 in 6FF7) and every edit's wild type match UniProt. The adenosine is the pre-mRNA base closest to the pocket residues, an adenine with PHF5A Y36 and SF3B1 K1071 within 8 A (Cretu 2016).
 
 # Main
 
-## 1. Where in the protein
+## 1. Position in the protein
 
-Question. Is the residue in a structured part of SF3B1, which HEAT repeat, and inside the HEAT 4-8 hotspot window?
+Question. Structured or disordered, which HEAT repeat, inside the HEAT 4-8 window?
 
 ```{r region-table}
 placement %>%
@@ -137,9 +144,9 @@ placement %>%
   arrange(position)
 ```
 
-Answer. G241ter, T358A and P363P are before the first HEAT repeat at 529, in the region UniProt marks disordered; no entry models them. The other 13 are in every entry; seven are in the HEAT 4-8 window.
+Answer. Thirteen edits are in every entry, seven in the HEAT 4-8 window. The other three precede the first HEAT repeat (529), in the region UniProt annotates as disordered.
 
-UniProt annotates 11 HEAT repeats; the structure papers count 20 (Cretu et al. 2016), with H4 to H7 at residues 606 to 756 (Zhang et al. 2023) and L833, E902 and R957 in HD9, HD11 and HD12 (Seiler et al. 2018). The table below pairs the helices of `r primary` into those 20 repeats and holds the three anchors; the `heat_4_8` window of the edit groups is the UniProt one.
+HEAT repeats: the 20 of the structure papers (Cretu et al. 2016; 11 in UniProt), paired from the helices of `r primary`. H4 to H7 are at 606 to 756 (Zhang et al. 2023); L833, E902 and R957 are in HD9, HD11 and HD12 (Seiler et al. 2018). Edit groups: the UniProt `heat_4_8` window.
 
 ```{r heat-repeats-table}
 heat_repeats %>%
@@ -155,7 +162,9 @@ heat_repeats %>%
 
 ## 2. Along the solenoid
 
-Question. How far is each edit from the branch point adenosine, against every other residue of the protein?
+Question. How far is each edit from the adenosine, compared with every other residue?
+
+Grey line: every modelled residue. Points: the edits.
 
 ```{r along-figure, fig.width = 10, fig.height = 3.6}
 along <- placement %>% filter(modelled_bound)
@@ -172,16 +181,19 @@ ggplot() +
   scale_x_continuous(breaks = seq(400, 1300, 100)) +
   labs(x = "SF3B1 residue (UniProt numbering)",
        y = "distance to the branch point adenosine (A)",
-       title = "Every modelled residue's distance to the branch point, with the edits marked",
-       subtitle = sprintf("%s. bands: the 20 HEAT repeats read off its helices, H4 to H8 purple, H9 to H12 gold; the edit groups use the %s window", primary, params$heat_4_8)) +
+       title = "Distance to the branch point adenosine along SF3B1",
+       subtitle = sprintf("%s. bands: its 20 HEAT repeats, H4 to H8 purple, H9 to H12 gold. edit groups: the %s window", primary, params$heat_4_8)) +
   theme(legend.position = "bottom")
 ```
 
-Grey: every modelled residue. Points: the edits. Answer. The dip at 1070 to 1160 is the pocket, and A1076V and A1190E are in it, closer than 98 percent of residues. Every HEAT 4-8 edit is 44 to 60 A from the adenosine, on the other face of the solenoid, which is where the intron runs (section 3).
+Answer. A1076V and A1190E are closer to the adenosine than 98 percent of residues. The HEAT 4-8 edits are 44 to 60 A away, on the other face.
 
 ## 3. Distances
 
-Question. Does the edit touch the RNA or a partner: under 4.5 A is a contact, under 8 A lines the site?
+Question. Does the edit contact RNA or a partner?
+
+- `percentile`: percent of modelled residues at least as close to the adenosine.
+- `nucleotide`: nearest pre-mRNA nucleotide. `chain end`: first or last modelled.
 
 ```{r distance-table}
 placement %>%
@@ -191,7 +203,7 @@ placement %>%
             `percentile` = round(branch_point_percentile),
             `pre-mRNA (A)` = round(pre_mrna_A, 1),
             `nucleotide` = pre_mrna_nucleotide,
-            `its B factor` = round(pre_mrna_b_factor),
+            `nucleotide B factor` = round(pre_mrna_b_factor),
             `chain end` = pre_mrna_chain_end,
             `U2 snRNA (A)` = round(u2_snrna_A, 1),
             `RNA` = rna_class,
@@ -203,9 +215,7 @@ placement %>%
   arrange(`branch point A (A)`)
 ```
 
-`percentile`: share of modelled SF3B1 residues at least as close to the adenosine. `nucleotide`: which one the pre-mRNA distance is to, with its mean B factor and whether it is the first or last modelled nucleotide of the chain. `RNA`: contact under 4.5 A, near under 8 A, away beyond. `burial`: C-alpha atoms within 10 A, with its percentile against every modelled residue.
-
-Answer. Two groups touch the RNA, in different places. K700E at 3.2 A, N626D at 3.3 and K741E at 3.9 contact the intron, K666R at 4.6 and W658C at 7.2 line it, and that is the HEAT 4-8 face. Read the nucleotide column with those: all seven are to U47 or U48 at the end of the modelled chain, at B factors near 122, so they place the tract there without saying how it is held. A1076V and A1190E line the branch point adenosine at 7.0 and 7.4 A, at B factor 42, and are 8 to 10 A from PHF5A. G915R, L544P and I641I are 17 to 19 A from the intron. No edit is closer than 10 A to SF3B3.
+Answer. Two groups, at different sites: the HEAT 4-8 edits at the tract, A1076V and A1190E at the adenosine. In the `nucleotide` column all seven are to U47 or U48. No edit is within 10 A of SF3B3.
 
 ```{r distance-figure, fig.width = 10, fig.height = 8}
 long <- placement %>%
@@ -226,7 +236,7 @@ ggplot(long, aes(distance, factor(label, levels = edit_order), colour = group)) 
   scale_colour_manual(values = group_colours, name = NULL) +
   square +
   labs(x = "nearest heavy atom distance (A)", y = NULL,
-       title = sprintf("Each edit's distance to the RNA and to the SF3b partners, in %s", primary),
+       title = sprintf("Edit distances to the RNA and the SF3b partners, %s", primary),
        subtitle = "dashed: 4.5 A contact and 8 A near") +
   theme(legend.position = "bottom",
         panel.border = element_rect(colour = "grey60", fill = NA, linewidth = 0.5),
@@ -235,9 +245,9 @@ ggplot(long, aes(distance, factor(label, levels = edit_order), colour = group)) 
         plot.subtitle = element_text(hjust = 0.5, size = 11))
 ```
 
-## 4. Buried or exposed
+## 4. Burial
 
-Question. Is the residue on the surface, where it could face RNA or a partner, or inside the solenoid, where a change acts on the fold?
+Question. Exposed, able to face RNA or a partner, or buried, where a change acts on the fold?
 
 ```{r burial-figure, fig.width = 8, fig.height = 6.5}
 burial_edits <- placement %>% filter(modelled_bound) %>%
@@ -249,7 +259,7 @@ histogram <- ggplot(background, aes(burial_bound)) +
   geom_histogram(binwidth = 1, fill = "grey80", colour = NA) +
   scale_x_continuous(limits = burial_limits) +
   labs(x = NULL, y = "SF3B1 residues (count)",
-       title = "Burial of every modelled residue, and of the edits") +
+       title = "Burial of the modelled residues and of the edits") +
   theme(axis.text.x = element_blank(), axis.ticks.x = element_blank())
 
 strip <- ggplot(burial_edits, aes(burial_bound, label, colour = group)) +
@@ -264,11 +274,13 @@ strip <- ggplot(burial_edits, aes(burial_bound, label, colour = group)) +
 histogram / strip + plot_layout(heights = c(1, 1.3))
 ```
 
-Answer. L544P and R739G are the most exposed, and K700E and K741E follow, as residues facing RNA do. L747W, A708V and A1190E are in the most buried 4 percent of the protein, so those act on the fold if they act at all. K666R is also buried, at the 94th percentile, while A1076V and G915R sit at the 76th and W658C at the 42nd.
+Answer. Most exposed: L544P and R739G, then K700E and K741E, as expected for residues facing RNA. Most buried: L747W, A708V and A1190E (top 4 percent), so any effect of theirs is on the fold; then K666R (94th percentile).
 
-## 5. The two structures against each other
+## 5. Apo core against the RNA-bound entry
 
-Question. Does the edit sit on a part of SF3B1 that moves when the core closes around the RNA?
+Question. Is the edit on a part of SF3B1 that moves when the core closes around the RNA?
+
+Points off the diagonal moved between the entries (Cretu 2018).
 
 ```{r entries-figure, fig.width = 9, fig.height = 4}
 pairs <- placement %>%
@@ -295,11 +307,11 @@ ggplot(pairs, aes(apo, bound, colour = group)) +
   theme(legend.position = "bottom")
 ```
 
-Points off the diagonal moved between the entries (Cretu 2018). Answer. The HEAT 4-8 edits move most; they sit on the face that closes on the RNA. The pocket edits and G915R barely move.
+Answer. The HEAT 4-8 edits, on the face that closes on the RNA, move most. The pocket edits and G915R barely move.
 
 ## 6. Placement against the readout
 
-Question. Are the edits closest to the branch point adenosine, or closest to the intron, the ones with the largest splicing effect in this run?
+Question. Do the edits closest to the adenosine, or to the intron, have the largest splicing effects?
 
 ```{r readout-load}
 condition_of <- function(contrast) sub("_vs_.*$", "", contrast)
@@ -326,6 +338,8 @@ readout <- placement %>%
   left_join(dge, by = "condition_id") %>%
   filter(modelled_bound)
 ```
+
+Limits. Close to circular: the edits near the intron are the seven HEAT 4-8 hotspots, known to have the largest effects. Within the hotspot the relation is inconsistent: R739G, 10.9 A, 65 events; K666R, 4.6 A, 126 events, 3 DE genes. Thirteen points, one run.
 
 ```{r readout-figure, fig.width = 10, fig.height = 9}
 readout_long <- readout %>%
@@ -357,7 +371,7 @@ ggplot(readout_long, aes(distance, count, colour = group)) +
                      expand = expansion(mult = c(0.06, 0.2))) +
   square +
   labs(x = sprintf("nearest atom distance in %s (A)", primary),
-       y = "count, pseudo-log10 scale",
+       y = "count (pseudo-log10 scale)",
        title = "Distance to the adenosine and to the intron, against the readouts",
        subtitle = "Spearman rho per panel, over the 13 modelled edits") +
   theme(legend.position = "bottom", strip.text.y = element_text(angle = 0),
@@ -385,13 +399,13 @@ for (from in names(distance_names)) {
 bind_rows(rows)
 ```
 
-Answer. Not by distance to the adenosine. That correlation is positive on all three readouts, so the counts rise as the edits get farther from the branch point, which is the HEAT 4-8 edits being both distant and strong. Distance to the intron orders them the other way: the correlation is negative, and the edits in contact with the intron include the largest, K700E and K741E. A1076V and A1190E are the two closest to the adenosine and are middling on every readout. For those two the nearest pre-mRNA atom is the adenosine itself, so their points are the same in both columns.
-
-This figure is close to circular and is a description. The edits near the intron are the seven in the HEAT 4-8 window, the published hotspots and already known to be the strong ones, so a correlation between "near the RNA" and "many events" cannot come out any other way. Inside the hotspot it is inconsistent: R739G touches no RNA at 10.9 A and gives 65 events, K666R contacts at 4.6 A and gives 126 events with 3 differentially expressed genes. Thirteen points from one run.
+Answer. No for the adenosine: on all three readouts the counts increase with distance from it, the HEAT 4-8 edits being far and the strongest. For the intron the correlation is negative; the edits in contact include the two largest, K700E and K741E. A1076V and A1190E are intermediate on every readout. Their nearest pre-mRNA atom is the adenosine, so both columns show the same points.
 
 ## 7. Charge and size of the substitution
 
-Question. What does the substitution change in the residue itself?
+Question. How do charge and size change?
+
+Volumes are from Zamyatnin (1972); charge is at neutral pH.
 
 ```{r substitution-table}
 charge <- c(K = 1, R = 1, H = 0.5, D = -1, E = -1)
@@ -407,11 +421,11 @@ placement %>%
   arrange(`charge change`, desc(abs(`volume change (A3)`)))
 ```
 
-Volumes are Zamyatnin's (1972), charge at neutral pH. Answer. K700E and K741E each lose two units of charge on the face the intron and SUGP1 bind; K666R keeps charge and size. W658C and L747W are the largest size changes. In the pocket, A1076V adds a methyl and A1190E adds a charge.
+Answer. K700E and K741E each lose two units of charge on the face bound by the intron and SUGP1. K666R keeps charge and size. W658C and L747W change size most. In the pocket, A1076V adds a methyl and A1190E a charge.
 
 ## 8. The two RNA-bound entries
 
-Question. Do the RNA distances depend on how much RNA the entry models?
+Question. Do the RNA distances depend on the RNA modelled?
 
 ```{r entries-rna-figure, fig.width = 9, fig.height = 4.5}
 placements %>%
@@ -433,15 +447,17 @@ placements %>%
   square +
   labs(x = sprintf("distance in %s (A)", bound_entries[1]),
        y = sprintf("distance in %s (A)", bound_entries[2]),
-       title = "The same distances in the two RNA-bound entries") +
+       title = "Distances in the two RNA-bound entries") +
   theme(legend.position = "bottom")
 ```
 
-Answer. The adenosine distances agree, within 3 A of each other. The pre-mRNA distances do not, for the HEAT 4-8 edits: 3 to 11 A in 9K1R, which models the intron along that face, against 34 to 47 A in 6FF7, which stops at the branch point. A distance to RNA is a distance to the RNA the entry models, which is why section 3 uses 9K1R.
+Answer. Yes for the HEAT 4-8 edits: 3 to 11 A from the pre-mRNA in 9K1R, 34 to 47 A in 6FF7, whose RNA ends at the branch point. The adenosine distances agree within 3 A. Section 3 uses 9K1R.
 
 ## 9. Pairs of edits
 
-Question. Which edits face each other across a space, and does RNA pass through it in either entry?
+Question. Which edits face each other across a space, and is RNA in it?
+
+`rna_between_A`: distance from the midpoint of the two C-alpha atoms to the nearest RNA atom; under about 8 A the RNA is between them.
 
 ```{r pairs-table}
 pairs_all %>%
@@ -451,13 +467,11 @@ pairs_all %>%
   mutate(across(where(is.numeric), ~ round(.x, 1)))
 ```
 
-`rna_between_A` is the distance from the midpoint between the two C-alpha atoms to the nearest RNA atom; under about 8 A the RNA passes between them.
+Answer. Only A1076V and A1190E, both lining the pocket, have RNA between them (3 A). G915R and A1076V are 26 A apart across HEAT 8, their midpoint 17 A from RNA in 9K1R and 16 A in 6FF7. Another conformation filling that space cannot be excluded.
 
-Answer. G915R and A1076V are 26 A apart with HEAT 8 between them, and their midpoint is 17 A from any RNA in 9K1R and 16 A in 6FF7, so no modelled RNA runs through that space. The only pair with RNA between it is A1076V and A1190E, 3 A, both lining the pocket. Whether another conformation fills the G915R space is not answerable from these entries.
+## 10. Tract strength of the moved acceptors
 
-## 10. The prediction tested on this run's data
-
-Question. Zhang et al. 2025 report that the hotspot mutations push the polypyrimidine tract off the HEAT 4-8 face. If the edits act that way here, the introns whose acceptors move should have weaker tracts than the introns the same edit tests and leaves alone. Do they?
+Question. The hotspot mutations displace the tract from the HEAT 4-8 face (Zhang et al. 2025). Do introns with a moved acceptor then have weaker tracts than unchanged introns of the same contrast?
 
 ```{r tract-load}
 tract <- read_tsv(params$tract, show_col_types = FALSE) %>%
@@ -473,7 +487,7 @@ feature_names <- c(pyrimidine_fraction_far = "pyrimidine fraction (-40 to -6)",
                    ag_free_nt = "distance to next AG (nt)")
 ```
 
-The tract is measured on the acceptor the control libraries use, so the same rule applies to a called event and to a background one. The background is every other A3SS event the contrast tested, and a second background drawn to match the called events on coverage, since a weak tract and a low read count both mark a poorly used splice site. The competing AG count leaves out the event's own second acceptor, which every A3SS event has by construction.
+Called against background A3SS events (ADR 0030). Tract: of the acceptor used in the control libraries. Backgrounds: every other event tested, and a subset matched on coverage, since a weak tract and a low read count both indicate a poorly used splice site. Competing AG: without the event's own second acceptor.
 
 ```{r tract-figure, fig.width = 10, fig.height = 7}
 tract %>%
@@ -490,8 +504,8 @@ tract %>%
   square +
   labs(x = "rank-biserial correlation, called against background",
        y = NULL,
-       title = "Tract of the acceptors each edit disturbs, against the ones it does not",
-       subtitle = "negative: the called events sit on the weaker tracts") +
+       title = "Tract features of called against background acceptors",
+       subtitle = "negative: weaker tracts in the called events") +
   theme(legend.position = "bottom",
         panel.border = element_rect(colour = "grey60", fill = NA, linewidth = 0.5),
         panel.spacing = unit(1, "lines"),
@@ -510,9 +524,15 @@ tract %>%
   arrange(`rank biserial`)
 ```
 
-Answer. No. Called events do sit on slightly weaker tracts than background events for most edits, but the deficit is generic: it is present for edits with no contact with the tract, including the truncation G241ter over 427 events, and it is close to zero for K700E, the edit whose mutant structure shows the largest displacement of the tract, at rank-biserial -0.03 over 363 events. The largest deficits sit on the contrasts with the fewest calls, which is where the estimate is noisiest. On the competing-AG feature the two largest edits, K700E and W658C, go the other way from most of the others. Coverage matching removes about half of what is there.
+Answer. No. For most edits the called events have slightly weaker tracts, unspecifically:
 
-The structural mechanism is not visible in the sequence of the introns this experiment moves. The mechanism is about affinity rather than which introns respond, so this readout does not test it.
+- also for edits without tract contact, including the truncation G241ter (427 events);
+- near zero for K700E (rank-biserial -0.03, 363 events), the edit with the largest tract displacement in its mutant structure;
+- largest in the contrasts with the fewest calls, the noisiest;
+- on competing AG, K700E and W658C, the two largest edits, have the opposite sign to most others;
+- about half is removed by coverage matching.
+
+The mechanism concerns affinity, which a comparison of responding with unchanged introns does not test.
 
 # Accessory
 
@@ -559,7 +579,7 @@ ggsave(params$figure, figure, width = 174, height = 140, units = "mm",
 
 ## PyMOL
 
-One PyMOL script per RNA-bound entry, `r paste(basename(split_list(params$pymol)), collapse = " and ")`, colours the edits the same way (`@` and the path), branch point adenosine in red.
+One PyMOL script per RNA-bound entry, `r paste(basename(split_list(params$pymol)), collapse = " and ")`, run with `@` and the path. Edit colours as here; adenosine red.
 
 ```{r pymol-head, comment = ""}
 cat(head(readLines(split_list(params$pymol)[1]), 14), sep = "\n")

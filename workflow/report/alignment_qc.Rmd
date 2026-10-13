@@ -96,7 +96,7 @@ legend_ticks <- function(values, unit, n = 5) {
 
 ```{r load}
 # fitness_day9 and fitness_day19 are "detrimental" or "neutral": detrimental
-# means the variant costs the cells fitness by that timepoint.
+# means the variant reduces cell fitness by that timepoint.
 fitness_levels <- c("neutral", "detrimental")
 fitness_colours <- palette_scope(palette_table, "fitness")
 
@@ -111,8 +111,9 @@ samples <- read_tsv(params$samples, show_col_types = FALSE) %>%
          # Every plot naming a library names its edit too, controls included.
          sample_label = paste0(sample_id, " (", condition_id, ")"))
 
-# Every library panel keys on sample_label, so it carries the residue order too.
-# Ordering condition_id alone leaves those panels alphabetical by sample_id.
+# Every library panel is keyed on sample_label, so its levels follow the
+# residue order. Ordering condition_id alone leaves those panels alphabetical
+# by sample_id.
 samples <- samples %>%
   arrange(match(condition_id, by_residue(condition_id)), sample_id) %>%
   mutate(sample_label = factor(sample_label, levels = sample_label))
@@ -120,7 +121,7 @@ samples <- samples %>%
 conditions <- read_tsv(params$conditions, show_col_types = FALSE)
 
 # The literature misspliced genes, resolved against this GENCODE release. Read
-# here because the competing acceptor heatmap marks which pairs fall in one.
+# here because the competing acceptor heatmap marks the pairs inside one.
 literature_meta <- read_optional(params$literature_table)
 
 # Along the protein, N terminus first. The controls have no residue and follow.
@@ -130,8 +131,8 @@ samples <- samples %>%
   mutate(condition_id = factor(condition_id, levels = condition_levels))
 
 # Several figures draw one row per library and one facet per condition, so their
-# height follows the run: 24 libraries and 8 conditions in the first pass, 54 and
-# 18 in the full set.
+# height is computed from the run size: 24 libraries and 8 conditions in the
+# first pass, 54 and 18 in the full set.
 library_fig_height <- max(5, 2.2 + 0.22 * nrow(samples))
 condition_fig_height <- 2 + 1.6 * ceiling(n_distinct(samples$condition_id) / 3)
 
@@ -143,19 +144,17 @@ annotate_samples <- function(x) {
 ```
 
 ```{r excluded}
-# Every library in samples.tsv is drawn below, including any this run excluded,
-# so the panels show what was dropped and why.
+# Every library in samples.tsv is drawn below, including the ones excluded from
+# this run.
 excluded <- strsplit(params$excluded, ",")[[1]]
 excluded <- excluded[nzchar(excluded)]
 samples <- samples %>%
   mutate(analysed = ifelse(sample_id %in% excluded, "excluded", "analysed"))
 ```
 
-`r nrow(samples)` libraries, `r n_distinct(samples$condition_id)` conditions. `r sum(samples$topped_up)` were topped up in a second pool and mix 125 bp and 150 bp reads; `r sum(samples$qc_flag != "")` are flagged for low yield. `r if (length(excluded) == 0) "No library was excluded from the other readouts." else paste0("Excluded from every other readout: ", paste(excluded, collapse = ", "), ". They are drawn here so the reason is visible.")`
+`r nrow(samples)` libraries, `r n_distinct(samples$condition_id)` conditions; `r sum(samples$topped_up)` topped up in a second pool (125 and 150 bp reads), `r sum(samples$qc_flag != "")` flagged for low yield. `r if (length(excluded) == 0) "No library was excluded from the other readouts." else paste0("Excluded from every other readout: ", paste(excluded, collapse = ", "), ". They are drawn here so the reason is visible.")`
 
 # Shared tables
-
-The STAR metrics and the per library junction counts, read once here because several sections use them.
 
 ```{r star-wide}
 # STAR ran once per library and pool, so the topped up libraries have two rows
@@ -165,8 +164,8 @@ star_pool <- read_tsv(params$star_wide, show_col_types = FALSE)
 count_columns <- c(grep("^number_of_", names(star_pool), value = TRUE),
                    "uniquely_mapped_reads_number")
 
-# STAR takes each percentage over the input of that one pool, so after summing
-# the pools they have to be recomputed rather than averaged.
+# STAR computes each percentage over the input of one pool, so the percentages
+# are recomputed from the summed counts.
 percent_source <- c(
   uniquely_mapped_reads_percent = "uniquely_mapped_reads_number",
   percent_of_reads_mapped_to_multiple_loci = "number_of_reads_mapped_to_multiple_loci",
@@ -176,9 +175,9 @@ percent_source <- c(
   percent_of_reads_unmapped_too_short = "number_of_reads_unmapped_too_short",
   percent_of_chimeric_reads = "number_of_chimeric_reads")
 
-# Everything below is per library. Counts add up, the averages are weighted by
-# the reads they were taken over, and the weighted means come first because a
-# later summarise expression sees the summed column rather than the original.
+# Per library from here on. Counts are summed and averages are weighted by
+# their read counts. The weighted means come first: a later summarise
+# expression would read the summed column in place of the original.
 star <- star_pool %>%
   group_by(sample_id, `pass`) %>%
   summarise(average_input_read_length = weighted.mean(average_input_read_length,
@@ -207,10 +206,9 @@ metric_of <- function(data, name) {
 ```
 
 ```{r junction-summary}
-# One row per library, with the pools merged before any junction was counted.
-# Distinct junction counts cannot be added across pools afterwards, since a
-# junction seen in both would count twice, so junction_stats.py writes this
-# table separately rather than the report aggregating the per pool one.
+# One row per library, with the pools merged before junctions were counted. A
+# junction seen in both pools would count twice in a sum of the per pool rows,
+# so junction_stats.py writes this table separately.
 junctions <- read_tsv(params$junctions, show_col_types = FALSE) %>%
   annotate_samples()
 
@@ -222,6 +220,8 @@ junctions_pool <- read_tsv(params$junctions_pool, show_col_types = FALSE) %>%
 
 ## Libraries
 
+`editing_eff` is the lab's gDNA measurement (`config/metadata_total_rnaseq.csv`) on a mixed population; effect sizes compare between conditions only after division by it. The RNA fraction below is a different quantity.
+
 ```{r sample-table}
 samples %>%
   select(sample_id, condition_id, consequence, group, replicate, priority,
@@ -230,13 +230,9 @@ samples %>%
   arrange(condition_id, replicate)
 ```
 
-Editing efficiency is measured on a mixed population, so effect sizes are not comparable between conditions until divided by it. `editing_eff` throughout this report is the lab's gDNA measurement, carried from `config/metadata_total_rnaseq.csv`. The RNA counterpart computed from these libraries is a different quantity.
+## RNA editing
 
-## Editing measured on the RNA
-
-`allele_fraction.py` counts reads carrying the reference and the edited base at every edit site, in every library, from the merged second pass BAMs. Reads need mapping quality 30, which keeps STAR's uniquely mapped alignments, and base quality 20.
-
-This is RNA, so allele specific expression and nonsense mediated decay move it away from the lab's gDNA number. It is a single position, so a library with little coverage over that exon gives an imprecise fraction; depth is plotted alongside.
+Reference and edited bases counted at every edit site in every library (`allele_fraction.py`; merged second pass BAMs, mapping quality 30 for STAR's unique alignments, base quality 20). Allele specific expression and nonsense mediated decay shift the RNA fraction from the gDNA number, and low coverage at this single position makes it imprecise.
 
 ```{r allele-load}
 alleles <- read_optional(params$alleles)
@@ -249,8 +245,8 @@ own_site <- alleles %>%
   annotate_samples() %>%
   mutate(rna_percent = 100 * alt_fraction)
 
-# The libraries the two assays disagree on by more than 20 points, the same
-# threshold the consistency check at the end uses.
+# Libraries with the two assays more than 20 points apart, the threshold of the
+# consistency check at the end.
 disagreeing <- far_from(own_site, rna_percent, editing_eff, threshold = 20)
 
 p1 <- ggplot(own_site, aes(editing_eff, rna_percent, colour = condition_id)) +
@@ -277,9 +273,7 @@ p2 <- ggplot(own_site, aes(depth, rna_percent, colour = condition_id)) +
 p1 + p2
 ```
 
-Labelled in both panels: the libraries whose two measurements are more than 20 points apart.
-
-A point below the line means the edited transcript is under-represented. Nonsense mediated decay and allele specific expression both produce that. A point above it means the edited allele is over-represented in RNA. Systematic departure in one direction across all conditions is more likely a measurement difference between the two assays than biology.
+Labelled: RNA and gDNA more than 20 points apart. Below the line the edited transcript is under-represented in RNA (nonsense mediated decay, allele specific expression). A departure in one direction across all conditions is more likely an assay difference than biology.
 
 ```{r allele-table, eval = !is.null(alleles)}
 own_site %>%
@@ -289,15 +283,15 @@ own_site %>%
   arrange(condition_id, sample_id)
 ```
 
-### Sample swap check
+### Sample swaps
 
-Every library is also counted at the edit sites of the other conditions. A library should carry the edited base only at its own site.
+Each library counted at the other conditions' edit sites, where no edited base is expected.
 
 ```{r allele-swap, eval = !is.null(alleles), fig.height = library_fig_height, fig.width = 10}
 swap <- alleles %>%
   mutate(percent = 100 * alt_fraction,
-         # The rows already run along the protein through sample_label, so the
-         # columns take the same order and the diagonal runs corner to corner.
+         # Rows follow the protein through sample_label; columns get the same
+         # order, which puts the diagonal from corner to corner.
          site_condition = factor(site_condition,
                                  levels = by_residue(site_condition))) %>%
   left_join(samples %>% select(sample_id, sample_label), by = "sample_id")
@@ -312,18 +306,16 @@ ggplot(swap, aes(site_condition, fct_rev(sample_label), fill = percent)) +
                       name = "edited base\n(percent of reads\nat that site)") +
   labs(x = "edit site", y = "library",
        title = "Edited base at every site, in every library") +
-  # 16 condition names side by side on a 10 inch panel overlap at anything
-  # shallower than vertical.
+  # 16 condition names on a 10 inch panel overlap at any angle below
+  # vertical.
   theme(axis.text.x = element_text(angle = 90, hjust = 1, vjust = 0.5))
 ```
 
-Grey is no coverage. A library carrying the edited base at another condition's site is a swapped label or a contaminated library, and invalidates every comparison it appears in.
+Grey is no coverage. An edited base at another condition's site means a swapped label or contamination, and invalidates every comparison including that library.
 
-## The SF3B1 signature
+## SF3B1 signature
 
-Mutant SF3B1 activates an alternative 3 prime splice site upstream of the canonical acceptor, shortening the intron. Counted as novel junctions sharing a donor with an annotated intron and placing the acceptor 5 to 50 nt toward it.
-
-Novel here means absent from the GTF. The annotated flag STAR writes cannot be used: at the second pass the index also holds the junctions pooled from the first, so every junction the first pass discovered comes back marked annotated and the novel class empties out.
+Mutant SF3B1 activates an alternative 3 prime splice site upstream of the canonical acceptor. Counted here: novel junctions (absent from the GTF) sharing a donor with an annotated intron, with the acceptor 5 to 50 nt closer to the donor. STAR's annotated flag cannot be used: the second pass index includes the junctions pooled from the first.
 
 ```{r cryptic-rate, fig.height = 5}
 cryptic <- junctions %>%
@@ -345,12 +337,12 @@ p2 <- ggplot(cryptic, aes(condition_id, rate_per_million, colour = group)) +
   scale_colour_manual(values = palette_scope(palette_table, "group")) +
   coord_flip() +
   labs(x = "condition", y = "junctions per million junction reads (count)",
-       title = "Normalised for junction depth")
+       title = "Per million junction reads")
 
 p1 + p2 + plot_layout(guides = "collect")
 ```
 
-K700E is the published hotspot and should separate from the controls. If it does not, either the alignment is not recovering cryptic junctions or the edited fraction is too low to see them.
+K700E, the published hotspot, should separate from the controls; otherwise the alignment is not recovering cryptic junctions or the edited fraction is too low to detect them.
 
 ```{r cryptic-vs-efficiency, fig.height = 4.5}
 cryptic %>%
@@ -365,13 +357,13 @@ cryptic %>%
        title = "Signature against editing efficiency")
 ```
 
-An edit-driven signature should rise with editing efficiency.
+A signature caused by the edit should rise with editing efficiency; a flat relationship suggests a batch effect.
 
 ### Competing acceptors
 
-Counting novel junctions misses most of the signature, because the shifted acceptor is usually already in the annotation: in DYNLL1 the acceptor 14 nt upstream of the canonical one carries thousands of reads and is annotated. Mutant and control differ in how much of the donor's output goes to that site, so this section measures the ratio.
+A count of novel junctions misses most of the signature: the shifted acceptor is usually annotated (in DYNLL1, 14 nt upstream of the canonical one, with thousands of reads). This section measures the fraction of the donor's reads at that site.
 
-`competing_acceptors.tsv` holds every pair of acceptors sharing a donor where the minor one sits 5 to 50 nt from the major one in either direction, with the reads each took in each library. `offset_nt` is negative upstream, into the intron, and positive downstream, into the exon. Pairs are kept per library only when the two acceptors carry three reads between them.
+Pairs of acceptors sharing a donor, the minor one 5 to 50 nt from the major one (`competing_acceptors.tsv`). `offset_nt` is negative upstream (intron) and positive downstream (exon). Pairs are kept per library only when the two acceptors have three reads between them.
 
 Updated 2026-09-04: the downstream direction was added, for the HEAT 9-12 pattern.
 
@@ -381,10 +373,9 @@ competing <- read_tsv(params$competing, show_col_types = FALSE) %>%
          minor_annotated = as.logical(minor_annotated)) %>%
   annotate_samples()
 
-# The published window is 10 to 30 nt upstream. The table is built over a wider
-# window so the distribution can be looked at, and narrowed here for the per
-# library readouts.
-# One table per direction at the same distances; prose saying "upstream" reads
+# The published window is 10 to 30 nt upstream. The table covers a wider window
+# for the distribution plot and is narrowed here for the per library readouts.
+# One table per direction at the same distances; the upstream one is
 # signature_window.
 signature_window <- competing %>%
   filter(offset_nt >= -30, offset_nt <= -10)
@@ -408,7 +399,9 @@ ggplot(distinct_pairs, aes(offset_nt, fill = minor_annotated)) +
        title = "Position of the competing acceptor")
 ```
 
-The annotated bars are the sites a novel junction count cannot see.
+The annotated bars are the sites missed by a novel junction count.
+
+A global shift is small by construction: most competing pairs are not SF3B1 targets.
 
 ```{r competing-usage, fig.height = 5}
 # Weighted by reads, so a pair with thousands of reads counts for more than one
@@ -437,12 +430,12 @@ p2 <- ggplot(edited_usage, aes(editing_eff, psi, colour = condition_id)) +
   scale_colour_manual(values = condition_palette, na.value = palette_fallback(palette_table)) +
   labs(x = "editing efficiency (percent of alleles)",
        y = "reads on the upstream acceptor (fraction)",
-       title = "Against editing efficiency")
+       title = "Usage against editing efficiency")
 
 p1 + p2
 ```
 
-A global shift is small by construction, since most competing pairs are not SF3B1 targets and dilute the average.
+The downstream window, 10 to 30 nt into the exon. Updated 2026-09-04.
 
 ```{r competing-usage-downstream, fig.height = 5}
 usage_down <- downstream_window %>%
@@ -469,20 +462,16 @@ p4 <- ggplot(edited_down, aes(editing_eff, psi, colour = condition_id)) +
   scale_colour_manual(values = condition_palette, na.value = palette_fallback(palette_table)) +
   labs(x = "editing efficiency (percent of alleles)",
        y = "reads on the downstream acceptor (fraction)",
-       title = "Against editing efficiency")
+       title = "Usage against editing efficiency")
 
 p3 + p4
 ```
 
-The same readout on the downstream window, 10 to 30 nt into the exon. Updated 2026-09-04.
-
-### Against the rMATS A3SS calls
+### Overlap with the rMATS A3SS calls
 
 Updated 2026-09-04.
 
-rMATS tests A3SS events, two acceptors sharing a donor inside its transcriptome-derived event set, and reports a dPSI with an FDR per event. The table above reads the STAR SJ files and reports, per library, the share of a donor's reads the upstream acceptor took, with no test.
-
-`acceptor_rmats_overlap.py` counts the overlap on coordinates. STAR writes intron bases and rMATS exon bounds, so the constant between them differs by strand. It is measured by counting matches at every offset in a small range, and the mode is reported.
+rMATS tests A3SS events from its transcriptome-derived event set, with a dPSI and an FDR per event; the table above is an untested per library usage fraction from the STAR SJ files. The overlap is on coordinates (`acceptor_rmats_overlap.py`), at the modal offset per strand between STAR intron bases and rMATS exon bounds.
 
 ```{r acceptor-rmats-load}
 # The two tables come from the splicing rules, a later stage than this report.
@@ -509,8 +498,6 @@ rmats_offsets %>%
             sites = first(sites), .groups = "drop")
 ```
 
-The counts below use the modal offset per strand.
-
 ```{r acceptor-rmats-overlap, eval = rmats_overlap_present}
 rmats_overlap %>%
   mutate(fraction_matched = round(fraction_matched, 3))
@@ -521,18 +508,20 @@ called <- rmats_overlap %>% filter(contrast == "all contrasts")
 pairs_row <- rmats_overlap %>%
   filter(contrast == "junction pairs on a tested A3SS acceptor")
 cat(sprintf(
-  "%.0f percent of the acceptors rMATS called are also a junction level pair, so the readout above contains what rMATS finds. Going the other way, %.0f percent of the %s junction level pairs in the %d to %d nt window sit on an acceptor rMATS tested as A3SS, and the other %s are outside its event set entirely.\n",
+  "%.0f percent of the acceptors called by rMATS are also a junction level pair, so the readout above contains the rMATS calls. In the other direction, %.0f percent of the %s junction level pairs in the %d to %d nt window are on an acceptor tested by rMATS as A3SS, and the other %s are outside its event set.\n",
   100 * called$fraction_matched, 100 * pairs_row$fraction_matched,
   format(pairs_row$sites, big.mark = ","), params$min_shift_nt,
   params$max_shift_nt,
   format(pairs_row$sites - pairs_row$matched, big.mark = ",")))
 ```
 
-rMATS carries a per-event test. This readout carries a per-library usage fraction on every pair, including the quarter rMATS does not test and the annotated sites a novel junction count does not see.
+This readout adds a per-library usage fraction on every pair, including the quarter not tested by rMATS.
+
+Rows: the 40 pairs with the largest difference in mean usage between edited and control libraries. `gene` marks pairs with the donor in a literature misspliced gene.
 
 ```{r competing-top, fig.height = 8, fig.width = 14}
-# Only pairs every library measured, so a difference is a change in usage rather
-# than a pair that fell below the read threshold on one side.
+# Only pairs measured in every library. Otherwise a difference could come from
+# a pair below the read threshold in one group.
 n_libraries <- n_distinct(signature_window$sample_id)
 complete_pairs <- signature_window %>%
   count(pair) %>%
@@ -564,8 +553,8 @@ pair_annotation <- samples %>%
 rownames(pair_annotation) <- pair_annotation$sample_label
 pair_annotation$sample_label <- NULL
 
-# Whether the shared donor falls inside a gene the literature reports as
-# misspliced in SF3B1 mutants. The pair key is chrom:donor:acceptor_minor.
+# Whether the shared donor is inside a gene reported as misspliced in SF3B1
+# mutants. The pair key is chrom:donor:acceptor_minor.
 in_literature <- function(pairs) {
   parts <- strsplit(pairs, ":", fixed = TRUE)
   chrom <- vapply(parts, `[`, character(1), 1)
@@ -602,9 +591,7 @@ pheatmap(psi_matrix,
          main = "Upstream acceptor usage, top 40 pairs")
 ```
 
-Rows are the 40 pairs whose mean usage differs most between the edited and the control libraries. The `gene` bar marks the pairs whose donor sits in a literature misspliced gene.
-
-Columns clustering by `group` is the result; clustering by anything else means the ranking picked up depth or read length.
+Columns clustering by `group` is the result; anything else means the ranking reflects depth or read length.
 
 ```{r competing-table}
 ranked %>%
@@ -614,7 +601,7 @@ ranked %>%
 
 ### Clustered QC metrics
 
-Values are z scored per metric, since mapping percentages and junction counts share no scale, and clustered on correlation, so the profile shape drives the clustering.
+Z scored per metric and clustered on correlation, which groups libraries by profile shape.
 
 ```{r qc-heatmap, fig.height = 9, fig.width = 14}
 qc_matrix <- star %>%
@@ -674,11 +661,11 @@ pheatmap(t(scale(qc_matrix)),
          main = "Alignment and junction metrics, z scored per metric")
 ```
 
-A library clustering away from its own condition does not share the profile of its replicates. If the split follows `topped up` rather than `condition`, read length dominates the biology and has to enter the model.
+A split by `topped up` instead of `condition` means read length has a larger effect than the edit and has to enter the model.
 
-### Against fitness
+### Signature and fitness
 
-Six conditions are detrimental by day 19: A1190E, G241ter, K700E, K741E, L747W and T358A. No control is. If missplicing costs the cells fitness, the detrimental conditions should carry more of it.
+Detrimental by day 19: A1190E, G241ter, K700E, K741E, L747W and T358A, and no control. If missplicing reduces fitness, they should have more of it. Harvest was at day 6, before either fitness readout.
 
 ```{r fitness-signature, fig.height = 4.5}
 fit <- cryptic %>% filter(!is.na(fitness_day19))
@@ -694,13 +681,11 @@ p2 <- ggplot(fit, aes(fitness_day9, rate_per_million, colour = fitness_day9)) +
   geom_boxplot(outlier.shape = NA, width = 0.5) +
   geom_jitter(width = 0.15, size = 2, alpha = 0.75) +
   scale_colour_manual(values = fitness_colours, guide = "none") +
-  labs(x = "fitness at day 9", y = NULL, title = "By fitness at day 9")
+  labs(x = "fitness at day 9", y = NULL, title = "Signature by fitness at day 9")
 
-# same y scale in both panels, so only the left one carries the label
+# same y scale in both panels, so only the left one has the label
 p1 + p2 + plot_layout(axes = "collect_y")
 ```
-
-The libraries were harvested at day 6, before either fitness readout, so this asks whether a splicing defect visible early predicts a fitness cost measured later.
 
 ```{r fitness-by-condition, fig.height = 5}
 cryptic %>%
@@ -710,12 +695,12 @@ cryptic %>%
   scale_colour_manual(values = fitness_colours, name = "day 19") +
   scale_shape_manual(values = c(control = 1, edited = 16)) +
   labs(x = "junctions per million junction reads (count)", y = "condition",
-       title = "Every condition, coloured by fitness")
+       title = "Signature per condition")
 ```
 
 ## Editing efficiency
 
-Editing efficiency is measured on a mixed population and ranges from 3 to 62 percent here. A raw effect size is not comparable across conditions until it is divided by the edited fraction.
+Editing efficiency ranges from 3 to 62 percent.
 
 ```{r efficiency-spread, fig.height = 4.5, fig.width = 5}
 eff <- samples %>% filter(group == "edited")
@@ -728,11 +713,9 @@ ggplot(eff, aes(fitness_day19, editing_eff, colour = fitness_day19)) +
   labs(x = "fitness at day 19", y = "editing efficiency (percent of alleles)")
 ```
 
-A detrimental variant can be selected against between editing and harvest, so lower efficiency in that group is itself a fitness readout. It also leaves a smaller edited fraction to carry the splicing signal, pushing the measured phenotype down. Both effects work in the same direction.
+A detrimental variant can be selected against between editing and harvest: lower efficiency in that group is itself a fitness readout, and lowers the measured splicing phenotype.
 
 ### Dose response
-
-If the edit causes the splicing phenotype, it should scale with the fraction of alleles carrying it. A flat relationship points at a batch effect instead.
 
 ```{r efficiency-dose, fig.height = 4.5}
 dose <- cryptic %>% filter(group == "edited")
@@ -744,9 +727,11 @@ ggplot(dose, aes(editing_eff, rate_per_million)) +
                       name = "condition") +
   scale_shape_manual(values = c(neutral = 1, detrimental = 16), name = "day 19") +
   labs(x = "editing efficiency (percent of alleles)",
-       y = "junctions per million junction reads",
+       y = "junctions per million junction reads (count)",
        title = "Signature against edited fraction")
 ```
+
+Spearman. The test is underpowered, and its p value assumes independent libraries, which replicates are not.
 
 ```{r efficiency-correlation}
 if (nrow(dose) > 2) {
@@ -758,7 +743,7 @@ if (nrow(dose) > 2) {
 }
 ```
 
-Spearman rather than Pearson: a few conditions at three replicates each does not support a linear fit on raw values. The p value is underpowered here and assumes an independence the replicates do not have.
+Division of a 3 percent measurement by 0.03 multiplies its noise by 33: low efficiency conditions look larger and more variable here, and K666R at 3 percent is unmeasured.
 
 ```{r efficiency-scaled, fig.height = 4.5}
 dose %>%
@@ -775,8 +760,6 @@ dose %>%
        title = "Scaled by editing efficiency")
 ```
 
-Dividing a 3 percent measurement by 0.03 multiplies its noise by 33 along with its signal. Low efficiency conditions look both larger and more variable here, and K666R at 3 percent is unmeasured.
-
 ### Shift distribution
 
 ```{r shift-distribution, fig.height = 4}
@@ -792,13 +775,15 @@ ggplot(candidates, aes(-acceptor_shift)) +
        title = "Upstream shift of the alternative acceptors, all libraries")
 ```
 
-Pooled over every library this says the shift window is populated. The same distribution is split by condition below, where the genotypes separate.
+The shaded shift window contains junctions; by condition below, the genotypes separate.
+
+Expected: a peak in the shaded band in the edited panels and flat intergenic panels; the same shape everywhere is ordinary alternative splicing. The y scale is free, since conditions differ in depth: heights are not comparable between panels.
 
 ```{r shift-by-condition, fig.height = condition_fig_height, fig.width = 11}
-# The candidates table is one row per distinct junction with a libraries column
-# spelled sample:reads;sample:reads, so it expands back to one row per junction
-# and library. Counting distinct junctions per condition rather than per library
-# keeps a junction shared by three replicates from counting three times.
+# The candidates table has one row per distinct junction and a libraries column
+# formatted sample:reads;sample:reads, expanded here to one row per junction
+# and library. Junctions are counted as distinct per condition, so one shared
+# by three replicates counts once.
 per_condition <- candidates %>%
   separate_longer_delim(libraries, delim = ";") %>%
   separate_wider_delim(libraries, delim = ":",
@@ -816,10 +801,8 @@ ggplot(per_condition, aes(-acceptor_shift, fill = group)) +
   scale_fill_manual(values = palette_scope(palette_table, "group"),
                     guide = "none") +
   labs(x = "acceptor shifted upstream (nt)", y = "distinct junctions (count)",
-       title = "The same distribution, per condition")
+       title = "Upstream shift of the alternative acceptors, per condition")
 ```
-
-A peak inside the shaded band in the edited panels and flat intergenic panels is the expected result. The same shape everywhere is ordinary alternative splicing, picked up in every library. The y scale is free because the conditions differ in depth, so heights are not comparable between panels.
 
 ```{r candidate-table}
 candidates %>%
@@ -831,7 +814,7 @@ candidates %>%
 
 ## Literature genes
 
-
+The positive control set. A gene with no coverage cannot be assessed.
 
 ```{r literature}
 literature_signal <- read_optional(params$literature_signal)
@@ -857,8 +840,8 @@ gene_signal <- signal %>%
 gene_signal <- gene_signal %>%
   mutate(symbol = fct_reorder(symbol, signal, .fun = median))
 
-# Per gene, so a library standing out at one gene is named there rather than
-# every point of the most expressed gene being called an outlier.
+# Outliers are taken per gene; over all genes together, every point of the
+# most expressed gene would be an outlier.
 loud <- gene_signal %>%
   group_by(symbol) %>%
   group_modify(~ outlier_rows(.x, signal, max_labels = 2)) %>%
@@ -882,12 +865,9 @@ literature_meta %>%
   arrange(desc(renamed), symbol)
 ```
 
-The positive control set. A gene with no coverage cannot be assessed.
-
 # Accessory
 
 ## Mapping
-
 
 ```{r mapping-rates, fig.height = library_fig_height}
 mapping <- star %>%
@@ -918,7 +898,7 @@ ggplot(mapping, aes(percent, fct_rev(sample_label), colour = group,
        title = "Second pass mapping rates")
 ```
 
-A read spanning a junction absent from the index is soft-clipped until it falls below the length filter and lands in "unmapped, too short". An excess there means lost junctions.
+A read spanning a junction absent from the index is soft-clipped and counted as "unmapped, too short"; an excess there means lost junctions.
 
 ```{r mapping-vs-depth, fig.height = 4}
 depth <- star %>%
@@ -948,7 +928,7 @@ p2 <- ggplot(depth, aes(input_reads, average_mapped_length,
 p1 + p2 + plot_layout(guides = "collect")
 ```
 
-Topped up libraries mix 150 bp with 125 bp reads, so their average mapped length should sit above the rest. If it does not, the pool assignment in the metadata is wrong.
+Topped up libraries include 150 bp reads, so their average mapped length should be above the rest; otherwise the pool assignment in the metadata is wrong.
 
 ### Second pass gain
 
@@ -978,13 +958,13 @@ ggplot(pass_delta, aes(relative_change, fct_rev(sample_label), colour = group)) 
        title = "Gain from inserting the pooled junctions")
 ```
 
-The gain should be similar in edited and control libraries. A larger gain in the edited group is the bias the pooled two pass exists to avoid.
+The gain should be similar in edited and control libraries; a larger one in the edited group is the bias the pooled two pass is meant to avoid.
 
 ## Read distribution
 
 ```{r picard-load}
 # Picard writes a metrics block of one header line and one value line, after a
-# line naming the metrics class, then a coverage histogram this does not read.
+# line naming the metrics class, then a coverage histogram, not read here.
 read_rnaseq_metrics <- function(path) {
   lines <- readLines(path, warn = FALSE)
   start <- grep("^## METRICS CLASS", lines)
@@ -997,7 +977,7 @@ read_rnaseq_metrics <- function(path) {
   out
 }
 
-# PCT_RIBOSOMAL_BASES is deliberately absent: see the text above.
+# PCT_RIBOSOMAL_BASES is left out; the text below gives the reason.
 fraction_columns <- c("PCT_CODING_BASES", "PCT_UTR_BASES",
                       "PCT_INTRONIC_BASES", "PCT_INTERGENIC_BASES")
 
@@ -1014,9 +994,9 @@ if (nrow(rnaseq) > 0) {
 }
 ```
 
-The regions the aligned bases fall in. Total RNA carries pre-mRNA, so the intronic fraction is high by construction and is the baseline any intron retention signal sits against. Intergenic is the check, since genomic DNA contamination would raise it.
+Total RNA includes pre-mRNA, so the intronic fraction is high, and intron retention is measured above that baseline. Genomic DNA contamination would raise the intergenic fraction.
 
-`PCT_RIBOSOMAL_BASES` is reported but does not measure residual rRNA, and is left out of the panels below. The 18S and 28S arrays are largely absent from the GENCODE primary assembly, reads matching rRNA repeats exceed `--outFilterMultimapNmax 20` and are dropped, and Ribo-Zero Plus also depletes the mitochondrial rRNA. So almost no rRNA reaches the BAM, and what it measures is rRNA among the reads STAR kept, which came out at 0.0004 percent. The depth actually lost sits in STAR's unmapped fraction, in the Mapping section above.
+`PCT_RIBOSOMAL_BASES` is left out: it is the rRNA among the reads kept by STAR, 0.0004 percent. The 18S and 28S arrays are largely absent from the GENCODE primary assembly, reads matching rRNA repeats exceed `--outFilterMultimapNmax 20` and are dropped, and Ribo-Zero Plus also depletes the mitochondrial rRNA. The lost depth is in STAR's unmapped fraction (Mapping section).
 
 ```{r picard-composition, fig.height = library_fig_height}
 if (nrow(rnaseq) == 0) {
@@ -1031,7 +1011,7 @@ if (nrow(rnaseq) == 0) {
     geom_col() +
     scale_x_continuous(labels = percent_format()) +
     scale_fill_brewer(palette = "Set2") +
-    labs(x = "bases (fraction of aligned)", y = "library")
+    labs(x = "bases (percent of aligned)", y = "library")
 }
 ```
 
@@ -1042,22 +1022,22 @@ if (nrow(rnaseq) > 0) {
     geom_point(size = 2.2) +
     scale_x_continuous(labels = percent_format()) +
     scale_colour_manual(values = palette_scope(palette_table, "group")) +
-    labs(x = "intronic (fraction of aligned bases)", y = "library")
+    labs(x = "intronic (percent of aligned bases)", y = "library")
 
   p1
 }
 ```
 
-The intron retention readout needs a tight intronic spread; a library sitting apart from the rest cannot be compared with them. High intronic with low intergenic is pre-mRNA, the profile total RNA is meant to capture.
+The intron retention readout needs similar intronic fractions across libraries. A labelled library has far more intergenic signal, from genomic DNA remaining after the prep, and its intron retention values are not comparable with the others.
 
 ```{r picard-intergenic, fig.height = 5.5, fig.width = 6}
-# Intergenic is what separates pre-mRNA from genomic DNA carried through the
-# prep: both raise the intronic fraction, only contamination raises this one.
+# Genomic DNA from the prep raises the intergenic fraction as well as the
+# intronic one; pre-mRNA raises the intronic fraction alone.
 if (nrow(rnaseq) > 0) {
   contaminated <- outlier_rows(rnaseq, PCT_INTERGENIC_BASES)
 
-  # Log x: one library sits at 39 percent intergenic against 4 to 6 percent for
-  # the rest, and on a linear axis it holds the other 53 in a stripe.
+  # Log x: one library is at 39 percent intergenic and the rest at 4 to 6
+  # percent, so a linear axis compresses the other 53 into a narrow band.
   ggplot(rnaseq, aes(PCT_INTERGENIC_BASES, PCT_INTRONIC_BASES,
                      colour = group)) +
     geom_point(size = 2.2) +
@@ -1066,12 +1046,10 @@ if (nrow(rnaseq) > 0) {
     scale_y_continuous(labels = percent_format()) +
     scale_colour_manual(values = palette_scope(palette_table, "group")) +
     square +
-    labs(x = "intergenic (fraction of aligned bases, log10)",
-         y = "intronic (fraction of aligned bases)")
+    labs(x = "intergenic (percent of aligned bases, log10)",
+         y = "intronic (percent of aligned bases)")
 }
 ```
-
-A labelled library carries far more intergenic signal than the rest, which is genomic DNA read through rather than pre-mRNA, and its intron retention numbers are not comparable with the others.
 
 ```{r picard-bias, fig.height = library_fig_height}
 if (nrow(rnaseq) > 0 && "MEDIAN_5PRIME_TO_3PRIME_BIAS" %in% names(rnaseq)) {
@@ -1084,10 +1062,9 @@ if (nrow(rnaseq) > 0 && "MEDIAN_5PRIME_TO_3PRIME_BIAS" %in% names(rnaseq)) {
 }
 ```
 
-A library whose 5 prime to 3 prime bias departs from the rest has intronic signal that cannot be compared with the others.
+A library with a deviating 5 prime to 3 prime bias has intronic signal not comparable with the others.
 
 ## Junctions
-
 
 ```{r junction-counts, fig.height = library_fig_height}
 junctions %>%
@@ -1109,10 +1086,14 @@ junctions %>%
 
 ### Read length confound
 
+The 150 nt pool has fewer junctions in the left panel, a depth artefact: the top up is a supplementary run with about half the junction reads of the main pool (17 against 34 million on average). Per million junction reads (middle panel) it is marginally ahead.
+
+Separation in the middle panel beyond the depth effect means pool membership has to enter the differential model.
+
 ```{r pool-effect, fig.height = 4.5, fig.width = 12}
-# junction_summary carries one row per sample and pool, so the read length is
-# the pool's own rather than whether the library happened to be topped up.
-# It is taken from STAR's measured input length, halved because these are pairs.
+# junction_summary has one row per sample and pool, so the read length is that
+# of the pool. It is STAR's measured input length, halved because the reads are
+# pairs.
 pool_read_length <- star_pool %>%
   filter(`pass` == "pass2") %>%
   group_by(pool) %>%
@@ -1124,8 +1105,8 @@ pool_effect <- junctions_pool %>%
          novel_per_million = n_novel_expressed /
            (unique_reads_on_junctions / 1e6))
 
-# The jitter is computed here rather than by geom_jitter, so a label and the
-# point it names land on the same coordinate.
+# The jitter is computed here, so a label and its point have the same
+# coordinate.
 set.seed(1)
 pool_effect <- pool_effect %>%
   mutate(pool_x = as.integer(factor(pool)) + runif(n(), -0.15, 0.15))
@@ -1148,7 +1129,7 @@ p1 <- ggplot(pool_effect, aes(pool_x, n_novel_expressed, colour = pool)) +
   scale_colour_manual(values = unname(palette_scope(palette_table, "accent")),
                       guide = "none") +
   labs(x = NULL, y = "novel junctions with 3+ reads (count)",
-       title = "Raw discovery") +
+       title = "Novel junctions per pool") +
   theme(axis.text.x = element_text(angle = 20, hjust = 1))
 
 p2 <- ggplot(pool_effect, aes(pool_x, novel_per_million, colour = pool)) +
@@ -1158,8 +1139,8 @@ p2 <- ggplot(pool_effect, aes(pool_x, novel_per_million, colour = pool)) +
   pool_axis +
   scale_colour_manual(values = unname(palette_scope(palette_table, "accent")),
                       guide = "none") +
-  labs(x = NULL, y = "novel junctions per million junction reads",
-       title = "Normalised for depth") +
+  labs(x = NULL, y = "novel junctions per million junction reads (count)",
+       title = "Per million junction reads") +
   theme(axis.text.x = element_text(angle = 20, hjust = 1))
 
 p3 <- ggplot(pool_effect, aes(unique_reads_on_junctions, n_novel_expressed,
@@ -1172,14 +1153,10 @@ p3 <- ggplot(pool_effect, aes(unique_reads_on_junctions, n_novel_expressed,
                       name = NULL) +
   labs(x = "unique reads on junctions (millions)",
        y = "novel junctions with 3+ reads (count)",
-       title = "Discovery against junction depth")
+       title = "Novel junctions against junction depth")
 
 p1 + p2 + p3 + plot_layout(widths = c(1, 1, 1.4))
 ```
-
-The 150 nt pool finds fewer junctions in the left panel, which is the opposite of what read length predicts. It is a depth artefact: the top up is a supplementary run and carries about half the junction reads of the main pool, 17 million against 34 million on average. Per million junction reads the 150 nt pool is marginally ahead, so longer reads help a little and depth dominates. The middle panel is the one that separates the two.
-
-Separation in the middle panel beyond what depth explains means pool membership belongs in the differential model.
 
 ### Overhang
 
@@ -1197,13 +1174,13 @@ junctions %>%
        title = "Short overhang junctions")
 ```
 
-A junction crossed by fewer than 12 bases is close to undetectable de novo, since a random 12-mer recurs roughly every 16 kb. Cryptic 3 prime splice sites fall in that regime, so this counts how much signal depends on junctions being supplied to the index rather than discovered.
+A junction crossed by fewer than 12 bases is close to undetectable de novo: a random 12-mer recurs every 16.8 Mb (4^12 bases), about 180 times in a 3.1 Gb genome. Cryptic 3 prime splice sites are in that range and depend on junctions supplied to the index.
 
 ## Pooled junction filter
 
 ```{r pooled-summary}
-# Three columns: metric, scope, value. The run-wide totals carry scope "all";
-# the rest is one row per input SJ.out.tab and belongs in the log, not here.
+# Three columns: metric, scope, value. The run-wide totals have scope "all";
+# the other rows are one per input SJ.out.tab and are left to the log.
 read_tsv(params$pooled, show_col_types = FALSE) %>%
   filter(scope == "all") %>%
   select(metric, value)
@@ -1251,15 +1228,13 @@ strandedness %>%
   ggplot(aes(fraction, fct_rev(sample_label), colour = assignment)) +
   geom_point(size = 2) +
   scale_x_continuous(limits = c(0, 1), labels = percent_format()) +
-  labs(x = "reads (fraction of 400000 sampled)", y = "library",
+  labs(x = "reads (percent of 400000 sampled)", y = "library",
        title = "Measured strandedness")
 ```
 
 A library disagreeing with the rest is mislabelled or prepared differently, and its coverage tracks are inverted.
 
 ## Consistency checks
-
-Each row is a property the rest of the report depends on.
 
 ```{r consistency, message = FALSE}
 checks <- list()
@@ -1273,8 +1248,8 @@ attempt <- function(name, expression) {
            error = function(e) record(name, NA, paste("not checked:", conditionMessage(e))))
 }
 
-# FastQC takes its report name from the input filename, so two libraries whose
-# files share a basename collapse into one MultiQC row and the later one wins.
+# FastQC names its report after the input file, so two libraries with the same
+# file basename become one MultiQC row with the values of the later one.
 attempt("FastQC names are unique", {
   zips <- list.files(params$fastqc_dir, pattern = "_fastqc\\.zip$",
                      recursive = TRUE)
@@ -1288,7 +1263,7 @@ attempt("FastQC names are unique", {
 })
 
 # A wrong strandedness call inverts every stranded track and every 3 prime end
-# assignment without failing anything.
+# assignment with no error.
 attempt("Strandedness matches the declaration", {
   disagreeing <- strandedness %>%
     filter(measured != params$declared_strandedness)
@@ -1300,8 +1275,8 @@ attempt("Strandedness matches the declaration", {
                  if (nrow(disagreeing)) paste0(": ", paste(disagreeing$sample_id, collapse = ", ")) else ""))
 })
 
-# Off the diagonal a library is being counted at another condition's edit site,
-# where it should carry only the reference base.
+# Off the diagonal a library is counted at another condition's edit site,
+# where only the reference base is expected.
 attempt("No library is edited at another condition's site", {
   if (is.null(alleles)) stop("allele_fraction.tsv absent")
   off <- alleles %>%
@@ -1315,7 +1290,7 @@ attempt("No library is edited at another condition's site", {
                  off$sample_id[which.max(off$worst)][1]))
 })
 
-# The two measurements track each other. G241ter is expected below the line,
+# The two measurements should correlate. G241ter is expected below the line,
 # since a premature stop triggers NMD.
 attempt("RNA and gDNA editing agree", {
   if (is.null(alleles)) stop("allele_fraction.tsv absent")
@@ -1332,8 +1307,8 @@ attempt("RNA and gDNA editing agree", {
                  if (nrow(far)) paste0(": ", paste(far$sample_id, collapse = ", ")) else ""))
 })
 
-# The facility count and the count that reached STAR are the same molecules. A
-# gap is a truncated download.
+# The facility count and STAR's input count are the same molecules. A
+# difference means a truncated download.
 attempt("Reads reaching STAR match the facility count", {
   reached <- star %>%
     filter(`pass` == first(`pass`)) %>%
@@ -1347,8 +1322,8 @@ attempt("Reads reaching STAR match the facility count", {
                  reached$sample_id[which.max(reached$gap)][1]))
 })
 
-# A category with no palette entry is drawn in the fallback colour, which means
-# something was added to the tables and not to config/palette.tsv.
+# A category with no palette entry is drawn in the fallback colour, so a
+# category was added to the tables without an entry in config/palette.tsv.
 attempt("Every category has a colour", {
   missing <- c(
     setdiff(as.character(samples$condition_id), names(palette_scope(palette_table, "condition"))),

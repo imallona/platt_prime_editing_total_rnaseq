@@ -92,6 +92,12 @@ TRIGGERS ?= --rerun-triggers mtime
 FORCE ?=
 FORCE_FLAG := $(if $(strip $(FORCE)),--forcerun $(FORCE),)
 
+# ALLOWED limits the plan to the named rules. An input that only another rule
+# could build then stops the plan, so a purged scratch tree cannot pull the
+# alignments back in. slurm/09_reports_render_only.sh uses it.
+ALLOWED ?=
+ALLOWED_FLAG := $(if $(strip $(ALLOWED)),--allowed-rules $(ALLOWED),)
+
 
 # Config overrides. They share one --config, because a second one replaces the
 # first rather than adding to it, and --config consumes every token after it so
@@ -355,7 +361,7 @@ TARGETS ?=
 euler: array-check
 	$(ACTIVATE) && $(SMK) --profile profiles/euler $(EULER_CFG) \
 	    --jobs $(JOBS) --cores $(EULER_CORES) --local-cores $(LOCAL_DL) \
-	    $(TARGETS) $(TRIGGERS) $(FORCE_FLAG) $(EXTRA) $(RES_FLAG) $(CLUSTER_RES)
+	    $(TARGETS) $(TRIGGERS) $(FORCE_FLAG) $(ALLOWED_FLAG) $(EXTRA) $(RES_FLAG) $(CLUSTER_RES)
 
 # Plan the way a submitted run would, through the Euler profile. Needs the slurm
 # executor plugin, since the profile names it, and a writable EULER_PREFIX,
@@ -363,7 +369,7 @@ euler: array-check
 slurm-dry:
 	$(ACTIVATE) && $(SMK) --profile profiles/euler $(EULER_CFG) \
 	    --jobs $(JOBS) --cores $(EULER_CORES) --local-cores $(LOCAL_DL) \
-	    $(TARGETS) $(TRIGGERS) $(FORCE_FLAG) $(EXTRA) $(RES_FLAG) $(CLUSTER_RES) -n
+	    $(TARGETS) $(TRIGGERS) $(FORCE_FLAG) $(ALLOWED_FLAG) $(EXTRA) $(RES_FLAG) $(CLUSTER_RES) -n
 
 # The name the slurm scripts and docs used before slurm-dry existed.
 euler-dry: slurm-dry

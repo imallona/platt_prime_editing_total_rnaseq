@@ -11,6 +11,11 @@
 - `mofa.html`: early stop defined; stop-prone against in-frame events and expression shift (ADR 0048)
 - `tests/test_mofa_views.py`
 
+### Reports without the alignments
+
+- `slurm/09_reports_render_only.sh`: each report rule planned alone, missing inputs skipped
+- `make euler ALLOWED="rule ..."` limits the plan to the named rules
+
 ### Report prose
 
 - All Rmd reports: shorter text, per-panel lists, caveats above their figure

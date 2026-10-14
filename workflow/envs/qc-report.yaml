@@ -24,6 +24,8 @@ dependencies:
   # Reads the sashimi raster into the summary figure of questions.html.
   - conda-forge::r-png=0.1
   - conda-forge::r-matrixstats=1.4
+  # dip test of unimodality, for the clusterability section of questions.html
+  - conda-forge::r-diptest=0.77
   # Sequence logos in cryptic_acceptor_logos.html. It draws from a position
   # frequency matrix, which is what the report computes.
   - conda-forge::r-ggseqlogo=0.2

@@ -18,10 +18,11 @@ CONTROL_CONDITIONS = sorted(c for c in CONDITIONS
 SC_PATH_KEYS = ("cnmf_usage", "cnmf_top_genes", "cnmf_spectra_scores",
                 "cnmf_loadings", "guide_assignments", "pegrna_names", "h5ad",
                 "fitness", "mixscape_summary", "screen_de_lfc",
-                "screen_de_padj", "pertperm_stats")
+                "screen_de_padj", "pertperm_stats", "program_betas",
+                "lab_clusters")
 SC_OPTIONAL = ("cnmf_spectra_scores", "cnmf_loadings", "h5ad", "fitness",
                "mixscape_summary", "screen_de_lfc", "screen_de_padj",
-               "pertperm_stats")
+               "pertperm_stats", "program_betas", "lab_clusters")
 SC_REQUIRED = tuple(k for k in SC_PATH_KEYS if k not in SC_OPTIONAL)
 
 UMBRELLA = config.get("umbrella_metadata", {})
@@ -93,6 +94,12 @@ def cnmf_matrices_present():
     """
     return all(sc_path(key) and op.exists(sc_path(key))
                for key in ("cnmf_spectra_scores", "cnmf_loadings"))
+
+
+def optional_sc_input(key):
+    """A configured screen table as an input list, empty when it is not on disk."""
+    path = sc_path(key)
+    return [path] if path and op.exists(path) else []
 
 
 def h5ad_path():
@@ -618,6 +625,74 @@ rule cnmf_program_report:
         """
 
 
+CLUSTERABILITY = SINGLE_CELL.get("clusterability", {})
+CLUSTERABILITY_DIR = op.join(SC_DIR, "clusterability")
+CLUSTERABILITY_TABLES = ("sets.tsv", "dispersion.tsv", "variant_shift.tsv",
+                         "silhouette.tsv", "gap.tsv", "splits.tsv", "bootstrap.tsv",
+                         "coassignment.tsv", "clusters.tsv", "profiles.tsv")
+
+
+rule screen_clusterability:
+    """Whether the screen's variants form groups at all, against shuffled cells.
+
+    The lab's clustering picks the number of groups by silhouette, which cannot
+    answer "one group". This rule writes the tests that can, for the questions
+    of 2026-10-14 in questions.html.
+    """
+    input:
+        usage=sc_path("cnmf_usage"),
+        assignments=sc_path("guide_assignments"),
+        pegrna=sc_path("pegrna_names"),
+        annotations=(op.join(SC_DIR, "cell_annotations.tsv") if h5ad_path() else []),
+        betas=lambda w: optional_sc_input("program_betas"),
+        lab_clusters=lambda w: optional_sc_input("lab_clusters"),
+        script="workflow/scripts/screen_clusterability.py",
+    output:
+        tables=expand(op.join(CLUSTERABILITY_DIR, "{table}"),
+                      table=CLUSTERABILITY_TABLES),
+    params:
+        day=lambda w: SINGLE_CELL.get("day", "d6"),
+        out_dir=CLUSTERABILITY_DIR,
+        min_cells=lambda w: CLUSTERABILITY.get("min_cells", 100),
+        permutations=lambda w: CLUSTERABILITY.get("permutations", 1000),
+        bootstraps=lambda w: CLUSTERABILITY.get("bootstraps", 200),
+        bootstrap_k=lambda w: " ".join(str(k) for k in
+                                       CLUSTERABILITY.get("bootstrap_k", [8])),
+        seed=lambda w: CLUSTERABILITY.get("seed", 1),
+        annotations=lambda w, input: (f"--annotations {input.annotations}"
+                                      if input.annotations else ""),
+        betas=lambda w, input: f"--betas {input.betas}" if input.betas else "",
+        lab_clusters=lambda w, input: (f"--lab-clusters {input.lab_clusters}"
+                                       if input.lab_clusters else ""),
+    threads: 4
+    resources:
+        mem_mb_per_cpu=8000,
+        runtime=240,
+    conda:
+        "../envs/mofa.yaml"
+    log:
+        op.join(LOGS, "single_cell", "screen_clusterability.log"),
+    shell:
+        """
+        exec > {log} 2>&1
+        export OMP_NUM_THREADS={threads} OPENBLAS_NUM_THREADS={threads}
+        python -u workflow/scripts/screen_clusterability.py \
+            --usage {input.usage} \
+            --assignments {input.assignments} \
+            --pegrna-names {input.pegrna} \
+            --day {params.day} \
+            {params.annotations} \
+            {params.betas} \
+            {params.lab_clusters} \
+            --min-cells {params.min_cells} \
+            --permutations {params.permutations} \
+            --bootstraps {params.bootstraps} \
+            --bootstrap-k {params.bootstrap_k} \
+            --seed {params.seed} \
+            --output-dir {params.out_dir}
+        """
+
+
 MIXSCAPE_CHALLENGE = SINGLE_CELL.get("mixscape_challenge", {})
 MIXSCAPE_CHALLENGE_DIR = op.join(SC_DIR, "mixscape_challenge")
 
@@ -671,6 +746,8 @@ def single_cell_targets():
     if h5ad_path():
         targets.extend([op.join(MIXSCAPE_CHALLENGE_DIR, "null_calls.tsv"),
                         op.join(MIXSCAPE_CHALLENGE_DIR, "settings_calls.tsv")])
+    targets.extend(expand(op.join(CLUSTERABILITY_DIR, "{table}"),
+                          table=CLUSTERABILITY_TABLES))
     return targets
 
 

@@ -1,5 +1,22 @@
 # Changelog
 
+## 2026-10-14
+
+### Are the screen's clusters real, and what the screen adds
+
+- `workflow/scripts/screen_clusterability.py`: dip test, gap statistic, SigClust per tree split, cell-shuffle and bootstrap nulls; `screen_clusterability` rule writes them under `results/single_cell/clusterability/`
+- `workflow/report/similarity.R`: per readout edit profiles, Mantel and partial Mantel, nearest neighbour agreement, PERMANOVA, replicate separation
+- `questions.html`: a 2026-10-14 section, one answer per test, screen paths named
+- `questions.html`: a conclusion at the end of the section; the truncating and K700E-like classes tested as given with PERMANOVA instead of searched for, and tested for an empty interval along the first component
+- `questions.html`: a section of short answers with links to the evidence, and a comparison of the screen with the bulk run against splicing
+- `questions.html`: what the first component corresponds to, with the decomposition repeated without the truncating variants; the fraction of the variation each named class accounts for; the heights of the merges near the root, which show a three-way division at the top of the tree; the named classes tested in each of the four readouts
+- `questions.html`: pairwise principal component panels with their own axis titles and shares of the variation, a one-dimensional plot of the order along the first component, and a worked example of the sequential fork rule
+- `questions.html`: reproducible groups counted only over two members and over the reassigned best, since a group of one or two members keeps them whatever the data; the day 6 group membership of the draft's cNMF groups printed with what each group was left with
+- `questions.html`: the section opens with what is measured and a table of its terms, each test states its decision rule, each table is followed by a reading of its own numbers, and the table of all tests sits at the end; the question groups are `clusters`, `agreement`, `readout check` and `draft claims`
+- `single_cell.program_betas` and `single_cell.lab_clusters` in the config, read from the lab's seeded run
+- `r-diptest` in the report environment
+- ADR 0049; `tests/test_screen_clusterability.py`, `tests/test_similarity.py`
+
 ## 2026-10-13
 
 ### MOFA fits and factor annotation

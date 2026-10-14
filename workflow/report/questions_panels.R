@@ -365,3 +365,240 @@ matched_pair_enrichment <- function(calls, decile) {
   }
   out
 }
+
+# Questions of 2026-10-14. Silhouette of the observed profiles with the band
+# obtained from cells reassigned between variants.
+panel_silhouette_null <- function(silhouette) {
+  ggplot(silhouette, aes(k, observed)) +
+    geom_ribbon(aes(ymin = null_q05, ymax = null_q95), fill = "grey85") +
+    geom_line(aes(y = null_median), colour = "grey55", linewidth = 0.3, linetype = "22") +
+    geom_line(linewidth = 0.4) +
+    geom_point(size = 0.8) +
+    facet_wrap(~ set, nrow = 1) +
+    scale_x_continuous(breaks = scales::breaks_width(2)) +
+    labs(x = "groups asked for (count)", y = "mean silhouette\n(0 to 1)",
+         subtitle = stat_subtitle(paste("Grey band: 5th to 95th percentile over reassigned",
+                                        "cells, which hold no difference between variants.",
+                                        "Dashed: its median. A line above the band shows",
+                                        "that the variants differ, and gives no number of",
+                                        "groups."))) +
+    question_theme + theme(aspect.ratio = NULL)
+}
+
+# Fraction of members retained by each cluster when cells are resampled within
+# variant, with the same fraction for clusters of reassigned cells.
+panel_bootstrap_jaccard <- function(bootstrap) {
+  ggplot(bootstrap, aes(factor(k), mean_jaccard, colour = data)) +
+    geom_hline(yintercept = 0.6, colour = "grey70", linewidth = 0.25, linetype = "22") +
+    geom_point(aes(size = size), position = position_dodge(width = 0.5), alpha = 0.8) +
+    facet_wrap(~ set, nrow = 1) +
+    scale_colour_manual(values = c(observed = "#1b3b6f", null = "grey60")) +
+    scale_size_area(max_size = 2.4) +
+    scale_y_continuous(limits = c(0, 1)) +
+    labs(x = "groups asked for (count)", y = "members kept\n(Jaccard, 0 to 1)",
+         colour = NULL, size = "group size (variants)",
+         subtitle = stat_subtitle("Dashed: 0.6, the conventional threshold for a stable cluster.")) +
+    question_theme + theme(aspect.ratio = NULL)
+}
+
+# One point per edit pair: similarity in one readout against similarity in
+# another, with the Mantel rho and its p in the subtitle.
+panel_similarity_pairs <- function(distances, labels, pairs, mantel, like_k700e,
+                                   labelled = 3) {
+  # One point per pair of edits, in the order upper_values returns them.
+  position <- which(upper.tri(matrix(0, length(labels), length(labels))), arr.ind = TRUE)
+  first <- labels[position[, 1]]
+  second <- labels[position[, 2]]
+  class_of <- function(edit) ifelse(grepl("ter$", edit), "truncating",
+                                    ifelse(edit %in% like_k700e, "K700E like", "other"))
+  pair_class <- ifelse(class_of(first) == "K700E like" & class_of(second) == "K700E like",
+                       "both K700E like",
+                       ifelse(class_of(first) == "truncating" | class_of(second) == "truncating",
+                              "one truncating", "other pairs"))
+  similarity <- function(name) 1 - upper_values(distances[[name]], labels)
+  data <- bind_rows(lapply(pairs, function(pair) {
+    row <- mantel[mantel$x == pair[1] & mantel$y == pair[2], ]
+    tibble(panel = sprintf("%s vs %s\nrho = %s, %s", pair[1], pair[2],
+                           format_rho_value(row$rho[1]), format_p_value(row$p[1])),
+           edits = paste(first, second, sep = " and "), pair_class = pair_class,
+           x = similarity(pair[1]), y = similarity(pair[2]))
+  }))
+  data$pair_class <- factor(data$pair_class,
+                            levels = c("both K700E like", "one truncating", "other pairs"))
+  # The pairs alike in both readouts, and the two that disagree most.
+  named <- data %>% group_by(panel) %>%
+    filter(rank(-(x + y)) <= labelled | rank(-abs(x - y)) <= 2) %>% ungroup()
+  ggplot(data, aes(x, y)) +
+    geom_point(aes(colour = pair_class), size = 1) +
+    point_labels(named, aes(label = edits)) +
+    facet_wrap(~ panel, scales = "free", ncol = 2) +
+    # The same hues as the category colours of figure 4, which separate in print
+    # and in greyscale.
+    scale_colour_manual(values = c(`both K700E like` = "#2f6fc0",
+                                   `one truncating` = "#b8336a",
+                                   `other pairs` = "grey75")) +
+    labs(x = "correlation of the two profiles in the first readout",
+         y = "correlation of the two profiles in the second readout",
+         colour = NULL,
+         subtitle = stat_subtitle(paste("One point per pair of edits,", nrow(position),
+                                        "pairs over", length(labels), "edits. The three",
+                                        "pairs alike in both readouts and the two that",
+                                        "disagree most are named."))) +
+    question_theme
+}
+
+
+
+# A worked example of the sequential rule over tree forks, with made up p
+# values: the fork dividing the whole set is not called, so the called fork
+# below it divides a side that was not itself shown to stand apart.
+panel_sequential_example <- function() {
+  nodes <- dplyr::tibble(
+    x = c(1.5, 3.5, 5.5, 7.5, 2.5, 6.5, 4.5),
+    y = c(1, 1, 1, 1, 2, 2, 3),
+    left_x = c(1, 3, 5, 7, 1.5, 5.5, 2.5),
+    left_y = c(0, 0, 0, 0, 1, 1, 2),
+    right_x = c(2, 4, 6, 8, 3.5, 7.5, 6.5),
+    right_y = c(0, 0, 0, 0, 1, 1, 2),
+    status = c(rep("not called", 4), "called", "not called", "not called"))
+  links <- dplyr::bind_rows(
+    dplyr::tibble(x = nodes$left_x, xend = nodes$left_x, y = nodes$left_y,
+                  yend = nodes$y, status = nodes$status),
+    dplyr::tibble(x = nodes$right_x, xend = nodes$right_x, y = nodes$right_y,
+                  yend = nodes$y, status = nodes$status),
+    dplyr::tibble(x = nodes$left_x, xend = nodes$right_x, y = nodes$y,
+                  yend = nodes$y, status = nodes$status))
+  leaves <- dplyr::tibble(label = LETTERS[1:8], x = 1:8)
+  marks <- dplyr::tibble(
+    x = c(4.5, 2.5), y = c(3, 2),
+    label = c("fork 1, p = 0.21, not called", "fork 2, p = 0.004, called"),
+    status = c("not called", "called"))
+  ggplot(links) +
+    geom_segment(aes(x = x, xend = xend, y = y, yend = yend, colour = status),
+                 linewidth = 0.4) +
+    geom_point(data = marks, aes(x, y, colour = status), size = 1.4) +
+    geom_text(data = marks, aes(x, y + 0.22, label = label, colour = status),
+              size = 2.2, hjust = c(0.5, 0.1), family = font, show.legend = FALSE) +
+    geom_text(data = leaves, aes(x, -0.25, label = label), size = 2.4, family = font) +
+    scale_colour_manual(values = c(called = "grey10", `not called` = "grey65")) +
+    scale_y_continuous(limits = c(-0.45, 3.5), expand = expansion(0, 0)) +
+    scale_x_continuous(limits = c(0.5, 8.9), expand = expansion(0, 0)) +
+    labs(x = NULL, y = NULL, colour = NULL,
+         subtitle = stat_subtitle(paste("Eight variants, A to H, with made up p",
+                                        "values. The height of a fork is the distance",
+                                        "at which the two sides join.")))+
+    question_theme +
+    theme(aspect.ratio = NULL, axis.line = element_blank(), axis.ticks = element_blank(),
+          axis.text = element_blank(), panel.grid = element_blank())
+}
+
+# The variant profiles on their first four principal components, every pair in
+# its own panel with its own axis titles, one column per set. Assembled with
+# patchwork because a facet gives one pair of axis titles for the whole figure.
+panel_profile_axes <- function(profile_matrix, sets, components = 4, labelled = 4,
+                               spread = 3, pairs_with = NULL) {
+  pairs <- utils::combn(seq_len(components), 2, simplify = FALSE)
+  # pairs_with keeps only the pairs holding that component, which is enough to
+  # show whether the points form separate clouds.
+  if (!is.null(pairs_with)) pairs <- Filter(function(p) pairs_with %in% p, pairs)
+  fits <- lapply(sets, function(set_name) {
+    values <- profile_matrix(set_name)
+    fitted <- prcomp(values, center = TRUE)
+    list(scores = fitted$x, variant = rownames(values),
+         fraction = fitted$sdev ^ 2 / sum(fitted$sdev ^ 2),
+         distance = sqrt(rowSums(values ^ 2)))
+  })
+  names(fits) <- sets
+  limits <- range(unlist(lapply(fits, `[[`, "distance")))
+
+  far <- function(values) {
+    deviation <- stats::mad(values)
+    if (deviation == 0) return(rep(0, length(values)))
+    abs(values - stats::median(values)) / deviation
+  }
+  one_panel <- function(set_name, pair, top_row) {
+    fit <- fits[[set_name]]
+    data <- dplyr::tibble(variant = fit$variant, x = fit$scores[, pair[1]],
+                          y = fit$scores[, pair[2]], distance = fit$distance)
+    named <- data %>% dplyr::mutate(reach = pmax(far(x), far(y))) %>%
+      dplyr::filter(reach > spread) %>% dplyr::slice_max(reach, n = labelled)
+    ggplot(data, aes(x, y)) +
+      geom_hline(yintercept = 0, colour = "grey85", linewidth = 0.25) +
+      geom_vline(xintercept = 0, colour = "grey85", linewidth = 0.25) +
+      geom_point(aes(colour = distance), size = 0.7) +
+      point_labels(named, aes(label = variant)) +
+      scale_colour_gradient(low = "grey75", high = "grey10", limits = limits) +
+      labs(x = sprintf("PC%d (%.0f%% of the variation)", pair[1],
+                       100 * fit$fraction[pair[1]]),
+           y = sprintf("PC%d (%.0f%%)", pair[2], 100 * fit$fraction[pair[2]]),
+           colour = "distance from the control level",
+           title = if (top_row) set_name else NULL) +
+      question_theme +
+      theme(aspect.ratio = 1, plot.title = element_text(size = minor_pt),
+            axis.title = element_text(size = minor_pt),
+            panel.border = element_rect(colour = "grey55", fill = NA, linewidth = 0.3),
+            axis.line = element_blank(), plot.margin = margin(5, 9, 5, 5))
+  }
+  panels <- unlist(lapply(seq_along(pairs), function(i) {
+    lapply(sets, function(set_name) list(one_panel(set_name, pairs[[i]], i == 1)))
+  }), recursive = FALSE)
+  patchwork::wrap_plots(lapply(panels, `[[`, 1), ncol = length(sets)) +
+    patchwork::plot_layout(guides = "collect") &
+    theme(legend.position = "bottom", legend.key.width = unit(1.2, "lines"))
+}
+
+# Every variant as one point on the first component, in rows by class, so the
+# empty interval before the truncating variants and the interleaving of the
+# other classes are visible without reading a number.
+panel_profile_order <- function(profile_matrix, sets, like_k700e, labelled = 3) {
+  points <- dplyr::bind_rows(lapply(sets, function(set_name) {
+    values <- profile_matrix(set_name)
+    variant <- sub("\\|d[0-9]+$", "", rownames(values))
+    position <- prcomp(values, center = TRUE)$x[, 1]
+    truncating <- grepl("ter$", variant)
+    flip <- if (any(truncating)) mean(position[truncating]) < mean(position) else
+      mean(position[variant %in% like_k700e]) > mean(position)
+    if (flip) position <- -position
+    dplyr::tibble(set = set_name, label = rownames(values), variant = variant,
+                  position = position,
+                  class = ifelse(truncating, "truncating",
+                                 ifelse(variant %in% like_k700e, "K700E like", "other")))
+  }))
+  points$set <- factor(points$set, levels = sets)
+  points$class <- factor(points$class, levels = c("truncating", "other", "K700E like"))
+  named <- points %>% dplyr::group_by(set, class) %>%
+    dplyr::slice_max(abs(position), n = labelled) %>% dplyr::ungroup()
+  ggplot(points, aes(position, class, colour = class)) +
+    geom_point(size = 1.1, alpha = 0.85) +
+    point_labels(named, aes(label = label)) +
+    facet_wrap(~ set, ncol = 1, scales = "free_x") +
+    scale_colour_manual(values = c(truncating = "grey10", other = "grey60",
+                                   `K700E like` = "grey35"), guide = "none") +
+    labs(x = "position on the first component (profile units)", y = NULL,
+         subtitle = stat_subtitle(paste("One point per variant, or per variant and day on",
+                                        "betas_gated. The sign is set so that the",
+                                        "truncating variants have the highest values. The",
+                                        "three extremes of each row are named.")))+
+    question_theme + theme(aspect.ratio = NULL, panel.grid.major.y = element_line(
+      colour = "grey92", linewidth = 0.25))
+}
+
+# Mean program usage of a named class against the other variants, one point per
+# program, filled where the difference passes BH.
+panel_class_programs <- function(class_programs) {
+  data <- class_programs %>%
+    dplyr::mutate(called = ifelse(bh < 0.05, "BH below 0.05", "not called"),
+                  program = factor(program, levels = sort(unique(program),
+                                                          decreasing = TRUE)))
+  ggplot(data, aes(difference, program, colour = called)) +
+    geom_vline(xintercept = 0, colour = "grey80", linewidth = 0.25) +
+    geom_point(size = 1.1) +
+    facet_grid(class ~ set, scales = "free_x") +
+    scale_colour_manual(values = c(`BH below 0.05` = "grey10", `not called` = "grey70")) +
+    labs(x = "mean usage of the class minus the other variants (centred log ratio)",
+         y = NULL, colour = NULL) +
+    question_theme +
+    theme(aspect.ratio = NULL, strip.text.y = element_text(angle = 0),
+          panel.border = element_rect(colour = "grey55", fill = NA, linewidth = 0.3),
+          axis.line = element_blank())
+}

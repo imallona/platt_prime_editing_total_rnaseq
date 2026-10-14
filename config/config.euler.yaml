@@ -66,6 +66,11 @@ single_cell:
   screen_de_padj: /cluster/project/platt/rick_melanie/output_notebooks/bulk_3_sc_effect_sizes/sc_de_all_moi1_cells_d6_padj_wide.tsv
   # Read off the screen's submit_pertperm_significance.sh, not checked on disk.
   pertperm_stats: /cluster/project/platt/rick_melanie/output_notebooks/pertperm_significance/stats/sam_fdr_df.tsv
+  # The lab's program regression and the cluster assignment of figure 2g, from
+  # the seeded run of 2026-10-10; output_notebooks_validation_seeded_2 is the
+  # same tree with another seed and gives identical tables.
+  program_betas: /cluster/project/platt/rick_melanie/output_notebooks_validation_seeded_1/6_cnmf_module_analysis_d4d6d9_15/regression/approach1_per_day_per_pert.tsv
+  lab_clusters: /cluster/project/platt/rick_melanie/output_notebooks_validation_seeded_1/reviewer_response/cluster_definition/pd_gated_assignments.tsv
   concordance_fdr: 0.05
   # Random gene sets per program behind the transfer null, and its seed.
   null_sets: 200

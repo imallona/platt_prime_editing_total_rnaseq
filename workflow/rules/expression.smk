@@ -243,6 +243,21 @@ def questions_challenge_table(name):
                                     single_cell_enabled() and bool(h5ad_path()))
 
 
+def questions_clusterability_input():
+    """The clusterability tables when the screen arm can write them, else none."""
+    return questions_optional_input(op.join(SC_DIR, "clusterability", "sets.tsv"),
+                                    single_cell_enabled())
+
+
+def questions_screen_sources():
+    """table=path for the screen inputs this report quotes, for its Sources table."""
+    named = (("cNMF usage", "cnmf_usage"), ("guide calls", "guide_assignments"),
+             ("pegRNA names", "pegrna_names"), ("program betas", "program_betas"),
+             ("lab clusters", "lab_clusters"), ("screen DE", "screen_de_lfc"))
+    return ";".join(f"{label}={sc_path(key)}" for label, key in named
+                    if sc_path(key))
+
+
 def questions_screen_path(key):
     """A screen table named in the config, or empty when it is not on disk."""
     path = sc_path(key)
@@ -268,7 +283,16 @@ rule questions_report:
         mixscape=lambda w: umbrella_file("mixscape_summary"),
         mixscape_null=lambda w: questions_challenge_table("null_calls.tsv"),
         mixscape_settings=lambda w: questions_challenge_table("settings_calls.tsv"),
+        clusterability=lambda w: questions_clusterability_input(),
+        library_psi=op.join(RMATS_DIR, "library_psi.tsv"),
+        significant_events=op.join(RMATS_DIR, "significant_events.tsv"),
+        library_logcpm=op.join(EXPRESSION_DIR, "expression_splicing", "library_logcpm.tsv"),
+        responsive_lfc=lambda w: questions_optional_input(
+            op.join(SC_DIR, "gene_concordance_responsive_lfc.tsv"), screen_de_present()),
+        cnmf_usage=lambda w: questions_optional_input(
+            op.join(SC_DIR, "cnmf_usage_by_variant.tsv"), single_cell_enabled()),
         correlations="workflow/report/correlations.R",
+        similarity="workflow/report/similarity.R",
         challenge_helpers="workflow/report/mixscape_challenge.R",
         question_panels="workflow/report/questions_panels.R",
         summary=op.join(RMATS_DIR, "rmats_summary.tsv"),
@@ -327,6 +351,10 @@ rule questions_report:
         mixscape_day=lambda w: SINGLE_CELL.get("day", "d6").lstrip("d"),
         screen_de_padj=lambda w: questions_screen_path("screen_de_padj"),
         pertperm_stats=lambda w: questions_screen_path("pertperm_stats"),
+        lab_clusters=lambda w: questions_screen_path("lab_clusters"),
+        screen_sources=lambda w: questions_screen_sources(),
+        clusterability_dir=lambda w, input: (op.dirname(input.clusterability[0])
+                                             if input.clusterability else ""),
         permutations=QUESTIONS.get("permutations", 10000),
         min_window_events=QUESTIONS.get("min_window_events", 5),
         low_editing_pct=QUESTIONS.get("low_editing_pct", 15),
@@ -382,6 +410,14 @@ rule questions_report:
                 mixscape_settings = '{input.mixscape_settings}',
                 screen_de_padj = '{params.screen_de_padj}',
                 pertperm_stats = '{params.pertperm_stats}',
+                clusterability_dir = '{params.clusterability_dir}',
+                library_psi = '{input.library_psi}',
+                significant_events = '{input.significant_events}',
+                library_logcpm = '{input.library_logcpm}',
+                responsive_lfc = '{input.responsive_lfc}',
+                cnmf_usage = '{input.cnmf_usage}',
+                lab_clusters = '{params.lab_clusters}',
+                screen_sources = '{params.screen_sources}',
                 permutations = {params.permutations},
                 min_window_events = {params.min_window_events},
                 low_editing_pct = {params.low_editing_pct},

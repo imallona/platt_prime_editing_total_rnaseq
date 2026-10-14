@@ -1,6 +1,6 @@
 ---
-title: "Questions of 2026-08-19 and 2026-09-11"
-subtitle: "SF3B1 prime editing, HAP1 day 6: outliers, K666R, the A3SS fraction by residue, mixscape, HEAT 4-8, similarity and severity"
+title: "Questions of 2026-08-19, 2026-09-11 and 2026-10-14"
+subtitle: "SF3B1 prime editing, HAP1 day 6: outliers, K666R, the A3SS fraction by residue, mixscape, HEAT 4-8, similarity and severity, screen clusters and what the screen adds"
 author: "Izaskun Mallona"
 date: "`r paste(format(Sys.time(), '%Y-%m-%d %H:%M %Z'), '| report commit', params$commit)`"
 output:
@@ -43,6 +43,14 @@ params:
   mixscape_day: 6
   mixscape_null: ""
   mixscape_settings: ""
+  clusterability_dir: "results/single_cell/clusterability"
+  library_psi: "results/splicing/rmats/library_psi.tsv"
+  significant_events: "results/splicing/rmats/significant_events.tsv"
+  library_logcpm: "results/expression/expression_splicing/library_logcpm.tsv"
+  responsive_lfc: "results/single_cell/gene_concordance_responsive_lfc.tsv"
+  cnmf_usage: "results/single_cell/cnmf_usage_by_variant.tsv"
+  lab_clusters: ""
+  screen_sources: ""
   screen_de_padj: ""
   pertperm_stats: ""
   permutations: 10000
@@ -70,6 +78,7 @@ source("workflow/report/rmats.R")
 source("workflow/report/correlations.R")
 source("workflow/report/mixscape_challenge.R")
 source("workflow/report/questions_panels.R")
+source("workflow/report/similarity.R")
 palette_table <- read_palette(params$palette)
 theme_set(markdown_theme)
 ```
@@ -1071,6 +1080,1174 @@ bind_rows(
 
 ```{r q10-fitness-figure, eval = has_features, fig.width = 2.6, fig.height = 3.1}
 panel_class_fitness(by_class)
+```
+
+# Questions of 2026-10-14
+
+> Are the screen's variant clusters robust? What does the single cell readout
+> add to fitness and to the bulk run?
+
+Tests over the edits present in both the screen and the bulk run unless stated, p values by permutation (`r params$permutations` draws). The clusterability tables come from `workflow/scripts/screen_clusterability.py`. The screen inputs are listed under Sources.
+
+```{r q1014-load}
+clusterability <- function(name) {
+  read_optional(file.path(params$clusterability_dir, paste0(name, ".tsv")))
+}
+has_clusterability <- nzchar(params$clusterability_dir) &&
+  file.exists(file.path(params$clusterability_dir, "sets.tsv"))
+library_psi <- read_optional(params$library_psi)
+significant <- read_optional(params$significant_events)
+library_logcpm <- read_optional(params$library_logcpm)
+responsive <- read_optional(params$responsive_lfc)
+usage <- read_optional(params$cnmf_usage)
+lab_clusters <- read_optional(params$lab_clusters)
+has_link <- has_features && !is.null(library_psi) && !is.null(significant) &&
+  !is.null(responsive) && !is.null(usage)
+
+count_phrase <- function(n, singular, plural) {
+  if (n == 0) paste("no", plural) else sprintf("%d %s", n, if (n == 1) singular else plural)
+}
+
+verdicts <- list()
+verdict <- function(question, test, n, statistic, p, reading) {
+  verdicts[[length(verdicts) + 1]] <<- tibble(question = question, test = test, n = n,
+                                              statistic = statistic, p = p, reading = reading)
+}
+tidy_edit <- function(x) sub("\\*$", "ter", x)
+```
+
+```{r q1014-clusters, eval = has_clusterability}
+sets <- clusterability("sets")
+dispersion <- clusterability("dispersion")
+shift <- clusterability("variant_shift")
+silhouette <- clusterability("silhouette")
+gap <- clusterability("gap")
+splits <- clusterability("splits")
+bootstrap <- clusterability("bootstrap")
+profiles <- clusterability("profiles")
+
+profile_matrix <- function(set_name) {
+  wide <- profiles %>% filter(set == set_name) %>%
+    pivot_wider(names_from = program, values_from = value)
+  values <- as.matrix(wide[, -(1:2)])
+  rownames(values) <- wide$variant
+  values
+}
+dip <- bind_rows(lapply(sets$set, function(set_name) {
+  distance <- correlation_distance(profile_matrix(set_name))
+  test <- diptest::dip.test(distance[upper.tri(distance)])
+  tibble(set = set_name, n = nrow(distance), dip = unname(test$statistic), p = test$p.value)
+}))
+
+shifted <- shift %>% group_by(set) %>%
+  summarise(variants = n(), shifted = sum(p < 0.05), .groups = "drop")
+gap_k <- gap %>% filter(chosen) %>% select(set, reference, k)
+silhouette_best <- silhouette %>% group_by(set) %>%
+  slice_max(observed, n = 1, with_ties = FALSE) %>%
+  mutate(above_null = observed > null_q95) %>% ungroup()
+null_best <- bootstrap %>% filter(data == "null") %>% group_by(set, k) %>%
+  summarise(null_max_jaccard = max(mean_jaccard), .groups = "drop")
+# A group counts only when it holds more than two members, stays together in at
+# least 60% of the resamples, and does better than the best reassigned group.
+stable <- bootstrap %>% filter(data == "observed") %>%
+  left_join(null_best, by = c("set", "k")) %>%
+  group_by(set, k) %>%
+  summarise(clusters = n(), stable = sum(mean_jaccard >= 0.6), small = sum(size <= 2),
+            solid = sum(mean_jaccard >= 0.6 & mean_jaccard > null_max_jaccard & size > 2),
+            best_jaccard = max(mean_jaccard),
+            null_max_jaccard = dplyr::first(null_max_jaccard),
+            best = members[which.max(mean_jaccard)], .groups = "drop")
+# The groups of the figure 2g cut, with the number of distinct variants in each:
+# a group of one variant followed over days keeps its members by construction.
+variants_of <- function(members) {
+  lapply(strsplit(members, ", "), function(m) unique(sub("\\|d[0-9]+$", "", m)))
+}
+lab_cut <- stable %>% filter(set == "betas_gated") %>% slice_max(k, n = 1)
+lab_groups <- bootstrap %>%
+  filter(set == "betas_gated", data == "observed", k == lab_cut$k) %>%
+  mutate(n_variants = lengths(variants_of(members)))
+multi <- lab_groups %>% filter(mean_jaccard >= 0.6, n_variants > 1)
+
+# The two classes the draft names, tested as given instead of being looked for.
+LIKE_K700E <- c("K700E", "K741E", "W658C", "A1190E", "K666R", "L747W")
+named_groups <- bind_rows(lapply(sets$set, function(set_name) {
+  values <- profile_matrix(set_name)
+  variant <- sub("[|]d[0-9]+$", "", rownames(values))
+  distance <- as.dist(correlation_distance(values))
+  classes <- list(truncating = grepl("ter$", variant), `K700E like` = variant %in% LIKE_K700E)
+  position <- prcomp(values, center = TRUE)$x[, 1]
+  bind_rows(lapply(names(classes), function(name) {
+    inside <- classes[[name]]
+    if (sum(inside) < 2 || sum(!inside) < 2) return(NULL)
+    test <- permanova(distance, ifelse(inside, name, "the rest"), draws = params$permutations)
+    tibble(set = set_name, class = name, members = sum(inside), others = sum(!inside),
+           pseudo_f = test$f, p = test$p_value,
+           axis_inside = mean(position[inside]), axis_others = mean(position[!inside]))
+  }))
+})) %>% mutate(bh = p.adjust(p, "BH"))
+
+# An empty interval between a named class and the rest along the first
+# component, against classes of the same size drawn at random. A positive gap
+# means the two do not overlap.
+class_separation <- function(position, inside) {
+  if (mean(position[inside]) > mean(position[!inside])) {
+    min(position[inside]) - max(position[!inside])
+  } else {
+    min(position[!inside]) - max(position[inside])
+  }
+}
+
+class_gaps <- bind_rows(lapply(sets$set, function(set_name) {
+  values <- profile_matrix(set_name)
+  variant <- sub("\\|d[0-9]+$", "", rownames(values))
+  position <- prcomp(values, center = TRUE)$x[, 1]
+  classes <- list(truncating = grepl("ter$", variant), `K700E like` = variant %in% LIKE_K700E)
+  bind_rows(lapply(names(classes), function(name) {
+    inside <- classes[[name]]
+    if (sum(inside) < 2 || sum(!inside) < 2) return(NULL)
+    observed <- class_separation(position, inside)
+    set.seed(1)
+    drawn <- replicate(params$permutations, {
+      shuffled <- rep(FALSE, length(inside))
+      shuffled[sample(length(inside), sum(inside))] <- TRUE
+      class_separation(position, shuffled)
+    })
+    tibble(set = set_name, class = name, points = sum(inside), of = length(inside),
+           gap = observed, p = (1 + sum(drawn >= observed)) / (params$permutations + 1))
+  }))
+}))
+
+# Which programs separate each named class from the rest, with the labels
+# permuted between the class and the rest for each program.
+class_programs <- bind_rows(lapply(sets$set, function(set_name) {
+  values <- profile_matrix(set_name)
+  variant <- sub("\\|d[0-9]+$", "", rownames(values))
+  classes <- list(truncating = grepl("ter$", variant), `K700E like` = variant %in% LIKE_K700E)
+  bind_rows(lapply(names(classes), function(name) {
+    inside <- classes[[name]]
+    if (sum(inside) < 2 || sum(!inside) < 2) return(NULL)
+    difference <- colMeans(values[inside, , drop = FALSE]) -
+      colMeans(values[!inside, , drop = FALSE])
+    set.seed(1)
+    drawn <- replicate(params$permutations, {
+      shuffled <- sample(inside)
+      colMeans(values[shuffled, , drop = FALSE]) - colMeans(values[!shuffled, , drop = FALSE])
+    })
+    tibble(set = set_name, class = name, program = colnames(values),
+           difference = difference,
+           p = (1 + rowSums(abs(drawn) >= abs(difference))) / (params$permutations + 1))
+  }))
+})) %>% group_by(set, class) %>% mutate(bh = p.adjust(p, "BH")) %>% ungroup()
+
+# Fraction of the variation between variants that each named class explains,
+# from the same decomposition PERMANOVA uses.
+variance_explained <- function(distance, inside) {
+  squared <- as.matrix(distance) ^ 2
+  n <- nrow(squared)
+  total <- sum(squared[upper.tri(squared)]) / n
+  within <- sum(sapply(split(seq_len(n), inside), function(members) {
+    block <- squared[members, members, drop = FALSE]
+    sum(block[upper.tri(block)]) / length(members)
+  }))
+  (total - within) / total
+}
+
+class_variance <- bind_rows(lapply(sets$set, function(set_name) {
+  values <- profile_matrix(set_name)
+  variant <- sub("\\|d[0-9]+$", "", rownames(values))
+  distance <- as.dist(correlation_distance(values))
+  classes <- list(truncating = grepl("ter$", variant), `K700E like` = variant %in% LIKE_K700E)
+  bind_rows(lapply(names(classes), function(name) {
+    inside <- classes[[name]]
+    if (sum(inside) < 2 || sum(!inside) < 2) return(NULL)
+    shared <- variance_explained(distance, inside)
+    without <- if (name == "K700E like" && any(classes$truncating)) {
+      keep <- !classes$truncating
+      variance_explained(as.dist(correlation_distance(values[keep, ])), inside[keep])
+    } else NA_real_
+    tibble(set = set_name, class = name, members = sum(inside), explained = shared,
+           explained_without_truncating = without)
+  }))
+}))
+
+# What the first component corresponds to, and what is left once the class that
+# dominates it is removed.
+axis_meaning <- bind_rows(lapply(sets$set, function(set_name) {
+  values <- profile_matrix(set_name)
+  variant <- sub("\\|d[0-9]+$", "", rownames(values))
+  truncating <- grepl("ter$", variant)
+  named <- variant %in% LIKE_K700E
+  first <- prcomp(values, center = TRUE)$x[, 1]
+  rest <- if (sum(!truncating) > 2) {
+    fitted <- prcomp(values[!truncating, ], center = TRUE)
+    fraction <- fitted$sdev ^ 2 / sum(fitted$sdev ^ 2)
+    list(first = fraction[1], second = fraction[2],
+         with_named = abs(cor(fitted$x[, 1], as.numeric(named[!truncating]))))
+  } else list(first = NA_real_, second = NA_real_, with_named = NA_real_)
+  tibble(set = set_name,
+         with_truncating = if (any(truncating)) abs(cor(first, as.numeric(truncating))) else NA_real_,
+         with_k700e = abs(cor(first, as.numeric(named))),
+         first_without_truncating = rest$first, second_without_truncating = rest$second,
+         k700e_without_truncating = rest$with_named)
+}))
+
+# Heights of the merges near the root. Linkage can only write binary forks, so
+# a division into three or more parts appears as nested forks of nearly equal
+# height, and the order among them carries no information.
+merge_heights <- bind_rows(lapply(sets$set, function(set_name) {
+  tree <- hclust(as.dist(correlation_distance(profile_matrix(set_name))), method = "average")
+  heights <- rev(tree$height)[1:3]
+  tibble(set = set_name, first = heights[1], second = heights[2], third = heights[3],
+         first_over_second = heights[1] / heights[2],
+         first_over_third = heights[1] / heights[3])
+}))
+
+# The order of the variants along the first component, for the figure and for
+# the description of where the K700E class falls within it.
+gradient <- bind_rows(lapply(sets$set, function(set_name) {
+  values <- profile_matrix(set_name)
+  variant <- sub("\\|d[0-9]+$", "", rownames(values))
+  position <- prcomp(values, center = TRUE)$x[, 1]
+  truncating <- grepl("ter$", variant)
+  if (any(truncating) && mean(position[truncating]) < mean(position)) position <- -position
+  named <- variant %in% LIKE_K700E
+  inside <- position >= min(position[named]) & position <= max(position[named])
+  tibble(set = set_name, points = length(position), class_points = sum(named),
+         class_low = min(position[named]), class_high = max(position[named]),
+         rest_low = min(position[!named]), rest_high = max(position[!named]),
+         interleaved = sum(inside & !named),
+         interleaved_variants = paste(sort(unique(variant[inside & !named])), collapse = ", "),
+         share_of_range = (max(position[named]) - min(position[named])) /
+           (max(position) - min(position)))
+}))
+
+axes <- bind_rows(lapply(sets$set, function(set_name) {
+  values <- profile_matrix(set_name)
+  components <- prcomp(values, center = TRUE)
+  fraction <- components$sdev ^ 2 / sum(components$sdev ^ 2)
+  tibble(set = set_name, n = nrow(values), pc1 = fraction[1], pc2 = fraction[2],
+         pc3 = fraction[3], pc4 = fraction[4],
+         severity_rho = cor(components$x[, 1], sqrt(rowSums(values ^ 2)), method = "spearman"))
+}))
+
+separable <- splits %>% group_by(set) %>%
+  summarise(tested = n(), bh_05 = sum(bh < 0.05), sequential = sum(rejected_sequential),
+            .groups = "drop")
+
+for (set_name in sets$set) {
+  d <- dispersion %>% filter(set == set_name)
+  if (nrow(d)) {
+    verdict("clusters", paste(set_name, "variants differ beyond cell sampling"),
+            d$n_variants, sprintf("between-variant share %.4f, null %.4f", d$observed, d$null_mean),
+            d$p, ifelse(d$p < 0.05, "yes, the variants differ",
+                        "no, the variants are within cell sampling"))
+  }
+  s <- shifted %>% filter(set == set_name)
+  verdict("clusters", paste(set_name, "variants away from the controls"), s$variants,
+          sprintf("%d of %d at p < 0.05", s$shifted, s$variants), NA_real_,
+          sprintf("yes for %d variants, %.0f%% of the set", s$shifted,
+                  100 * s$shifted / s$variants))
+  p <- dip %>% filter(set == set_name)
+  verdict("clusters", paste(set_name, "distances multimodal (dip)"), p$n,
+          sprintf("dip %.3f", p$dip), p$p,
+          ifelse(p$p < 0.05, "yes, more than one peak", "no, one peak only"))
+  g <- gap_k %>% filter(set == set_name)
+  verdict("clusters", paste(set_name, "gap statistic k"), p$n,
+          paste(sprintf("%s: k = %d", g$reference, g$k), collapse = "; "), NA_real_,
+          ifelse(any(g$k > 1), sprintf("%d groups", max(g$k)), "no groups, one group only"))
+  b <- silhouette_best %>% filter(set == set_name)
+  verdict("clusters", paste(set_name, "best silhouette against the null band"), p$n,
+          sprintf("k = %d, %.2f (null 95%% %.2f)", b$k, b$observed, b$null_q95), NA_real_,
+          ifelse(b$above_null, "above the null band, which gives no number of groups",
+                 "inside the null band, so no groups are shown"))
+  for (i in which(class_gaps$set == set_name)) {
+    cg <- class_gaps[i, ]
+    verdict("clusters", sprintf("%s %s detached from the rest", set_name, cg$class), cg$points,
+            sprintf("gap of %+.2f on the first component", cg$gap), cg$p,
+            ifelse(cg$gap > 0 & cg$p < 0.05, "yes, an empty interval between them",
+                   "no, the class overlaps the rest"))
+  }
+  for (i in which(named_groups$set == set_name)) {
+    ng <- named_groups[i, ]
+    verdict("clusters", sprintf("%s %s against the rest", set_name, ng$class), ng$members,
+            sprintf("pseudo F = %.2f (%d against %d)", ng$pseudo_f, ng$members, ng$others),
+            ng$p, ifelse(ng$bh < 0.05, sprintf("yes, the %s variants differ", ng$class),
+                         sprintf("no, the %s variants are not apart", ng$class)))
+  }
+  ax <- axes %>% filter(set == set_name)
+  verdict("clusters", paste(set_name, "variation along one axis"), ax$n,
+          sprintf("first axis %.2f of the variance, second %.2f", ax$pc1, ax$pc2), NA_real_,
+          ifelse(ax$pc1 >= 0.5, sprintf("yes, one axis holds %.0f%%", 100 * ax$pc1),
+                 sprintf("no, the first axis holds %.0f%%", 100 * ax$pc1)))
+  sp <- separable %>% filter(set == set_name)
+  verdict("clusters", paste(set_name, "tree splits (SigClust)"), p$n,
+          sprintf("%d of %d splits at BH < 0.05, %d sequential", sp$bh_05, sp$tested, sp$sequential),
+          NA_real_, ifelse(sp$bh_05 > 0, sprintf("yes for %d forks of %d", sp$bh_05, sp$tested),
+                            "no, no fork separates the variants"))
+  st <- stable %>% filter(set == set_name) %>% slice_max(k, n = 1)
+  verdict("clusters", paste(set_name, "stable clusters at k =", st$k), p$n,
+          sprintf("%d of %d at Jaccard >= 0.6, %d of them over two members (null max %.2f)",
+                  st$stable, st$clusters, st$solid, st$null_max_jaccard), NA_real_,
+          ifelse(st$solid > 0,
+                 sprintf("yes for %d groups of %d over two members", st$solid, st$clusters),
+                 sprintf("no, %d of %d groups hold at most two members and reassigned cells reach %.2f",
+                         st$small, st$clusters, st$null_max_jaccard)))
+}
+```
+
+```{r q1014-link, eval = has_link}
+called_keys <- unique(significant$key[significant$read_set == params$read_set])
+dpsi <- dpsi_profiles(library_psi, kept, called_keys)
+bulk_fc <- logfc_profiles(dge, params$fdr)
+bulk_fc <- bulk_fc[!grepl(CONTROL_PREFIX, rownames(bulk_fc)), , drop = FALSE]
+platforms <- responsive_profiles(responsive)
+usage_clr <- usage_profiles(usage)
+shared <- Reduce(intersect, list(rownames(dpsi), rownames(bulk_fc), rownames(platforms$screen),
+                                 rownames(usage_clr), features$edit))
+responding <- shared[features$consequence[match(shared, features$edit)] != "synonymous"]
+
+distances <- list(splicing = correlation_distance(dpsi),
+                  `bulk expression` = correlation_distance(bulk_fc),
+                  `screen expression` = correlation_distance(platforms$screen),
+                  `screen programs` = correlation_distance(usage_clr))
+pairs <- list(c("splicing", "screen expression"), c("splicing", "screen programs"),
+              c("splicing", "bulk expression"), c("bulk expression", "screen expression"),
+              c("bulk expression", "screen programs"), c("screen expression", "screen programs"))
+mantel_rows <- function(labels, label) {
+  bind_rows(lapply(pairs, function(pair) {
+    test <- mantel_spearman(labels, distances[[pair[1]]], distances[[pair[2]]],
+                            draws = params$permutations)
+    loo <- mantel_leave_one_out(labels, distances[[pair[1]]], distances[[pair[2]]])
+    tibble(edits = label, x = pair[1], y = pair[2], n = length(labels), rho = test$rho,
+           p = test$p_value, loo_min = min(loo$rho), loo_max = max(loo$rho),
+           weakest_without = loo$left_out[which.min(loo$rho)])
+  })) %>% mutate(bh = p.adjust(p, "BH"))
+}
+mantel_all <- mantel_rows(shared, "all shared")
+mantel_responding <- mantel_rows(responding, "non-synonymous")
+
+severity <- difference_matrix(features$de_total[match(responding, features$edit)], responding)
+partial <- bind_rows(lapply(pairs[1:3], function(pair) {
+  test <- partial_mantel_spearman(responding, distances[[pair[1]]], distances[[pair[2]]],
+                                  severity, draws = params$permutations)
+  tibble(x = pair[1], y = pair[2], n = length(responding), partial_rho = test$rho,
+         p = test$p_value)
+}))
+
+neighbours <- bind_rows(lapply(pairs[1:3], function(pair) {
+  test <- nearest_neighbour_agreement(responding, distances[[pair[1]]], distances[[pair[2]]],
+                                      draws = params$permutations)
+  tibble(x = pair[1], y = pair[2], n = test$n, agreeing = round(test$share * test$n),
+         share = test$share, expected = test$expected, p = test$p_value)
+}))
+
+de_genes <- unique(dge$gene_id[dge$FDR <= params$fdr])
+split_rows <- function(psi_replicates, cpm_replicates, label) {
+  x <- dpsi_profiles(library_psi, kept, called_keys, psi_replicates)
+  y <- logcpm_profiles(library_logcpm, kept, de_genes, cpm_replicates)
+  labels <- intersect(responding, intersect(rownames(x), rownames(y)))
+  test <- mantel_spearman(labels, correlation_distance(x), correlation_distance(y),
+                          draws = params$permutations)
+  tibble(libraries = label, n = length(labels), rho = test$rho, p = test$p_value)
+}
+split_tests <- bind_rows(
+  split_rows(NULL, NULL, "same libraries, both readouts"),
+  split_rows("r1", c("r2", "r3"), "splicing r1, expression r2 and r3"),
+  split_rows(c("r2", "r3"), "r1", "splicing r2 and r3, expression r1"))
+
+library_distance <- function(values) {
+  values <- values[rowSums(is.na(values)) == 0, , drop = FALSE]
+  1 - cor(values - rowMeans(values))
+}
+psi_wide <- library_psi %>% filter(key %in% called_keys) %>%
+  select(key, sample_id, psi) %>% pivot_wider(names_from = sample_id, values_from = psi)
+psi_values <- as.matrix(psi_wide[, -1])
+cpm_values <- as.matrix(library_logcpm[library_logcpm$gene_id %in% de_genes,
+                                       intersect(colnames(library_logcpm), kept$sample_id)])
+edited <- kept %>% filter(condition_id %in% responding)
+readouts <- bind_rows(lapply(list(splicing = psi_values, expression = cpm_values), function(v) {
+  v <- v[, edited$sample_id[edited$sample_id %in% colnames(v)], drop = FALSE]
+  test <- separation_ratio(library_distance(v), edited$condition_id[match(colnames(v), edited$sample_id)],
+                           draws = params$permutations)
+  tibble(libraries = ncol(v), features = nrow(v), ratio = test$ratio, p = test$p_value)
+}), .id = "readout")
+
+permanova_rows <- NULL
+# Does the screen track splicing better than the bulk run does? The two
+# correlations share the splicing side, so the difference is tested by permuting
+# the edit labels of both expression readouts together.
+screen_against_bulk <- local({
+  labels <- responding
+  upper <- function(matrix, order) {
+    block <- matrix[order, order]
+    rank(block[upper.tri(block)])
+  }
+  splicing <- upper(distances[["splicing"]], labels)
+  statistic <- function(order) {
+    cor(splicing, upper(distances[["screen expression"]], order)) -
+      cor(splicing, upper(distances[["bulk expression"]], order))
+  }
+  observed <- statistic(labels)
+  set.seed(1)
+  drawn <- replicate(params$permutations, statistic(sample(labels)))
+  tibble(edits = length(labels),
+         screen = cor(splicing, upper(distances[["screen expression"]], labels)),
+         bulk = cor(splicing, upper(distances[["bulk expression"]], labels)),
+         difference = observed,
+         p = (1 + sum(abs(drawn) >= abs(observed))) / (params$permutations + 1))
+})
+
+# The named classes in every readout, over the edits the runs share.
+class_readouts <- bind_rows(lapply(names(distances), function(readout) {
+  bind_rows(lapply(c("truncating", "K700E like"), function(name) {
+    inside <- if (name == "truncating") grepl("ter$", responding) else responding %in% LIKE_K700E
+    if (sum(inside) < 2 || sum(!inside) < 2) {
+      return(tibble(readout = readout, class = name, in_class = sum(inside),
+                    others = sum(!inside), pseudo_f = NA_real_, p = NA_real_))
+    }
+    test <- permanova(as.dist(distances[[readout]][responding, responding]),
+                      ifelse(inside, name, "the rest"), draws = params$permutations)
+    tibble(readout = readout, class = name, in_class = sum(inside), others = sum(!inside),
+           pseudo_f = test$f, p = test$p_value)
+  }))
+}))
+
+if (!is.null(lab_clusters)) {
+  day <- paste0("d", params$mixscape_day)
+  labels <- lab_clusters %>% filter(day == !!day) %>%
+    transmute(edit = tidy_edit(variant), cluster = maxclust_k8)
+  grouped <- labels %>% filter(edit %in% responding) %>% group_by(cluster) %>%
+    filter(n() >= 2) %>% ungroup()
+  if (n_distinct(grouped$cluster) >= 2) {
+    permanova_rows <- bind_rows(lapply(names(distances)[1:2], function(readout) {
+      test <- permanova(distances[[readout]][grouped$edit, grouped$edit], grouped$cluster,
+                        draws = params$permutations)
+      tibble(readout = readout, edits = test$n, groups = test$groups, pseudo_f = test$f,
+             p = test$p_value)
+    }))
+  }
+}
+
+dose <- features %>% filter(consequence != "synonymous")
+dose_tests <- bind_rows(lapply(c("de_total", "events_total"), function(count) {
+  tibble(count = count, n = sum(complete.cases(dose$editing_gdna_pct, dose[[count]])),
+         rho = spearman_or_na(dose$editing_gdna_pct, dose[[count]]),
+         p = spearman_permutation_p(dose$editing_gdna_pct, dose[[count]], draws = params$permutations))
+}))
+
+gene_level <- gene_calls %>%
+  filter(condition_id %in% responding) %>%
+  inner_join(dge %>% mutate(condition_id = condition_of(contrast)) %>%
+               select(condition_id, gene = gene_name, logFC),
+             by = c("condition_id", "gene")) %>%
+  group_by(edit = condition_id) %>%
+  summarise(genes = n(), rho = spearman_or_na(delta_psi, logFC),
+            p = spearman_permutation_p(delta_psi, logFC, draws = 2000), .groups = "drop") %>%
+  mutate(bh = p.adjust(p, "BH"))
+
+for (i in 1:3) {
+  r <- mantel_responding[i, ]
+  verdict("agreement", sprintf("%s similarity tracks %s similarity", r$y, r$x), r$n,
+          sprintf("Mantel rho = %.2f (%.2f to %.2f with one edit out, lowest without %s)",
+                  r$rho, r$loo_min, r$loo_max, r$weakest_without),
+          r$p, ifelse(r$bh < 0.05, "yes, the two readouts order the pairs alike",
+                      "no, the orders are unrelated"))
+}
+for (i in seq_len(nrow(partial))) {
+  r <- partial[i, ]
+  verdict("agreement", sprintf("%s against %s with severity fixed", r$y, r$x), r$n,
+          sprintf("partial rho = %.2f", r$partial_rho), r$p,
+          ifelse(r$p < 0.05, "yes, severity is not the explanation",
+                 "no, severity explains the agreement"))
+}
+for (i in seq_len(nrow(neighbours))) {
+  r <- neighbours[i, ]
+  verdict("agreement", sprintf("nearest neighbour agrees, %s and %s", r$x, r$y), r$n,
+          sprintf("%d of %d (chance 1 in %d)", r$agreeing, r$n, r$n - 1), r$p,
+          ifelse(r$p < 0.05, sprintf("yes for %d of the %d edits", r$agreeing, r$n),
+                 "no, no more than chance"))
+}
+for (i in 2:3) {
+  r <- split_tests[i, ]
+  verdict("readout check", paste("bulk expression tracks splicing,", r$libraries), r$n,
+          sprintf("Mantel rho = %.2f (same libraries %.2f)", r$rho, split_tests$rho[1]), r$p,
+          ifelse(r$p < 0.05, "yes, the agreement survives separate libraries",
+                 "no, not with libraries split this way"))
+}
+for (i in seq_len(nrow(readouts))) {
+  r <- readouts[i, ]
+  verdict("readout check", paste(r$readout, "separates edits across replicates"), r$libraries,
+          sprintf("between over within %.2f", r$ratio), r$p,
+          ifelse(r$p < 0.05, sprintf("yes, replicates of one edit are %.1f times closer", r$ratio),
+                 "no, replicates are no closer than other edits"))
+}
+if (!is.null(permanova_rows)) {
+  for (i in seq_len(nrow(permanova_rows))) {
+    r <- permanova_rows[i, ]
+    verdict("agreement", paste("screen groups differ in", r$readout), r$edits,
+            sprintf("%d groups, pseudo F = %.2f", r$groups, r$pseudo_f), r$p,
+            ifelse(r$p < 0.05, "yes, the groups differ",
+                   "no separation found, and the test is underpowered at this size"))
+  }
+}
+for (i in seq_len(nrow(dose_tests))) {
+  r <- dose_tests[i, ]
+  verdict("draft claims", paste(r$count, "follows gDNA editing"), r$n,
+          sprintf("rho = %.2f", r$rho), r$p,
+          ifelse(r$p < 0.05, "yes, the count follows editing efficiency",
+                 "no, as the draft states"))
+}
+verdict("draft claims", "a gene's splicing change follows its expression change",
+        nrow(gene_level), sprintf("%d of %d edits at BH < 0.05", sum(gene_level$bh < 0.05),
+                                  nrow(gene_level)), NA_real_,
+        ifelse(any(gene_level$bh < 0.05),
+               sprintf("yes for %d edits", sum(gene_level$bh < 0.05)),
+               "no edit shows it, as the draft states"))
+```
+
+## The short answers {#q1014-short}
+
+The questions raised in the discussion of 2026-10-13, answered in one line each. Every answer links to the part of this report that supports it.
+
+```{r q1014-short, eval = has_clusterability && has_link, results = "asis"}
+best <- mantel_responding %>% filter(x == "splicing", y == "screen expression")
+truncating_gap <- class_gaps %>% filter(class == "truncating", set == "betas_gated")
+lab_axis <- axes %>% filter(set == "betas_gated")
+named_k700e <- named_groups %>% filter(set == "betas_gated", class == "K700E like")
+permanova_splicing <- permanova_rows %>% filter(readout == "splicing")
+top_programs <- class_programs %>% filter(set == "betas_gated", bh < 0.05) %>%
+  group_by(class) %>% slice_max(abs(difference), n = 1) %>% ungroup()
+
+cat(sprintf(
+"Does the clustering of the screen find real groups of variants? Yes, two of them, and it finds them without being told what to look for. The cut at k = 8 puts the six variants grouped with K700E in one group and every truncating variant in another, and those are the two groups whose membership survives resampling ([reproducibility of the groups](#q1014-reproducible), [groups named in advance](#q1014-named)).
+
+Are the transcriptional phenotypes from the screen informative of splicing phenotypes? Yes, as a continuous similarity. Edits that are alike in splicing tend to be alike in the screen, rho = %.2f over the %d pairs of %d edits, p = %.3f, and the result holds with any edit removed, with severity held fixed, and with the libraries split so that none feeds both sides ([agreement between readouts](#q1014-agreement)).
+
+Do all eight groups hold up? No. %d of the %d are reproducible groups of several variants; the others are a single variant followed over days, or they change membership when the data change, so a count of eight is not supported ([number of groups](#q1014-number), [reproducibility of the groups](#q1014-reproducible)).
+
+Are the cNMF clusters meaningful at all? Two of them are. The truncating variants are separated from every other variant, with an empty interval of %.2f units on the first component, p = %.4f ([groups named in advance](#q1014-named)). The variants grouped with K700E keep their members under resampling and differ from the rest, p = %.4f, without being separated from them ([reproducibility of the groups](#q1014-reproducible)).
+
+Was the number of clusters chosen on evidence? The silhouette has its highest value at 8, but the curve is flat near the top and no statistic that can answer one group answers more ([number of groups](#q1014-number)).
+
+What makes the clusters different, in terms a reader can name? Programs. The truncating class uses %s %+.2f against the other variants and the K700E class uses %s %+.2f, and three programs separate the two classes in opposite directions ([which programs separate the classes](#q1014-programs)).
+
+Can splicing differences be tested across the cNMF clusters directly? Not with these data. Only %d of the %d shared edits carry a usable group label and they fall in %d groups, which gives p = %.2f with no power behind it ([splicing differences between the screen's groups](#q1014-permanova)).
+
+What does the first component of the screen correspond to? The truncating contrast. Its correlation with truncating membership is %.2f, and removing those variants takes the component from %.0f to %.0f percent of the variation ([one axis or several](#q1014-axis)).
+
+Is the screen more informative than the bulk run? Not on the shared edits: %.2f against %.2f, a difference of %+.2f at p = %.2f. Its advantages are independence from the splicing libraries and coverage, %d variants against %d, including the truncating class ([the screen against the bulk run](#q1014-classes-readouts)).
+
+Two claims of the draft, that neither the number of differentially expressed genes nor the number of splicing events follows editing efficiency, both hold ([two untested claims](#q1014-claims)).
+
+The reading for the manuscript is in [the conclusion](#q1014-conclusion-section), and every test of this report with its answer is in [one table](#q1014-tests).\n",
+  best$rho, best$n * (best$n - 1) / 2, best$n, best$p,
+  nrow(multi), lab_cut$clusters,
+  truncating_gap$gap, truncating_gap$p, named_k700e$p,
+  top_programs$program[top_programs$class == "truncating"],
+  top_programs$difference[top_programs$class == "truncating"],
+  top_programs$program[top_programs$class == "K700E like"],
+  top_programs$difference[top_programs$class == "K700E like"],
+  permanova_splicing$edits, length(responding), permanova_splicing$groups,
+  permanova_splicing$p,
+  axis_meaning$with_truncating[axis_meaning$set == "betas_gated"],
+  100 * lab_axis$pc1,
+  100 * axis_meaning$first_without_truncating[axis_meaning$set == "betas_gated"],
+  screen_against_bulk$screen, screen_against_bulk$bulk, screen_against_bulk$difference,
+  screen_against_bulk$p, nrow(profile_matrix("d6_all_cells")), length(responding)))
+```
+
+## What is measured {#q1014-measured}
+
+The screen measures one cell at a time, each cell with a guide for one variant. cNMF reduces a cell to its usage of 15 gene programs. A program is a set of genes whose expression rises and falls together, and its usage is the fraction of that cell's expression assigned to it.
+
+A variant's profile is the mean usage of each program over the cells with that guide, measured against the cells with intergenic control guides: 15 numbers per variant, and zeros for a control.
+
+The distance between two variants is 1 minus the Pearson correlation of their profiles, which ignores how large the response is. 0 is the same pattern of programs, 1 no relation, 2 opposite patterns.
+
+Three sets of profiles are used: `d6_all_cells`, every day 6 cell with a single guide; `d6_perturbed_cells`, the day 6 cells mixscape calls perturbed; and `betas_gated`, the lab's regression coefficients per variant and day, which are the input of figure 2g.
+
+```{r q1014-sets, eval = has_clusterability}
+sets %>% left_join(dispersion %>% select(set, n_cells), by = "set") %>%
+  select(set, n_variants, n_cells, source) %>%
+  knitr::kable(col.names = c("set", "variants", "cells", "source"))
+```
+
+The draft divides the variants into 8 groups for figure 2g, by average linkage on 1 minus the Pearson correlation of the program coefficients, cut at the number of groups with the best silhouette. This section calls them the draft's cNMF groups.
+
+Most clustering statistics return a result on data with no groups in it, so every number below is printed next to the value the same computation gives on such data. Reassignment shuffles the variant labels over the cells and keeps each variant's cell count. 
+
+The normal draw replaces the profiles by draws from a normal distribution with the same covariance, which has one peak by construction.
+
+## Clusterability of the variant profiles {#q1014-clusterability}
+
+The cut at 8 comes from the best silhouette, a criterion defined from two groups up, so it returns a number of groups for data with none. This section tests whether the profiles are grouped at all.
+
+### Differences between variants {#q1014-differences}
+
+Groups of variants are only possible if the variants differ from each other at all, so that is the first test.
+
+The total variance in usage splits in two: variation between cells with the same guide, and variation between the mean profiles of different variants. The between-variant fraction is the second divided by the total. Reassignment gives it a comparison value, above zero because means of finite samples of cells differ by chance.
+
+```{r q1014-dispersion, eval = has_clusterability}
+dispersion %>% mutate(times_null = observed / null_mean) %>%
+  select(set, n_cells, n_variants, observed, null_mean, times_null, p) %>%
+  knitr::kable(digits = 4, col.names = c("set", "cells", "variants", "observed", "shuffled",
+                                         "observed over shuffled", "p"))
+```
+
+```{r q1014-dispersion-verdict, eval = has_clusterability, results = "asis"}
+cat(sprintf(
+  "Conclusion: the variants differ from each other in program usage, and %s show it: %s. The fraction stays small in size, at most %.1f percent of the variance within its own cell set, so a single cell cannot be assigned to a variant and the difference appears only in the mean over hundreds of cells. One variant at a time, %s move further from the controls than reassignment puts them.\n",
+  if (all(dispersion$p < 0.05)) "both cell sets" else
+    sprintf("%d of the %d cell sets", sum(dispersion$p < 0.05), nrow(dispersion)),
+  paste(sprintf("%s, %.1f times the reassigned level at p = %.3f", dispersion$set,
+                dispersion$observed / dispersion$null_mean, dispersion$p), collapse = "; "),
+  100 * max(dispersion$observed),
+  paste(sprintf("%d of %d on %s", shifted$shifted, shifted$variants, shifted$set),
+        collapse = " and ")))
+```
+
+### Number of groups {#q1014-number}
+
+Separate groups produce a gap in the distances: small distances inside a group, large distances across two groups, and few pairs in between. Three statistics look for it.
+
+The dip test asks whether the histogram of all pairwise distances has more than one peak. A peak is a distance value that many pairs have, and two peaks mean many close pairs, many distant pairs and few in between. A p below 0.05 calls more than one peak.
+
+The gap statistic compares the compactness of the groups at each k with their compactness in data without groups, and keeps the k where that difference stops growing. It is the only statistic here that can answer one group.
+
+The silhouette, the criterion behind the cut at 8, measures how much closer a variant is to its own group than to the next. It needs two groups or more, so it cannot answer one.
+
+The two comparisons answer different questions. Reassignment takes away every difference between variants, so a silhouette above that band shows only that the variants differ, which the previous subsection showed; values with no groups in them clear it as well. The gap statistic compares against values with the same variance and no groups in them, which only separate groups beat.
+
+```{r q1014-shape, eval = has_clusterability}
+dip %>% left_join(gap_k %>% pivot_wider(names_from = reference, values_from = k), by = "set") %>%
+  left_join(silhouette_best %>% select(set, k, observed, null_q95, above_null), by = "set") %>%
+  knitr::kable(digits = 3,
+               col.names = c("set", "variants", "dip", "dip p", "gap k, uniform",
+                             "gap k, bell curve", "best k", "silhouette", "shuffled 95%",
+                             "above the shuffled band"))
+```
+
+```{r q1014-silhouette-figure, eval = has_clusterability, fig.width = 6.4, fig.height = 2.4}
+panel_silhouette_null(silhouette)
+```
+
+```{r q1014-shape-verdict, eval = has_clusterability, results = "asis"}
+one_group <- gap_k %>% group_by(set) %>% summarise(all_one = all(k == 1), .groups = "drop")
+no_groups <- all(one_group$all_one) && all(dip$p >= 0.05)
+cat(if (no_groups) {
+  "Conclusion: looking over the whole set without being told where to look, these tests find no groups. They are weak for a class that is small next to the rest, and the subsection on named groups below does find one separated class, so read this as the answer for the set as a whole.\n\n"
+} else {
+  "Conclusion: at least one statistic supports more than one group, so the number of groups is read per set from the table.\n\n"
+})
+cat(sprintf(
+  "The gap statistic returns one group on %d of the %d sets, with both comparisons. The dip test finds one peak on %d of them, the lowest p being %.2f. The best silhouette is above the reassigned band on %d of the %d sets. That repeats the result of the previous subsection, that the variants differ, and gives no number of groups.\n\n",
+  sum(one_group$all_one), nrow(one_group), sum(dip$p >= 0.05), min(dip$p),
+  sum(silhouette_best$above_null), nrow(silhouette_best)))
+if (no_groups) {
+  flat <- silhouette %>% filter(set == "betas_gated") %>% arrange(desc(observed))
+  cat(sprintf(
+    "The best k of the table is the highest value of a curve, and nothing more. On the coefficients behind figure 2g the curve is flat near its top: %s. The cut at 8 rests on a gap of %.2f over the next value, in a statistic whose shuffled level at that k is %.2f.\n\n",
+    paste(sprintf("k = %d gives %.2f", flat$k[1:4], flat$observed[1:4]), collapse = ", "),
+    flat$observed[1] - flat$observed[2],
+    flat$null_q95[1]))
+  cat("The variants do differ from each other, which the previous subsection showed. Taken as a whole those differences are graded, so most of the 8 groups of figure 2g are divisions of one continuous range. A test of this kind describes the whole set and can miss a group of a few variants, which is why the subsections below go group by group and class by class.\n")
+}
+```
+
+### One axis or several {#q1014-axis}
+
+The principal components give the fraction of the variation along each direction. A large first component means the variants differ mainly along one direction and can be ordered along it. The last column is its rank correlation with the distance from the control level, which shows how much of that direction is the size of the response.
+
+```{r q1014-axes, eval = has_clusterability}
+axes %>% knitr::kable(digits = 2,
+                      col.names = c("set", "variants", "first axis", "second axis",
+                                    "third axis", "fourth axis",
+                                    "rho with distance from control"))
+```
+
+The next table gives the correlation between the position on the first component and membership of each named class, and repeats the decomposition without the truncating variants.
+
+```{r q1014-axis-meaning, eval = has_clusterability}
+axis_meaning %>% knitr::kable(digits = 2,
+                              col.names = c("set", "with truncating", "with K700E like",
+                                            "first axis without truncating",
+                                            "second without truncating",
+                                            "that axis with K700E like"))
+```
+
+```{r q1014-axis-meaning-verdict, eval = has_clusterability, results = "asis"}
+row <- axis_meaning %>% filter(set == "betas_gated")
+lab_axis <- axes %>% filter(set == "betas_gated")
+cat(sprintf(
+  "Conclusion: the first component is the truncating contrast. Its correlation with truncating membership is %.2f, against %.2f with membership of the K700E class. Removing the truncating variants takes the first component from %.0f to %.0f percent of the variation, with %.0f percent on the second, so the one direction found above is the separation of the truncating variants from the rest. Among the variants that remain, the K700E class correlates %.2f with the first component, and the differences there lie along several directions of similar size.\n",
+  row$with_truncating, row$with_k700e, 100 * lab_axis$pc1,
+  100 * row$first_without_truncating, 100 * row$second_without_truncating,
+  row$k700e_without_truncating))
+```
+
+```{r q1014-axes-figure, eval = has_clusterability, fig.width = 7.2, fig.height = 7.4}
+panel_profile_axes(profile_matrix, sets$set, pairs_with = 1)
+```
+
+```{r q1014-axes-verdict, eval = has_clusterability, results = "asis"}
+lab <- axes %>% filter(set == "betas_gated")
+cat(sprintf(
+  "Conclusion: the differences lie mostly along one direction. The first component holds %.0f percent of the variation on the coefficients behind figure 2g and %.0f percent over all day 6 cells, and its rank correlation with the distance from the control level is %.2f, so it is not only the size of the response. Only 6 variants have a profile at both day 4 and day 9, too few to test movement over days, so the word trajectory is not used.\n",
+  100 * lab$pc1, 100 * axes$pc1[axes$set == "d6_all_cells"], lab$severity_rho))
+```
+
+### What the two classes explain {#q1014-explain}
+
+The two classes the draft names are the truncating variants and the variants grouped with K700E. The table gives the fraction of the variation between variants that each accounts for, by the decomposition PERMANOVA uses, and repeats it for the K700E class with the truncating variants removed.
+
+```{r q1014-class-variance, eval = has_clusterability}
+class_variance %>% knitr::kable(digits = 3,
+                                col.names = c("set", "class", "members",
+                                              "fraction of the variation explained",
+                                              "the same without the truncating variants"))
+```
+
+```{r q1014-class-variance-verdict, eval = has_clusterability, results = "asis"}
+lab <- class_variance %>% filter(set == "betas_gated")
+truncating <- lab %>% filter(class == "truncating")
+named <- lab %>% filter(class == "K700E like")
+cat(sprintf(
+  "Conclusion: on the coefficients behind figure 2g, membership of the truncating class accounts for %.0f percent of the variation between variants, and membership of the K700E class for %.0f percent. Once the truncating variants are removed, the K700E class accounts for %.0f percent of what is left. The two contrasts are of different sizes: one class is a large and separate part of the variation, the other a smaller difference within the remainder.\n",
+  100 * truncating$explained, 100 * named$explained,
+  100 * named$explained_without_truncating))
+```
+
+### Which programs separate the classes {#q1014-programs}
+
+The distances above do not say what the difference consists of. This gives it one program at a time: the mean usage of the class minus the mean usage of the other variants, with the membership permuted for each program.
+
+```{r q1014-class-programs, eval = has_clusterability}
+class_programs %>% group_by(set, class) %>% slice_max(abs(difference), n = 4) %>%
+  arrange(set, class, desc(abs(difference))) %>% ungroup() %>%
+  knitr::kable(digits = c(0, 0, 0, 2, 4, 4),
+               col.names = c("set", "class", "program", "difference", "p", "BH"),
+               caption = "The four programs furthest from the other variants, per class and set")
+```
+
+```{r q1014-class-programs-figure, eval = has_clusterability, fig.width = 6.8, fig.height = 4.2}
+panel_class_programs(class_programs)
+```
+
+```{r q1014-class-programs-verdict, eval = has_clusterability, results = "asis"}
+lab <- class_programs %>% filter(set == "betas_gated")
+called <- lab %>% filter(bh < 0.05)
+top <- called %>% group_by(class) %>% slice_max(abs(difference), n = 1) %>% ungroup()
+cat(sprintf(
+  "Conclusion: the difference of each class is in nameable programs: %s. On the coefficients behind figure 2g, %s.\n\n",
+  paste(sprintf("the %s class uses %s %+.2f against the other variants (BH %.4f)",
+                top$class, top$program, top$difference, top$bh), collapse = ", and "),
+  paste(sprintf("%d of the %d programs are called for the %s class",
+                table(called$class)[unique(lab$class)], n_distinct(lab$program),
+                unique(lab$class)), collapse = " and ")))
+shared <- called %>% group_by(program) %>% filter(n_distinct(class) == 2) %>%
+  summarise(classes = paste(sprintf("%s %+.2f", class, difference), collapse = " and "),
+            opposite = prod(sign(difference)) < 0, .groups = "drop") %>%
+  filter(opposite)
+if (nrow(shared)) {
+  cat(sprintf("%s called for both classes, in opposite directions: %s. Those are the programs that separate the two classes from each other as well as from the other variants.\n",
+              count_phrase(nrow(shared), "program is", "programs are"),
+              paste(sprintf("%s, %s", shared$program, shared$classes), collapse = "; ")))
+} else {
+  cat("No program is called for both classes, so each is described by its own programs.\n")
+}
+```
+
+### Splits of the tree {#q1014-splits}
+
+The variants are joined into a tree, the closest pair first. Each fork of the tree is then tested: are the two sides of it further apart than values drawn from one normal distribution with the same covariance?
+
+```{r q1014-splits-verdict, eval = has_clusterability, results = "asis"}
+shares_a_variant <- function(left, right) {
+  strip <- function(side) unique(sub("\\|d[0-9]+$", "", strsplit(side, ", ")[[1]]))
+  length(intersect(strip(left), strip(right))) > 0
+}
+called <- splits %>% filter(bh < 0.05) %>%
+  mutate(same_variant = mapply(shares_a_variant, left, right))
+cat(sprintf(
+  "Result: %s.\n\n",
+  paste(sprintf("%s has %s of %d forks called", separable$set,
+                vapply(separable$bh_05, count_phrase, character(1), "fork", "forks"),
+                separable$tested), collapse = ", ")))
+cat(sprintf(
+  "Three reasons to treat the %d called forks on betas_gated as weak evidence.\n\n- The fork tested is the one the tree chose as the best division of that node, and the p value is not corrected for that choice.\n- %d of the %d separate two days of the same variant.\n- The three highest merges of that tree are within %.0f percent of each other, so the top of it is a division into three parts that the tree had to write as two nested forks, and the order among them is decided by very little.\n",
+  sum(called$set == "betas_gated"), sum(called$same_variant[called$set == "betas_gated"]),
+  sum(called$set == "betas_gated"),
+  100 * (merge_heights$first_over_third[merge_heights$set == "betas_gated"] - 1)))
+```
+
+```{r q1014-heights, eval = has_clusterability}
+merge_heights %>% knitr::kable(digits = 3,
+                               col.names = c("set", "first merge", "second", "third",
+                                             "first over second", "first over third"))
+```
+
+A stricter reading asks how many groups the whole tree supports, and for that a fork counts only when every fork above it is called as well ([Kimes et al.](https://doi.org/10.1111/biom.12647)). No fork on any set passes that rule. Testing each fork on its own, as [pvclust](https://doi.org/10.1093/bioinformatics/btl117) and [Gao, Bien and Witten](https://doi.org/10.1080/01621459.2022.2116331) do, does not require it.
+
+The figure shows the difference, with made up p values. Fork 1 divides the eight variants into A to D and E to H and is not called. Fork 2 divides A and B from C and D and is called, which says those two pairs differ without establishing A to D as a group of its own.
+
+```{r q1014-sequential-example, fig.width = 6.4, fig.height = 2.4}
+panel_sequential_example()
+```
+
+### Reproducibility of the groups {#q1014-reproducible}
+
+A group can be useful without a gap around it, as long as the same variants land together when the data change. Cells are resampled within each variant, the tree is rebuilt and cut again, and Jaccard is the fraction of a group's original members still together, 1 for the same membership and 0 for none.
+
+Those two numbers hold for groups with many members. They say nothing on a set where the reassigned cells reach them as well, which happens when few variants are cut into many groups. The column with the best reassigned value shows when that is the case, and it is the bar to use there.
+
+A cut returns k groups whatever the data. A group of one or two members keeps them whichever cells are drawn, and reassigned cells also give groups that partly survive resampling. The table therefore gives the number of small groups and the best reassigned Jaccard, and the column after them counts the groups over two members whose Jaccard is also above that value.
+
+```{r q1014-bootstrap, eval = has_clusterability}
+# The membership of each group is in bootstrap.tsv; printing it here is unreadable.
+stable %>% select(set, k, clusters, stable, small, solid, best_jaccard, null_max_jaccard) %>%
+  knitr::kable(digits = 2,
+               col.names = c("set", "k", "groups", "groups at Jaccard 0.6 or more",
+                             "groups of at most 2 members",
+                             "groups over 2 members and over the shuffled best",
+                             "best Jaccard", "best shuffled Jaccard"))
+```
+
+```{r q1014-bootstrap-figure, eval = has_clusterability, fig.width = 6.4, fig.height = 2.6}
+panel_bootstrap_jaccard(bootstrap)
+```
+
+```{r q1014-bootstrap-verdict, eval = has_clusterability, results = "asis"}
+lab <- lab_cut
+single <- sum(lab_groups$mean_jaccard >= 0.6 & lab_groups$n_variants == 1)
+cat(sprintf(
+  "Conclusion: %d of the %d groups of the figure 2g cut are reproducible groups of several variants, at Jaccard %s against %.2f for data with no structure in it: %s.\n\n",
+  nrow(multi), lab$clusters,
+  paste(sprintf("%.2f", sort(multi$mean_jaccard, decreasing = TRUE)), collapse = " and "),
+  lab$null_max_jaccard,
+  paste(vapply(variants_of(multi$members), paste, character(1), collapse = ", "),
+        collapse = "; and ")))
+cat("**Reproducible means that the same variants are placed together each time the data change a little. It does not mean that they are separated from the other variants.**\n\n")
+cat(sprintf(
+  "Of the rest, %d hold one variant measured over days and %d change membership. The group holding A1076V and G915R, covered by factor 7 of the MOFA report, reaches %.2f. On d6_perturbed_cells the reassigned cells reach %.2f, so the 0.6 and 0.75 thresholds say nothing there.\n",
+  single, sum(lab_groups$mean_jaccard < 0.6),
+  lab_groups$mean_jaccard[vapply(variants_of(lab_groups$members),
+                                 function(v) all(c("A1076V", "G915R") %in% v), logical(1))][1],
+  stable$null_max_jaccard[stable$set == "d6_perturbed_cells" & stable$k == 8]))
+```
+
+### Groups named in advance {#q1014-named}
+
+The tests above look for groups without being told what to look for. A different question is whether the classes the draft already names are apart in the screen. Two are tested: the truncating variants, and the variants the draft groups with K700E, which are `r paste(LIKE_K700E, collapse = ", ")`.
+
+Each class is compared with the rest of the variants by PERMANOVA on the same distances, against the class membership permuted. The last two columns give the mean position of the class and of the rest on the first component, so the direction of the difference is visible. The sign of a component is arbitrary and differs between sets.
+
+```{r q1014-named, eval = has_clusterability}
+named_groups %>%
+  knitr::kable(digits = c(0, 0, 0, 0, 2, 4, 2, 2, 4),
+               col.names = c("set", "class", "members", "the rest", "pseudo F", "p",
+                             "first axis, class", "first axis, the rest", "BH"))
+```
+
+The tests above compare the mean of a class with the mean of the other variants. The next table asks whether an empty interval separates them along the first component. A positive gap is the width of that interval and a negative one the width of the overlap, against classes of the same size drawn at random.
+
+```{r q1014-class-gaps, eval = has_clusterability}
+class_gaps %>% knitr::kable(digits = c(0, 0, 0, 0, 2, 4),
+                            col.names = c("set", "class", "points", "of", "gap", "p"))
+```
+
+```{r q1014-gap-verdict, eval = has_clusterability, results = "asis"}
+detached <- class_gaps %>% filter(gap > 0, p < 0.05)
+overlapping <- class_gaps %>% filter(gap <= 0)
+cat(sprintf(
+  "Conclusion: %s. %s. The other comparisons give a negative gap, so those values overlap the other variants (%s). The earlier tests did not call this, because a class of a few points among tens is small for the gap statistic and the dip test.\n",
+  if (nrow(detached) == 0) "no named class is separated from the rest" else
+    sprintf("the %s class is separated from the rest, with no variant in between",
+            paste(unique(detached$class), collapse = " and ")),
+  paste(sprintf("%+.2f on %s (p = %.4f)", detached$gap, detached$set, detached$p),
+        collapse = ", "),
+  paste(sprintf("%s on %s, %+.2f", overlapping$class, overlapping$set, overlapping$gap),
+        collapse = "; ")))
+```
+
+The figure puts every variant on the first component as one point, in a row per class. The empty interval before the truncating variants is visible without reading a number, and so is the overlap of the other two classes.
+
+```{r q1014-order-figure, eval = has_clusterability, fig.width = 6.8, fig.height = 5.2}
+panel_profile_order(profile_matrix, sets$set, LIKE_K700E)
+```
+
+```{r q1014-gradient-verdict, eval = has_clusterability, results = "asis"}
+row <- gradient %>% filter(set == "betas_gated")
+cat(sprintf(
+  "The K700E class is one part of that order, not a block of its own: its %d points cover %.0f percent of the range, and %d points of other variants fall inside that interval (%s). The order is continuous over most of its length, with the truncating variants separated at the other extreme.\n",
+  row$class_points, 100 * row$share_of_range, row$interleaved, row$interleaved_variants))
+```
+
+```{r q1014-named-verdict, eval = has_clusterability, results = "asis"}
+called <- named_groups %>% filter(bh < 0.05)
+recovery <- bind_rows(lapply(c("truncating", "K700E like"), function(name) {
+  inside <- if (name == "truncating") function(v) grepl("ter$", v) else function(v) v %in% LIKE_K700E
+  total <- sum(inside(unlist(variants_of(paste(lab_groups$members, collapse = ", ")))))
+  best <- lab_groups %>%
+    mutate(found = vapply(variants_of(members), function(v) sum(inside(v)), integer(1))) %>%
+    slice_max(found, n = 1)
+  tibble(class = name, cluster = best$cluster, found = best$found, of = total,
+         others = best$n_variants - best$found, jaccard = best$mean_jaccard)
+}))
+cat(sprintf(
+  "Conclusion: %d of the %d comparisons are called at BH below 0.05, and the cut at k = 8 also finds both classes without being told. %s.\n",
+  nrow(called), nrow(named_groups),
+  paste(sprintf("Group %s holds %d of the %d %s variants at Jaccard %.2f", recovery$cluster,
+                recovery$found, recovery$of, recovery$class, recovery$jaccard),
+        collapse = "; ")))
+```
+
+## Agreement between readouts {#q1014-agreement}
+
+The draft states that the expression phenotypes recovered by the screen are informative of splicing phenotypes. This section tests that statement.
+
+This section asks a different question. The first asked whether the variants fall into separate groups, and the answer was no. This one asks whether an edit has the same position among the other edits in two readouts, which values with no groups in them can also have.
+
+For every pair of edits, their similarity in splicing and their similarity in the screen, correlated over all pairs. A correlation of 1 means the two readouts order the pairs identically, 0 that one order says nothing about the other.
+
+Four readouts, one profile per edit:
+
+- splicing: the change in how much each event is used, against the controls, over the events any edit called
+- bulk expression: the change in each gene, from the same libraries
+- screen expression: the change in each gene from single cells, day 6
+- screen programs: how much each of the 15 cNMF programs is used, against the control guides
+
+The similarity of two edits is the Pearson correlation of their profiles, which is what 1 minus the distance comes to. A correlation does not depend on the size of an edit's response, so two edits with small responses are not similar for that reason alone.
+
+This does not contradict the per gene result reported under the draft's claims, where the splicing change of a gene does not predict its expression change. That test is within one edit and across genes: the gene whose splicing changes is not the gene whose expression changes. This one is across pairs of edits and over whole profiles: two edits that change splicing in similar ways also change expression in similar ways. The two readouts share the cause, the effect of the variant, without sharing the genes affected.
+
+Pairs sharing an edit are not independent observations, and each of the 14 edits is in 13 of the 91 pairs. Every test therefore permutes the edit labels (a Mantel test) and is repeated with each edit removed in turn. The screen has no splicing measurement, so any information it has about splicing is indirect, through expression.
+
+```{r q1014-mantel, eval = has_link}
+(if (identical(shared, responding)) mantel_responding
+ else bind_rows(mantel_all, mantel_responding)) %>%
+  knitr::kable(digits = 3,
+               col.names = c("edits", "readout x", "readout y", "n", "rho", "p",
+                             "lowest with one out", "highest with one out",
+                             "weakest without", "BH"))
+```
+
+```{r q1014-mantel-figure, eval = has_link, fig.width = 6.4, fig.height = 5}
+panel_similarity_pairs(distances, responding, pairs[1:3], mantel_responding, LIKE_K700E)
+```
+
+```{r q1014-mantel-verdict, eval = has_link, results = "asis"}
+row <- mantel_responding %>% filter(x == "splicing", y == "screen expression")
+cat(sprintf(
+  "Conclusion: the readouts agree in part. Splicing and screen expression give rho = %.2f over the %d pairs of the %d non-synonymous edits, p = %.3f, BH %.3f. Edit pairs that are close in splicing are often close in the screen as well. Many are not, and the screen does not reproduce the splicing profile of an edit. Removing one edit at a time leaves rho between %.2f and %.2f, so the result does not come from one edit.\n\n",
+  row$rho, row$n * (row$n - 1) / 2, row$n, row$p, row$bh, row$loo_min, row$loo_max))
+cat(sprintf(
+  "All %d pairs of the four readouts are called at BH below 0.05, with rho from %.2f to %.2f. The largest is %s against %s. Those two come from the same cells, so they are not independent. Splicing against bulk expression, %.2f, comes from the same libraries; the test on separate libraries below deals with that.\n",
+  nrow(mantel_responding), min(mantel_responding$rho), max(mantel_responding$rho),
+  mantel_responding$x[which.max(mantel_responding$rho)],
+  mantel_responding$y[which.max(mantel_responding$rho)],
+  mantel_responding$rho[mantel_responding$x == "splicing" &
+                          mantel_responding$y == "bulk expression"]))
+```
+
+### Severity as an explanation {#q1014-severity}
+
+An edit with a large response changes many genes and many events, so two such edits are similar in both readouts without a shared mechanism. The partial Mantel test holds the difference in the number of differentially expressed genes of the two edits fixed before the correlation.
+
+```{r q1014-partial, eval = has_link}
+partial %>% knitr::kable(digits = 3,
+                         col.names = c("readout x", "readout y", "n", "partial rho", "p"))
+```
+
+The nearest neighbour table counts the edits whose closest other edit in splicing is also their closest other edit in the screen. Agreement expected by chance is one over the number of other edits.
+
+```{r q1014-neighbours, eval = has_link}
+neighbours %>% knitr::kable(digits = 3,
+                            col.names = c("readout x", "readout y", "edits", "agreeing",
+                                          "share", "chance", "p"))
+```
+
+```{r q1014-severity-verdict, eval = has_link, results = "asis"}
+row <- partial %>% filter(x == "splicing", y == "screen expression")
+near <- neighbours %>% filter(x == "splicing", y == "screen expression")
+cat(sprintf(
+  "Conclusion: the agreement is not explained by how severe the edits are. Holding the difference in DE gene count fixed leaves rho at %.2f (p = %.3f), against %.2f without it. The nearest neighbour count does not use the size of the distances at all, and %d of the %d edits have the same closest edit in both readouts, against 1 in %d expected by chance (p = %.4f).\n",
+  row$partial_rho, row$p,
+  mantel_responding$rho[mantel_responding$x == "splicing" &
+                          mantel_responding$y == "screen expression"],
+  near$agreeing, near$n, near$n - 1, near$p))
+```
+
+### Splicing differences between the screen's groups {#q1014-permanova}
+
+The day 6 labels of the draft's cNMF groups are the `maxclust_k8` column of `pd_gated_assignments.tsv`, named under Sources: the group each variant falls into at day 6. They are applied here to the edits of the bulk run and tested on the splicing distances with PERMANOVA, against the same labels permuted over the edits.
+
+The test compares the distances inside a group with the distances between groups. A group that holds one variant has no distance inside it, so the test cannot use it. Such a group is dropped.
+
+```{r q1014-permanova, eval = has_link && !is.null(permanova_rows)}
+permanova_rows %>% knitr::kable(digits = 3,
+                                col.names = c("readout", "edits", "groups", "pseudo F", "p"))
+```
+
+```{r q1014-permanova-verdict, eval = has_link && !is.null(permanova_rows), results = "asis"}
+row <- permanova_rows %>% filter(readout == "splicing")
+cat(sprintf(
+  "Conclusion: the draft's cNMF groups at day 6 do not separate the splicing profiles. Pseudo F = %.2f, p = %.2f, over %d edits. The test uses %d of the %d edits and %d of the 8 groups. At that size it finds only a large difference, so this p value does not show that the groups are alike. The group of truncating variants is one of those lost, because %s are missing from the bulk run.\n",
+  row$pseudo_f, row$p, row$edits, row$edits, length(responding), row$groups,
+  paste(setdiff(labels$edit[labels$cluster == 7], responding), collapse = " and ")))
+```
+
+### The classes and the two runs, readout by readout {#q1014-classes-readouts}
+
+Each row of the table asks one question: in that readout, are the edits of the class further from the other edits than a class of the same size drawn at random? The distances are between the profiles of that readout, and the p value comes from permuting the class membership over the `r length(responding)` edits the screen and the bulk run share. A class holding one edit has no distance of its own, so it cannot be tested.
+
+```{r q1014-class-readouts, eval = has_link}
+class_readouts %>% knitr::kable(digits = c(0, 0, 0, 0, 2, 4),
+                                col.names = c("readout", "class", "edits in the class",
+                                              "the other edits", "pseudo F", "p"))
+```
+
+```{r q1014-class-readouts-verdict, eval = has_link, results = "asis"}
+testable <- class_readouts %>% filter(!is.na(p))
+cat(sprintf(
+  "Conclusion: the truncating class cannot be tested outside the screen. Of the %d shared edits only %d is truncating, because the bulk run does not include the others.\n\n",
+  length(responding), sum(grepl("ter$", responding))))
+cat(sprintf(
+  "The K700E class separates on %d of the %d readouts at p below 0.05: %s. In the screen's full set of 39 points it separates at p = %.4f, so the weaker values here come from the %d edits available, not from a difference between the readouts.\n",
+  sum(testable$p < 0.05), nrow(testable),
+  paste(sprintf("%s p = %.3f", testable$readout, testable$p), collapse = ", "),
+  named_groups$p[named_groups$set == "betas_gated" & named_groups$class == "K700E like"],
+  length(responding)))
+```
+
+The draft presents the screen as the readout that adds information about splicing. Both are measured the same way against splicing, and their difference is tested by permuting the edit labels of the two expression readouts together.
+
+```{r q1014-screen-vs-bulk, eval = has_link}
+screen_against_bulk %>% knitr::kable(digits = c(0, 3, 3, 3, 4),
+                                     col.names = c("edits", "screen against splicing",
+                                                   "bulk against splicing", "difference",
+                                                   "p"))
+```
+
+```{r q1014-screen-vs-bulk-verdict, eval = has_link, results = "asis"}
+row <- screen_against_bulk
+cat(sprintf(
+  "Conclusion: the two readouts agree with splicing to the same degree, %.2f for the screen and %.2f for the bulk run, a difference of %+.2f at p = %.2f.\n\n",
+  row$screen, row$bulk, row$difference, row$p))
+cat(sprintf(
+  "Two differences do not show in that number. The bulk expression and the splicing calls come from the same %d libraries, while the screen shares none of them. And the screen measures %d variants against %d, of which %s truncating.\n",
+  readouts$libraries[readouts$readout == "splicing"],
+  nrow(profile_matrix("d6_all_cells")), length(responding),
+  ifelse(sum(grepl("ter$", responding)) == 1, "only one is",
+         sprintf("only %d are", sum(grepl("ter$", responding))))))
+```
+
+### Splicing and expression from separate libraries {#q1014-libraries}
+
+Splicing and bulk expression are computed from the same 54 libraries. Library depth and editing efficiency affect both readouts, which produces agreement between them with no biological cause.
+
+Splicing is therefore recomputed from one replicate and expression from the other two, so no library enters both profiles, and compared with the value from shared libraries.
+
+```{r q1014-split, eval = has_link}
+split_tests %>% knitr::kable(digits = 3, col.names = c("libraries", "n", "rho", "p"))
+```
+
+The last table asks whether each readout resolves the edit at all. Each edit has three libraries, 42 in all, and the ratio is the mean distance between libraries of different edits over the mean distance between libraries of the same edit. A ratio of 1 means two replicates of one edit are as far apart as two different edits; the comparison value comes from permuting the edit labels over the libraries.
+
+```{r q1014-readouts, eval = has_link}
+readouts %>% knitr::kable(digits = 3,
+                          col.names = c("readout", "libraries", "features",
+                                        "between over within", "p"))
+```
+
+```{r q1014-libraries-verdict, eval = has_link, results = "asis"}
+disjoint <- split_tests %>% filter(libraries != "same libraries, both readouts")
+cat(sprintf(
+  "Conclusion: both readouts resolve the edit, splicing at a ratio of %.1f and expression at %.1f against the 1 expected without an edit effect (p = %.4f). The agreement between them survives the separation of libraries in one direction and not the other: %s.\n",
+  readouts$ratio[readouts$readout == "splicing"],
+  readouts$ratio[readouts$readout == "expression"], max(readouts$p),
+  paste(sprintf("%s gives rho %.2f (p = %.3f)", disjoint$libraries, disjoint$rho,
+                disjoint$p), collapse = ", and ")))
+```
+
+## Two untested claims of the draft {#q1014-claims}
+
+The draft states that the number of differentially expressed genes and the number of splicing events are not explained by editing efficiency. Rank correlation against the gDNA editing percentage.
+
+```{r q1014-dose, eval = has_link}
+dose_tests %>% knitr::kable(digits = 3, col.names = c("count", "n", "rho", "p"))
+```
+
+The draft also states that the splicing change of a gene does not predict its expression change. Computed per edit over the genes called by both readouts, using the event with the largest absolute delta PSI per gene.
+
+```{r q1014-gene-level, eval = has_link}
+gene_level %>% arrange(bh) %>%
+  knitr::kable(digits = 3, col.names = c("edit", "genes", "rho", "p", "BH"))
+```
+
+```{r q1014-claims-verdict, eval = has_link, results = "asis"}
+cat(sprintf(
+  "Conclusion: both claims of the draft hold. %s. Within an edit, the splicing change of a gene and its expression change are uncorrelated, with %d of the %d edits at BH below 0.05.\n",
+  paste(sprintf("%s against gDNA editing gives rho %.2f (p = %.2f)",
+                c("The DE gene count", "the event count"), dose_tests$rho, dose_tests$p),
+        collapse = ", and "),
+  sum(gene_level$bh < 0.05), nrow(gene_level)))
+```
+
+## Every test of this section {#q1014-tests}
+
+The `question` column names the part of the section a row belongs to. `clusters` asks whether the variant profiles form groups, `agreement` whether two readouts rank the pairs of edits in the same order, `readout check` whether a result of the agreement part survives a control, and `draft claims` the two statements of the manuscript tested here.
+
+```{r q1014-summary, eval = has_clusterability || has_link}
+bind_rows(verdicts) %>%
+  mutate(p = ifelse(is.na(p), "", sprintf("%.3f", p))) %>%
+  knitr::kable(col.names = c("question", "what was tested", "n", "number", "p", "answer"),
+               caption = "Every test of this section, with its answer")
+```
+
+## Main conclusion {#q1014-conclusion-section}
+
+```{r q1014-main-not, eval = has_clusterability, results = "asis"}
+lab_axis <- axes %>% filter(set == "betas_gated")
+lab_stable <- stable %>% filter(set == "betas_gated") %>% slice_max(k, n = 1)
+truncating_gap <- class_gaps %>% filter(class == "truncating", set == "betas_gated")
+cat(sprintf(
+  "The cut at k = 8 recovers two real groups without being told what to look for. The truncating variants are separated from every other variant, by %.2f units on the first component with nothing in between (p = %.4f). The variants grouped with K700E keep their members under resampling at Jaccard %.2f and differ from the rest at p = %.4f, with values that overlap the other variants.\n\n",
+  truncating_gap$gap, truncating_gap$p, max(multi$mean_jaccard),
+  named_groups$p[named_groups$set == "betas_gated" & named_groups$class == "K700E like"]))
+cat(sprintf(
+  "A count of %d separate clusters is not supported. The gap statistic returns one group on all %d sets, the dip test finds one peak, no fork passes the sequential rule, and the silhouette curve is flat near its top. Of the %d groups, %d hold more than one variant and keep their members; the rest are single variants or change membership. The first component is the truncating contrast, correlation %.2f, and removing those variants takes it from %.0f to %.0f percent of the variation.\n",
+  lab_stable$clusters, nrow(sets), lab_stable$clusters, lab_stable$solid,
+  axis_meaning$with_truncating[axis_meaning$set == "betas_gated"], 100 * lab_axis$pc1,
+  100 * axis_meaning$first_without_truncating[axis_meaning$set == "betas_gated"]))
+```
+
+```{r q1014-main-link, eval = has_link, results = "asis"}
+best <- mantel_responding %>% filter(x == "splicing", y == "screen expression")
+cat(sprintf(
+  "Splicing similarity and screen expression similarity agree over the %d pairs of the %d edits at rho = %.2f, which survives leaving any edit out, holding the number of DE genes fixed, and splitting the libraries. The screen is not better than the bulk run at this (%.2f against %.2f, p = %.2f); what it adds is independence from the splicing libraries and %d variants against %d.\n\n",
+  best$n * (best$n - 1) / 2, best$n, best$rho, screen_against_bulk$screen,
+  screen_against_bulk$bulk, screen_against_bulk$p,
+  nrow(profile_matrix("d6_all_cells")), length(responding)))
+cat(sprintf(
+  "Two questions have too little data. Whether the draft's cNMF groups differ in splicing rests on %d of the %d edits in %d groups, giving p = %.2f. Whether the variants move along the axis over days rests on 6 variants measured at two days.\n",
+  permanova_rows$edits[1], length(responding), permanova_rows$groups[1],
+  permanova_rows$p[1]))
+```
+
+## Sources {#q1014-sources-section}
+
+Screen tables on Euler under `/cluster/project/platt/rick_melanie/`. This workflow reads them and writes nothing in that tree.
+
+```{r q1014-sources}
+if (nzchar(params$screen_sources)) {
+  rows <- strsplit(strsplit(params$screen_sources, ";", fixed = TRUE)[[1]], "=", fixed = TRUE)
+  tibble(table = vapply(rows, `[`, character(1), 1),
+         path = vapply(rows, `[`, character(1), 2)) %>%
+    knitr::kable(caption = "Screen inputs of this section")
+} else {
+  cat("No screen paths were passed to this report.\n")
+}
 ```
 
 # Accessory

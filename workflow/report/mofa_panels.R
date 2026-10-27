@@ -880,7 +880,8 @@ figure_regulators <- function(genes, logfc, correlations, logcpm, events, spectr
 
 # Percent of genes moved toward the stop-prone form per edit, all genes and
 # regulators; blank under min_genes, where a percent rests on too few genes.
-panel_stop_prone <- function(summary, edits, min_genes = 10) {
+# `count_x` places the two gene counts right of the 0-100 axis.
+panel_stop_prone <- function(summary, edits, min_genes = 10, count_x = c(103, 116)) {
   data <- bind_rows(
     summary %>% transmute(edit, set = "all genes", n = genes, moved = toward),
     summary %>% transmute(edit, set = "splicing regulators", n = regulators,
@@ -892,11 +893,11 @@ panel_stop_prone <- function(summary, edits, min_genes = 10) {
     geom_vline(xintercept = 50, linewidth = 0.25, linetype = "dashed", colour = "grey60") +
     geom_linerange(aes(xmin = low, xmax = high), linewidth = 0.25) +
     geom_point(size = 1.4) +
-    geom_text(aes(x = ifelse(set == "all genes", 103, 116), label = n), size = minor_mm,
-              family = font, hjust = 0, show.legend = FALSE) +
+    geom_text(aes(x = ifelse(set == "all genes", count_x[1], count_x[2]), label = n),
+              size = minor_mm, family = font, hjust = 0, show.legend = FALSE) +
     scale_colour_manual(values = c(`all genes` = "grey25", `splicing regulators` = "#e1475e"),
                         name = NULL) +
-    scale_x_continuous(limits = c(0, 126), breaks = seq(0, 100, 25),
+    scale_x_continuous(limits = c(0, count_x[2] + 10), breaks = seq(0, 100, 25),
                        expand = expansion(mult = c(0.02, 0))) +
     scale_y_discrete(drop = FALSE) +
     labs(x = "genes moved toward the stop-prone form (%); right: genes (count)", y = NULL) +

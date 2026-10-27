@@ -1,4 +1,4 @@
-"""Figure N panels: the HEAT 4-8 and severity questions, on synthetic tables."""
+"""Figure 3 panels on the HEAT 4-8 hotspot and on severity, on synthetic tables."""
 
 import json
 import os
@@ -74,39 +74,12 @@ def direction_table():
         for edit, (wu, wd, up, down) in DIRECTION.items()])
 
 
-def de_genes(index):
-    """Four genes per edit, shifted by one per edit, so neighbours share three."""
-    return {f"g{index + offset}" for offset in range(4)}
-
-
-def dge_table():
-    rows = []
-    for index, edit in enumerate(NON_SYNONYMOUS):
-        for gene in de_genes(index):
-            rows.append({"condition_id": edit, "gene_id": gene, "FDR": 0.01})
-        rows.append({"condition_id": edit, "gene_id": "not_called", "FDR": 0.9})
-    return pd.DataFrame(rows)
-
-
-def sharing_table():
-    """Splicing Jaccard equal to the DE Jaccard, plus an 'A3SS' row that must be ignored."""
-    rows = []
-    for i, a in enumerate(NON_SYNONYMOUS):
-        for j in range(i + 1, len(NON_SYNONYMOUS)):
-            b = NON_SYNONYMOUS[j]
-            ga, gb = de_genes(i), de_genes(j)
-            jaccard = len(ga & gb) / len(ga | gb)
-            rows.append({"event": "all", "edit_a": a, "edit_b": b, "jaccard": jaccard})
-            rows.append({"event": "A3SS", "edit_a": a, "edit_b": b, "jaccard": 1 - jaccard})
-    return pd.DataFrame(rows)
-
-
 PROBE = r"""
 suppressPackageStartupMessages({
   library(dplyr); library(readr); library(tidyr); library(ggplot2); library(patchwork)
 })
 for (file in c("palette.R", "theme.R", "correlations.R", "figures.R", "figure4_panels.R",
-              "figure_n_panels.R")) {
+              "heat_severity_panels.R")) {
   source(file.path(REPORT, file))
 }
 pdf(NULL)
@@ -114,45 +87,34 @@ read <- function(path) as.data.frame(read_tsv(path, show_col_types = FALSE))
 features <- read(FEATURES)
 repeats <- read(REPEATS)
 direction <- read(DIRECTION)
-dge <- read(DGE)
-sharing <- read(SHARING)
 window <- heat_region_window(repeats)
-edits <- EDITS
+colours <- c(missense = "#f2b134", nonsense = "#e1475e", synonymous = "#00a08a")
 
-a3ss <- panel_hd_a3ss_share(features, window)
-upstream <- panel_hd_window_upstream(features, direction, window)
-similarity <- panel_splicing_expression_similarity(sharing, dge, edits, n_permutations = 500)
-structure <- panel_hd_structure_severity(features, window, n_permutations = 500)
-severity <- panel_severity_agreement(features, n_permutations = 500)
+a3ss <- panel_hd_a3ss_share(features, window, "#f2b134")
+upstream <- panel_hd_window_upstream(features, direction, window, "#f2b134")
+severity <- panel_events_against_de(features, colours)
+a3ss_test <- hd_group_test(a3ss_share_features(features), "a3ss_share", window)
+upstream_test <- hd_group_test(window_direction_shares(features, direction),
+                               "window_upstream_share", window)
 
 cat(jsonlite::toJSON(list(
   window = as.list(window),
-  is_ggplot = vapply(list(a3ss, upstream, similarity, structure, severity$de,
-                          severity$fitness), function(p) inherits(p, "ggplot"), TRUE),
+  is_ggplot = vapply(list(a3ss, upstream, severity), function(p) inherits(p, "ggplot"), TRUE),
   a3ss_edits = a3ss$data$edit,
   a3ss_groups = as.character(a3ss$data$group),
-  a3ss_subtitle = a3ss$labels$subtitle,
+  a3ss_text = hd_group_text(a3ss_test),
   upstream_values = setNames(as.list(upstream$data$value), upstream$data$edit),
-  upstream_subtitle = upstream$labels$subtitle,
-  similarity_subtitle = similarity$labels$subtitle,
-  similarity_pairs = similarity$data,
-  structure_edits = structure$data$edit,
-  structure_low_editing = I(structure$data$edit[structure$data$low_editing]),
-  structure_subtitle = structure$labels$subtitle,
-  severity_de_subtitle = severity$de$labels$subtitle,
-  severity_fitness_subtitle = severity$fitness$labels$subtitle),
+  upstream_text = hd_group_text(upstream_test),
+  upstream_note = window_upstream_text(features, direction),
+  severity_edits = severity$data$edit,
+  severity_text = events_against_de_text(features, n_permutations = 500)),
   auto_unbox = TRUE, digits = NA))
 """
 
 
-def flat(text):
-    """A subtitle with its line breaks read as spaces."""
-    return " ".join(text.split())
-
-
 def run_r(tmp_path, body):
     script = tmp_path / "probe.R"
-    script.write_text(f'source("{REPORT / "figure_n_panels.R"}")\n' + body)
+    script.write_text(f'source("{REPORT / "heat_severity_panels.R"}")\n' + body)
     result = subprocess.run([RSCRIPT, str(script)], capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
     return result.stdout
@@ -160,11 +122,10 @@ def run_r(tmp_path, body):
 
 @pytest.fixture(scope="module")
 def facts(tmp_path_factory):
-    directory = tmp_path_factory.mktemp("figure_n")
+    directory = tmp_path_factory.mktemp("heat_severity")
     paths = {}
     for name, builder in (("features", feature_table), ("repeats", repeats_table),
-                          ("direction", direction_table), ("dge", dge_table),
-                          ("sharing", sharing_table)):
+                          ("direction", direction_table)):
         path = directory / f"{name}.tsv"
         builder().to_csv(path, sep="\t", index=False, na_rep="NA")
         paths[name] = path
@@ -193,7 +154,7 @@ def test_the_group_split_follows_the_heat_window_not_the_edit_name(facts):
     inside = {edit for edit, group in zip(facts["a3ss_edits"], facts["a3ss_groups"], strict=True)
               if group == "HEAT 4-8"}
     assert inside == {"W1", "W2", "W3", "W4", "W5"}
-    assert "n = 5 and 3" in flat(facts["a3ss_subtitle"])
+    assert "n = 5 and 3" in facts["a3ss_text"]
 
 
 def test_the_upstream_share_reads_the_window_counts_not_the_all_distance_counts(facts):
@@ -203,31 +164,22 @@ def test_the_upstream_share_reads_the_window_counts_not_the_all_distance_counts(
 
 def test_an_edit_under_five_window_events_is_left_out_and_named(facts):
     assert "W5" not in facts["upstream_values"]
-    assert "left out: W5" in flat(facts["upstream_subtitle"])
-    assert "n = 4 and 3" in flat(facts["upstream_subtitle"])
+    assert "left out: W5" in facts["upstream_note"]
+    assert "n = 4 and 3" in facts["upstream_text"]
 
 
-def test_the_upstream_subtitle_gives_the_heat_9_12_edit_its_counts(facts):
-    assert "G915R (HEAT 9-12) 1 up, 9 down" in flat(facts["upstream_subtitle"])
+def test_the_upstream_note_gives_the_heat_9_12_edit_its_counts(facts):
+    assert "G915R, the only HEAT 9-12 edit, 1 upstream and 9 downstream" in facts["upstream_note"]
 
 
-def test_the_similarity_panel_reads_de_gene_sets_and_pooled_splicing(facts):
-    pairs = {(p["edit_a"], p["edit_b"]): p for p in facts["similarity_pairs"]}
-    assert pairs[("W1", "W2")]["de_jaccard"] == pytest.approx(3 / 5)
-    assert pairs[("W1", "W2")]["splicing_jaccard"] == pytest.approx(3 / 5)
-    assert "Mantel" in facts["similarity_subtitle"]
-    assert f"n = {len(NON_SYNONYMOUS)} edits" in flat(facts["similarity_subtitle"])
+def test_the_severity_panel_leaves_out_the_synonymous_edits(facts):
+    assert "SYN_IN" not in facts["severity_edits"]
+    assert len(facts["severity_edits"]) == len(NON_SYNONYMOUS)
 
 
-def test_the_structure_panel_takes_only_heat_4_8_missense_edits_with_a_distance(facts):
-    assert set(facts["structure_edits"]) == {"W1", "W2", "W3", "W4", "W5"}
-    assert facts["structure_low_editing"] == ["W4"]
-    assert "editing held fixed" in flat(facts["structure_subtitle"])
-
-
-def test_the_severity_subtitles_name_editing_held_fixed(facts):
-    assert "editing held fixed" in flat(facts["severity_de_subtitle"])
-    assert "editing held fixed" in flat(facts["severity_fitness_subtitle"])
+def test_the_severity_text_names_editing_held_fixed(facts):
+    assert "editing held fixed" in facts["severity_text"]
+    assert f"n = {len(NON_SYNONYMOUS)}" in facts["severity_text"]
 
 
 def test_format_p_reads_a_tiny_p_as_a_bound(tmp_path):
@@ -238,22 +190,3 @@ def test_format_p_reads_a_tiny_p_as_a_bound(tmp_path):
 def test_p_label_never_writes_an_equals_before_a_bound(tmp_path):
     output = run_r(tmp_path, 'cat(p_label(0.0001), p_label(0.2), sep = "|")')
     assert output.split("|") == ["p < 0.001", "p = 0.200"]
-
-
-def test_a_wrapped_subtitle_keeps_each_equation_on_one_line(tmp_path):
-    output = run_r(tmp_path, 'cat(wrapped_subtitle("Mantel test, n = %d edits, %d pairs, '
-                             'rho = %s, %s", 14L, 91L, "0.36", p_label(0.002)))')
-    lines = output.splitlines()
-    assert len(lines) > 1
-    assert not any(line.startswith(("=", "<")) or line.endswith(("=", "<", "rho", "p"))
-                   for line in lines)
-    assert "rho = 0.36" in output
-
-
-def test_the_de_jaccard_is_na_when_neither_edit_calls_a_gene(tmp_path):
-    output = run_r(tmp_path, r"""
-dge <- data.frame(condition_id = c("A", "B"), gene_id = c("g1", "g2"), FDR = c(0.5, 0.5))
-m <- de_jaccard_matrix(dge, c("A", "B"))
-cat(is.na(m["A", "B"]))
-""")
-    assert output.strip() == "TRUE"

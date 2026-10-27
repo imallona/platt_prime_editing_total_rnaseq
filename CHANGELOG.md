@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-10-27
+
+### Figures 3 and 4 after review
+
+- `assembled_figures.html`: figures 3 and 4 in the panel order of the draft of 2026-10-20 with the changes asked on 2026-10-21; one edit order from the delta PSI clustering; DE genes as an UpSet; delta PSI similarity heatmap with gDNA editing; screen fitness as log2 fold changes beside the control ranges, without fitness calls (ADR 0050)
+- `assembled_figures.html`: supplementary figure 3.3 with mixscape, bulk against screen concordance and the bulk pair scatter; figure N removed
+- `workflow/report/heat_severity_panels.R` replaces `figure_n_panels.R`; `LIKE_K700E` in `similarity.R`
+- `tests/test_figure_review_panels.py`, `tests/test_heat_severity_panels.py`
+
 ## 2026-10-14
 
 ### Are the screen's clusters real, and what the screen adds

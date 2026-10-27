@@ -5,9 +5,9 @@ Included last, so the module target functions it reads are already defined.
 
 
 FIGURES_DIR = results("reports", "figures")
-FIGURE_NAMES = ["figure_3", "figure_4", "figure_n", "supplementary_figure_3_1",
-                "supplementary_figure_3_2",
-                "variant_figure_3_cohorts_all_classes", "supplementary_figure_4_1",
+FIGURE_NAMES = ["figure_3", "figure_4", "supplementary_figure_3_1",
+                "supplementary_figure_3_2", "supplementary_figure_3_3",
+                "variant_figure_4_cohorts_all_classes", "supplementary_figure_4_1",
                 "variant_figure_4_transcriptome_only",
                 "variant_supplementary_figure_4_1_sharing", "variant_figure_4_cnmf",
                 "variant_figure_4_pca", "variant_figure_4_sankey"]
@@ -53,6 +53,9 @@ FIGURE_CNMF_USAGE = optional_table(
     op.join(SC_DIR, "cnmf_usage_by_variant.tsv"), single_cell_enabled())
 FIGURE_CNMF_LABELS = optional_table(
     op.join(SC_DIR, "cnmf_program_labels.tsv"), single_cell_enabled())
+FIGURE_RESPONSIVE = optional_table(
+    op.join(SC_DIR, "gene_concordance_responsive_lfc.tsv"),
+    single_cell_enabled() and screen_de_present())
 
 
 rule assembled_figures:
@@ -88,12 +91,17 @@ rule assembled_figures:
         sashimi_junctions=op.join(SASHIMI_DIR, "tracks", "junctions.tsv"),
         features=FEATURES_TABLE,
         uniprot=STRUCTURE["uniprot"],
+        library_psi=op.join(RMATS_DIR, "library_psi.tsv"),
+        significant_events=op.join(RMATS_DIR, "significant_events.tsv"),
+        event_consequence=op.join(RMATS_DIR, "event_consequence.tsv"),
+        regulator_logfc=op.join(EXPRESSION_SPLICING_DIR, "regulator_logfc.tsv"),
+        fitness=umbrella_file("fitness"),
         optional=[path for path in (FIGURE_CONCORDANCE, FIGURE_CONCORDANCE_SIGNS,
                                     FIGURE_COHORT_PAIRS, FIGURE_COHORT_SAMPLES,
                                     FIGURE_COHORT_SETS,
                                     FIGURE_PLACEMENT, FIGURE_BACKGROUND,
                                     FIGURE_HEAT_REPEATS, FIGURE_CNMF_USAGE,
-                                    FIGURE_CNMF_LABELS) if path],
+                                    FIGURE_CNMF_LABELS, FIGURE_RESPONSIVE) if path],
         theme="workflow/report/theme.R",
         condition_names="workflow/report/conditions.R",
         outliers="workflow/report/outliers.R",
@@ -101,7 +109,9 @@ rule assembled_figures:
         correlations="workflow/report/correlations.R",
         panels="workflow/report/figures.R",
         figure4_panels="workflow/report/figure4_panels.R",
-        figure_n_panels="workflow/report/figure_n_panels.R",
+        heat_severity_panels="workflow/report/heat_severity_panels.R",
+        similarity="workflow/report/similarity.R",
+        mofa_panels="workflow/report/mofa_panels.R",
         sankey="workflow/report/sankey.R",
         rmd="workflow/report/assembled_figures.Rmd",
     output:
@@ -123,6 +133,7 @@ rule assembled_figures:
         heat_repeats=FIGURE_HEAT_REPEATS,
         cnmf_usage=FIGURE_CNMF_USAGE,
         cnmf_labels=FIGURE_CNMF_LABELS,
+        responsive_lfc=FIGURE_RESPONSIVE,
         sashimi_dir=SASHIMI_DIR,
         figure_dir=FIGURES_DIR,
         fdr=RMATS["fdr"],
@@ -182,6 +193,12 @@ rule assembled_figures:
                 sashimi_events = '{input.sashimi_events}',
                 sashimi_junctions = '{input.sashimi_junctions}',
                 features = '{input.features}',
+                library_psi = '{input.library_psi}',
+                significant_events = '{input.significant_events}',
+                responsive_lfc = '{params.responsive_lfc}',
+                event_consequence = '{input.event_consequence}',
+                regulator_logfc = '{input.regulator_logfc}',
+                fitness = '{input.fitness}',
                 cnmf_usage = '{params.cnmf_usage}',
                 cnmf_labels = '{params.cnmf_labels}',
                 uniprot = '{input.uniprot}',

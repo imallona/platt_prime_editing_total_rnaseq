@@ -22,6 +22,7 @@ CONDA_BASE="${CONDA_BASE:-/cluster/project/platt/$USER/miniforge3}"
 SNAKEMAKE_ENV="${SNAKEMAKE_ENV:-/cluster/project/platt/$USER/envs/snakemake}"
 source "$CONDA_BASE/etc/profile.d/conda.sh"
 conda activate "$SNAKEMAKE_ENV"
+export CONDA_BASE SNAKEMAKE_ENV
 cd "${SLURM_SUBMIT_DIR:-$PWD}"
 
 TARGETS="assembled_figures reports_index"

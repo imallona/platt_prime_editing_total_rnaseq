@@ -99,7 +99,25 @@ figure_link <- function(name) {
 
 Manuscript figures from the current run: 180 mm wide, under 185 mm tall, print theme. A variant is an alternative rendering named after its parent figure, outside the manuscript set. PDF, SVG and PNG under `figures/`. Alignment and white space are left to the assembler.
 
-Reading order, supplementary panels where the story first needs them: 3a, S3a, S3b, 3b, 3c, S3c, S3d, 3d, 3e, S3e, S3f, 3f, 3g, S3g, 3h, S3h; 4a, S4a, 4b, 4c, 4d, S4b, S4c, S4d, 4e, 4f, S4e.
+Story:
+
+1. Edited alleles reach the RNA (3a, S3a)
+2. G241ter lowers SF3B1 expression (S3b)
+3. DE genes shared across edits, up and down (3b, 3c)
+4. Screen confirms bulk DE genes per edit (S3c, S3d)
+5. Splicing class mix differs between edits (3d, 3e)
+6. Calls hold across thresholds and read lengths (S3e, S3f)
+7. HEAT 4-8 edits favour A3SS, upstream acceptors (3f)
+8. Splicing events and DE genes scale together (3g)
+9. Few misspliced genes are also DE (S3g)
+10. K700E-like edits share splicing profiles (3h)
+11. Screen perturbation independent of editing level (S3h)
+12. K700E-like edits recover cancer cohort events (4a, S4a)
+13. K700E-like edits missplice known targets (4b)
+14. G241ter and T358A favour stop-prone isoforms (4c)
+15. Gained acceptors upstream, AG preceded by A-rich stretch (4d, S4b, S4c, S4d)
+16. Fitness tracks DE genes and splicing events (4e)
+17. Edit features side by side (4f, S4e)
 
 ```{r load}
 samples <- read_tsv(params$samples, show_col_types = FALSE) %>%
@@ -746,11 +764,11 @@ Supplementary figure 4. (a) Event sharing between edits. (b) A3SS acceptor shift
 
 `r figure_link("supplementary_figure_4")`
 
-# Draft claims checked
+# Claims not supported
 
-```{r draft-claims}
+```{r unsupported-claims}
 # Continuous day 19 fitness against each class's fraction of the called
-# events, non-synonymous edits, as the draft's fitness claims were made.
+# events, non-synonymous edits.
 class_rho <- if (is.null(fitness) || is.null(features)) NULL else {
   per_edit_fitness <- fitness %>%
     filter(day == fitness_day) %>%
@@ -768,7 +786,7 @@ claim_rho <- if (is.null(class_rho)) "not computed" else
   sprintf("rho %.2f and %.2f", class_rho[["SE"]], class_rho[["A5SS"]])
 ```
 
-Claims of the 2026-10-20 draft that the data do not support:
+Claims the data do not support:
 
 - Fitness follows SE and A5SS fractions: `r claim_rho`.
 - Fitness calls separate edits: the screen calls intergenic controls depleted.

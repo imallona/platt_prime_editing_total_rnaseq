@@ -41,7 +41,8 @@ if ! plan=$(make euler-dry "${args[@]}" 2>&1); then
 fi
 printf '%s\n' "$plan" | tail -30
 
-others=$(awk '/^Job stats:/{f=1; next} f && NF == 2 && $2 ~ /^[0-9]+$/ {print $1}' <<< "$plan" |
+# The rule names of the first job stats table, which ends at a blank line.
+others=$(awk '/^Job stats:/{f=1; next} f && NF == 0 {exit} f && $2 ~ /^[0-9]+$/ {print $1}' <<< "$plan" |
     grep -vxE "assembled_figures|reports_index|total" || true)
 if [ -n "$others" ]; then
     echo

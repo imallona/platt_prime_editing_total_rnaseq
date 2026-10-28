@@ -392,7 +392,7 @@ panel_dpsi_similarity <- function(similarity, tree, editing,
     geom_tile(data = cells, aes(x, y, fill = value), colour = "white", linewidth = 0.15) +
     annotate("tile", x = 0, y = strip$y, width = 0.9, height = 0.9, fill = strip$fill) +
     annotate("text", x = 0, y = strip$y, label = round(strip$editing),
-             size = minor_mm * 0.85, family = font, colour = strip$text) +
+             size = minor_mm, family = font, colour = strip$text) +
     annotate("text", x = name_right, y = strip$y, label = order, hjust = 1,
              size = minor_mm, family = font) +
     geom_segment(data = segments, aes(x = to_x(height), xend = to_x(height_end),
@@ -870,9 +870,9 @@ panel_dge_overlap <- function(dge, order, fdr, ramp) {
     geom_text(data = filter(cells, shared > 0),
               aes(x, y, label = compact_count(shared, digits = 0),
                   colour = abs(signed) > 0.5),
-              size = minor_mm * 0.85, family = font) +
+              size = minor_mm, family = font) +
     geom_tile(data = diagonal, aes(x, y), fill = "grey92", colour = "white", linewidth = 0.15) +
-    geom_text(data = diagonal, aes(x, y, label = label), size = minor_mm * 0.8,
+    geom_text(data = diagonal, aes(x, y, label = label), size = minor_mm,
               family = font, lineheight = 0.75) +
     scale_fill_gradient2(low = ramp[["dpsi_low"]], mid = "white", high = ramp[["dpsi_high"]],
                          midpoint = 0, limits = c(-1, 1), na.value = "grey97",

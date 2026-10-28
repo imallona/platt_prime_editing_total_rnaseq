@@ -135,25 +135,30 @@ panel_hd_acceptors <- function(features, direction, window, point_colour,
              "window_upstream_share"))
   data$centre <- 1.5 * as.numeric(data$group) - 0.5
   data$x <- data$centre + spread_offsets(paste(data$measure, data$group), data$value)
-  inside <- data$group == "HEAT 4-8"
-  name_column <- function(rows, side) {
-    ggrepel::geom_text_repel(data = data[rows, ], aes(label = edit),
-                             size = minor_mm, family = font, direction = "y",
-                             nudge_x = side * 0.35, hjust = if (side < 0) 1 else 0,
-                             xlim = if (side < 0) c(-1.7, 0.75) else c(2.75, 5.2),
-                             box.padding = 0.1, segment.size = 0.2,
-                             segment.colour = "grey60", min.segment.length = 0,
-                             max.overlaps = Inf, seed = 1)
-  }
+  # Names in a column left of the inside box and right of the outside box,
+  # evenly spaced in value order around the group's mean and kept on the axis,
+  # each joined to its point.
+  labels <- data %>%
+    group_by(measure, group) %>%
+    arrange(value, .by_group = TRUE) %>%
+    mutate(step = min(9, 96 / n()),
+           label_y = mean(value) + (row_number() - (n() + 1) / 2) * step,
+           label_y = label_y - pmin(0, min(label_y) - 2) - pmax(0, max(label_y) - 98),
+           inside = group == "HEAT 4-8",
+           label_x = ifelse(inside, -0.25, 3.25)) %>%
+    ungroup()
   ggplot(data, aes(x, value)) +
     geom_boxplot(aes(x = centre, group = group), outlier.shape = NA,
                  width = 0.45, colour = "grey45", fill = NA, linewidth = 0.3) +
+    geom_segment(data = labels, aes(x = x, y = value, xend = label_x, yend = label_y),
+                 linewidth = 0.2, colour = "grey60") +
     geom_point(colour = point_colour, size = 1.4) +
-    name_column(inside, -1) +
-    name_column(!inside, 1) +
+    geom_text(data = labels, aes(label_x, label_y, label = edit,
+                                 hjust = ifelse(inside, 1.08, -0.08)),
+              size = minor_mm, family = font) +
     facet_wrap(~ measure, nrow = 1) +
     scale_x_continuous(breaks = c(1, 2.5), labels = c("in", "out"),
-                       limits = c(-1.7, 5.2), expand = c(0, 0)) +
+                       limits = c(-3.5, 6.4), expand = c(0, 0)) +
     scale_y_continuous(limits = c(0, 100)) +
     labs(x = "HEAT 4-8", y = "edit's calls (%)") +
     print_theme + square + theme(panel.spacing = unit(4, "mm"))

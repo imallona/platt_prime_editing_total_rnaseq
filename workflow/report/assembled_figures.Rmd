@@ -298,7 +298,7 @@ HHHHHHHHHHHIIIIIIIIIIIIIIIIIIIIIIIII
   plots <- plots[!vapply(plots, is.null, logical(1))]
   tags <- letters[seq_len(length(plots) - 1)]
   tags <- c(tags[1:(match("E", names(plots)))], "", tags[-(1:match("E", names(plots)))])
-  first_height <- if (is.null(panels$c)) 112 else 86
+  first_height <- if (is.null(panels$c)) 135 else 86
   do.call(wrap_plots, c(plots, list(design = design,
                                     heights = c(first_height, 24, 36, 72)))) +
     plot_annotation(tag_levels = list(tags),
@@ -728,7 +728,7 @@ variant_3_upset_rows_png <- save_guarded(variant_3_upset_rows, "variant_figure_3
 variant_3_overlap <- figure_3_layout(figure_3_panels(edit_levels, overlap = TRUE))
 variant_3_overlap_png <- save_guarded(variant_3_overlap, "variant_figure_3_overlap",
                                       params$figure_dir, width = 180 / 25.4,
-                                      height = (figure_3_height_mm + 26) / 25.4)
+                                      height = (figure_3_height_mm + 50) / 25.4)
 variant_s3_png <- save_guarded(supplementary_3_layout(supplementary_3_panels(edit_order)),
                                "variant_supplementary_figure_3_clustered", params$figure_dir,
                                width = 180 / 25.4, height = supplementary_3_height_mm / 25.4)

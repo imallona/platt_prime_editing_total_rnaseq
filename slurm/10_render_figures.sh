@@ -1,5 +1,6 @@
 #!/bin/bash
-# Render the assembled figures and the report index again, and nothing else.
+# Render the assembled figures and the report index again, after the gene
+# concordance tables they read, and nothing else.
 #
 #   sbatch slurm/10_render_figures.sh
 #
@@ -25,9 +26,10 @@ conda activate "$SNAKEMAKE_ENV"
 export CONDA_BASE SNAKEMAKE_ENV
 cd "${SLURM_SUBMIT_DIR:-$PWD}"
 
-TARGETS="assembled_figures reports_index"
+TARGETS="gene_concordance assembled_figures reports_index"
+FORCED="assembled_figures reports_index"
 
-args=(FULL=1 EULER_CORES=8 "TARGETS=$TARGETS" "ALLOWED=$TARGETS" "FORCE=$TARGETS" "$@")
+args=(FULL=1 EULER_CORES=8 "TARGETS=$TARGETS" "ALLOWED=$TARGETS" "FORCE=$FORCED" "$@")
 
 echo "host $(hostname), job ${SLURM_JOB_ID:-none}, $(date -Is)"
 echo "make euler ${args[*]}"
@@ -43,15 +45,15 @@ printf '%s\n' "$plan" | tail -30
 
 # The rule names of the first job stats table, which ends at a blank line.
 others=$(awk '/^Job stats:/{f=1; next} f && NF == 0 {exit} f && $2 ~ /^[0-9]+$/ {print $1}' <<< "$plan" |
-    grep -vxE "assembled_figures|reports_index|total" || true)
+    grep -vxE "gene_concordance|assembled_figures|reports_index|total" || true)
 if [ -n "$others" ]; then
     echo
-    echo "the plan runs more than the figures and the index:"
+    echo "the plan runs more than the concordance, the figures and the index:"
     printf '  %s\n' $others
     exit 1
 fi
 echo
-echo "only the figures and the index are planned"
+echo "only the concordance, the figures and the index are planned"
 
 echo
 echo "=================== the run ==================="

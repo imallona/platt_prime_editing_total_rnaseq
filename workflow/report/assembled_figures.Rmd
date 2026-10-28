@@ -792,9 +792,12 @@ Claims the data do not support:
 - Fitness calls separate edits: the screen calls intergenic controls depleted.
 - HEAT 9-12 favours downstream acceptors: one edit, G915R.
 
-# Variants in edit clustering order
+# Variants
 
-Figures 3 and 4 and their supplements with the edits in the delta PSI clustering order of figure 3h instead of along the protein.
+- Clustered: edits in the delta PSI order of figure 3h.
+- Figure 3, UpSet rows: rows clustered on shared DE genes.
+- Figure 3, overlap: pairwise DE gene overlap replaces the UpSets.
+- Figure 4, full heatmap: every feature table column.
 
 ```{r variant-clustered, fig.width = 180 / 25.4, fig.height = figure_3_height_mm / 25.4, out.width = "100%"}
 variant_3_png <- save_guarded(figure_3_layout(figure_3_panels(edit_order)),

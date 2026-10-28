@@ -241,6 +241,7 @@ Slurm (`docs/euler.md`):
 - `sbatch slurm/01_prototype.sh`: 24 priority libraries
 - `sbatch slurm/07_full_rerun_durable.sh`: all 54
 - `sbatch slurm/08_reports_incremental.sh`: missing reports
+- `sbatch slurm/10_render_figures.sh`: figures and index
 - `make help`: targets
 
 ## Outputs

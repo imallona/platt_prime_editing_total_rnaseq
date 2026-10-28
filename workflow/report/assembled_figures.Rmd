@@ -322,7 +322,17 @@ figure_3_png <- save_figure(figure_3, "figure_3", params$figure_dir,
 knitr::include_graphics(figure_3_png, rel_path = FALSE)
 ```
 
-Figure 3. Edits in the same order in every panel with one row or column per edit, from the clustering in i. (a) Edited allele in RNA against edited alleles in gDNA, one point per library. (b) The five rMATS event classes. (c) A3SS fraction of called events, edits in HEAT 4-8 against the rest, nonsense and synonymous edits left out; `r a3ss_text`. (d) Window A3SS calls (10 to 30 nt) gaining the upstream acceptor, same split; `r window_text`; `r window_note`. (e) DE genes shared between edits (edgeR, FDR `r params$expression_fdr`), the 16 largest intersections, the edits of each marked below and each edit's DE genes on the right; up and down, the same direction in every edit calling the gene; mixed, up in some edits and down in others. (f) Class fraction of each edit's called splicing events. (g) Called splicing events per class, under each edit's gDNA editing; controls, the two intergenic controls against each other. (h) Splicing events against DE genes per edit; `r de_text`. (i) Pearson correlation of the delta PSI profiles over every called event, average linkage; the left column is gDNA editing, since two weakly edited edits can look alike for that reason alone; the diagonal is left out. (j) Correlation of the profiles of each pair of non-synonymous edits, delta PSI over every called event against the screen log2 fold changes over the responsive genes; `r pair_text(screen_test)`. Coloured pairs: both K700E-like (`r paste(LIKE_K700E, collapse = ", ")`), or one truncating.
+Figure 3. (a) RNA against gDNA editing. (b) rMATS event classes. (c) A3SS fraction by HEAT 4-8. (d) Upstream acceptor window calls. (e) Shared DE genes. (f) Event class fractions. (g) Splicing events per class. (h) Splicing events against DE genes. (i) Delta PSI profile correlation. (j) Pair similarity, splicing against screen.
+
+<details><summary>Tests</summary>
+
+- c, `r a3ss_text`
+- d, `r window_text`; `r window_note`
+- e, edgeR FDR `r params$expression_fdr`
+- h, `r de_text`
+- j, `r pair_text(screen_test)`; coloured pairs both K700E-like (`r paste(LIKE_K700E, collapse = ", ")`) or one truncating
+
+</details>
 
 `r figure_link("figure_3")`
 
@@ -509,7 +519,16 @@ figure_4_png <- save_guarded(figure_4, "figure_4", params$figure_dir, width = 18
 knitr::include_graphics(figure_4_png, rel_path = FALSE)
 ```
 
-Figure 4. Edits in the order of figure 3. (a) Published cohorts, A3SS: colour, fraction of a cohort's A3SS events also called in the edit; size, the shared events; black ring, hypergeometric FDR under `r params$sharing_q`; cohorts under `r min_cohort_events` tested events are in the variant of this panel. (b) Literature misspliced genes called in at least four edits, one pie per edit and gene split by event class, and the count of literature genes misspliced per edit. (c) Genes moved toward the stop-prone form, all genes and the `r length(regulator_genes)` splicing regulators; Wilson 95% interval; right, genes with a call; blank under 10 genes; dashed, no preferred direction. (d) A3SS acceptor use per library in two literature genes, the lost and the gained acceptor above each; median acceptor reads per library, `r acceptor_text`. (e) Screen fitness on day `r fitness_day`, mean log2 fold change against day 2 over three replicates (`paired_lfc_results.tsv` of the umbrella repository), against DE genes; the bands span the screen's intergenic and synonymous elements on the same day.`r if (length(unmatched_fitness)) paste0(" No screen element for ", paste(unmatched_fitness, collapse = ", "), ".") else ""` (f) Feature heatmap, one colour key per unit, contrasts against the intergenic controls; left strip, consequence, coloured as in e; fitness, the screen log2 fold change per day; editing, expression, splicing and structure columns as in the feature table (ADR 0036).
+Figure 4. (a) Published cohort A3SS overlap. (b) Literature misspliced genes. (c) Genes toward stop-prone form. (d) DLST and MAP3K7 acceptors. (e) Screen fitness against DE genes. (f) Feature heatmap.
+
+<details><summary>Tests</summary>
+
+- a, hypergeometric FDR under `r params$sharing_q`; cohorts under `r min_cohort_events` tested events in the variant
+- c, Wilson 95% interval; blank under 10 genes
+- d, median acceptor reads per library, `r acceptor_text`
+- e, day `r fitness_day`, mean log2 fold change against day 2 over three replicates; bands, intergenic and synonymous elements`r if (length(unmatched_fitness)) paste0('; no screen element for ', paste(unmatched_fitness, collapse = ', ')) else ''`
+
+</details>
 
 `r figure_link("figure_4")`
 
@@ -554,7 +573,7 @@ supplementary_3_1_png <- save_figure(supplementary_3_1, "supplementary_figure_3_
 knitr::include_graphics(supplementary_3_1_png, rel_path = FALSE)
 ```
 
-Supplementary figure 3.1. (a) Design and analysis steps. (b) Control calls by read threshold. (c) Splicing against DGE. (d) SF3B1 expression. (e) Read length consistency, 125 against 150 nt.
+Supplementary figure 3.1. (a) Design and analysis steps. (b) Control calls by threshold. (c) Splicing against DGE. (d) SF3B1 expression. (e) Read length consistency.
 
 `r figure_link("supplementary_figure_3_1")`
 
@@ -637,7 +656,7 @@ supplementary_3_2_png <- save_figure(supplementary_3_2, "supplementary_figure_3_
 knitr::include_graphics(supplementary_3_2_png, rel_path = FALSE)
 ```
 
-Supplementary figure 3.2. (a) DGE against splicing per gene. (b) Genes called on both platforms and their sign agreement. (c) A3SS acceptor use, further literature events, as in figure 4d. (d) Literature genes, A3SS deltaPSI per edit.
+Supplementary figure 3.2. (a) DGE against splicing per gene. (b) Cross-platform sign agreement. (c) Further literature acceptor use. (d) Literature A3SS delta PSI.
 
 `r figure_link("supplementary_figure_3_2")`
 
@@ -685,7 +704,15 @@ supplementary_3_3_png <- save_figure(supplementary_3_3, "supplementary_figure_3_
 knitr::include_graphics(supplementary_3_3_png, rel_path = FALSE)
 ```
 
-Supplementary figure 3.3. (a) Screen cells called perturbed (mixscape, day `r params$mixscape_day`) against gDNA editing; `r mixscape_text`. (b) Concordance of bulk and screen fold changes per edit over the responsive genes, Spearman; grey bar, the range over mismatched edits; black, the matched edit above all of them. (c) Correlation of the profiles of each pair of non-synonymous edits, delta PSI against the bulk log2 fold changes over the genes called in any edit, as figure 3j; `r pair_text(bulk_test)`. Both readouts come from the same libraries.
+Supplementary figure 3.3. (a) Mixscape perturbed cells. (b) Bulk and screen concordance. (c) Pair similarity, splicing against bulk.
+
+<details><summary>Tests</summary>
+
+- a, day `r params$mixscape_day`, `r mixscape_text`
+- b, Spearman; grey bar, mismatched edits
+- c, `r pair_text(bulk_test)`
+
+</details>
 
 `r figure_link("supplementary_figure_3_3")`
 
@@ -778,7 +805,7 @@ variant_3_cohorts_png <- save_guarded(variant_3_cohorts, "variant_figure_4_cohor
 knitr::include_graphics(variant_3_cohorts_png, rel_path = FALSE)
 ```
 
-Variant of figure 4a. Published cohorts, all classes, every cohort.
+Variant of figure 4a. All cohorts, all classes.
 
 `r figure_link("variant_figure_4_cohorts_all_classes")`
 
@@ -836,7 +863,7 @@ variant_4_transcriptome_png <- save_guarded(
 knitr::include_graphics(variant_4_transcriptome_png, rel_path = FALSE)
 ```
 
-Variant of figure 4, the edits with a transcriptome effect and no fitness call. (a) Detection map. (b) Fitness score by day, every edit, the last scored day named. (c) Fitness against transcriptome, as figure 4b. (d) A3SS acceptor use per library in a literature gene, one event per transcriptome-only edit, as figure 4c.
+Variant of figure 4, transcriptome only. (a) Detection map. (b) Fitness score by day. (c) Fitness against transcriptome. (d) Acceptor use per library.
 
 `r figure_link("variant_figure_4_transcriptome_only")`
 
@@ -889,7 +916,7 @@ variant_4_1_sharing_png <- save_guarded(variant_4_1_sharing,
 knitr::include_graphics(variant_4_1_sharing_png, rel_path = FALSE)
 ```
 
-Variant of supplementary figure 4.1. (a) Event sharing, overlap coefficient. (b) Shared event counts. (c) Acceptor shift window. (d) Event set intersections. (e) Protein tracks, the branch point distance along the protein over editing, DE genes and splicing events.
+Variant of supplementary figure 4.1. (a) Event sharing, overlap coefficient. (b) Shared event counts. (c) Acceptor shift window. (d) Event set intersections. (e) Branch point distance tracks.
 
 `r figure_link("variant_supplementary_figure_4_1_sharing")`
 
@@ -928,7 +955,7 @@ variant_4_cnmf_png <- save_guarded(variant_4_cnmf, "variant_figure_4_cnmf",
 knitr::include_graphics(variant_4_cnmf_png, rel_path = FALSE)
 ```
 
-Variant of figure 4, the edits grouped by cNMF program instead of splicing profile. (a) Detection map. (b) Fitness against transcriptome. (c) Feature heatmap, columns as in figure 4c.
+Variant of figure 4, cNMF grouping. (a) Detection map. (b) Fitness against transcriptome. (c) Feature heatmap.
 
 `r figure_link("variant_figure_4_cnmf")`
 
@@ -952,7 +979,7 @@ variant_4_pca_png <- save_guarded(variant_4_pca, "variant_figure_4_pca",
 knitr::include_graphics(variant_4_pca_png, rel_path = FALSE)
 ```
 
-Variant of figure 4b. (a) Fitness against transcriptome. (b) PCA of the standardised features, dropped columns named.
+Variant of figure 4b. (a) Fitness against transcriptome. (b) PCA of standardised features.
 
 `r figure_link("variant_figure_4_pca")`
 
@@ -1027,7 +1054,7 @@ if (!is.null(sankey_rows)) {
 }
 ```
 
-(a) Protein region on the 20 HEAT repeats of 9K1R, edit, consequence, and the cNMF programs rising against the controls. (b) Same edits and order, split by splicing event class. Hovering an edit names its programs and event counts.
+(a) Protein region and programs. (b) Split by event class.
 
 `r figure_link("variant_figure_4_sankey")`
 

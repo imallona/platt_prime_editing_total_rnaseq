@@ -30,6 +30,8 @@ a:hover { text-decoration: underline; }
 .description { display: block; color: #444; font-size: 0.92rem; }
 .built { color: #777; font-size: 0.82rem; }
 .subtitle { color: #555; }
+.released { color: #1b7a3a; font-weight: 600; }
+.controlled { color: #1a4a9a; font-weight: 600; }
 """
 
 
@@ -50,7 +52,7 @@ def rows_to_render(metadata, present):
     if extra:
         known = pd.concat([known, pd.DataFrame(
             {"report": extra, "group": "Ungrouped", "title": extra,
-             "description": ""})], ignore_index=True)
+             "description": "", "access": "controlled"})], ignore_index=True)
     return known
 
 
@@ -71,8 +73,9 @@ def render(known, paths, commit):
             name = row["report"]
             stamp = ("elsewhere, not built here" if is_external(name)
                      else f"built {built_on(by_name[name])}")
+            access = "released" if row.get("access") == "released" else "controlled"
             out.append(
-                f"<li><a href='{html.escape(name)}'>{html.escape(row['title'])}</a>"
+                f"<li><a href='{html.escape(name)}'>{html.escape(row['title'])}</a> <span class='{access}'>({access})</span>"
                 f"<span class='description'>{html.escape(str(row['description']))}</span>"
                 f"<span class='built'>{stamp}</span></li>")
         out.append("</ul>")

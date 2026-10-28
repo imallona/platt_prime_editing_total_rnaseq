@@ -706,7 +706,7 @@ panel_cohort_sharing <- function(pairs, klass, rows, q, samples = NULL,
 # per edit and item (condition_id, item_id) and a `split` column that divides
 # each bar, coloured by `split_colours`.
 panel_set_upset <- function(sets, order_down, split_colours, item_name,
-                            n_intersections = 16, legend = TRUE) {
+                            n_intersections = 16, legend = TRUE, title = NULL) {
   edit_levels <- levels(order_down(character(0)))
   sets <- sets %>% filter(condition_id %in% edit_levels)
   split_of <- sets %>% distinct(item_id, split)
@@ -751,10 +751,11 @@ panel_set_upset <- function(sets, order_down, split_colours, item_name,
     scale_y_continuous(trans = pseudo_log, breaks = c(10, 1000),
                        labels = scales::comma,
                        expand = expansion(mult = c(0, 1.3))) +
-    labs(x = NULL, y = "genes\n(count, pseudo-log)") +
+    labs(x = NULL, y = sprintf("%s\n(count, log)", item_name), title = title) +
     print_theme +
     theme(axis.text.x = element_blank(), axis.ticks.x = element_blank(),
           axis.line.x = element_blank(),
+          plot.title = element_text(hjust = 0, colour = unname(split_colours[1])),
           legend.position = "top", legend.box.spacing = unit(1, "pt"),
           plot.margin = margin(3, 3, 0, 3))
 
@@ -766,17 +767,18 @@ panel_set_upset <- function(sets, order_down, split_colours, item_name,
                  linewidth = 0.35) +
     geom_point(data = members, aes(factor(rank), condition_id), colour = "grey25",
                size = 0.9) +
-    labs(x = "shared by", y = NULL) +
+    labs(x = "DE in exactly the\ndark-dot edits", y = NULL) +
     print_theme +
     theme(axis.line = element_blank(), axis.ticks = element_blank(),
           axis.text.x = element_blank(),
           plot.margin = margin(0, 3, 3, 3))
 
+  totals_fill <- if (length(split_colours) == 1) unname(split_colours) else "grey45"
   totals <- ggplot(set_sizes, aes(items, condition_id)) +
-    geom_col(width = 0.7, fill = "grey45") +
+    geom_col(width = 0.7, fill = totals_fill) +
     geom_text(aes(label = compact_count(items)), hjust = -0.1,
               size = minor_mm, family = font) +
-    scale_x_continuous(trans = pseudo_log, breaks = c(10, 1000),
+    scale_x_continuous(trans = pseudo_log, breaks = 1000,
                        labels = scales::comma,
                        expand = expansion(mult = c(0, 1.8))) +
     coord_cartesian(clip = "off") +
@@ -818,8 +820,68 @@ panel_dge_upset <- function(dge, order_down, fdr, ramp, direction, n_intersectio
   sets <- dge_direction_sets(dge, levels(order_down(character(0))), fdr, direction)
   colour <- c(ramp[[if (direction == "up") "dpsi_high" else "dpsi_low"]])
   names(colour) <- direction
-  panel_set_upset(sets, order_down, colour, paste(direction, "DE genes"), n_intersections,
-                  legend = FALSE)
+  panel_set_upset(sets, order_down, colour, "genes", n_intersections, legend = FALSE,
+                  title = sprintf("genes %s", direction))
+}
+
+# Genes DE in both edits of a pair: up in both below the diagonal, down in
+# both above it, the count in the cell and the overlap coefficient (shared
+# over the smaller of the two sets) as the colour, red for up and blue for
+# down. The diagonal gives each edit's own up and down counts.
+panel_dge_overlap <- function(dge, order, fdr, ramp) {
+  sets <- lapply(c(up = "up", down = "down"), function(direction) {
+    calls <- dge_direction_sets(dge, order, fdr, direction)
+    split(calls$item_id, factor(calls$condition_id, levels = order))
+  })
+  n <- length(order)
+  cells <- expand_grid(row = seq_len(n), column = seq_len(n)) %>%
+    filter(row != column) %>%
+    mutate(direction = ifelse(row > column, "up", "down"))
+  cells$shared <- mapply(function(direction, row, column) {
+    length(intersect(sets[[direction]][[order[row]]], sets[[direction]][[order[column]]]))
+  }, cells$direction, cells$row, cells$column)
+  cells$smaller <- mapply(function(direction, row, column) {
+    min(length(sets[[direction]][[order[row]]]), length(sets[[direction]][[order[column]]]))
+  }, cells$direction, cells$row, cells$column)
+  cells <- cells %>%
+    mutate(overlap = ifelse(smaller > 0, shared / smaller, NA_real_),
+           signed = ifelse(direction == "up", overlap, -overlap),
+           x = column, y = n + 1 - row)
+  diagonal <- tibble(x = seq_len(n), y = n + 1 - seq_len(n),
+                     label = sprintf("%s\n%s", compact_count(lengths(sets$up)),
+                                     compact_count(lengths(sets$down))))
+  ggplot() +
+    geom_tile(data = cells, aes(x, y, fill = signed), colour = "white", linewidth = 0.15) +
+    geom_text(data = filter(cells, shared > 0),
+              aes(x, y, label = compact_count(shared, digits = 0),
+                  colour = abs(signed) > 0.5),
+              size = minor_mm * 0.85, family = font) +
+    geom_tile(data = diagonal, aes(x, y), fill = "grey92", colour = "white", linewidth = 0.15) +
+    geom_text(data = diagonal, aes(x, y, label = label), size = minor_mm * 0.8,
+              family = font, lineheight = 0.75) +
+    scale_fill_gradient2(low = ramp[["dpsi_low"]], mid = "white", high = ramp[["dpsi_high"]],
+                         midpoint = 0, limits = c(-1, 1), na.value = "grey97",
+                         breaks = c(-1, -0.5, 0, 0.5, 1),
+                         labels = c("1\ndown", "0.5", "0", "0.5", "1\nup"),
+                         name = "genes DE in both edits over the\nsmaller set (overlap coefficient)") +
+    scale_colour_manual(values = c(`TRUE` = "white", `FALSE` = "grey15"), guide = "none") +
+    scale_x_continuous(breaks = seq_len(n), labels = order, expand = c(0, 0),
+                       position = "top") +
+    scale_y_continuous(breaks = n + 1 - seq_len(n), labels = order, expand = c(0, 0)) +
+    annotate("text", x = 0.5, y = c(0.2, -0.6),
+             label = c("below the diagonal: genes up in both edits",
+                       "above the diagonal: genes down in both edits"),
+             hjust = 0, vjust = 1, size = minor_mm, family = font,
+             colour = c(ramp[["dpsi_high"]], ramp[["dpsi_low"]])) +
+    annotate("text", x = 0.5, y = -1.4, label = "diagonal: up and down genes of the edit",
+             hjust = 0, vjust = 1, size = minor_mm, family = font, colour = "grey30") +
+    coord_fixed(clip = "off") +
+    labs(x = NULL, y = NULL) +
+    guides(fill = guide_colourbar(barheight = unit(2, "mm"), barwidth = unit(30, "mm"),
+                                  title.position = "top", direction = "horizontal")) +
+    print_theme + tile_axes +
+    theme(axis.text.x.top = element_text(angle = 90, hjust = 0, vjust = 0.5),
+          legend.position = "bottom", plot.margin = margin(3, 3, 6, 3))
 }
 
 # Figure 4 ---------------------------------------------------------------

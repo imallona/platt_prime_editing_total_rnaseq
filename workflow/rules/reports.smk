@@ -6,7 +6,8 @@ Included last, so the module target functions it reads are already defined.
 
 FIGURES_DIR = results("reports", "figures")
 FIGURE_NAMES = ["figure_3", "supplementary_figure_3", "figure_4", "supplementary_figure_4",
-                "variant_figure_3_clustered", "variant_supplementary_figure_3_clustered",
+                "variant_figure_3_clustered", "variant_figure_3_overlap",
+                "variant_supplementary_figure_3_clustered",
                 "variant_figure_4_clustered", "variant_supplementary_figure_4_clustered",
                 "variant_figure_4_cohorts_all_classes", "variant_figure_4_transcriptome_only",
                 "variant_supplementary_figure_4_1_sharing", "variant_figure_4_cnmf",

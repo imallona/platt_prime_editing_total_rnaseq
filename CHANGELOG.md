@@ -3,7 +3,7 @@
 ## 2026-10-28
 
 - Figures follow Alessio's order: one figure 3, S3, figure 4 and S4. Edits along the protein; clustered variants.
-- Two UpSets for up and down DE genes. HEAT 4-8 panels as facets. Pair scatters removed.
+- Two UpSets for up and down DE genes, and a variant with their pairwise overlap. HEAT 4-8 panels as facets. Pair scatters removed.
 - Figure 4: cohorts per event class, feature heatmap on a full row. S4: overlap coefficient.
 - Captions of five words or fewer per panel. Tests in a collapsed block.
 - `index.html`: released or controlled tag per report.

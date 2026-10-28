@@ -248,13 +248,14 @@ de_text <- if (is.null(features)) "" else events_against_de_text(features, param
 
 # Every panel with a row or a column per edit takes `order`; h keeps the
 # clustering it shows.
-figure_3_panels <- function(order) {
+figure_3_panels <- function(order, overlap = FALSE) {
   down <- function(x) factor(x, levels = rev(order))
   columns <- c(order, "controls")
   list(
     a = panel_allele_agreement(alleles, consequence_colours),
-    b = panel_dge_upset(dge, down, params$expression_fdr, ramp, "up"),
-    c = panel_dge_upset(dge, down, params$expression_fdr, ramp, "down"),
+    b = if (overlap) panel_dge_overlap(dge, order, params$expression_fdr, ramp) else
+      panel_dge_upset(dge, down, params$expression_fdr, ramp, "up"),
+    c = if (overlap) NULL else panel_dge_upset(dge, down, params$expression_fdr, ramp, "down"),
     d = panel_splicing_schematic(event_colours),
     e = grid_counts %>%
       filter(condition_id %in% edit_levels) %>%
@@ -275,16 +276,24 @@ figure_3_panels <- function(order) {
 # which is the order of the tags.
 figure_3_height_mm <- 235
 figure_3_layout <- function(panels) {
-  design <- "
-AAAAAAAAAAABBBBBBBBBBBBBCCCCCCCCCCCC
+  # Without c, b's pairwise overlap matrix takes both of their columns.
+  first_row <- if (is.null(panels$c)) "AAAAAAAAAAABBBBBBBBBBBBBBBBBBBBBBBBB" else
+    "AAAAAAAAAABBBBBBBBBBBBBCCCCCCCCCCCCC"
+  design <- paste0("
+", first_row, "
 DDDDDEEEEEEEEEEEEEEEEGGGGGGGGGGGGGGG
 DDDDDFFFFFFFFFFFFFFFFGGGGGGGGGGGGGGG
 HHHHHHHHHHHIIIIIIIIIIIIIIIIIIIIIIIII
-"
-  wrap_plots(A = panels$a, B = panels$b, C = panels$c, D = panels$d, E = panels$e,
-             F = panels$e_counts, G = panels$f, H = panels$g, I = panels$h,
-             design = design, heights = c(86, 24, 36, 72)) +
-    plot_annotation(tag_levels = list(c("a", "b", "c", "d", "e", "", "f", "g", "h")),
+")
+  plots <- list(A = panels$a, B = panels$b, C = panels$c, D = panels$d, E = panels$e,
+                F = panels$e_counts, G = panels$f, H = panels$g, I = panels$h)
+  plots <- plots[!vapply(plots, is.null, logical(1))]
+  tags <- letters[seq_len(length(plots) - 1)]
+  tags <- c(tags[1:(match("E", names(plots)))], "", tags[-(1:match("E", names(plots)))])
+  first_height <- if (is.null(panels$c)) 112 else 86
+  do.call(wrap_plots, c(plots, list(design = design,
+                                    heights = c(first_height, 24, 36, 72)))) +
+    plot_annotation(tag_levels = list(tags),
                     theme = theme(plot.margin = margin(1, 1, 1, 1, "mm"))) &
     print_tags
 }
@@ -708,6 +717,10 @@ Figures 3 and 4 and their supplements with the edits in the delta PSI clustering
 variant_3_png <- save_guarded(figure_3_layout(figure_3_panels(edit_order)),
                               "variant_figure_3_clustered", params$figure_dir,
                               width = 180 / 25.4, height = figure_3_height_mm / 25.4)
+variant_3_overlap <- figure_3_layout(figure_3_panels(edit_levels, overlap = TRUE))
+variant_3_overlap_png <- save_guarded(variant_3_overlap, "variant_figure_3_overlap",
+                                      params$figure_dir, width = 180 / 25.4,
+                                      height = (figure_3_height_mm + 26) / 25.4)
 variant_s3_png <- save_guarded(supplementary_3_layout(supplementary_3_panels(edit_order)),
                                "variant_supplementary_figure_3_clustered", params$figure_dir,
                                width = 180 / 25.4, height = supplementary_3_height_mm / 25.4)
@@ -717,11 +730,12 @@ variant_4_png <- save_guarded(variant_4, "variant_figure_4_clustered", params$fi
 variant_s4_png <- save_guarded(supplementary_4_layout(supplementary_4_panels(edit_order)),
                                "variant_supplementary_figure_4_clustered", params$figure_dir,
                                width = 180 / 25.4, height = supplementary_4_height_mm / 25.4)
-knitr::include_graphics(c(variant_3_png, variant_s3_png, variant_4_png, variant_s4_png),
+knitr::include_graphics(c(variant_3_png, variant_3_overlap_png, variant_s3_png, variant_4_png,
+                          variant_s4_png),
                         rel_path = FALSE)
 ```
 
-`r figure_link("variant_figure_3_clustered")`; `r figure_link("variant_supplementary_figure_3_clustered")`; `r figure_link("variant_figure_4_clustered")`; `r figure_link("variant_supplementary_figure_4_clustered")`
+`r figure_link("variant_figure_3_clustered")`; `r figure_link("variant_figure_3_overlap")`; `r figure_link("variant_supplementary_figure_3_clustered")`; `r figure_link("variant_figure_4_clustered")`; `r figure_link("variant_supplementary_figure_4_clustered")`
 
 
 # Figure 4 variants

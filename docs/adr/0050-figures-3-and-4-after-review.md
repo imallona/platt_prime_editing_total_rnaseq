@@ -14,7 +14,7 @@ One figure 3, one supplementary figure 3, one figure 4 and one supplementary fig
 | Panel | Change |
 |---|---|
 | 3a | larger, every edit named |
-| 3b, 3c | one UpSet for up and one for down DE genes |
+| 3b, 3c | one UpSet for up and one for down DE genes; variant: pairwise overlap, up below and down above the diagonal |
 | 3f | HEAT 4-8 A3SS fraction and upstream gains as two facets |
 | 3g | synonymous edits and controls drawn at zero |
 | 3h | dendrogram on the left |

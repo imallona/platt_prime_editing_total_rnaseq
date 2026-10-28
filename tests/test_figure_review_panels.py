@@ -43,6 +43,8 @@ dge <- tibble(
   logFC = c(1, 1, -1, -1, 1, -1, 1, 1),
   FDR = c(0.01, 0.01, 0.01, 0.01, 0.01, 0.01, 0.01, 0.5))
 upset <- panel_dge_upset(dge, order_down, 0.05, ramp, "up")
+overlap <- panel_dge_overlap(dge, edits, 0.05, ramp)
+overlap_cells <- ggplot_build(overlap)$data[[1]]
 up <- dge_direction_sets(dge, edits, 0.05, "up")
 down <- dge_direction_sets(dge, edits, 0.05, "down")
 
@@ -69,6 +71,8 @@ cat(jsonlite::toJSON(list(
   up_genes = sort(unique(up$item_id)),
   down_genes = sort(unique(down$item_id)),
   up_rows = nrow(up),
+  overlap_cells = nrow(overlap_cells),
+  overlap_up_e1_e2 = overlap_cells$fill[overlap_cells$x == 1 & overlap_cells$y == 2],
   event_rows = ggplot_build(event_panel)$layout$panel_params[[1]]$y$get_limits(),
   dpsi_cells = nrow(dpsi_data),
   dpsi_columns = ggplot_build(dpsi_panel)$layout$panel_params[[1]]$x$get_labels(),
@@ -119,3 +123,12 @@ def test_fitness_columns_average_the_elements_of_an_edit(facts):
     rows = {row["edit"]: row for row in facts["columns"]}
     assert rows["K7E"]["fitness_lfc_d19"] == pytest.approx(-0.6)
     assert rows["G2ter"]["fitness_lfc_d4"] == pytest.approx(-1)
+
+
+def test_the_overlap_matrix_has_every_ordered_pair_off_the_diagonal(facts):
+    assert facts["overlap_cells"] == 6
+
+
+def test_genes_up_in_both_edits_sit_below_the_diagonal_in_red(facts):
+    # E1 and E2 share g1, up in both, the only up gene of E2: overlap 1.
+    assert facts["overlap_up_e1_e2"].lower() == "#e1475e"

@@ -1,7 +1,7 @@
 # ADR 0050: Figures 3 and 4 after review
 
 Status: accepted
-Date: 2026-10-27
+Date: 2026-10-27, revised 2026-10-28
 
 ## Context
 
@@ -9,27 +9,26 @@ Alessio drafted the figures on 2026-10-20. RP commented on 2026-10-21. The draft
 
 ## Decision
 
-Panels follow the draft order with RP's changes. One theme. One edit order: average linkage on 1 minus Pearson of the delta PSI profiles. Fitness is the mean log2 fold change against day 2, beside the intergenic and synonymous ranges. No fitness calls. Captions have at most five words per panel. Tests sit in a collapsed block under each figure.
+One figure 3, one supplementary figure 3, one figure 4 and one supplementary figure 4. Panels follow the order of Alessio's text. Supplementary panels follow the same order. One theme. Edits along the protein in every panel except the delta PSI heatmap, which shows its clustering. Variants with the clustering order are rendered beside them. Fitness is the mean log2 fold change against day 2, beside the intergenic and synonymous ranges. No fitness calls. Captions have at most five words per panel. Tests sit in a collapsed block under each figure.
 
-| Draft panel | RP | Change |
-|---|---|---|
-| 3, gDNA against RNA editing | synonymous hidden | synonymous drawn last |
-| 3, DE gene counts | UpSet | UpSet by direction |
-| 3, bulk against screen concordance | not main | supplementary 3.3b |
-| 3, event counts and fractions | cluster | clustered, gDNA editing row |
-| 3, G915R upstream window | | kept, n = 1 |
-| 3, delta PSI similarity | G241ter alone, LOF cluster | clustered, editing column |
-| 3, pair scatter, bulk | looks random | supplementary 3.3c |
-| 3, pair scatter, screen | interesting | kept, Mantel test |
-| 4, cohorts, literature genes | cluster | figure 3 order |
-| 4, stop-prone forest | | rows of a and b |
-| 4, fitness against DE genes | | continuous, control ranges |
-| 4, feature heatmap | | fitness per day, no calls |
+| Panel | Change |
+|---|---|
+| 3a | larger, every edit named |
+| 3b, 3c | one UpSet for up and one for down DE genes |
+| 3f | HEAT 4-8 A3SS fraction and upstream gains as two facets |
+| 3g | synonymous edits and controls drawn at zero |
+| 3h | dendrogram on the left |
+| pair scatters | removed; pairs sharing an edit are not independent |
+| S3 | design, control calls, SF3B1, screen against bulk, read lengths, misspliced against DE genes, mixscape |
+| 4a | one panel per event class, no grey background |
+| 4b | "known missplicing target" |
+| 4c | own row with d and e, sets offset |
+| 4f | full row, every feature table column but the fitness calls |
+| S4a | overlap coefficient on a square root scale |
 
-G241ter correlates weakly with every edit. Mixscape is supplementary 3.3a. Figure N is removed. The neurodevelopmental comparison is not made: GSE287369 has no rMATS tables, and the patient data are at EGA under controlled access.
+G241ter correlates weakly with every edit. T358A shares at most 2% of its events with any edit by Jaccard, since G241ter's 4,860 events dominate the union; the overlap coefficient puts it next to G241ter (35 of 219 events). The neurodevelopmental comparison is not made: GSE287369 has no rMATS tables, and the patient data are at EGA under controlled access.
 
 ## Consequences
 
-- `heat_severity_panels.R` replaces `figure_n_panels.R`.
-- The figure 4 variants still use fitness calls.
-- Supplementary figures other than 3.3 keep protein order.
+- Figure 4 is about 320 mm tall and supplementary figure 3 about 280 mm.
+- The old figure 4 variants still use fitness calls.

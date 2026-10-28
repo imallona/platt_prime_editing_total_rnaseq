@@ -42,8 +42,9 @@ dge <- tibble(
   gene_id = c("g1", "g1", "g2", "g2", "g3", "g3", "g4", "g5"),
   logFC = c(1, 1, -1, -1, 1, -1, 1, 1),
   FDR = c(0.01, 0.01, 0.01, 0.01, 0.01, 0.01, 0.01, 0.5))
-upset <- panel_dge_upset(dge, order_down, 0.05, ramp)
-genes <- dge_direction_sets(dge, edits, 0.05) %>% distinct(item_id, split)
+upset <- panel_dge_upset(dge, order_down, 0.05, ramp, "up")
+up <- dge_direction_sets(dge, edits, 0.05, "up")
+down <- dge_direction_sets(dge, edits, 0.05, "down")
 
 counts <- expand_grid(condition_id = edits, event = c("SE", "A5SS", "A3SS", "MXE", "RI")) %>%
   mutate(n_significant = seq_len(n()))
@@ -65,8 +66,9 @@ columns <- fitness_columns(fitness, c("G2ter", "K7E"))
 
 cat(jsonlite::toJSON(list(
   upset_is_plot = inherits(upset, "patchwork") || inherits(upset, "ggplot"),
-  upset_genes = nrow(genes),
-  upset_splits = as.list(table(genes$split)),
+  up_genes = sort(unique(up$item_id)),
+  down_genes = sort(unique(down$item_id)),
+  up_rows = nrow(up),
   event_rows = ggplot_build(event_panel)$layout$panel_params[[1]]$y$get_limits(),
   dpsi_cells = nrow(dpsi_data),
   dpsi_columns = ggplot_build(dpsi_panel)$layout$panel_params[[1]]$x$get_labels(),
@@ -86,13 +88,14 @@ def facts(tmp_path_factory):
     return json.loads(result.stdout)
 
 
-def test_the_dge_upset_counts_edit_genes_only(facts):
+def test_the_dge_upsets_count_edit_genes_only(facts):
     assert facts["upset_is_plot"]
-    assert facts["upset_genes"] == 3
+    assert facts["up_genes"] == ["g1", "g3"]
+    assert facts["down_genes"] == ["g2", "g3"]
 
 
-def test_the_dge_upset_splits_by_direction_across_edits(facts):
-    assert facts["upset_splits"] == {"up": 1, "down": 1, "mixed": 1}
+def test_a_gene_up_in_one_edit_and_down_in_another_is_in_both_upsets(facts):
+    assert facts["up_rows"] == 3
 
 
 def test_the_event_counts_carry_an_editing_row_on_top(facts):

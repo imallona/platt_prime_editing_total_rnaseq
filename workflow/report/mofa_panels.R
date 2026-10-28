@@ -889,12 +889,22 @@ panel_stop_prone <- function(summary, edits, min_genes = 10, count_x = c(103, 11
     filter(n >= min_genes) %>%
     mutate(percent = 100 * moved / n, edit = factor(edit, levels = rev(edits))) %>%
     bind_cols(wilson_percent(.$moved, .$n))
+  # The two sets of an edit sit a little above and below its row.
+  nudge <- c(`all genes` = 0.18, `splicing regulators` = -0.18)
+  set_layers <- lapply(names(nudge), function(set_name) {
+    rows <- data[data$set == set_name, ]
+    shift <- position_nudge(y = nudge[[set_name]])
+    list(geom_linerange(data = rows, aes(xmin = low, xmax = high), linewidth = 0.25,
+                        position = shift),
+         geom_point(data = rows, size = 1.2, position = shift),
+         geom_text(data = rows, aes(x = ifelse(set == "all genes", count_x[1], count_x[2]),
+                                    label = n),
+                   size = minor_mm, family = font, hjust = 0, position = shift,
+                   show.legend = FALSE))
+  })
   ggplot(data, aes(percent, edit, colour = set)) +
     geom_vline(xintercept = 50, linewidth = 0.25, linetype = "dashed", colour = "grey60") +
-    geom_linerange(aes(xmin = low, xmax = high), linewidth = 0.25) +
-    geom_point(size = 1.4) +
-    geom_text(aes(x = ifelse(set == "all genes", count_x[1], count_x[2]), label = n),
-              size = minor_mm, family = font, hjust = 0, show.legend = FALSE) +
+    set_layers +
     scale_colour_manual(values = c(`all genes` = "grey25", `splicing regulators` = "#e1475e"),
                         name = NULL) +
     scale_x_continuous(limits = c(0, count_x[2] + 10), breaks = seq(0, 100, 25),

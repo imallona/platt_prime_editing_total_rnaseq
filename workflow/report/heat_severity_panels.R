@@ -117,6 +117,48 @@ panel_hd_a3ss_share <- function(features, window, point_colour) {
                  "A3SS fraction of called\nsplicing events (%)", point_colour)
 }
 
+# Both HEAT 4-8 measures as facets of one panel on a shared 0 to 100% axis:
+# the A3SS fraction of all called events, and among the A3SS calls shifting
+# the acceptor 10 to 30 nt, the fraction gaining the upstream one.
+panel_hd_acceptors <- function(features, direction, window, point_colour,
+                               min_window_events = 5) {
+  measures <- c(a3ss_share = "A3SS fraction\nof all events",
+                window_upstream_share = "upstream gain,\nshifts of 10-30 nt")
+  fraction <- function(data, column) {
+    tested <- hd_group_test(data, column, window)$data
+    tibble(edit = tested$edit, group = tested$group, value = 100 * tested[[column]],
+           measure = factor(measures[[column]], levels = measures))
+  }
+  data <- bind_rows(
+    fraction(a3ss_share_features(features), "a3ss_share"),
+    fraction(window_direction_shares(features, direction, min_window_events),
+             "window_upstream_share"))
+  data$centre <- 1.5 * as.numeric(data$group) - 0.5
+  data$x <- data$centre + spread_offsets(paste(data$measure, data$group), data$value)
+  inside <- data$group == "HEAT 4-8"
+  name_column <- function(rows, side) {
+    ggrepel::geom_text_repel(data = data[rows, ], aes(label = edit),
+                             size = minor_mm, family = font, direction = "y",
+                             nudge_x = side * 0.35, hjust = if (side < 0) 1 else 0,
+                             xlim = if (side < 0) c(-1.7, 0.75) else c(2.75, 5.2),
+                             box.padding = 0.1, segment.size = 0.2,
+                             segment.colour = "grey60", min.segment.length = 0,
+                             max.overlaps = Inf, seed = 1)
+  }
+  ggplot(data, aes(x, value)) +
+    geom_boxplot(aes(x = centre, group = group), outlier.shape = NA,
+                 width = 0.45, colour = "grey45", fill = NA, linewidth = 0.3) +
+    geom_point(colour = point_colour, size = 1.4) +
+    name_column(inside, -1) +
+    name_column(!inside, 1) +
+    facet_wrap(~ measure, nrow = 1) +
+    scale_x_continuous(breaks = c(1, 2.5), labels = c("in", "out"),
+                       limits = c(-1.7, 5.2), expand = c(0, 0)) +
+    scale_y_continuous(limits = c(0, 100)) +
+    labs(x = "HEAT 4-8", y = "edit's calls (%)") +
+    print_theme + square + theme(panel.spacing = unit(4, "mm"))
+}
+
 # Upstream against downstream gains inside the 10 to 30 nt window, per edit,
 # from the acceptor direction summary. Over all shift distances the split mixes
 # alternative exons with cryptic acceptors (ADR 0028), so only the window
@@ -157,22 +199,32 @@ window_upstream_text <- function(features, direction, min_window_events = 5,
               paste(left_out, collapse = ", "))), collapse = "; ")
 }
 
-# Splicing events called against DE genes called, one point per non-synonymous
-# edit, named.
-panel_events_against_de <- function(features, consequence_colours) {
-  data <- features[features$consequence != "synonymous", ]
+# Splicing events called against DE genes called, one point per edit, named,
+# with `controls` (events_total, de_total) as one more point, so the edits
+# with no calls sit at zero beside them.
+panel_events_against_de <- function(features, consequence_colours, controls = NULL) {
+  data <- features[, c("edit", "consequence", "events_total", "de_total")]
+  if (!is.null(controls)) {
+    data <- rbind(data, data.frame(edit = "controls", consequence = "intergenic",
+                                   events_total = controls[["events_total"]],
+                                   de_total = controls[["de_total"]]))
+  }
   ggplot(data, aes(events_total, de_total)) +
     geom_point(aes(colour = consequence), size = 1.4) +
     ggrepel::geom_text_repel(aes(label = edit), size = minor_mm, family = font,
                              min.segment.length = 0, segment.size = 0.2,
                              segment.colour = "grey60", box.padding = 0.25,
                              max.overlaps = Inf, seed = 1) +
-    scale_x_continuous(trans = pseudo_log, breaks = count_breaks, labels = scales::comma) +
-    scale_y_continuous(trans = pseudo_log, breaks = count_breaks, labels = scales::comma) +
+    scale_x_continuous(trans = pseudo_log, breaks = count_breaks, labels = scales::comma,
+                       expand = expansion(mult = 0.06)) +
+    scale_y_continuous(trans = pseudo_log, breaks = count_breaks, labels = scales::comma,
+                       expand = expansion(mult = 0.06)) +
     scale_colour_manual(values = consequence_colours, name = NULL) +
     labs(x = "splicing events called\n(count, pseudo-log)",
          y = "DE genes called\n(count, pseudo-log)") +
-    print_theme + square + legend_inside(c(1, 0))
+    print_theme + square +
+    theme(legend.position = "bottom", legend.box.spacing = unit(1, "pt")) +
+    guides(colour = guide_legend(nrow = 2))
 }
 
 # The raw Spearman of splicing events against DE genes, and the partial

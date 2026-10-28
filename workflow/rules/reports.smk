@@ -5,10 +5,10 @@ Included last, so the module target functions it reads are already defined.
 
 
 FIGURES_DIR = results("reports", "figures")
-FIGURE_NAMES = ["figure_3", "figure_4", "supplementary_figure_3_1",
-                "supplementary_figure_3_2", "supplementary_figure_3_3",
-                "variant_figure_4_cohorts_all_classes", "supplementary_figure_4_1",
-                "variant_figure_4_transcriptome_only",
+FIGURE_NAMES = ["figure_3", "supplementary_figure_3", "figure_4", "supplementary_figure_4",
+                "variant_figure_3_clustered", "variant_supplementary_figure_3_clustered",
+                "variant_figure_4_clustered", "variant_supplementary_figure_4_clustered",
+                "variant_figure_4_cohorts_all_classes", "variant_figure_4_transcriptome_only",
                 "variant_supplementary_figure_4_1_sharing", "variant_figure_4_cnmf",
                 "variant_figure_4_pca", "variant_figure_4_sankey"]
 
@@ -53,9 +53,6 @@ FIGURE_CNMF_USAGE = optional_table(
     op.join(SC_DIR, "cnmf_usage_by_variant.tsv"), single_cell_enabled())
 FIGURE_CNMF_LABELS = optional_table(
     op.join(SC_DIR, "cnmf_program_labels.tsv"), single_cell_enabled())
-FIGURE_RESPONSIVE = optional_table(
-    op.join(SC_DIR, "gene_concordance_responsive_lfc.tsv"),
-    single_cell_enabled() and screen_de_present())
 
 
 rule assembled_figures:
@@ -101,7 +98,7 @@ rule assembled_figures:
                                     FIGURE_COHORT_SETS,
                                     FIGURE_PLACEMENT, FIGURE_BACKGROUND,
                                     FIGURE_HEAT_REPEATS, FIGURE_CNMF_USAGE,
-                                    FIGURE_CNMF_LABELS, FIGURE_RESPONSIVE) if path],
+                                    FIGURE_CNMF_LABELS) if path],
         theme="workflow/report/theme.R",
         condition_names="workflow/report/conditions.R",
         outliers="workflow/report/outliers.R",
@@ -133,7 +130,6 @@ rule assembled_figures:
         heat_repeats=FIGURE_HEAT_REPEATS,
         cnmf_usage=FIGURE_CNMF_USAGE,
         cnmf_labels=FIGURE_CNMF_LABELS,
-        responsive_lfc=FIGURE_RESPONSIVE,
         sashimi_dir=SASHIMI_DIR,
         figure_dir=FIGURES_DIR,
         fdr=RMATS["fdr"],
@@ -195,7 +191,6 @@ rule assembled_figures:
                 features = '{input.features}',
                 library_psi = '{input.library_psi}',
                 significant_events = '{input.significant_events}',
-                responsive_lfc = '{params.responsive_lfc}',
                 event_consequence = '{input.event_consequence}',
                 regulator_logfc = '{input.regulator_logfc}',
                 fitness = '{input.fitness}',

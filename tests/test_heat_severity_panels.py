@@ -92,14 +92,19 @@ colours <- c(missense = "#f2b134", nonsense = "#e1475e", synonymous = "#00a08a")
 
 a3ss <- panel_hd_a3ss_share(features, window, "#f2b134")
 upstream <- panel_hd_window_upstream(features, direction, window, "#f2b134")
-severity <- panel_events_against_de(features, colours)
+severity <- panel_events_against_de(features, c(colours, intergenic = "#467db8"),
+                                    c(events_total = 3, de_total = 0))
+acceptors <- panel_hd_acceptors(features, direction, window, "#f2b134")
 a3ss_test <- hd_group_test(a3ss_share_features(features), "a3ss_share", window)
 upstream_test <- hd_group_test(window_direction_shares(features, direction),
                                "window_upstream_share", window)
 
 cat(jsonlite::toJSON(list(
   window = as.list(window),
-  is_ggplot = vapply(list(a3ss, upstream, severity), function(p) inherits(p, "ggplot"), TRUE),
+  is_ggplot = vapply(list(a3ss, upstream, severity, acceptors),
+                     function(p) inherits(p, "ggplot"), TRUE),
+  acceptor_measures = levels(acceptors$data$measure),
+  acceptor_rows = nrow(acceptors$data),
   a3ss_edits = a3ss$data$edit,
   a3ss_groups = as.character(a3ss$data$group),
   a3ss_text = hd_group_text(a3ss_test),
@@ -172,9 +177,15 @@ def test_the_upstream_note_gives_the_heat_9_12_edit_its_counts(facts):
     assert "G915R, the only HEAT 9-12 edit, 1 upstream and 9 downstream" in facts["upstream_note"]
 
 
-def test_the_severity_panel_leaves_out_the_synonymous_edits(facts):
-    assert "SYN_IN" not in facts["severity_edits"]
-    assert len(facts["severity_edits"]) == len(NON_SYNONYMOUS)
+def test_the_severity_panel_draws_every_edit_and_the_controls(facts):
+    assert "SYN_IN" in facts["severity_edits"]
+    assert facts["severity_edits"][-1] == "controls"
+    assert len(facts["severity_edits"]) == len(EDITS) + 1
+
+
+def test_the_acceptor_facets_hold_both_heat_measures(facts):
+    assert len(facts["acceptor_measures"]) == 2
+    assert facts["acceptor_rows"] == len(facts["a3ss_edits"]) + len(facts["upstream_values"])
 
 
 def test_the_severity_text_names_editing_held_fixed(facts):

@@ -406,10 +406,10 @@ panel_fitness_against_de <- function(per_edit, controls, consequence_colours, da
                              segment.size = 0.25, box.padding = 0.3, point.size = 2,
                              max.overlaps = Inf, seed = 1) +
     scale_fill_manual(values = control_fitness_colours, drop = FALSE,
-                      name = sprintf("screen controls,\nday %d range", day)) +
+                      name = sprintf("controls,\nday %d range", day)) +
     scale_colour_manual(values = consequence_colours, name = NULL) +
     scale_y_continuous(breaks = log10(count_ticks + 1), labels = scales::comma(count_ticks)) +
-    labs(x = sprintf("screen fitness, day %d\n(log2 fold change against day 2)", day),
+    labs(x = sprintf("fitness screen, day %d\n(log2 fold change against day 2)", day),
          y = "DE genes (count, log10 scale)") +
     print_theme + square + bottom_legends
 }
@@ -620,7 +620,7 @@ heatmap_geometry <- function(features, keys_per_row = NULL) {
   list(domains = domains, n = n,
        strip_x = c(category = -1.55, subgroup = -0.6),
        dendrogram_right = dendrogram_right, dendrogram_width = dendrogram_width,
-       keys_per_row = keys_per_row, key_cells = min(9, diff(xlim) / keys_per_row - 5),
+       keys_per_row = keys_per_row, key_cells = min(16, diff(xlim) / keys_per_row - 5),
        key_room = key_room, xlim = xlim, ylim = c(0.5 - key_room, n + label_room))
 }
 
@@ -663,7 +663,8 @@ heatmap_extent_cells <- function(features, keys_per_row = NULL) {
 # `strip_by` column, and a second strip by `subgroup` unless it is NULL.
 panel_feature_heatmap <- function(features, subgroup = "splicing_profile", tree = NULL,
                                   strip_by = "category", strip_colours = category_colours,
-                                  strip_title = "category", keys_per_row = NULL) {
+                                  strip_title = "category", keys_per_row = NULL,
+                                  row_order = NULL) {
   check_categories(features)
   geometry <- heatmap_geometry(features, keys_per_row)
   domains <- geometry$domains
@@ -678,7 +679,9 @@ panel_feature_heatmap <- function(features, subgroup = "splicing_profile", tree 
     stopifnot("the tree must hold the heatmap rows" = setequal(tree$labels, rownames(values)))
     order_note <- "rows in the order of figure 3"
   }
-  items <- tree$labels[tree$order]
+  # A given row order, such as along the protein, draws no dendrogram.
+  if (!is.null(row_order)) order_note <- "rows along the protein"
+  items <- if (is.null(row_order)) tree$labels[tree$order] else row_order
   row_y <- setNames(rev(seq_len(n)), items)
 
   cells <- data.frame(edit = rep(features$edit, nrow(domains)),
@@ -719,6 +722,7 @@ panel_feature_heatmap <- function(features, subgroup = "splicing_profile", tree 
   }
   tree_segments$y <- n + 1 - tree_segments$position
   tree_segments$yend <- n + 1 - tree_segments$position_end
+  if (!is.null(row_order)) tree_segments <- tree_segments[0, ]
 
   block <- paste(domains$unit, domains$domain)
   spans <- do.call(rbind, lapply(unique(block), function(b) {

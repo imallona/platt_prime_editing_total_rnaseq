@@ -1116,22 +1116,31 @@ panel_gene_concordance <- function(joint, order_along, literature_symbols,
     guides(colour = guide_legend(override.aes = list(size = 1.4, alpha = 1)))
 }
 
-# Genes called DE on both platforms per edit, on a log axis, the fraction
-# with the same sign written beside each. Edits with none are left out.
+# Genes called DE on both platforms per edit, on a log axis, and in a column
+# beside them the percentage of those genes moving the same way in both.
+# Edits with none are left out.
 panel_sign_agreement <- function(signs, edit_levels) {
   data <- signs %>%
     filter(condition_id %in% edit_levels, genes_called_both > 0) %>%
     mutate(condition_id = factor(condition_id, levels = rev(edit_levels)))
+  # The percentages stand in a column right of the largest count.
+  label_x <- 10^(log10(max(data$genes_called_both)) + 1.6)
   ggplot(data, aes(genes_called_both, condition_id)) +
     geom_segment(aes(x = 1, xend = genes_called_both, yend = condition_id),
                  linewidth = 0.3, colour = "grey70") +
     geom_point(size = 1.3, colour = "grey25") +
-    geom_text(aes(label = sprintf("%.0f%%", 100 * fraction_same_sign)), hjust = -0.35,
+    geom_text(aes(label = paste("n =", scales::comma(genes_called_both))), hjust = -0.25,
               size = minor_mm, family = font) +
+    geom_text(aes(x = label_x, label = sprintf("%.0f", 100 * fraction_same_sign)),
+              hjust = 0.5, size = minor_mm, family = font) +
+    annotate("text", x = label_x, y = nrow(data) + 0.9,
+             label = "same\ndirection (%)", vjust = 0, size = minor_mm, family = font,
+             lineheight = 0.9) +
     scale_x_log10(breaks = c(1, 10, 100, 1000), labels = scales::comma,
-                  expand = expansion(mult = c(0.02, 0.25))) +
-    labs(x = "genes DE in screen and bulk\n(count, log10)", y = NULL) +
-    print_theme
+                  expand = expansion(mult = c(0.02, 0.05))) +
+    coord_cartesian(clip = "off") +
+    labs(x = "genes DE in bulk and in the screen\n(count, log)", y = NULL) +
+    print_theme + theme(plot.margin = margin(9, 3, 3, 3, "mm"))
 }
 
 # The calibration grid at the configured deltaPSI; one psi floor per table.

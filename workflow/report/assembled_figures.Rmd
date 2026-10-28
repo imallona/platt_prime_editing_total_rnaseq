@@ -375,7 +375,7 @@ supplementary_3_layout <- function(panels) {
   design <- "
 AAAAAAABBBBBBBBBBBBB
 CCCCCCCCCCCCDDDDDDDD
-EEEEEEFFFFFFFFFFFFFF
+EEEEEEEEFFFFFFFFFFFF
 GGGGGGGGGGGGGGGGGGGG
 HHHHHH##############
 "
@@ -401,7 +401,7 @@ Supplementary figure 3. (a) Design and analysis steps. (b) Control calls by thre
 - b: control calls over edit calls; boxed, the threshold used
 - c: asterisk, edgeR FDR `r params$expression_fdr` against the controls
 - d: Spearman over the screen's responsive genes; grey bar, mismatched edits; asterisk, matched edit above every mismatched one
-- e: label, genes with the same sign in both
+- e: genes called DE both in the bulk run and in the screen, per edit; right, the percentage of them with a fold change of the same sign on both platforms
 - g: one dot per gene with a called event and called DE in the edit; agree, deltaPSI and fold change of the same sign; named, up to four known missplicing targets per edit
 - h: day `r params$mixscape_day`, `r mixscape_text`
 

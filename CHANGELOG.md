@@ -6,6 +6,9 @@
 - Two UpSets for up and down DE genes; variants with their pairwise overlap and with rows clustered on shared genes. HEAT 4-8 panels as facets. Pair scatters removed.
 - Figure 4: cohorts per event class, feature heatmap on a full row. S4: overlap coefficient.
 - `gene_concordance_sign_pairs.tsv`: sign agreement of every screen edit against every bulk edit; S3e shows the matched edit against the mismatched range.
+- Figure 4e: fitness against DE genes and against splicing events. S4c: K700E cryptic acceptor logo over background.
+- 4f trimmed of columns other panels show; the full heatmap is a variant. Fitness-call variants removed.
+- Supplementary panels lettered in reading order; draft claims the data do not support listed in the report.
 - Captions of five words or fewer per panel. Tests in a collapsed block.
 - `index.html`: released or controlled tag per report.
 - `slurm/10_render_figures.sh`: figures and index only.

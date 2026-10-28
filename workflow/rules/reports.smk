@@ -7,12 +7,9 @@ Included last, so the module target functions it reads are already defined.
 FIGURES_DIR = results("reports", "figures")
 FIGURE_NAMES = ["figure_3", "supplementary_figure_3", "figure_4", "supplementary_figure_4",
                 "variant_figure_3_clustered", "variant_figure_3_overlap",
-                "variant_figure_3_upset_rows",
-                "variant_supplementary_figure_3_clustered",
-                "variant_figure_4_clustered", "variant_supplementary_figure_4_clustered",
-                "variant_figure_4_cohorts_all_classes", "variant_figure_4_transcriptome_only",
-                "variant_supplementary_figure_4_1_sharing", "variant_figure_4_cnmf",
-                "variant_figure_4_pca", "variant_figure_4_sankey"]
+                "variant_figure_3_upset_rows", "variant_supplementary_figure_3_clustered",
+                "variant_figure_4_clustered", "variant_figure_4_full_heatmap",
+                "variant_supplementary_figure_4_clustered"]
 
 
 def figures_enabled():
@@ -85,6 +82,7 @@ rule assembled_figures:
         allele_fraction=results("qc", "allele_fraction.tsv"),
         sharing_pairs=op.join(RMATS_DIR, "event_sharing_pairs.tsv"),
         direction=op.join(CRYPTIC_DIR, CONFIGURED, "acceptor_direction_summary.tsv"),
+        cryptic_windows=op.join(CRYPTIC_DIR, CONFIGURED, "acceptor_windows.tsv"),
         calibration=op.join(RMATS_DIR, "rmats_calibration.tsv"),
         sashimi_events=op.join(SASHIMI_DIR, "tracks", "events.tsv"),
         sashimi_junctions=op.join(SASHIMI_DIR, "tracks", "junctions.tsv"),
@@ -111,7 +109,6 @@ rule assembled_figures:
         heat_severity_panels="workflow/report/heat_severity_panels.R",
         similarity="workflow/report/similarity.R",
         mofa_panels="workflow/report/mofa_panels.R",
-        sankey="workflow/report/sankey.R",
         rmd="workflow/report/assembled_figures.Rmd",
     output:
         html=results("reports", "assembled_figures.html"),
@@ -180,6 +177,7 @@ rule assembled_figures:
                 allele_fraction = '{input.allele_fraction}',
                 sharing_pairs = '{input.sharing_pairs}',
                 direction = '{input.direction}',
+                cryptic_windows = '{input.cryptic_windows}',
                 cohort_pairs = '{params.cohort_pairs}',
                 cohort_samples = '{params.cohort_samples}',
                 cohort_sets = '{params.cohort_sets}',

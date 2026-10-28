@@ -383,10 +383,11 @@ fitness_columns <- function(fitness, edits) {
 
 control_fitness_colours <- c(intergenic = "grey65", synonymous = "#cfe8e2")
 
-# Screen fitness on day 19 against DE genes in the bulk run, one point per edit.
-# The bands are the day 19 range of the screen's intergenic and synonymous
-# elements, which have no amino acid change, so an edit inside them drops no
-# more than a control does. No edit is classed by a fitness call.
+# Screen fitness on day 19 against DE genes and against splicing events in the
+# bulk run, one facet each, one point per edit. The bands are the day 19 range
+# of the screen's intergenic and synonymous elements, which have no amino acid
+# change, so an edit inside them drops no more than a control does. No edit is
+# classed by a fitness call.
 panel_fitness_against_de <- function(per_edit, controls, consequence_colours, day = 19) {
   # The wider synonymous band first, so the intergenic band stays visible on it.
   bands <- controls %>%
@@ -394,9 +395,13 @@ panel_fitness_against_de <- function(per_edit, controls, consequence_colours, da
     summarise(low = min(lfc_mean), high = max(lfc_mean), .groups = "drop") %>%
     mutate(variant_type = factor(variant_type, levels = names(control_fitness_colours))) %>%
     arrange(desc(variant_type))
-  data <- per_edit %>% mutate(de_log = log10(de_total + 1))
+  readouts <- c(de_total = "DE genes", events_total = "splicing events")
+  data <- per_edit %>%
+    tidyr::pivot_longer(all_of(names(readouts)), names_to = "readout", values_to = "count") %>%
+    mutate(readout = factor(readouts[readout], levels = readouts),
+           count_log = log10(count + 1))
   count_ticks <- c(0, 10, 100, 1000, 10000)
-  ggplot(data, aes(fitness, de_log)) +
+  ggplot(data, aes(fitness, count_log)) +
     geom_rect(data = bands, aes(xmin = low, xmax = high, ymin = -Inf, ymax = Inf,
                                 fill = variant_type), inherit.aes = FALSE, alpha = 0.7) +
     geom_vline(xintercept = 0, linewidth = 0.25, colour = "grey50") +
@@ -405,13 +410,14 @@ panel_fitness_against_de <- function(per_edit, controls, consequence_colours, da
                              min.segment.length = 0.2, segment.colour = "grey60",
                              segment.size = 0.25, box.padding = 0.3, point.size = 2,
                              max.overlaps = Inf, seed = 1) +
+    facet_wrap(~ readout, nrow = 1) +
     scale_fill_manual(values = control_fitness_colours, drop = FALSE,
                       name = sprintf("controls,\nday %d range", day)) +
     scale_colour_manual(values = consequence_colours, name = NULL) +
     scale_y_continuous(breaks = log10(count_ticks + 1), labels = scales::comma(count_ticks)) +
     labs(x = sprintf("fitness screen, day %d\n(log2 fold change against day 2)", day),
-         y = "DE genes (count, log10 scale)") +
-    print_theme + square + bottom_legends
+         y = "called in the bulk run\n(count, log10 scale)") +
+    print_theme + square + bottom_legends + theme(panel.spacing = unit(4, "mm"))
 }
 
 fitness_days <- c(4, 6, 9, 12, 16, 19)

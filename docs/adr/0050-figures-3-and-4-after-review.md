@@ -19,6 +19,7 @@ One figure 3, one supplementary figure 3, one figure 4 and one supplementary fig
 | 3g | synonymous edits and controls drawn at zero |
 | 3h | dendrogram on the left |
 | pair scatters | removed; pairs sharing an edit are not independent |
+| S3e | matched edit against the mismatched range; sign agreement is near 100% for mismatched pairs too, so the shared gene count carries the comparison |
 | S3 | design, control calls, SF3B1, screen against bulk, read lengths, misspliced against DE genes, mixscape |
 | 4a | one panel per event class, no grey background |
 | 4b | "known missplicing target" |

@@ -7,6 +7,7 @@ Included last, so the module target functions it reads are already defined.
 FIGURES_DIR = results("reports", "figures")
 FIGURE_NAMES = ["figure_3", "supplementary_figure_3", "figure_4", "supplementary_figure_4",
                 "variant_figure_3_clustered", "variant_figure_3_overlap",
+                "variant_figure_3_upset_rows",
                 "variant_supplementary_figure_3_clustered",
                 "variant_figure_4_clustered", "variant_supplementary_figure_4_clustered",
                 "variant_figure_4_cohorts_all_classes", "variant_figure_4_transcriptome_only",
@@ -34,7 +35,7 @@ FIGURE_CONCORDANCE = optional_table(
     op.join(SC_DIR, "gene_concordance_pairs.tsv"),
     single_cell_enabled() and screen_de_present())
 FIGURE_CONCORDANCE_SIGNS = optional_table(
-    op.join(SC_DIR, "gene_concordance_signs.tsv"),
+    op.join(SC_DIR, "gene_concordance_sign_pairs.tsv"),
     single_cell_enabled() and screen_de_present())
 FIGURE_COHORT_PAIRS = optional_table(
     op.join(LIT_DIR, "cohort_sharing_pairs.tsv"), literature_enabled())

@@ -816,6 +816,21 @@ dge_direction_sets <- function(dge, edits, fdr, direction) {
     transmute(condition_id, item_id = gene_id, split = direction)
 }
 
+# Edits clustered on the Jaccard overlap of their DE genes in one direction,
+# so edits sharing genes sit in neighbouring UpSet rows. An edit with no DE
+# gene shares nothing with any other.
+dge_overlap_order <- function(dge, edits, fdr, direction) {
+  calls <- dge_direction_sets(dge, edits, fdr, direction)
+  sets <- split(calls$item_id, factor(calls$condition_id, levels = edits))
+  similarity <- outer(seq_along(edits), seq_along(edits), Vectorize(function(i, j) {
+    union <- length(union(sets[[i]], sets[[j]]))
+    if (union == 0) 0 else length(intersect(sets[[i]], sets[[j]])) / union
+  }))
+  dimnames(similarity) <- list(edits, edits)
+  tree <- hclust(as.dist(1 - similarity), method = "average")
+  tree$labels[tree$order]
+}
+
 panel_dge_upset <- function(dge, order_down, fdr, ramp, direction, n_intersections = 8) {
   sets <- dge_direction_sets(dge, levels(order_down(character(0))), fdr, direction)
   colour <- c(ramp[[if (direction == "up") "dpsi_high" else "dpsi_low"]])
@@ -1116,31 +1131,56 @@ panel_gene_concordance <- function(joint, order_along, literature_symbols,
     guides(colour = guide_legend(override.aes = list(size = 1.4, alpha = 1)))
 }
 
-# Genes called DE on both platforms per edit, on a log axis, and in a column
-# beside them the percentage of those genes moving the same way in both.
-# Edits with none are left out.
-panel_sign_agreement <- function(signs, edit_levels) {
-  data <- signs %>%
-    filter(condition_id %in% edit_levels, genes_called_both > 0) %>%
-    mutate(condition_id = factor(condition_id, levels = rev(edit_levels)))
-  # The percentages stand in a column right of the largest count.
-  label_x <- 10^(log10(max(data$genes_called_both)) + 1.6)
-  ggplot(data, aes(genes_called_both, condition_id)) +
-    geom_segment(aes(x = 1, xend = genes_called_both, yend = condition_id),
-                 linewidth = 0.3, colour = "grey70") +
-    geom_point(size = 1.3, colour = "grey25") +
-    geom_text(aes(label = paste("n =", scales::comma(genes_called_both))), hjust = -0.25,
+# Genes called DE on both platforms per edit, the matched screen edit as a dot
+# and every mismatched screen edit as the grey range with its median as a
+# tick, so the overlap is read against the overlap any edit pair gives. The
+# columns on the right give the percentage of those genes with a fold change
+# of the same sign, matched and median mismatched. Edits with no matched gene
+# are left out.
+panel_sign_agreement <- function(sign_pairs, edit_levels) {
+  matched <- sign_pairs %>%
+    filter(pair == "matched", screen_edit %in% edit_levels, genes_called_both > 0) %>%
+    transmute(condition_id = screen_edit, genes = genes_called_both,
+              same = fraction_same_sign)
+  mismatched <- sign_pairs %>%
+    filter(pair == "mismatched", screen_edit %in% matched$condition_id) %>%
+    group_by(condition_id = screen_edit) %>%
+    summarise(low = min(genes_called_both), high = max(genes_called_both),
+              middle = median(genes_called_both),
+              same = median(fraction_same_sign, na.rm = TRUE), .groups = "drop")
+  levels_shown <- rev(intersect(edit_levels, matched$condition_id))
+  matched$condition_id <- factor(matched$condition_id, levels = levels_shown)
+  mismatched$condition_id <- factor(mismatched$condition_id, levels = levels_shown)
+  # Counts of zero sit at 0.5 on the log axis, left of the first tick.
+  floor_at <- function(x) pmax(x, 0.5)
+  top <- max(c(matched$genes, mismatched$high))
+  column_x <- 10^(log10(top) + c(1.15, 1.85))
+  header_y <- length(levels_shown) + 0.9
+  ggplot() +
+    geom_linerange(data = mismatched, aes(y = condition_id, xmin = floor_at(low),
+                                          xmax = floor_at(high)),
+                   colour = "grey80", linewidth = 1.6) +
+    geom_point(data = mismatched, aes(floor_at(middle), condition_id), shape = 124,
+               size = 2.2, colour = "grey45") +
+    geom_point(data = matched, aes(genes, condition_id), size = 1.4, colour = "grey10") +
+    geom_text(data = matched, aes(genes, condition_id, label = paste("n =", genes)),
+              hjust = -0.3, size = minor_mm, family = font) +
+    geom_text(data = matched, aes(column_x[1], condition_id,
+                                  label = sprintf("%.0f", 100 * same)),
               size = minor_mm, family = font) +
-    geom_text(aes(x = label_x, label = sprintf("%.0f", 100 * fraction_same_sign)),
-              hjust = 0.5, size = minor_mm, family = font) +
-    annotate("text", x = label_x, y = nrow(data) + 0.9,
-             label = "same\ndirection (%)", vjust = 0, size = minor_mm, family = font,
-             lineheight = 0.9) +
+    geom_text(data = mismatched, aes(column_x[2], condition_id,
+                                     label = ifelse(is.na(same), "",
+                                                    sprintf("%.0f", 100 * same))),
+              size = minor_mm, family = font, colour = "grey45") +
+    annotate("text", x = column_x, y = header_y,
+             label = c("same\ndirection (%)\nmatched", "\n\nmismatched"),
+             vjust = 0, size = minor_mm, family = font, lineheight = 0.9,
+             colour = c("grey10", "grey45")) +
     scale_x_log10(breaks = c(1, 10, 100, 1000), labels = scales::comma,
                   expand = expansion(mult = c(0.02, 0.05))) +
     coord_cartesian(clip = "off") +
     labs(x = "genes DE in bulk and in the screen\n(count, log)", y = NULL) +
-    print_theme + theme(plot.margin = margin(9, 3, 3, 3, "mm"))
+    print_theme + theme(plot.margin = margin(12, 3, 3, 3, "mm"))
 }
 
 # The calibration grid at the configured deltaPSI; one psi floor per table.
@@ -1607,8 +1647,9 @@ acceptor_event <- function(event_row, junctions, colours, class_colour, title = 
     scale_x_discrete(labels = labels, drop = FALSE) +
     scale_y_continuous(limits = c(0, 100), breaks = c(0, 50, 100)) +
     labs(x = NULL, y = "upstream acceptor\nuse (%)") +
-    print_theme +
-    theme(plot.margin = margin(0, 4, 1, 2))
+    print_theme + square +
+    theme(axis.text.x = element_text(angle = 30, hjust = 1),
+          plot.margin = margin(0, 4, 1, 2))
   schematic <- acceptor_schematic(forms$shift, class_colour, title)
   stacked <- (schematic / shares) + plot_layout(heights = c(schematic_height, 2))
   if (wrapped) wrap_elements(full = stacked) else stacked

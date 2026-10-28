@@ -23,7 +23,7 @@ params:
   mixscape: ""
   mixscape_day: 6
   concordance_pairs: "results/single_cell/gene_concordance_pairs.tsv"
-  concordance_signs: "results/single_cell/gene_concordance_signs.tsv"
+  concordance_signs: "results/single_cell/gene_concordance_sign_pairs.tsv"
   allele_fraction: "results/qc/allele_fraction.tsv"
   sharing_pairs: "results/splicing/rmats/event_sharing_pairs.tsv"
   direction: "results/splicing/rmats/cryptic/configured/acceptor_direction_summary.tsv"
@@ -248,14 +248,22 @@ de_text <- if (is.null(features)) "" else events_against_de_text(features, param
 
 # Every panel with a row or a column per edit takes `order`; h keeps the
 # clustering it shows.
-figure_3_panels <- function(order, overlap = FALSE) {
+# `upset_rows` "overlap" orders each UpSet's rows by the clustering of its
+# own gene sets instead of by `order`.
+figure_3_panels <- function(order, overlap = FALSE, upset_rows = "order") {
   down <- function(x) factor(x, levels = rev(order))
+  upset_down <- function(direction) {
+    if (upset_rows == "order") return(down)
+    rows <- dge_overlap_order(dge, order, params$expression_fdr, direction)
+    function(x) factor(x, levels = rev(rows))
+  }
   columns <- c(order, "controls")
   list(
     a = panel_allele_agreement(alleles, consequence_colours),
     b = if (overlap) panel_dge_overlap(dge, order, params$expression_fdr, ramp) else
-      panel_dge_upset(dge, down, params$expression_fdr, ramp, "up"),
-    c = if (overlap) NULL else panel_dge_upset(dge, down, params$expression_fdr, ramp, "down"),
+      panel_dge_upset(dge, upset_down("up"), params$expression_fdr, ramp, "up"),
+    c = if (overlap) NULL else
+      panel_dge_upset(dge, upset_down("down"), params$expression_fdr, ramp, "down"),
     d = panel_splicing_schematic(event_colours),
     e = grid_counts %>%
       filter(condition_id %in% edit_levels) %>%
@@ -375,7 +383,7 @@ supplementary_3_layout <- function(panels) {
   design <- "
 AAAAAAABBBBBBBBBBBBB
 CCCCCCCCCCCCDDDDDDDD
-EEEEEEEEFFFFFFFFFFFF
+EEEEEEEEEEEFFFFFFFFF
 GGGGGGGGGGGGGGGGGGGG
 HHHHHH##############
 "
@@ -394,14 +402,14 @@ supplementary_3_png <- save_guarded(
 knitr::include_graphics(supplementary_3_png, rel_path = FALSE)
 ```
 
-Supplementary figure 3. (a) Design and analysis steps. (b) Control calls by threshold. (c) SF3B1 expression. (d) Bulk and screen concordance. (e) DE genes on both platforms. (f) Read length consistency. (g) Misspliced against DE genes. (h) Mixscape perturbed cells.
+Supplementary figure 3. (a) Design and analysis steps. (b) Control calls by threshold. (c) SF3B1 expression. (d) Bulk and screen concordance. (e) Shared DE genes, matched against mismatched. (f) Read length consistency. (g) Misspliced against DE genes. (h) Mixscape perturbed cells.
 
 <details><summary>Tests</summary>
 
 - b: control calls over edit calls; boxed, the threshold used
 - c: asterisk, edgeR FDR `r params$expression_fdr` against the controls
 - d: Spearman over the screen's responsive genes; grey bar, mismatched edits; asterisk, matched edit above every mismatched one
-- e: genes called DE both in the bulk run and in the screen, per edit; right, the percentage of them with a fold change of the same sign on both platforms
+- e: genes called DE both in the bulk run and in the screen; dot, the edit's own screen result; grey range and tick, every other edit's screen result against this edit's bulk result; right, the percentage of those genes with a fold change of the same sign on both platforms, matched and median mismatched
 - g: one dot per gene with a called event and called DE in the edit; agree, deltaPSI and fold change of the same sign; named, up to four known missplicing targets per edit
 - h: day `r params$mixscape_day`, `r mixscape_text`
 
@@ -517,14 +525,10 @@ figure_4_panels <- function(order, clustered = FALSE) {
     placeholder_panel("junction tracks\nnot available")
   } else {
     wrap_plots(lapply(seq_len(nrow(chosen_main)), function(i) {
-      event <- acceptor_event(chosen_main[i, ], track_junctions, side_colours,
-                              event_colours[["A3SS"]],
-                              title = sprintf("%s, %s", chosen_main$gene[i],
-                                              sub("_vs_.*$", "", chosen_main$contrast[i])),
-                              reads_in_labels = FALSE, schematic_height = 0.6,
-                              wrapped = FALSE)
-      event[[2]] <- event[[2]] + theme(axis.text.x = element_text(angle = 30, hjust = 1))
-      event
+      acceptor_event(chosen_main[i, ], track_junctions, side_colours, event_colours[["A3SS"]],
+                     title = sprintf("%s, %s", chosen_main$gene[i],
+                                     sub("_vs_.*$", "", chosen_main$contrast[i])),
+                     reads_in_labels = FALSE, schematic_height = 0.6, wrapped = FALSE)
     }), ncol = 2)
   }
   fitness_panel <- if (is.null(fitness) || is.null(features)) {
@@ -671,7 +675,7 @@ supplementary_4_panels <- function(order) {
       placeholder_panel("junction tracks\nnot available")
     } else {
       acceptor_set(chosen_extra, track_junctions, side_colours, event_colours[["A3SS"]],
-                   ncol = 2)
+                   ncol = 4)
     },
     d = if (is.null(placement)) placeholder_panel("structure distances\nnot available") else
       try_panel("structure distances", panel_structure_distances(placement, down)))
@@ -683,7 +687,7 @@ supplementary_4_layout <- function(panels) {
   wrap_plots(A = panels$a, B = panels$b, C = panels$c, D = panels$d,
              design = "AB#\nCCC\nDDD",
              widths = unit(c(n_matrix * cell_mm, 1, 0.45), c("mm", "null", "null")),
-             heights = unit(c(n_matrix * cell_mm, 60, 48), "mm")) +
+             heights = unit(c(n_matrix * cell_mm, 52, 48), "mm")) +
     plot_annotation(tag_levels = "a",
                     theme = theme(plot.margin = margin(4, 1, 4, 1, "mm"))) &
     print_tags
@@ -717,6 +721,10 @@ Figures 3 and 4 and their supplements with the edits in the delta PSI clustering
 variant_3_png <- save_guarded(figure_3_layout(figure_3_panels(edit_order)),
                               "variant_figure_3_clustered", params$figure_dir,
                               width = 180 / 25.4, height = figure_3_height_mm / 25.4)
+variant_3_upset_rows <- figure_3_layout(figure_3_panels(edit_levels, upset_rows = "overlap"))
+variant_3_upset_rows_png <- save_guarded(variant_3_upset_rows, "variant_figure_3_upset_rows",
+                                         params$figure_dir, width = 180 / 25.4,
+                                         height = figure_3_height_mm / 25.4)
 variant_3_overlap <- figure_3_layout(figure_3_panels(edit_levels, overlap = TRUE))
 variant_3_overlap_png <- save_guarded(variant_3_overlap, "variant_figure_3_overlap",
                                       params$figure_dir, width = 180 / 25.4,
@@ -730,12 +738,13 @@ variant_4_png <- save_guarded(variant_4, "variant_figure_4_clustered", params$fi
 variant_s4_png <- save_guarded(supplementary_4_layout(supplementary_4_panels(edit_order)),
                                "variant_supplementary_figure_4_clustered", params$figure_dir,
                                width = 180 / 25.4, height = supplementary_4_height_mm / 25.4)
-knitr::include_graphics(c(variant_3_png, variant_3_overlap_png, variant_s3_png, variant_4_png,
+knitr::include_graphics(c(variant_3_png, variant_3_upset_rows_png, variant_3_overlap_png,
+                          variant_s3_png, variant_4_png,
                           variant_s4_png),
                         rel_path = FALSE)
 ```
 
-`r figure_link("variant_figure_3_clustered")`; `r figure_link("variant_figure_3_overlap")`; `r figure_link("variant_supplementary_figure_3_clustered")`; `r figure_link("variant_figure_4_clustered")`; `r figure_link("variant_supplementary_figure_4_clustered")`
+`r figure_link("variant_figure_3_clustered")`; `r figure_link("variant_figure_3_overlap")`; `r figure_link("variant_figure_3_upset_rows")`; `r figure_link("variant_supplementary_figure_3_clustered")`; `r figure_link("variant_figure_4_clustered")`; `r figure_link("variant_supplementary_figure_4_clustered")`
 
 
 # Figure 4 variants

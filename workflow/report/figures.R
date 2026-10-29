@@ -39,7 +39,6 @@ cells <- function(n) unit(n * cell_mm, "mm")
 # Tiles, not a coordinate space, so a line and ticks would only point at the labels.
 tile_axes <- theme(axis.line = element_blank(), axis.ticks = element_blank())
 rotated_x <- theme(axis.text.x = element_text(angle = 90, hjust = 1, vjust = 0.5))
-angled_x <- theme(axis.text.x = element_text(angle = 45, hjust = 1, vjust = 1))
 
 # A significance mark, larger than the text so it reads at print size.
 asterisk_mm <- 3 * major_mm
@@ -694,7 +693,7 @@ panel_cohort_sharing <- function(pairs, klass, rows, q, samples = NULL,
                                   order = 1),
            size = guide_legend(title.position = "top", nrow = 1, order = 2,
                                override.aes = list(fill = "grey45"))) +
-    print_theme + tile_axes + angled_x +
+    print_theme + tile_axes + rotated_x +
     theme(legend.position = legend_position, legend.box.spacing = unit(1, "pt"),
           plot.margin = margin(3.3 * cell_mm, 1, 1, 1, "mm"))
   if (!show_rows) figure <- figure + no_row_labels

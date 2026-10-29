@@ -1321,10 +1321,10 @@ panel_false_rate <- function(calibration, control_contrast, edit_levels,
     scale_y_discrete(expand = c(0, 0)) +
     labs(x = NULL, y = "minimum reads per\nreplicate (count)") +
     coord_fixed() +
-    guides(fill = guide_colourbar(barheight = unit(2, "mm"), barwidth = unit(18, "mm"),
+    guides(fill = guide_colourbar(barheight = unit(18, "mm"), barwidth = unit(2, "mm"),
                                   title.position = "top")) +
     print_theme + tile_axes + rotated_x +
-    theme(legend.position = "bottom")
+    theme(legend.position = "right")
 }
 
 # The design and the analysis steps as boxes: the libraries, then one column

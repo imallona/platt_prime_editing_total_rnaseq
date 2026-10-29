@@ -13,14 +13,14 @@ Figures 3 and 4 and supplementary figures 3 to 6, each 180 mm wide and at most 2
 
 | Panel | Change |
 |---|---|
-| 3a | larger, every edit named |
+| 3a | every edit named, axes to 80% |
 | 3b | shared DE genes per edit pair as a count on a log scale, up below and down above the diagonal, each edit's own counts beside the grid; the overlap coefficient put pairs of one or two genes at the top; UpSets removed, the matrix shows the same pairs |
-| 3e | HEAT 4-8 A3SS fraction and upstream gains as two facets |
+| 3e | HEAT 4-8 A3SS fraction and upstream gains as two facets, one row per edit along the protein, HEAT 4-8 shaded, group medians dashed |
 | 3f | synonymous edits and controls drawn at zero |
 | 3g | dendrogram on the left |
 | pair scatters | removed; pairs sharing an edit are not independent |
-| S3d | matched edit against the mismatched range; sign agreement is near 100% for mismatched pairs too, so the shared gene count carries the comparison |
-| S3 | design, SF3B1, screen against bulk, mixscape, control calls, read lengths |
+| S3e | matched edit against the mismatched range; sign agreement is near 100% for mismatched pairs too, so the shared gene count carries the comparison |
+| S3 | design, SF3B1, mixscape, screen against bulk, control calls, read lengths |
 | S4 | misspliced against DE genes for edits with at least 10 such genes, event sharing, acceptor shifts |
 | 4a | one panel per event class, no grey background |
 | 4b | "known missplicing target" |

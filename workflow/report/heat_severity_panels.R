@@ -117,13 +117,13 @@ panel_hd_a3ss_share <- function(features, window, point_colour) {
                  "A3SS fraction of called\nsplicing events (%)", point_colour)
 }
 
-# Both HEAT 4-8 measures as facets of one panel on a shared 0 to 100% axis:
-# the A3SS fraction of all called events, and among the A3SS calls shifting
-# the acceptor 10 to 30 nt, the fraction gaining the upstream one.
-panel_hd_acceptors <- function(features, direction, window, point_colour,
+# The A3SS fraction of each edit's calls and the upstream gains among its A3SS
+# shifts of 10-30 nt, one row per edit along the protein, the HEAT 4-8 edits
+# on a shaded band; a line per group at its median.
+panel_hd_acceptors <- function(features, direction, window, order, point_colour,
                                min_window_events = 5) {
-  measures <- c(a3ss_share = "A3SS fraction\nof all events",
-                window_upstream_share = "upstream gain,\nshifts of 10-30 nt")
+  measures <- c(a3ss_share = "A3SS events of all\nthe edit's events",
+                window_upstream_share = "upstream gains of the\nA3SS shifts of 10-30 nt")
   fraction <- function(data, column) {
     tested <- hd_group_test(data, column, window)$data
     tibble(edit = tested$edit, group = tested$group, value = 100 * tested[[column]],
@@ -133,35 +133,29 @@ panel_hd_acceptors <- function(features, direction, window, point_colour,
     fraction(a3ss_share_features(features), "a3ss_share"),
     fraction(window_direction_shares(features, direction, min_window_events),
              "window_upstream_share"))
-  data$centre <- 1.5 * as.numeric(data$group) - 0.5
-  data$x <- data$centre + spread_offsets(paste(data$measure, data$group), data$value)
-  # Names in a column left of the inside box and right of the outside box,
-  # evenly spaced in value order around the group's mean and kept on the axis,
-  # each joined to its point.
-  labels <- data %>%
+  rows <- rev(intersect(order, data$edit))
+  data$edit <- factor(data$edit, levels = rows)
+  inside <- unique(as.character(data$edit[data$group == "HEAT 4-8"]))
+  band <- tibble(y = match(inside, rows))
+  medians <- data %>%
     group_by(measure, group) %>%
-    arrange(value, .by_group = TRUE) %>%
-    mutate(step = min(9, 96 / n()),
-           label_y = mean(value) + (row_number() - (n() + 1) / 2) * step,
-           label_y = label_y - pmin(0, min(label_y) - 2) - pmax(0, max(label_y) - 98),
-           inside = group == "HEAT 4-8",
-           label_x = ifelse(inside, -0.25, 3.25)) %>%
-    ungroup()
-  ggplot(data, aes(x, value)) +
-    geom_boxplot(aes(x = centre, group = group), outlier.shape = NA,
-                 width = 0.45, colour = "grey45", fill = NA, linewidth = 0.3) +
-    geom_segment(data = labels, aes(x = x, y = value, xend = label_x, yend = label_y),
-                 linewidth = 0.2, colour = "grey60") +
-    geom_point(colour = point_colour, size = 1.4) +
-    geom_text(data = labels, aes(label_x, label_y, label = edit,
-                                 hjust = ifelse(inside, 1.08, -0.08)),
-              size = minor_mm, family = font) +
+    summarise(value = median(value), .groups = "drop")
+  colours <- c(`HEAT 4-8` = point_colour, `outside HEAT 4-8` = "grey45")
+  ggplot(data, aes(value, edit)) +
+    geom_rect(data = band, aes(xmin = -Inf, xmax = Inf, ymin = y - 0.5, ymax = y + 0.5),
+              inherit.aes = FALSE, fill = "grey93") +
+    geom_vline(data = medians, aes(xintercept = value, colour = group),
+               linewidth = 0.35, linetype = "dashed", show.legend = FALSE) +
+    geom_point(aes(colour = group), size = 1.4) +
     facet_wrap(~ measure, nrow = 1) +
-    scale_x_continuous(breaks = c(1, 2.5), labels = c("in", "out"),
-                       limits = c(-4, 7), expand = c(0, 0)) +
-    scale_y_continuous(limits = c(0, 100)) +
-    labs(x = "HEAT 4-8", y = "edit's calls (%)") +
-    print_theme + square + theme(panel.spacing = unit(4, "mm"))
+    scale_colour_manual(values = colours, name = NULL,
+                        labels = c(`HEAT 4-8` = "HEAT 4-8", `outside HEAT 4-8` = "elsewhere")) +
+    scale_x_continuous(limits = c(0, 100), breaks = c(0, 50, 100)) +
+    scale_y_discrete(limits = rows) +
+    labs(x = "edit's calls (%)", y = NULL) +
+    print_theme +
+    theme(panel.spacing = unit(3, "mm"), legend.position = "bottom",
+          legend.box.spacing = unit(1, "pt"))
 }
 
 # Upstream against downstream gains inside the 10 to 30 nt window, per edit,

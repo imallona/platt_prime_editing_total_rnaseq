@@ -681,9 +681,9 @@ panel_cohort_sharing <- function(pairs, klass, rows, q, samples = NULL,
     geom_hline(yintercept = seq_along(rows), colour = "grey92", linewidth = 0.2) +
     geom_point(data = drawn, aes(cohort, edit, size = shared, fill = recovered),
                shape = 21, stroke = 0) +
-    geom_point(data = filter(drawn, significant), aes(cohort, edit, size = shared),
-               shape = 21, fill = NA, colour = "black", stroke = 0.45,
-               show.legend = FALSE) +
+    geom_point(data = filter(drawn, significant),
+               aes(cohort, edit, size = shared, colour = "ring"),
+               shape = 21, fill = NA, stroke = 0.45) +
     geom_text(data = strip, aes(cohort, y, label = label), inherit.aes = FALSE,
               angle = 90, size = minor_mm, family = font, colour = "grey15") +
     annotate("text", x = 0.1, y = strip_y,
@@ -697,6 +697,8 @@ panel_cohort_sharing <- function(pairs, klass, rows, q, samples = NULL,
                         labels = scales::label_percent(accuracy = 1),
                         name = legend_title) +
     scale_x_discrete(drop = FALSE) +
+    scale_colour_manual(values = c(ring = "black"),
+                        labels = sprintf("overlap\nFDR < %s", q), name = NULL) +
     scale_y_discrete(limits = rows) +
     labs(x = NULL, y = NULL) +
     coord_fixed(xlim = c(0.5, length(cohorts) + 0.5),
@@ -705,7 +707,8 @@ panel_cohort_sharing <- function(pairs, klass, rows, q, samples = NULL,
                                   title.position = "top", direction = "horizontal",
                                   order = 1),
            size = guide_legend(title.position = "top", nrow = 1, order = 2,
-                               override.aes = list(fill = "grey45"))) +
+                               override.aes = list(fill = "grey45", colour = NA)),
+           colour = guide_legend(order = 3, override.aes = list(size = 2.4))) +
     print_theme + tile_axes + rotated_x +
     theme(legend.position = legend_position, legend.box.spacing = unit(1, "pt"),
           plot.margin = margin(3.3 * cell_mm, 1, 1, 1, "mm"))
@@ -1083,8 +1086,9 @@ panel_allele_agreement <- function(alleles, consequence_colours) {
                              segment.colour = "grey50", segment.size = 0.2,
                              seed = 1, show.legend = FALSE) +
     scale_colour_manual(values = consequence_colours, name = NULL) +
-    scale_x_continuous(limits = c(0, 100)) +
-    scale_y_continuous(limits = c(0, 100)) +
+    # Every replicate is under 80% on both axes.
+    scale_x_continuous(limits = c(0, 80), breaks = seq(0, 80, 20)) +
+    scale_y_continuous(limits = c(0, 80), breaks = seq(0, 80, 20)) +
     labs(x = "edited alleles in gDNA (%)",
          y = "edited allele in RNA (%)") +
     print_theme + square +
@@ -1337,7 +1341,7 @@ panel_sf3b1_expression <- function(counts_path, samples, edit_levels, dge,
     labs(x = NULL, y = "SF3B1 expression\n(log2 CPM)") +
     print_theme + rotated_x +
     theme(legend.position = "bottom", legend.box.spacing = unit(1, "pt")) +
-    guides(colour = guide_legend(nrow = 2, byrow = TRUE))
+    guides(colour = guide_legend(nrow = 1))
 }
 
 # Called splicing events per contrast and class in the two read sets, one row

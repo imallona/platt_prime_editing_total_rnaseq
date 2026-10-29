@@ -94,7 +94,8 @@ a3ss <- panel_hd_a3ss_share(features, window, "#f2b134")
 upstream <- panel_hd_window_upstream(features, direction, window, "#f2b134")
 severity <- panel_events_against_de(features, c(colours, intergenic = "#467db8"),
                                     c(events_total = 3, de_total = 0))
-acceptors <- panel_hd_acceptors(features, direction, window, "#f2b134")
+acceptors <- panel_hd_acceptors(features, direction, window,
+                                features$edit[order(features$residue)], "#f2b134")
 a3ss_test <- hd_group_test(a3ss_share_features(features), "a3ss_share", window)
 upstream_test <- hd_group_test(window_direction_shares(features, direction),
                                "window_upstream_share", window)

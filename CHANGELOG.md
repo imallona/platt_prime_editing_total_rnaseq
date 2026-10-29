@@ -2,6 +2,8 @@
 
 ## 2026-10-29
 
+- Compact layouts: figure 3 in columns, a over c beside b, d beside e, f beside a larger g; 3a axes to 80%; 3e one row per edit along the protein, HEAT 4-8 shaded, group medians dashed.
+- 4a legend names the black ring (overlap FDR). S3: mixscape moved to c, beside the editing panels; S3 panels out of the row alignment. S4a in a 3 by 2 grid. Legends inside panels where a corner is empty.
 - Every figure 180 mm wide and at most 240 mm tall, text at 6 and 7 pt; `fit_page` stops a render that runs over. Four supplementary figures, S3 to S6, numbered and lettered in the order the story cites them.
 - Figure 3b: shared DE genes per edit pair, each edit's own up and down counts beside the grid; the UpSets are removed, since the matrix shows the same pairs. Figure 3 has seven panels, a to g.
 - Figure 4 without the feature heatmap; it moves to S6 with the structure distances, the full heatmap in a tab beside it.

@@ -1150,16 +1150,32 @@ panel_allele_agreement <- function(alleles, consequence_colours) {
   data <- alleles %>%
     mutate(rna = 100 * alt_fraction) %>%
     arrange(consequence == "synonymous")
-  centres <- data %>%
-    group_by(condition_id) %>%
-    summarise(editing_eff = mean(editing_eff), rna = mean(rna), .groups = "drop")
+  # One name per edit at the centre of its replicates; the replicates carry
+  # empty labels so the names are kept off them too.
+  labels <- bind_rows(
+    data %>%
+      group_by(condition_id) %>%
+      summarise(editing_eff = mean(editing_eff), rna = mean(rna), .groups = "drop") %>%
+      # Spaced, so the name box measured for the layout reaches the printed ends.
+      mutate(label = paste0(" ", condition_id, " ")),
+    data %>% transmute(condition_id, editing_eff, rna, label = "")) %>%
+    # Names start away from the diagonal, on their side of it, where the dots
+    # are fewer.
+    mutate(side = ifelse(rna >= editing_eff, 1, -1),
+           nudge_x = ifelse(label == "", 0, -5 * side),
+           nudge_y = ifelse(label == "", 0, 5 * side),
+           # Inside the axis limits, which drop a name nudged under zero.
+           nudge_y = ifelse(rna + nudge_y < 3, 5, nudge_y))
   ggplot(data, aes(editing_eff, rna)) +
     geom_abline(slope = 1, intercept = 0, linetype = "dashed", colour = "grey60",
                 linewidth = 0.25) +
     geom_point(aes(colour = consequence), size = 1.2, alpha = 0.85) +
-    ggrepel::geom_text_repel(data = centres, aes(label = condition_id),
+    ggrepel::geom_text_repel(data = labels, aes(label = label),
+                             nudge_x = labels$nudge_x, nudge_y = labels$nudge_y,
                              size = minor_mm, family = font, min.segment.length = 0,
-                             max.overlaps = Inf, box.padding = 0.3, force = 3,
+                             max.overlaps = Inf, box.padding = 0.45, point.padding = 0.4,
+                             point.size = 2, force_pull = 0.3,
+                             force = 4, max.iter = 1e6, max.time = 10,
                              segment.colour = "grey50", segment.size = 0.2,
                              seed = 1, show.legend = FALSE) +
     scale_colour_manual(values = consequence_colours, name = NULL) +

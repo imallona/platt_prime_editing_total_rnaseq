@@ -1,9 +1,9 @@
 # Panels of the assembled manuscript figures, sourced by assembled_figures.Rmd.
-# Every panel returns a ggplot at the print theme, sized for an A4 page.
+# Every panel returns a ggplot at the print theme.
 # The same call rules and palettes as the other reports; nothing is
 # recomputed here beyond counting and ordering.
 
-# Nature sizes: 180 mm wide, under 185 mm tall so the caption fits the page.
+# 180 mm wide; heights follow the panels, which are rearranged by hand later.
 print_theme <- custom_theme +
   theme(
     text = element_text(size = minor_pt, family = font),

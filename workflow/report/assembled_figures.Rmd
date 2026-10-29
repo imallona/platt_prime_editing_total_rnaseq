@@ -97,7 +97,7 @@ figure_link <- function(name) {
 
 <div style="background: #b3261e; color: white; padding: 10px; text-align: center; font-size: 20px; letter-spacing: 1px;">Preliminary data - not final</div>
 
-Manuscript figures from the current run: 180 mm wide, under 185 mm tall, print theme. A variant is an alternative rendering named after its parent figure, outside the manuscript set, in a tab beside it. PDF, SVG and PNG under `figures/`. Alignment and white space are left to the assembler.
+Manuscript figures from the current run: 180 mm wide, as tall as the panels need, print theme. A variant is an alternative rendering named after its parent figure, outside the manuscript set, in a tab beside it. PDF, SVG and PNG under `figures/`. Alignment and white space are left to the assembler.
 
 Story:
 

@@ -1164,6 +1164,10 @@ panel_sign_agreement <- function(sign_pairs, edit_levels) {
   mismatched$condition_id <- factor(mismatched$condition_id, levels = levels_shown)
   # Counts of zero sit at 0.5 on the log axis, left of the first tick.
   floor_at <- function(x) pmax(x, 0.5)
+  # The count is written right of the dot or the range, whichever ends later.
+  matched <- matched %>%
+    left_join(select(mismatched, condition_id, high), by = "condition_id") %>%
+    mutate(label_x = pmax(genes, floor_at(coalesce(high, 0))))
   top <- max(c(matched$genes, mismatched$high))
   column_x <- 10^(log10(top) + c(1.15, 1.85))
   header_y <- length(levels_shown) + 0.9
@@ -1174,8 +1178,8 @@ panel_sign_agreement <- function(sign_pairs, edit_levels) {
     geom_point(data = mismatched, aes(floor_at(middle), condition_id), shape = 124,
                size = 2.2, colour = "grey45") +
     geom_point(data = matched, aes(genes, condition_id), size = 1.4, colour = "grey10") +
-    geom_text(data = matched, aes(genes, condition_id, label = paste("n =", genes)),
-              hjust = -0.3, size = minor_mm, family = font) +
+    geom_text(data = matched, aes(label_x, condition_id, label = paste("n =", genes)),
+              hjust = -0.2, size = minor_mm, family = font) +
     geom_text(data = matched, aes(column_x[1], condition_id,
                                   label = sprintf("%.0f", 100 * same)),
               size = minor_mm, family = font) +

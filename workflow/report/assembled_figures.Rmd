@@ -287,12 +287,12 @@ figure_3_panels <- function(order, overlap = FALSE) {
     h = panel_dpsi_similarity(dpsi_similarity, edit_tree, editing_of))
 }
 
-# One grid of 36 columns of 5 mm. Each UpSet takes a full row, so every
-# intersection of 10 or more genes fits. e's fractions (E) sit over its counts
-# (F) in the same columns, so the edits line up; d spans both rows.
-# Patchwork takes the plots in the alphabetical order of the design letters,
-# which is the order of the tags.
-figure_3_heights_mm <- c(86, 100, 100, 34, 36, 72)
+# One grid of 36 columns of 5 mm, read row by row in tag order. Each UpSet
+# takes a full row, so every intersection of 10 or more genes fits. e's
+# fractions (E) sit over its counts (F) in the same columns, so the edits line
+# up; d spans both rows. Patchwork takes the plots in the alphabetical order of
+# the design letters, which is the order of the tags.
+figure_3_heights_mm <- c(86, 100, 100, 34, 36, 86, 80)
 figure_3_height_mm <- sum(figure_3_heights_mm) + 10
 figure_3_layout <- function(panels) {
   # Without c, b's pairwise overlap matrix takes the two UpSet rows.
@@ -302,11 +302,12 @@ CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC"
   heights <- if (is.null(panels$c)) figure_3_heights_mm[-3] else figure_3_heights_mm
   if (is.null(panels$c)) heights[2] <- sum(figure_3_heights_mm[2:3])
   design <- paste0("
-AAAAAAAAAAAAAAAAGGGGGGGGGGGGGGGGGGGG
+AAAAAAAAAAAAAAAA####################
 ", upset_rows, "
 DDDDDEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE
 DDDDDFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF
-HHHHHHHHHHHIIIIIIIIIIIIIIIIIIIIIIIII
+GGGGGGGGGGGGGGGGGGGGHHHHHHHHHHHHHHHH
+IIIIIIIIIIIIIIIIIIII################
 ")
   plots <- list(A = panels$a, B = panels$b, C = panels$c, D = panels$d, E = panels$e,
                 F = panels$e_counts, G = panels$f, H = panels$g, I = panels$h)

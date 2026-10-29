@@ -7,6 +7,8 @@
 - Captions of 3f, 4e and S4b define their terms.
 - UpSets on full rows with every intersection of 10 or more genes; the top eight hid most shared sets.
 - S3e 20% smaller; S3g four facets per row, three named genes per edit.
+- Figure 3 laid out row by row in tag order; 3a 90 mm with every edit named clear of the replicates; 3g legend inside the panel.
+- 4f on the full row, column names under the grid, no empty dendrogram room; 4a cohort names vertical; 4c count header; S3d counts right of the ranges; S3e key beside the heatmap.
 - S4c: difference logos of K700E and W658C against the background over -30 to +5; A at -15 per edit with the power to detect it by number of gained acceptors.
 
 ## 2026-10-28

@@ -535,14 +535,17 @@ repeated_columns <- c("screen_rho", "gene_sets_h", "gene_sets_go_bp", "gene_sets
 heatmap_trimmed <- if (is.null(heatmap_features)) NULL else
   heatmap_features %>% select(-any_of(repeated_columns), -starts_with("cohort_")) %>%
     as.data.frame()
-# f takes the full row: cells as large as 176 mm of width allows, at most 5 mm.
+# f takes the full row: cells as large as 162 mm of width allows, at most 5 mm,
+# with 14 mm right of the grid for the edit names.
 heatmap_cell_mm <- function(table) {
-  tryCatch(min(5, 176 / heatmap_extent_cells(table, keys_per_row = 3)[["width"]]),
+  tryCatch(min(5, 162 / heatmap_extent_cells(table, keys_per_row = 3,
+                                              dendrogram = FALSE)[["width"]]),
            error = function(condition) 2.6)
 }
 heatmap_extent_mm <- function(table) {
   cell_mm <- heatmap_cell_mm(table)
-  tryCatch(heatmap_extent_cells(table, keys_per_row = 3, cell_mm = cell_mm) * cell_mm,
+  tryCatch(heatmap_extent_cells(table, keys_per_row = 3, cell_mm = cell_mm,
+                                dendrogram = FALSE) * cell_mm,
            error = function(condition) c(width = 170, height = 60))
 }
 row_cell_mm <- 2.8
@@ -626,7 +629,7 @@ figure_4_panels <- function(order, full_heatmap = FALSE) {
 row_2_mm <- 50
 row_e_mm <- 58
 figure_4_height <- function(heatmap_mm) {
-  length(all_rows) * row_cell_mm + row_2_mm + row_e_mm + heatmap_mm[["height"]] + 150
+  length(all_rows) * row_cell_mm + row_2_mm + row_e_mm + heatmap_mm[["height"]] + 157
 }
 figure_4_layout <- function(panels) {
   cohort_widths <- if (length(cohort_columns)) lengths(cohort_columns) * row_cell_mm else 30
@@ -653,7 +656,8 @@ figure_4_layout <- function(panels) {
                       heights = unit(length(all_rows) * row_cell_mm, "mm"))
   row_2 <- wrap_plots(panels$c, panels$d, nrow = 1, widths = c(1, 1.1))
   row_e <- panels$e
-  row_3 <- panels$f + theme(plot.margin = margin(1, 1, 14, 1, "mm"))
+  # Out of the panel alignment, so e's axis titles do not push f to the right.
+  row_3 <- wrap_elements(full = panels$f + theme(plot.margin = margin(8, 1, 14, 1, "mm")))
   # d holds two events of two plots each.
   tags <- c(rep("", length(panels$a)), "", "", "c", "d", "", "", "", "e", "f")
   (row_1 / row_2 / row_e / row_3) +

@@ -605,7 +605,10 @@ dendrogram_segments <- function(tree) {
 # drawn under the grid, `keys_per_row` to a row, all on one row by default.
 # `cell_mm` is the printed size of one cell, so text measured in millimetres
 # gets room in cells.
-heatmap_geometry <- function(features, keys_per_row = NULL, cell_mm = 2.6) {
+# Without a dendrogram, as when the rows follow a given order, its columns are
+# left out.
+heatmap_geometry <- function(features, keys_per_row = NULL, cell_mm = 2.6,
+                             dendrogram = TRUE) {
   domains <- feature_domains(features)
   domains <- domains[order(match(domains$unit, names(unit_scales)),
                            seq_len(nrow(domains))), ]
@@ -619,13 +622,14 @@ heatmap_geometry <- function(features, keys_per_row = NULL, cell_mm = 2.6) {
   n <- nrow(features)
   # Room for the rotated domain names above the grid, for the rotated column
   # names under it, and for the colour keys under those.
-  label_room <- 1.56 / cell_mm * max(nchar(domains$domain)) + 1.6
+  label_room <- 1.25 / cell_mm * max(nchar(domains$domain)) + 1.2
   column_label_room <- 1.25 / cell_mm * max(nchar(c(domains$label, "consequence"))) + 0.6
   n_units <- length(unique(domains$unit))
   keys_per_row <- keys_per_row %||% n_units
   key_rows <- ceiling(n_units / keys_per_row)
   key_room <- column_label_room + 5.9 + 4.4 * (key_rows - 1)
-  xlim <- c(dendrogram_right - dendrogram_width - 0.2, max(domains$x) + 0.65)
+  left <- if (dendrogram) dendrogram_right - dendrogram_width - 0.2 else -2.1
+  xlim <- c(left, max(domains$x) + 0.65)
   list(domains = domains, n = n,
        strip_x = c(category = -1.55, subgroup = -0.6),
        dendrogram_right = dendrogram_right, dendrogram_width = dendrogram_width,
@@ -663,8 +667,9 @@ heatmap_keys <- function(geometry, steps = 40) {
   list(tiles = tiles, ticks = ticks, titles = titles, note_y = min(bar_bottom) - 1.6)
 }
 
-heatmap_extent_cells <- function(features, keys_per_row = NULL, cell_mm = 2.6) {
-  geometry <- heatmap_geometry(features, keys_per_row, cell_mm)
+heatmap_extent_cells <- function(features, keys_per_row = NULL, cell_mm = 2.6,
+                                 dendrogram = TRUE) {
+  geometry <- heatmap_geometry(features, keys_per_row, cell_mm, dendrogram)
   c(width = diff(geometry$xlim), height = diff(geometry$ylim))
 }
 
@@ -676,7 +681,7 @@ panel_feature_heatmap <- function(features, subgroup = "splicing_profile", tree 
                                   strip_title = "category", keys_per_row = NULL,
                                   row_order = NULL, cell_mm = 2.6) {
   check_categories(features)
-  geometry <- heatmap_geometry(features, keys_per_row, cell_mm)
+  geometry <- heatmap_geometry(features, keys_per_row, cell_mm, dendrogram = is.null(row_order))
   domains <- geometry$domains
   n <- geometry$n
   # The rows are ordered by clustering the column standardised table, so every

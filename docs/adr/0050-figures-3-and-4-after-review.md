@@ -28,7 +28,7 @@ One figure 3, one supplementary figure 3, one figure 4 and one supplementary fig
 | S4a | overlap coefficient on a square root scale |
 | 4e | fitness against DE genes and against splicing events, shown whatever the association |
 | 4f | trimmed of cohort, screen rho and gene set columns; full heatmap as a variant |
-| S4c | K700E cryptic acceptor logo over background; small-n logos left out (ADR 0024) |
+| S4c | difference logos (edit minus background, percentage points) for edits with at least 50 gained acceptors, K700E and W658C, over -30 to +5: an A at -17 to -15 and T downstream; A at -15 for every edit with at least 10, with the power of the Bonferroni test at K700E's frequency. Only K700E (power 0.89) and W658C (0.61) can reach it; the others are underpowered, and their gained acceptors are largely the same events, so they are not independent replicates |
 | variants | fitness-call variants removed |
 
 G241ter correlates weakly with every edit. T358A shares at most 2% of its events with any edit by Jaccard, since G241ter's 4,860 events dominate the union; the overlap coefficient puts it next to G241ter (35 of 219 events). The neurodevelopmental comparison is not made: GSE287369 has no rMATS tables, and the patient data are at EGA under controlled access.

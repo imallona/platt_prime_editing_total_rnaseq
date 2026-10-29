@@ -875,41 +875,126 @@ panel_dge_overlap <- function(dge, order, fdr, ramp) {
 
 # Figure 4 ---------------------------------------------------------------
 
-# Base frequency around gained cryptic acceptors of one edit, over the same
-# window around the cryptic acceptors of every tested A3SS event, in percent
-# against the 25 percent of an unselected base. Bits are left out: at the
-# window counts of most edits they overstate information (ADR 0024).
-panel_acceptor_logos <- function(windows, edit, upstream_nt = 50, downstream_nt = 5) {
-  offsets <- c(seq(-upstream_nt, -1), seq_len(downstream_nt))
-  window_length <- length(offsets)
-  frequencies <- function(sequences) {
-    bases <- do.call(rbind, strsplit(sequences, "", fixed = TRUE))
-    counts <- vapply(seq_len(window_length), function(i)
-      table(factor(bases[, i], levels = c("A", "C", "G", "T"))), numeric(4))
-    rownames(counts) <- c("A", "C", "G", "T")
-    sweep(counts, 2, pmax(colSums(counts), 1), "/")
+# Gained cryptic acceptors against the cryptic acceptors of every tested A3SS
+# event, in a window of `upstream_nt` before and `downstream_nt` after the AG.
+# Left, one difference logo per edit with at least `min_logo` windows: letter
+# height is the edit's base frequency minus the background's, in percentage
+# points; an asterisk marks a position whose base composition differs from the
+# background (chi-square, Bonferroni over the window). Right, the frequency of
+# `base` at `position` per edit with at least `min_point` windows, Wilson 95%
+# interval, filled where it passes the same Bonferroni threshold (binomial
+# against the background); below, the power of that test at the frequency of
+# the largest edit, by number of windows. Bits are left out: at these window
+# counts they overstate information (ADR 0024).
+panel_acceptor_logos <- function(windows, order_down, min_logo = 50, min_point = 10,
+                                 upstream_nt = 30, downstream_nt = 5,
+                                 position = -15, base = "A", window_upstream = 50) {
+  bases <- c("A", "C", "G", "T")
+  all_offsets <- c(seq(-window_upstream, -1), seq_len(downstream_nt))
+  shown <- which(all_offsets >= -upstream_nt)
+  offsets <- all_offsets[shown]
+  windows <- windows %>% mutate(edit = sub("_vs_.*$", "", contrast))
+  background <- windows$sequence[windows$role == "background_cryptic"]
+  cryptic <- windows %>% filter(role == "cryptic")
+  base_counts <- function(sequences) {
+    letters_at <- do.call(rbind, strsplit(sequences, "", fixed = TRUE))[, shown, drop = FALSE]
+    counts <- vapply(seq_along(shown), function(i)
+      table(factor(letters_at[, i], levels = bases)), numeric(4))
+    rownames(counts) <- bases
+    counts
   }
-  sets <- list(
-    edit = windows$sequence[windows$role == "cryptic" &
-                              sub("_vs_.*$", "", windows$contrast) == edit],
-    background = windows$sequence[windows$role == "background_cryptic"])
-  titles <- c(edit = sprintf("%s, gained cryptic acceptors (n = %s)", edit,
-                             scales::comma(length(sets$edit))),
-              background = sprintf("background, tested A3SS acceptors (n = %s)",
-                                   scales::comma(length(sets$background))))
-  breaks <- seq(1, window_length, by = 5)
-  logos <- lapply(names(sets), function(name) {
-    ggseqlogo::ggseqlogo(frequencies(sets[[name]]), method = "prob") +
-      geom_hline(yintercept = 0.25, linetype = "dashed", linewidth = 0.25, colour = "grey40") +
+  background_counts <- base_counts(background)
+  background_frequency <- sweep(background_counts, 2, colSums(background_counts), "/")
+  sizes <- sort(table(cryptic$edit), decreasing = TRUE)
+  logo_edits <- names(sizes)[sizes >= min_logo]
+  differences <- lapply(setNames(logo_edits, logo_edits), function(edit) {
+    counts <- base_counts(cryptic$sequence[cryptic$edit == edit])
+    p_values <- vapply(seq_along(shown), function(i) {
+      table_i <- rbind(counts[, i], background_counts[, i])
+      table_i <- table_i[, colSums(table_i) > 0, drop = FALSE]
+      if (ncol(table_i) < 2) return(1)
+      suppressWarnings(chisq.test(table_i)$p.value)
+    }, numeric(1))
+    list(height = 100 * (sweep(counts, 2, colSums(counts), "/") - background_frequency),
+         marked = which(p_values < 0.05 / length(shown)), n = sum(cryptic$edit == edit))
+  })
+  limit <- max(abs(unlist(lapply(differences, function(x) colSums(pmax(x$height, 0))))),
+               abs(unlist(lapply(differences, function(x) colSums(pmin(x$height, 0))))))
+  limit <- ceiling(limit / 10) * 10
+  breaks <- which(offsets %% 5 == 0 | offsets == 1)
+  logos <- lapply(logo_edits, function(edit) {
+    x <- differences[[edit]]
+    ggseqlogo::ggseqlogo(x$height, method = "custom", seq_type = "dna") +
+      geom_hline(yintercept = 0, linewidth = 0.25, colour = "grey40") +
+      annotate("text", x = x$marked, y = limit * 1.05, label = "*",
+               size = asterisk_mm, family = font, vjust = 0.6) +
       scale_x_continuous(breaks = breaks, labels = offsets[breaks],
                          expand = expansion(mult = 0.01)) +
-      scale_y_continuous(labels = function(x) 100 * x, breaks = c(0, 0.25, 0.5, 1)) +
-      labs(title = titles[[name]], x = "position from the first exonic base (nt)",
-           y = "base frequency (%)") +
+      scale_y_continuous(limits = c(-limit, limit * 1.15), breaks = c(-limit, 0, limit)) +
+      labs(title = sprintf("%s, gained cryptic acceptors (n = %s) against background (n = %s)",
+                           edit, scales::comma(x$n), scales::comma(length(background))),
+           x = "position from the first exonic base (nt)",
+           y = "frequency over\nbackground (pp)") +
       print_theme +
       theme(legend.position = "none", plot.title = element_text(hjust = 0))
   })
-  wrap_elements(full = wrap_plots(logos, ncol = 1))
+  column <- which(all_offsets == position)
+  alpha <- 0.05 / length(shown)
+  background_share <- mean(substr(background, column, column) == base)
+  at_position <- cryptic %>%
+    group_by(edit) %>%
+    summarise(n = n(), hits = sum(substr(sequence, column, column) == base), .groups = "drop") %>%
+    filter(n >= min_point) %>%
+    mutate(percent = 100 * hits / n,
+           p_value = mapply(function(k, n) binom.test(k, n, background_share)$p.value, hits, n),
+           detected = p_value < alpha) %>%
+    bind_cols(wilson_percent(.$hits, .$n)) %>%
+    mutate(edit = order_down(edit)) %>%
+    filter(!is.na(edit))
+  points <- ggplot(at_position, aes(percent, edit)) +
+    geom_vline(xintercept = 100 * background_share, linetype = "dashed", linewidth = 0.25,
+               colour = "grey40") +
+    geom_linerange(aes(xmin = low, xmax = high), colour = "grey60", linewidth = 0.4) +
+    geom_point(aes(shape = detected), size = 1.4, colour = "grey10", fill = "grey10") +
+    geom_text(aes(x = 100, label = paste("n =", n)), hjust = 0, size = minor_mm,
+              family = font) +
+    annotate("text", x = 100 * background_share, y = nrow(at_position) + 0.7,
+             label = "background", hjust = 0.5, vjust = 0, size = minor_mm, family = font,
+             colour = "grey40") +
+    scale_shape_manual(values = c(`TRUE` = 21, `FALSE` = 1), guide = "none") +
+    scale_x_continuous(limits = c(0, 100), breaks = c(0, 50, 100)) +
+    scale_y_discrete(drop = TRUE) +
+    coord_cartesian(clip = "off") +
+    labs(x = sprintf("%s at %d\n(%% of gained acceptors)", base, position), y = NULL) +
+    print_theme +
+    theme(aspect.ratio = 1, plot.margin = margin(6, 14, 3, 3, "mm"))
+  largest <- at_position %>% slice_max(n, n = 1, with_ties = FALSE)
+  grid_n <- round(10^seq(log10(5), log10(500), length.out = 60))
+  power_at <- function(n) power.prop.test(n = n, p1 = background_share,
+                                          p2 = largest$hits / largest$n,
+                                          sig.level = alpha)$power
+  curve <- tibble(n = grid_n, power = 100 * vapply(grid_n, power_at, numeric(1)))
+  at_position$power <- 100 * vapply(at_position$n, power_at, numeric(1))
+  power <- ggplot(curve, aes(n, power)) +
+    geom_line(colour = "grey50", linewidth = 0.4) +
+    geom_point(data = at_position, aes(shape = detected), size = 1.4, colour = "grey10",
+               fill = "grey10") +
+    ggrepel::geom_text_repel(data = at_position, aes(label = edit), size = minor_mm,
+                             family = font, min.segment.length = 0, segment.size = 0.2,
+                             segment.colour = "grey60", box.padding = 0.4, force = 4,
+                             nudge_y = ifelse(at_position$power < 20, 25, 0),
+                             direction = "both", max.overlaps = Inf, seed = 1) +
+    scale_shape_manual(values = c(`TRUE` = 21, `FALSE` = 1),
+                       labels = c(`TRUE` = "detected", `FALSE` = "not detected"),
+                       name = NULL) +
+    scale_x_log10(breaks = c(10, 30, 100, 300)) +
+    scale_y_continuous(limits = c(0, 100), breaks = c(0, 50, 100)) +
+    labs(x = "gained acceptors (count, log)",
+         y = sprintf("power at %s's\nfrequency (%%)", largest$edit)) +
+    print_theme +
+    theme(aspect.ratio = 1, legend.position = "bottom")
+  wrap_elements(full = wrap_plots(wrap_plots(logos, ncol = 1),
+                                  wrap_plots(points, power, ncol = 1), widths = c(3, 1.1)))
 }
 
 # A set size that has to fit inside a tile: thousands become 4.9k, or 5k with

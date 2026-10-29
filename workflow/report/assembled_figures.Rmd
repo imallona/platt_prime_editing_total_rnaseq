@@ -115,9 +115,11 @@ Story:
 12. K700E-like edits recover cancer cohort events (4a, S4a)
 13. K700E-like edits missplice known targets (4b)
 14. G241ter and T358A favour stop-prone isoforms (4c)
-15. Gained acceptors upstream, AG preceded by A-rich stretch (4d, S4b, S4c, S4d)
-16. Fitness tracks DE genes and splicing events (4e)
-17. Edit features side by side (4f, S4e)
+15. K700E-like edits gain acceptors upstream (4d, S4b, S4d)
+16. Gained acceptors share an A at -15 (S4c)
+17. Only K700E and W658C have enough sites (S4c)
+18. Fitness tracks DE genes and splicing events (4e)
+19. Edit features side by side (4f, S4e)
 
 ```{r load}
 samples <- read_tsv(params$samples, show_col_types = FALSE) %>%
@@ -723,13 +725,6 @@ chosen_extra <- if (is.null(track_events)) NULL else
 check_track_event_called(chosen_extra)
 
 cryptic_windows <- read_optional(params$cryptic_windows)
-logo_information <- read_optional(file.path(dirname(params$cryptic_windows),
-                                            "acceptor_logo_information_totals.tsv"))
-logo_edit <- "K700E"
-logo_text <- if (is.null(logo_information)) "" else with(
-  logo_information[logo_information$edit == logo_edit, ],
-  sprintf("%s: %d positions over a composition-only null, %d outside the AG",
-          logo_edit, positions_over_null, positions_over_null_outside_ag))
 
 # In the order of figure 4: sharing between edits beside the cohort overlap,
 # the acceptor shifts, the sequence at the gained acceptors and more acceptor
@@ -738,7 +733,7 @@ supplementary_4_panels <- function(order) {
   down <- function(x) factor(x, levels = rev(order))
   list(
     logos = if (is.null(cryptic_windows)) placeholder_panel("acceptor windows\nnot available") else
-      try_panel("acceptor logos", panel_acceptor_logos(cryptic_windows, logo_edit)),
+      try_panel("acceptor logos", panel_acceptor_logos(cryptic_windows, down)),
     a = try_panel("overlap", panel_jaccard(
       sharing, "overlap_coefficient",
       "splicing events shared over the\nsmaller edit's events (overlap coefficient)",
@@ -756,7 +751,7 @@ supplementary_4_panels <- function(order) {
 }
 
 n_matrix <- length(unique(c(sharing$edit_a, sharing$edit_b)))
-supplementary_4_height_mm <- 310
+supplementary_4_height_mm <- 358
 supplementary_4_layout <- function(panels) {
   # Patchwork takes the plots in the alphabetical order of the letters, which
   # is the order of the tags: a, b, the logos (C), the examples (D), the
@@ -764,7 +759,7 @@ supplementary_4_layout <- function(panels) {
   wrap_plots(A = panels$a, B = panels$b, C = panels$logos, D = panels$c, E = panels$d,
              design = "AB#\nCCC\nDDD\nEEE",
              widths = unit(c(n_matrix * cell_mm, 1, 0.45), c("mm", "null", "null")),
-             heights = unit(c(n_matrix * cell_mm, 62, 52, 48), "mm")) +
+             heights = unit(c(n_matrix * cell_mm, 110, 52, 48), "mm")) +
     plot_annotation(tag_levels = "a",
                     theme = theme(plot.margin = margin(4, 1, 4, 1, "mm"))) &
     print_tags
@@ -778,13 +773,13 @@ supplementary_4_png <- save_guarded(
 knitr::include_graphics(supplementary_4_png, rel_path = FALSE)
 ```
 
-Supplementary figure 4. (a) Event sharing between edits. (b) A3SS acceptor shifts; annotated, the gained acceptor is in GENCODE, novel, it is not. (c) Sequence at gained acceptors. (d) Further known target acceptors. (e) Structure distances.
+Supplementary figure 4. (a) Event sharing between edits. (b) A3SS acceptor shifts; annotated, the gained acceptor is in GENCODE, novel, it is not. (c) Gained acceptors: A at -15, T downstream; power by count. (d) Further known target acceptors. (e) Structure distances.
 
 <details><summary>Tests</summary>
 
 - a: overlap coefficient, shared events over the smaller set, square root colour scale; edits clustered on it
 - b: annotated, the gained acceptor is in GENCODE; novel, it is not
-- c: `r logo_text`; dashed, 25 percent of an unselected base; logos of the edits with fewer windows are in cryptic_acceptor_logos.html
+- c: left, edits with at least 50 gained acceptors; letter height, base frequency minus the background's (percentage points); asterisk, chi-square against the background, Bonferroni over the 35 positions; right, edits with at least 10 gained acceptors, Wilson 95% interval, filled where A at -15 passes the same threshold (binomial against the background); dashed, background; below, power of that test at K700E's frequency; the edits' gained acceptors are largely shared events (a), so they are not independent replicates
 - d: as figure 4d
 
 </details>

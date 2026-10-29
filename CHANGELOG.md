@@ -7,6 +7,7 @@
 - Captions of 3f, 4e and S4b define their terms.
 - UpSets on full rows with every intersection of 10 or more genes; the top eight hid most shared sets.
 - S3e 20% smaller; S3g four facets per row, three named genes per edit.
+- S4c: difference logos of K700E and W658C against the background over -30 to +5; A at -15 per edit with the power to detect it by number of gained acceptors.
 
 ## 2026-10-28
 

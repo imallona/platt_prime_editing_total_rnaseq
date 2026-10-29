@@ -603,7 +603,9 @@ dendrogram_segments <- function(tree) {
 # Column positions and margins of the heatmap, in cells, shared with the
 # layout code that sizes the panel in absolute units. The colour keys are
 # drawn under the grid, `keys_per_row` to a row, all on one row by default.
-heatmap_geometry <- function(features, keys_per_row = NULL) {
+# `cell_mm` is the printed size of one cell, so text measured in millimetres
+# gets room in cells.
+heatmap_geometry <- function(features, keys_per_row = NULL, cell_mm = 2.6) {
   domains <- feature_domains(features)
   domains <- domains[order(match(domains$unit, names(unit_scales)),
                            seq_len(nrow(domains))), ]
@@ -615,19 +617,21 @@ heatmap_geometry <- function(features, keys_per_row = NULL) {
   dendrogram_right <- -2.3
   dendrogram_width <- 4
   n <- nrow(features)
-  # Room for the rotated domain names above the grid, and for the colour keys
-  # under it.
-  label_room <- 0.6 * max(nchar(domains$domain)) + 1.6
+  # Room for the rotated domain names above the grid, for the rotated column
+  # names under it, and for the colour keys under those.
+  label_room <- 1.56 / cell_mm * max(nchar(domains$domain)) + 1.6
+  column_label_room <- 1.25 / cell_mm * max(nchar(c(domains$label, "consequence"))) + 0.6
   n_units <- length(unique(domains$unit))
   keys_per_row <- keys_per_row %||% n_units
   key_rows <- ceiling(n_units / keys_per_row)
-  key_room <- 5.9 + 4.4 * (key_rows - 1)
+  key_room <- column_label_room + 5.9 + 4.4 * (key_rows - 1)
   xlim <- c(dendrogram_right - dendrogram_width - 0.2, max(domains$x) + 0.65)
   list(domains = domains, n = n,
        strip_x = c(category = -1.55, subgroup = -0.6),
        dendrogram_right = dendrogram_right, dendrogram_width = dendrogram_width,
        keys_per_row = keys_per_row, key_cells = min(16, diff(xlim) / keys_per_row - 5),
-       key_room = key_room, xlim = xlim, ylim = c(0.5 - key_room, n + label_room))
+       column_label_room = column_label_room, key_room = key_room, xlim = xlim,
+       ylim = c(0.5 - key_room, n + label_room))
 }
 
 # One colour key per unit, drawn in the grid's own coordinates under it, from
@@ -639,7 +643,7 @@ heatmap_keys <- function(geometry, steps = 40) {
   column <- (seq_along(units) - 1) %% geometry$keys_per_row
   row <- (seq_along(units) - 1) %/% geometry$keys_per_row
   left <- geometry$xlim[1] + 0.3 + column * (key_cells + 5)
-  bar_top <- -2.4 - 4.4 * row
+  bar_top <- -2.4 - geometry$column_label_room - 4.4 * row
   bar_bottom <- bar_top - 0.7
   tiles <- do.call(rbind, lapply(seq_along(units), function(i) {
     scale <- unit_scales[[units[i]]]
@@ -659,8 +663,8 @@ heatmap_keys <- function(geometry, steps = 40) {
   list(tiles = tiles, ticks = ticks, titles = titles, note_y = min(bar_bottom) - 1.6)
 }
 
-heatmap_extent_cells <- function(features, keys_per_row = NULL) {
-  geometry <- heatmap_geometry(features, keys_per_row)
+heatmap_extent_cells <- function(features, keys_per_row = NULL, cell_mm = 2.6) {
+  geometry <- heatmap_geometry(features, keys_per_row, cell_mm)
   c(width = diff(geometry$xlim), height = diff(geometry$ylim))
 }
 
@@ -670,9 +674,9 @@ heatmap_extent_cells <- function(features, keys_per_row = NULL) {
 panel_feature_heatmap <- function(features, subgroup = "splicing_profile", tree = NULL,
                                   strip_by = "category", strip_colours = category_colours,
                                   strip_title = "category", keys_per_row = NULL,
-                                  row_order = NULL) {
+                                  row_order = NULL, cell_mm = 2.6) {
   check_categories(features)
-  geometry <- heatmap_geometry(features, keys_per_row)
+  geometry <- heatmap_geometry(features, keys_per_row, cell_mm)
   domains <- geometry$domains
   n <- geometry$n
   # The rows are ordered by clustering the column standardised table, so every
@@ -761,8 +765,10 @@ panel_feature_heatmap <- function(features, subgroup = "splicing_profile", tree 
              hjust = 0, vjust = 1, size = minor_mm, family = font, colour = "grey30") +
     square_key(key_data(strip_levels, domains$x[1], row_y[[1]]), "colour",
                strip_colours[strip_levels], strip_title, 2) +
+    annotate("text", x = x_breaks, y = 0.3, label = x_labels, angle = 90, hjust = 1,
+             size = minor_mm, family = font) +
     scale_fill_identity() +
-    scale_x_continuous(breaks = x_breaks, labels = x_labels) +
+    scale_x_continuous(breaks = x_breaks, labels = NULL) +
     scale_y_continuous(breaks = row_y, labels = names(row_y), position = "right") +
     coord_fixed(xlim = geometry$xlim, ylim = geometry$ylim, expand = FALSE, clip = "off") +
     labs(x = NULL, y = NULL) +

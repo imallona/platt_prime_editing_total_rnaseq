@@ -1131,7 +1131,7 @@ panel_structure_distances <- function(placement, order_down) {
     geom_vline(xintercept = c(4.5, 8), linetype = "dashed", linewidth = 0.25,
                colour = "grey60") +
     geom_point(size = 1.3) +
-    geom_text(aes(label = sprintf("%.0f", distance)), hjust = -0.35,
+    geom_text(aes(label = sprintf("  %.0f", distance)), hjust = 0,
               size = minor_mm, family = font, colour = "grey25") +
     facet_wrap(~ target, nrow = 1, scales = "free_x") +
     scale_colour_manual(values = structure_group_colours, name = NULL) +

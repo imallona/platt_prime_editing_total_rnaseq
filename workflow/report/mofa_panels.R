@@ -910,7 +910,10 @@ panel_stop_prone <- function(summary, edits, min_genes = 10, count_x = c(103, 11
     scale_x_continuous(limits = c(0, count_x[2] + 10), breaks = seq(0, 100, 25),
                        expand = expansion(mult = c(0.02, 0))) +
     scale_y_discrete(drop = FALSE) +
-    labs(x = "genes moved toward the stop-prone form (%); right: genes (count)", y = NULL) +
+    annotate("text", x = count_x[1], y = length(edits) + 0.9, label = "genes (count)",
+             hjust = 0, vjust = 0, size = minor_mm, family = font) +
+    coord_cartesian(clip = "off") +
+    labs(x = "genes moved toward the stop-prone form (%)", y = NULL) +
     print_theme + theme(legend.position = "bottom")
 }
 

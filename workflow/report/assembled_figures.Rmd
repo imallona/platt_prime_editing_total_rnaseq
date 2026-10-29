@@ -23,10 +23,11 @@ params:
   mixscape: ""
   mixscape_day: 6
   concordance_pairs: "results/single_cell/gene_concordance_pairs.tsv"
-  concordance_signs: "results/single_cell/gene_concordance_signs.tsv"
+  concordance_signs: "results/single_cell/gene_concordance_sign_pairs.tsv"
   allele_fraction: "results/qc/allele_fraction.tsv"
   sharing_pairs: "results/splicing/rmats/event_sharing_pairs.tsv"
   direction: "results/splicing/rmats/cryptic/configured/acceptor_direction_summary.tsv"
+  cryptic_windows: "results/splicing/rmats/cryptic/configured/acceptor_windows.tsv"
   cohort_pairs: "resources/literature/cohort_sharing_pairs.tsv"
   cohort_samples: "resources/literature/embedding/samples.tsv"
   cohort_sets: "resources/literature/cohort_sharing_sets.tsv"
@@ -38,6 +39,11 @@ params:
   sashimi_events: "results/splicing/sashimi/tracks/events.tsv"
   sashimi_junctions: "results/splicing/sashimi/tracks/junctions.tsv"
   features: "results/reports/edit_features.tsv"
+  library_psi: "results/splicing/rmats/library_psi.tsv"
+  significant_events: "results/splicing/rmats/significant_events.tsv"
+  event_consequence: "results/splicing/rmats/event_consequence.tsv"
+  regulator_logfc: "results/expression/expression_splicing/regulator_logfc.tsv"
+  fitness: ""
   cnmf_usage: "results/single_cell/cnmf_usage_by_variant.tsv"
   cnmf_labels: "results/single_cell/cnmf_program_labels.tsv"
   uniprot: "config/sf3b1_uniprot_O75533.json"
@@ -53,6 +59,7 @@ params:
   min_shift_nt: 10
   max_shift_nt: 30
   heat_4_8: "643-840"
+  permutations: 10000
   commit: "unknown"
 ---
 
@@ -73,8 +80,9 @@ source("workflow/report/rmats.R")
 source("workflow/report/correlations.R")
 source("workflow/report/figures.R")
 source("workflow/report/figure4_panels.R")
-source("workflow/report/figure_n_panels.R")
-source("workflow/report/sankey.R")
+source("workflow/report/heat_severity_panels.R")
+source("workflow/report/similarity.R")
+source("workflow/report/mofa_panels.R")
 source("workflow/report/checks.R")
 palette_table <- read_palette(params$palette)
 dir.create(params$figure_dir, showWarnings = FALSE, recursive = TRUE)
@@ -89,7 +97,29 @@ figure_link <- function(name) {
 
 <div style="background: #b3261e; color: white; padding: 10px; text-align: center; font-size: 20px; letter-spacing: 1px;">Preliminary data - not final</div>
 
-Manuscript figures from the current run: 180 mm wide, under 185 mm tall, print theme. A variant is an alternative rendering named after its parent figure, outside the manuscript set. PDF, SVG and PNG under `figures/`. Alignment and white space are left to the assembler.
+Manuscript figures from the current run: 180 mm wide, as tall as the panels need, print theme. A variant is an alternative rendering named after its parent figure, outside the manuscript set, in a tab beside it. PDF, SVG and PNG under `figures/`. Alignment and white space are left to the assembler.
+
+Story:
+
+1. Edited alleles reach the RNA (3a, S3a)
+2. G241ter lowers SF3B1 expression (S3b)
+3. DE genes shared across edits, up and down (3b, 3c)
+4. Screen confirms bulk DE genes per edit (S3c, S3d)
+5. Splicing class mix differs between edits (3d, 3e)
+6. Calls hold across thresholds and read lengths (S3e, S3f)
+7. HEAT 4-8 edits favour A3SS, upstream acceptors (3f)
+8. Splicing events and DE genes scale together (3g)
+9. Few misspliced genes are also DE (S3g)
+10. K700E-like edits share splicing profiles (3h)
+11. Screen perturbation independent of editing level (S3h)
+12. K700E-like edits recover cancer cohort events (4a, S4a)
+13. K700E-like edits missplice known targets (4b)
+14. G241ter and T358A favour stop-prone isoforms (4c)
+15. K700E-like edits gain acceptors upstream (4d, S4b, S4d)
+16. Gained acceptors share an A at -15 (S4c)
+17. Only K700E and W658C have enough sites (S4c)
+18. Fitness tracks DE genes and splicing events (4e)
+19. Edit features side by side (4f, S4e)
 
 ```{r load}
 samples <- read_tsv(params$samples, show_col_types = FALSE) %>%
@@ -135,6 +165,14 @@ dge <- bind_rows(lapply(
 
 literature_symbols <- read_tsv(params$literature, show_col_types = FALSE) %>%
   pull(gencode_symbol) %>% toupper() %>% unique()
+
+features <- tryCatch(as.data.frame(read_tsv(params$features, show_col_types = FALSE)),
+                     error = function(condition) NULL)
+protein <- tryCatch(read_protein_track(params$uniprot, params$heat_repeats),
+                    error = function(condition) NULL)
+direction <- read_tsv(params$direction, show_col_types = FALSE) %>%
+  mutate(condition_id = condition_of(contrast)) %>%
+  filter(condition_id %in% edit_levels)
 ```
 
 ```{r calls}
@@ -168,7 +206,19 @@ gene_calls <- calls %>%
   ungroup()
 ```
 
-# Figure 3
+```{r edit-order}
+# Edits clustered on their delta PSI profiles over every called event
+# (Pearson, average linkage), synonymous edits and G241ter included; drawn in
+# 3h. Every other panel puts the edits along the protein.
+called_keys <- read_tsv(params$significant_events, show_col_types = FALSE) %>%
+  filter(read_set == params$read_set) %>%
+  pull(key) %>%
+  unique()
+library_psi <- read_tsv(params$library_psi, show_col_types = FALSE)
+dpsi <- dpsi_profiles(library_psi, samples, called_keys)[edit_levels, , drop = FALSE]
+dpsi_similarity <- suppressWarnings(cor(t(dpsi), use = "pairwise.complete.obs"))
+edit_tree <- hclust(as.dist(1 - dpsi_similarity), method = "average")
+```
 
 ```{r figure-3-panels}
 per_edit <- event_counts %>%
@@ -183,63 +233,231 @@ per_edit <- event_counts %>%
             by = "condition_id") %>%
   left_join(editing, by = "condition_id") %>%
   mutate(consequence = consequence_of[condition_id])
+if (!is.null(features)) check_figure_against_features(per_edit, features, edit_levels)
+editing_of <- setNames(editing$editing, editing$condition_id)
 
 alleles <- read_tsv(params$allele_fraction, show_col_types = FALSE) %>%
   filter(own_site) %>%
   inner_join(samples %>% select(sample_id, condition_id, editing_eff),
              by = "sample_id") %>%
   mutate(consequence = consequence_of[condition_id])
-panel_3a <- panel_allele_agreement(alleles, consequence_colours)
 
-mixscape <- read_optional(params$mixscape)
-panel_3b <- if (is.null(mixscape)) {
-  placeholder_panel("single cell screen\nnot available")
-} else {
-  mixscape %>%
-    filter(day == params$mixscape_day, !is.na(mixscape_percent)) %>%
-    transmute(condition_id = sub("\\*$", "ter", variant),
-              editing, mixscape_percent) %>%
-    filter(condition_id %in% edit_levels) %>%
-    mutate(consequence = consequence_of[condition_id]) %>%
-    panel_mixscape(consequence_colours)
-}
-
-panel_3c <- panel_dge_counts(per_edit, ramp)
-
-concordance <- read_optional(params$concordance_pairs)
-panel_3d <- if (is.null(concordance)) {
-  placeholder_panel("single cell screen\nnot available")
-} else {
-  panel_concordance(concordance)
-}
-
-# g to j are side by side on these rows, bottom first: the two intergenic
-# controls against each other, then the edits, N terminus at the top.
-grid_rows <- c("controls", rev(edit_levels))
+# e counts the two intergenic controls against each other as one more column.
 grid_counts <- event_counts %>%
   filter(condition_id %in% edit_levels | contrast %in% control_contrast) %>%
   mutate(condition_id = ifelse(contrast %in% control_contrast, "controls",
                                condition_id))
-stopifnot("a contrast is missing from the shared rows" =
-            all(grid_counts$condition_id %in% grid_rows))
+check_calls_against_summary(grid_counts, calls, c(edit_levels, "controls"), edit_levels,
+                            event_levels)
+controls_point <- c(
+  events_total = sum(event_counts$n_significant[event_counts$contrast %in% control_contrast]),
+  de_total = sum(dge$FDR[dge$contrast %in% control_contrast] <= params$expression_fdr))
 
-# The counts are printed in the cells, so g has no colour bar.
-panel_3g <- panel_event_counts(grid_counts, grid_rows, event_levels) +
-  theme(legend.position = "none")
-check_calls_against_summary(grid_counts, calls, grid_rows, edit_levels, event_levels)
+heat_window <- if (is.null(protein)) NULL else heat_region_window(protein$repeats)
+missense_colour <- consequence_colours[["missense"]]
+heat_ready <- !is.null(features) && !is.null(heat_window)
+a3ss_text <- if (heat_ready)
+  hd_group_text(hd_group_test(a3ss_share_features(features), "a3ss_share", heat_window)) else ""
+window_text <- if (heat_ready)
+  hd_group_text(hd_group_test(window_direction_shares(features, direction),
+                              "window_upstream_share", heat_window)) else ""
+window_note <- if (heat_ready) window_upstream_text(features, direction) else ""
+de_text <- if (is.null(features)) "" else events_against_de_text(features, params$permutations)
 
-# The class colours are named in e, so h and j have no key.
-panel_3h <- grid_counts %>%
+# Every panel with a row or a column per edit takes `order`; h keeps the
+# clustering it shows.
+figure_3_panels <- function(order, overlap = FALSE) {
+  down <- function(x) factor(x, levels = rev(order))
+  columns <- c(order, "controls")
+  list(
+    a = panel_allele_agreement(alleles, consequence_colours),
+    b = if (overlap) panel_dge_overlap(dge, order, params$expression_fdr, ramp) else
+      panel_dge_upset(dge, down, params$expression_fdr, ramp, "up"),
+    c = if (overlap) NULL else
+      panel_dge_upset(dge, down, params$expression_fdr, ramp, "down"),
+    d = panel_splicing_schematic(event_colours),
+    e = grid_counts %>%
+      filter(condition_id %in% edit_levels) %>%
+      panel_event_shares(columns, event_colours),
+    e_counts = panel_event_counts(grid_counts, columns, event_levels, editing = editing_of),
+    f = if (!heat_ready) placeholder_panel("feature table or\nHEAT repeats not available") else
+      try_panel("HEAT 4-8 acceptors",
+                panel_hd_acceptors(features, direction, heat_window, missense_colour)),
+    g = if (is.null(features)) placeholder_panel("feature table\nnot available") else
+      try_panel("splicing against DE genes",
+                panel_events_against_de(features, consequence_colours, controls_point)),
+    h = panel_dpsi_similarity(dpsi_similarity, edit_tree, editing_of))
+}
+
+# One grid of 36 columns of 5 mm, read row by row in tag order. Each UpSet
+# takes a full row, so every intersection of 10 or more genes fits. e's
+# fractions (E) sit over its counts (F) in the same columns, so the edits line
+# up; d spans both rows. Patchwork takes the plots in the alphabetical order of
+# the design letters, which is the order of the tags.
+figure_3_heights_mm <- c(96, 100, 100, 36, 36, 86, 80)
+figure_3_height_mm <- sum(figure_3_heights_mm) + 10
+figure_3_layout <- function(panels) {
+  # Without c, b's pairwise overlap matrix takes the two UpSet rows.
+  upset_rows <- if (is.null(panels$c)) "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB" else
+    "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB
+CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC"
+  heights <- if (is.null(panels$c)) figure_3_heights_mm[-3] else figure_3_heights_mm
+  if (is.null(panels$c)) heights[2] <- sum(figure_3_heights_mm[2:3])
+  design <- paste0("
+AAAAAAAAAAAAAAAAAA##################
+", upset_rows, "
+DDDDDEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE
+DDDDDFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF
+GGGGGGGGGGGGGGGGGGGGHHHHHHHHHHHHHHHH
+IIIIIIIIIIIIIIIIIIII################
+")
+  plots <- list(A = panels$a, B = panels$b, C = panels$c, D = panels$d, E = panels$e,
+                F = panels$e_counts, G = panels$f, H = panels$g, I = panels$h)
+  plots <- plots[!vapply(plots, is.null, logical(1))]
+  tags <- letters[seq_len(length(plots) - 1)]
+  tags <- c(tags[1:(match("E", names(plots)))], "", tags[-(1:match("E", names(plots)))])
+  do.call(wrap_plots, c(plots, list(design = design, heights = heights))) +
+    plot_annotation(tag_levels = list(tags),
+                    theme = theme(plot.margin = margin(1, 1, 1, 1, "mm"))) &
+    print_tags
+}
+```
+
+# Figure 3 {.tabset .tabset-pills}
+
+## Main
+
+```{r figure-3, fig.width = 180 / 25.4, fig.height = figure_3_height_mm / 25.4, out.width = "100%"}
+figure_3_png <- save_guarded(figure_3_layout(figure_3_panels(edit_levels)), "figure_3",
+                             params$figure_dir, width = 180 / 25.4,
+                             height = figure_3_height_mm / 25.4)
+knitr::include_graphics(figure_3_png, rel_path = FALSE)
+```
+
+Figure 3. (a) RNA against gDNA editing. (b) Up DE genes shared. (c) Down DE genes shared. (d) rMATS event classes. (e) Event classes per edit. (f) Edits in HEAT 4-8 against the others: left, A3SS fraction of all called events; right, fraction of A3SS shifts of 10-30 nt that gain the upstream acceptor. (g) Splicing events against DE genes. (h) Delta PSI profile correlation.
+
+<details><summary>Tests</summary>
+
+- b, c: edgeR FDR `r params$expression_fdr`; rows along the protein; columns, every intersection of 10 or more genes
+- f: left, A3SS fraction of all calls, `r a3ss_text`; right, upstream acceptor gained among A3SS shifts of 10-30 nt, `r window_text`; `r window_note`
+- g: non-synonymous edits, `r de_text`
+- h: Pearson, average linkage; left column, gDNA editing
+
+</details>
+
+`r figure_link("figure_3")`
+
+## Overlap matrix
+
+Shared DE genes per edit pair replace the two UpSets.
+
+```{r variant-3-overlap, fig.width = 180 / 25.4, fig.height = figure_3_height_mm / 25.4, out.width = "100%"}
+variant_3_overlap <- figure_3_layout(figure_3_panels(edit_levels, overlap = TRUE))
+variant_3_overlap_png <- save_guarded(variant_3_overlap, "variant_figure_3_overlap",
+                                      params$figure_dir,
+                                      width = 180 / 25.4, height = figure_3_height_mm / 25.4)
+knitr::include_graphics(variant_3_overlap_png, rel_path = FALSE)
+```
+
+`r figure_link("variant_figure_3_overlap")`
+
+# Supplementary figure 3
+
+```{r supplementary-3-panels}
+calibration <- read_tsv(params$calibration, show_col_types = FALSE) %>%
+  filter(read_set == params$read_set)
+summary_both <- read_tsv(params$summary, show_col_types = FALSE)
+joint <- gene_calls %>%
+  inner_join(dge %>%
+               filter(FDR <= params$expression_fdr) %>%
+               select(condition_id, gene = gene_name, logFC),
+             by = c("condition_id", "gene"))
+signs <- read_optional(params$concordance_signs)
+concordance <- read_optional(params$concordance_pairs)
+mixscape <- read_optional(params$mixscape)
+mixscape_day <- if (is.null(mixscape)) NULL else mixscape %>%
+  filter(day == params$mixscape_day, !is.na(mixscape_percent)) %>%
+  transmute(condition_id = sub("\\*$", "ter", variant), editing, mixscape_percent) %>%
   filter(condition_id %in% edit_levels) %>%
-  panel_event_shares(grid_rows, event_colours) +
-  theme(legend.position = "none")
+  mutate(consequence = consequence_of[condition_id])
+mixscape_text <- if (is.null(mixscape_day)) "" else
+  paste0("Spearman ", spearman_label(mixscape_day$editing, mixscape_day$mixscape_percent))
+concordance_ncol <- 4
 
+# In the order figure 3 needs them: the design and SF3B1 beside the editing
+# (3a), the screen against the bulk beside the DE genes (3b, 3c), the call
+# threshold and the read lengths beside the event counts (3d, 3e), misspliced
+# against DE genes beside 3g, and the screen's perturbed cells last.
+supplementary_3_panels <- function(order) {
+  along <- function(x) factor(x, levels = order)
+  list(
+    a = panel_pipeline_schematic(),
+    b = panel_sf3b1_expression(params$gene_counts, samples, order, dge,
+                               consequence_colours, fdr = params$expression_fdr),
+    c = if (is.null(concordance)) placeholder_panel("single cell screen\nnot available") else
+      panel_concordance(concordance),
+    d = if (is.null(signs)) placeholder_panel("single cell screen\nnot available") else
+      panel_sign_agreement(signs, order),
+    e = panel_false_rate(calibration, control_contrast, order, consequence_of,
+                         consequence_colours, params$min_delta_psi,
+                         params$min_reads_per_replicate),
+    f = panel_read_sets(summary_both, order, event_colours),
+    g = panel_gene_concordance(joint, along, literature_symbols,
+                               palette_scope(palette_table, "literature"),
+                               min_genes = 1, ncol = concordance_ncol),
+    h = if (is.null(mixscape_day)) placeholder_panel("single cell screen\nnot available") else
+      panel_mixscape(mixscape_day, consequence_colours))
+}
+
+concordance_rows <- ceiling(n_distinct(joint$condition_id) / concordance_ncol)
+supplementary_3_heights_mm <- c(52, 56, 52, concordance_rows * 42 + 10, 52)
+supplementary_3_height_mm <- sum(supplementary_3_heights_mm) + 25
+supplementary_3_layout <- function(panels) {
+  design <- "
+AAAAAAABBBBBBBBBBBBB
+CCCCCCCCCDDDDDDDDDDD
+EEEEEEEEEE###FFFFFFF
+GGGGGGGGGGGGGGGGGGGG
+HHHHHH##############
+"
+  wrap_plots(A = panels$a, B = panels$b, C = panels$c, D = panels$d, E = panels$e,
+             F = panels$f, G = panels$g, H = panels$h, design = design,
+             heights = supplementary_3_heights_mm) +
+    plot_annotation(tag_levels = "a") &
+    print_tags
+}
+```
+
+```{r supplementary-3, fig.width = 180 / 25.4, fig.height = supplementary_3_height_mm / 25.4, out.width = "100%"}
+supplementary_3_png <- save_guarded(
+  supplementary_3_layout(supplementary_3_panels(edit_levels)), "supplementary_figure_3",
+  params$figure_dir, width = 180 / 25.4, height = supplementary_3_height_mm / 25.4)
+knitr::include_graphics(supplementary_3_png, rel_path = FALSE)
+```
+
+Supplementary figure 3. (a) Design and analysis steps. (b) SF3B1 expression. (c) Bulk and screen concordance. (d) Shared DE genes, matched against mismatched. (e) Control calls by threshold. (f) Read length consistency. (g) Misspliced against DE genes. (h) Mixscape perturbed cells.
+
+<details><summary>Tests</summary>
+
+- b: asterisk, edgeR FDR `r params$expression_fdr` against the controls
+- c: Spearman over the screen's responsive genes; grey bar, mismatched edits; asterisk, matched edit above every mismatched one
+- d: genes called DE both in the bulk run and in the screen; dot, the edit's own screen result; grey range and tick, every other edit's screen result against this edit's bulk result; right, the percentage of those genes with a fold change of the same sign on both platforms, matched and median mismatched
+- e: control calls over edit calls; boxed, the threshold used
+- g: one dot per gene with a called event and called DE in the edit; agree, deltaPSI and fold change of the same sign; named, up to three known missplicing targets per edit
+- h: day `r params$mixscape_day`, `r mixscape_text`
+
+</details>
+
+`r figure_link("supplementary_figure_3")`
+
+```{r figure-4-panels}
 # A cohort table that fails the checks, such as one written before the pooled
 # universe, is dropped: the cohort panels become placeholders and the rest renders.
+all_rows <- c("controls", rev(edit_levels))
 cohort_pairs <- tryCatch({
   pairs <- read_optional(params$cohort_pairs)
   if (!is.null(pairs)) {
-    cohort_tested_counts(pairs, "A3SS", grid_rows)
+    cohort_tested_counts(pairs, "A3SS", all_rows)
     cohort_tested_counts(pairs, "joint", rev(edit_levels))
   }
   pairs
@@ -248,42 +466,25 @@ cohort_pairs <- tryCatch({
   NULL
 })
 cohort_samples <- read_optional(params$cohort_samples)
-# A cohort with few splicing events in the tested universe gives a test with
-# little power; it is drawn only in the variant of 3i.
+# A cohort with few splicing events of a class gives a test with little power;
+# it is left out of that class's panel.
 min_cohort_events <- 50
-recovery <- NULL
-main_cohorts <- character()
-panel_3i <- if (is.null(cohort_pairs)) {
-  placeholder_panel("published cohorts\nnot available")
-} else {
-  tested <- cohort_tested_counts(cohort_pairs, "A3SS", grid_rows)
-  main_cohorts <- names(tested)[tested >= min_cohort_events]
-  recovery <- cohort_recovery(cohort_pairs, "A3SS", grid_rows, params$sharing_q)
-  check_cohort_recovery(recovery, tested)
-  try_panel("cohort sharing", panel_cohort_sharing(
-    cohort_pairs, "A3SS", grid_rows, params$sharing_q, cohort_samples, show_rows = FALSE,
-    legend_title = "i, cohort A3SS splicing events\nshared with the edit (%)",
-    exclude = setdiff(names(tested), main_cohorts)))
-}
-
-panel_3j <- panel_literature_classes(calls, literature_symbols, grid_rows, edit_levels,
-                                     event_colours, event_levels)
+cohort_classes <- c("A3SS", "SE", "A5SS", "RI")
+cohort_columns <- if (is.null(cohort_pairs)) list() else
+  setNames(lapply(cohort_classes, function(klass) {
+    tested <- cohort_tested_counts(cohort_pairs, klass, all_rows)
+    names(tested)[tested >= min_cohort_events]
+  }), cohort_classes)
+cohort_columns <- cohort_columns[lengths(cohort_columns) > 0]
+literature_genes_shown <- literature_gene_order(calls, literature_symbols, edit_levels)
 literature_counts <- literature_gene_counts(calls, literature_symbols, edit_levels)
 pies_per_edit <- calls %>%
-  filter(gene %in% literature_gene_order(calls, literature_symbols, edit_levels)) %>%
+  filter(gene %in% literature_genes_shown) %>%
   group_by(condition_id) %>%
   summarise(pies = n_distinct(toupper(gene)), .groups = "drop")
 check_literature_counts(literature_counts, pies_per_edit, literature_symbols)
-panel_3j_counts <- panel_literature_counts(literature_counts, grid_rows)
 
-aligned <- list(g = panel_3g, h = panel_3h, j = panel_3j_counts)
-if (!is.null(cohort_pairs)) aligned$i <- panel_3i
-check_panel_rows(aligned, grid_rows)
-
-panel_3e <- panel_splicing_schematic(event_colours)
-figure_3_mm <- 185
-
-# f draws the acceptor reads of two literature A3SS events from the tracks
+# d draws the acceptor reads of two literature A3SS events from the tracks
 # that sashimi_tracks.py extracts. The rmats2sashimiplot pdfs of the same
 # events are saved beside the figure for the assembler.
 acceptor_genes <- c("DLST", "MAP3K7")
@@ -291,7 +492,6 @@ sashimi_main <- choose_sashimi(params$sashimi_dir, calls, literature_symbols,
                                prefer_edits = c("K700E", "W658C", "K741E"),
                                prefer_genes = acceptor_genes, n = 2)
 sashimi_vectors <- copy_sashimi_vectors(sashimi_main, params$figure_dir)
-
 track_events <- read_optional(params$sashimi_events)
 track_junctions <- read_optional(params$sashimi_junctions)
 side_colours <- c(edit = consequence_colours[["missense"]], control = "grey55")
@@ -304,127 +504,220 @@ check_track_event_called(chosen_main)
 # leave the panel as a placeholder.
 tracks_present <- !is.null(track_junctions) && nrow(track_junctions) > 0
 if (tracks_present) {
-  stopifnot("a figure 3 acceptor gene is missing from the tracks tables" =
+  stopifnot("a figure 4 acceptor gene is missing from the tracks tables" =
               setequal(chosen_main$gene, acceptor_genes))
 }
-panel_3f <- if (!tracks_present || is.null(chosen_main) || nrow(chosen_main) == 0) {
-  placeholder_panel("junction tracks\nnot available")
-} else {
-  acceptor_set(chosen_main, track_junctions, side_colours, event_colours[["A3SS"]],
-               ncol = 2)
+acceptor_text <- if (tracks_present && !is.null(chosen_main) && nrow(chosen_main) > 0)
+  acceptor_reads_text(chosen_main, track_junctions) else ""
+
+regulator_genes <- unique(read_tsv(params$regulator_logfc, show_col_types = FALSE)$gene_name)
+consequence_events <- read_consequence(
+  read_tsv(params$event_consequence, show_col_types = FALSE), edit_levels)
+
+fitness <- if (nzchar(params$fitness) && file.exists(params$fitness))
+  screen_fitness(read_tsv(params$fitness, show_col_types = FALSE)) else NULL
+fitness_day <- 19
+unmatched_fitness <- if (is.null(fitness)) character() else
+  setdiff(edit_levels, fitness$condition_id)
+
+# f: the screen fold changes replace the function scores and the fitness
+# calls; every other column of the feature table is drawn.
+heatmap_features <- if (is.null(features) || is.null(fitness)) features else {
+  features %>%
+    select(-starts_with("fitness_")) %>%
+    left_join(fitness_columns(fitness, features$edit), by = "edit") %>%
+    as.data.frame()
+}
+# The trimmed heatmap leaves out the column groups other panels already show:
+# cohort sharing (a), the screen correlation (supplementary figure 3d) and the
+# gene sets, which no panel or claim uses.
+repeated_columns <- c("screen_rho", "gene_sets_h", "gene_sets_go_bp", "gene_sets_reactome")
+heatmap_trimmed <- if (is.null(heatmap_features)) NULL else
+  heatmap_features %>% select(-any_of(repeated_columns), -starts_with("cohort_")) %>%
+    as.data.frame()
+# f takes the full row: cells as large as 162 mm of width allows, at most 5 mm,
+# with 14 mm right of the grid for the edit names.
+heatmap_cell_mm <- function(table) {
+  tryCatch(min(5, 162 / heatmap_extent_cells(table, keys_per_row = 3,
+                                              dendrogram = FALSE)[["width"]]),
+           error = function(condition) 2.6)
+}
+heatmap_extent_mm <- function(table) {
+  cell_mm <- heatmap_cell_mm(table)
+  tryCatch(heatmap_extent_cells(table, keys_per_row = 3, cell_mm = cell_mm,
+                                dendrogram = FALSE) * cell_mm,
+           error = function(condition) c(width = 170, height = 60))
+}
+row_cell_mm <- 2.8
+
+figure_4_panels <- function(order, full_heatmap = FALSE) {
+  heatmap_table <- if (full_heatmap) heatmap_features else heatmap_trimmed
+  rows <- c("controls", rev(order))
+  cohorts <- if (is.null(cohort_pairs)) {
+    list(placeholder_panel("published cohorts\nnot available"))
+  } else {
+    lapply(seq_along(cohort_columns), function(i) {
+      klass <- names(cohort_columns)[i]
+      tested <- cohort_tested_counts(cohort_pairs, klass, rows)
+      panel <- try_panel(paste("cohort sharing", klass), panel_cohort_sharing(
+        cohort_pairs, klass, rows, params$sharing_q, cohort_samples,
+        show_rows = i == 1, legend_title = "cohort splicing events\nshared with the edit (%)",
+        exclude = setdiff(names(tested), cohort_columns[[klass]])) +
+          annotate("text", x = (length(cohort_columns[[klass]]) + 1) / 2,
+                   y = length(rows) + 4.3, label = klass, size = major_mm, family = font))
+      if (i > 1) panel <- panel + guides(fill = "none", size = "none")
+      panel
+    })
+  }
+  stop_summary <- stop_prone_summary(stop_prone_genes(consequence_events, regulator_genes),
+                                     order)
+  acceptors <- if (!tracks_present || is.null(chosen_main) || nrow(chosen_main) == 0) {
+    placeholder_panel("junction tracks\nnot available")
+  } else {
+    wrap_plots(lapply(seq_len(nrow(chosen_main)), function(i) {
+      acceptor_event(chosen_main[i, ], track_junctions, side_colours, event_colours[["A3SS"]],
+                     title = sprintf("%s, %s", chosen_main$gene[i],
+                                     sub("_vs_.*$", "", chosen_main$contrast[i])),
+                     reads_in_labels = FALSE, schematic_height = 0.6, wrapped = FALSE)
+    }), ncol = 2)
+  }
+  fitness_panel <- if (is.null(fitness) || is.null(features)) {
+    placeholder_panel("fitness screen\nnot available")
+  } else {
+    fitness_on_day <- fitness %>% filter(day == fitness_day)
+    per_edit_fitness <- features %>%
+      transmute(condition_id = edit, consequence, de_total, events_total) %>%
+      inner_join(fitness_on_day %>%
+                   group_by(condition_id) %>%
+                   summarise(fitness = mean(lfc_mean), .groups = "drop"),
+                 by = "condition_id")
+    try_panel("fitness against DE genes and splicing events", panel_fitness_against_de(
+      per_edit_fitness,
+      fitness_on_day %>% filter(variant_type %in% names(control_fitness_colours)),
+      consequence_colours, fitness_day) +
+        theme(legend.position = "bottom", legend.box = "horizontal",
+              legend.direction = "vertical", legend.spacing.x = unit(3, "mm")))
+  }
+  list(
+    a = cohorts,
+    b = panel_literature_classes(calls, literature_symbols, rows, edit_levels,
+                                 event_colours, event_levels) +
+      theme(plot.margin = margin(1, 1, 1, 1, "mm")),
+    b_counts = panel_literature_counts(literature_counts, rows) +
+      theme(plot.margin = margin(1, 1, 1, 1, "mm")),
+    c = try_panel("stop-prone splicing", panel_stop_prone(stop_summary, order,
+                                                          count_x = c(104, 132)) +
+                    scale_y_discrete(limits = rev(order), expand = expansion(add = 0.6)) +
+                    labs(x = "genes toward the\nstop-prone form (%)") +
+                    theme(legend.position = "bottom", legend.direction = "vertical")),
+    d = acceptors,
+    e = fitness_panel,
+    f = try_panel("feature heatmap", panel_feature_heatmap(
+      heatmap_table, subgroup = NULL, tree = edit_tree,
+      row_order = order, strip_by = "consequence",
+      strip_colours = consequence_colours[intersect(names(consequence_colours),
+                                                    heatmap_table$consequence)],
+      strip_title = "consequence", keys_per_row = 3,
+      cell_mm = heatmap_cell_mm(heatmap_table))),
+    heatmap_mm = heatmap_extent_mm(heatmap_table))
+}
+
+# Row 1: a's class panels and b with its counts on shared rows in absolute
+# cells. Row 2: c, d and e. Row 3: f on its own row. The page grows with the
+# rows and the heatmap; the margins are the tags, the strips over row 1 and
+# the labels and keys under each row.
+row_2_mm <- 50
+row_e_mm <- 58
+figure_4_height <- function(heatmap_mm) {
+  length(all_rows) * row_cell_mm + row_2_mm + row_e_mm + heatmap_mm[["height"]] + 157
+}
+figure_4_layout <- function(panels) {
+  cohort_widths <- if (length(cohort_columns)) lengths(cohort_columns) * row_cell_mm else 30
+  top_mm <- 26
+  row_1_plots <- c(panels$a, list(panels$b, panels$b_counts))
+  row_1_plots[[1]] <- row_1_plots[[1]] + theme(plot.margin = margin(top_mm, 1, 1, 18, "mm"))
+  for (i in seq_along(row_1_plots)[-1]) {
+    row_1_plots[[i]] <- row_1_plots[[i]] + theme(plot.margin = margin(top_mm, 1, 1, 1.5, "mm"))
+  }
+  # The tags of a and b are drawn above the strips, where a patchwork tag
+  # would sit on the strip names.
+  tag_y <- length(all_rows) + 6
+  bold_tag <- function(label, x) {
+    annotate("text", x = x, y = tag_y, label = label, hjust = 0, vjust = 1,
+             size = major_mm, fontface = "bold", family = font)
+  }
+  row_1_plots[[1]] <- row_1_plots[[1]] + bold_tag("a", -2.5)
+  row_1_plots[[length(panels$a) + 1]] <- row_1_plots[[length(panels$a) + 1]] +
+    bold_tag("b", 0)
+  row_1 <- wrap_plots(row_1_plots, nrow = 1,
+                      widths = unit(c(cohort_widths,
+                                      length(literature_genes_shown) * row_cell_mm, 14),
+                                    "mm"),
+                      heights = unit(length(all_rows) * row_cell_mm, "mm"))
+  row_2 <- wrap_plots(panels$c, panels$d, nrow = 1, widths = c(1, 1.1))
+  row_e <- panels$e
+  # Out of the panel alignment, so e's axis titles do not push f to the right.
+  row_3 <- wrap_elements(full = panels$f + theme(plot.margin = margin(8, 1, 14, 1, "mm")))
+  # d holds two events of two plots each.
+  tags <- c(rep("", length(panels$a)), "", "", "c", "d", "", "", "", "e", "f")
+  (row_1 / row_2 / row_e / row_3) +
+    plot_layout(heights = unit(c(length(all_rows) * row_cell_mm, row_2_mm, row_e_mm,
+                                 panels$heatmap_mm[["height"]]), "mm")) +
+    plot_annotation(tag_levels = list(tags),
+                    theme = theme(plot.margin = margin(4, 1, 1, 1, "mm"))) &
+    print_tags
 }
 ```
 
-```{r figure-3, fig.width = 180 / 25.4, fig.height = figure_3_mm / 25.4, out.width = "100%"}
-# One level of layout, because patchwork cannot simplify a nested patchwork
-# whose panels have absolute sizes, and fixed aspect panels inside a wrapped
-# patchwork shrink to nothing. Row 3 is absolute, one cell_mm per grid cell;
-# rows 1 and 2 are wrapped whole, so their axes do not widen the columns of
-# row 3 and separate its rows. Row 1 gets the remaining height. The
-# keys of i are collected into the guide area beside e. patchwork tags the
-# plots in the alphabetical order of their names, so the names follow the
-# reading order.
-n_cohorts <- if (is.null(cohort_pairs)) 7 else length(main_cohorts)
-n_genes <- length(literature_gene_order(calls, literature_symbols, edit_levels))
-layout <- "
-AABCDD
-EZZFFF
-GHIJJK
-"
-# A wrapped panel keeps the default plot margin unless it is zeroed, and its
-# tag is drawn over its top left corner, so the panel itself starts lower.
-wrapped <- function(plot) {
-  wrap_elements(full = plot + theme(plot.margin = margin(2.5, 1, 1, 1, "mm"))) +
-    theme(plot.margin = margin(0, 0, 0, 0))
-}
-figure_3 <- wrap_plots(A = wrapped(panel_3a), B = wrapped(panel_3b),
-                       C = wrapped(panel_3c), D = wrapped(panel_3d),
-                       E = wrapped(panel_3e), F = panel_3f,
-                       G = panel_3g, H = panel_3h, I = panel_3i, J = panel_3j,
-                       K = panel_3j_counts, Z = guide_area(),
-                       design = layout, guides = "collect",
-                       widths = unit(c(6 * cell_mm, 1, n_cohorts * cell_mm,
-                                       rep(n_genes * cell_mm / 2, 2), 16),
-                                     c("mm", "null", "mm", "mm", "mm", "mm")),
-                       heights = unit(c(1, 34, length(grid_rows) * cell_mm),
-                                      c("null", "mm", "mm"))) +
-  plot_annotation(tag_levels = list(c(letters[1:10], "", "")),
-                  theme = theme(plot.margin = margin(1, 1, 1, 1, "mm"))) &
-  print_tags
+# Figure 4 {.tabset .tabset-pills}
 
-figure_3_png <- save_figure(figure_3, "figure_3", params$figure_dir,
-                            width = 180 / 25.4, height = figure_3_mm / 25.4)
-knitr::include_graphics(figure_3_png, rel_path = FALSE)
+## Main
+
+```{r figure-4, out.width = "100%"}
+figure_4_main <- figure_4_panels(edit_levels)
+figure_4_png <- save_guarded(figure_4_layout(figure_4_main), "figure_4",
+                             params$figure_dir, width = 180 / 25.4,
+                             height = figure_4_height(figure_4_main$heatmap_mm) / 25.4)
+knitr::include_graphics(figure_4_png, rel_path = FALSE)
 ```
 
-Figure 3. (a) RNA against gDNA editing. (b) Screen perturbation against editing, day `r params$mixscape_day`. (c) DE genes per edit. (d) Screen against bulk, Spearman. (e) Event classes. (f) A3SS acceptor use per library, literature genes, median acceptor reads per library under each group. (g) Splicing events per class. (h) Class share. (i) Published cohorts, A3SS, cohorts under `r min_cohort_events` tested events in the variant of 3i. (j) Literature genes by class.
+Figure 4. (a) Published cohort overlap per class. (b) Events in known targets. (c) Genes toward stop-prone form. (d) DLST and MAP3K7 acceptors. (e) Fitness screen against DE genes and splicing events called; bands, day `r fitness_day` range of the intergenic and synonymous screen elements. (f) Edit features.
 
-`r figure_link("figure_3")`
+<details><summary>Tests</summary>
 
-# Supplementary figure 3.1
+- a: cohorts with at least `r min_cohort_events` events of the class; black ring, hypergeometric FDR under `r params$sharing_q`
+- b: known missplicing targets called in at least four edits; bars, known targets misspliced per edit
+- c: Wilson 95% interval; blank under 10 genes
+- d: median acceptor reads per library, `r acceptor_text`
+- e: day `r fitness_day`, mean log2 fold change against day 2 over three replicates; bands, range of the screen's intergenic and synonymous elements on the same day`r if (length(unmatched_fitness)) paste0('; no screen element for ', paste(unmatched_fitness, collapse = ', ')) else ''`
+- f: fitness, screen log2 fold change per day; other columns as in the feature table (ADR 0036); left out: cohort sharing (shown in a), screen correlation (S3c) and gene sets (used by no panel); every column in the full heatmap tab
 
-```{r supplementary-3-1-panels}
-panel_s31a <- panel_pipeline_schematic()
+</details>
 
-calibration <- read_tsv(params$calibration, show_col_types = FALSE) %>%
-  filter(read_set == params$read_set)
-panel_s31b <- panel_false_rate(calibration, control_contrast, edit_levels,
-                               consequence_of, consequence_colours,
-                               params$min_delta_psi, params$min_reads_per_replicate)
-panel_s31c <- panel_counts_scatter(per_edit, consequence_colours)
+`r figure_link("figure_4")`
 
-panel_s31d <- panel_sf3b1_expression(params$gene_counts, samples, edit_levels, dge,
-                                     consequence_colours, fdr = params$expression_fdr)
+## Full heatmap
 
-summary_both <- read_tsv(params$summary, show_col_types = FALSE)
-panel_s31e <- panel_read_sets(summary_both, edit_levels, event_colours)
-s31_height_mm <- 165
+Panel f keeps every feature table column.
+
+```{r variant-4-full-heatmap, out.width = "100%"}
+variant_4_full_panels <- figure_4_panels(edit_levels, full_heatmap = TRUE)
+variant_4_full_png <- save_guarded(figure_4_layout(variant_4_full_panels),
+                                   "variant_figure_4_full_heatmap", params$figure_dir,
+                                   width = 180 / 25.4,
+                                   height = figure_4_height(variant_4_full_panels$heatmap_mm) / 25.4)
+knitr::include_graphics(variant_4_full_png, rel_path = FALSE)
 ```
 
-```{r supplementary-3-1, fig.width = 180 / 25.4, fig.height = s31_height_mm / 25.4, out.width = "100%"}
-# d has one column per condition, so it gets the wide columns; the
-# first row is the height of b's grid, and c to e get the rest.
-layout <- "
-AAAAABBBB
-CCCDDDEEE
-"
-supplementary_3_1 <- wrap_plots(A = panel_s31a, B = panel_s31b, C = panel_s31c,
-                                D = panel_s31d, E = panel_s31e,
-                                design = layout,
-                                heights = unit(c(length(edit_levels) * cell_mm, 1),
-                                               c("mm", "null"))) +
-  plot_annotation(tag_levels = "a") &
-  print_tags
+`r figure_link("variant_figure_4_full_heatmap")`
 
-supplementary_3_1_png <- save_figure(supplementary_3_1, "supplementary_figure_3_1",
-                                     params$figure_dir, width = 180 / 25.4,
-                                     height = s31_height_mm / 25.4)
-knitr::include_graphics(supplementary_3_1_png, rel_path = FALSE)
-```
+# Supplementary figure 4
 
-Supplementary figure 3.1. (a) Design and analysis steps. (b) Control calls by read threshold. (c) Splicing against DGE. (d) SF3B1 expression. (e) Read length consistency, 125 against 150 nt.
-
-`r figure_link("supplementary_figure_3_1")`
-
-# Supplementary figure 3.2
-
-```{r supplementary-3-2-panels}
-joint <- gene_calls %>%
-  inner_join(dge %>%
-               filter(FDR <= params$expression_fdr) %>%
-               select(condition_id, gene = gene_name, logFC),
-             by = c("condition_id", "gene"))
-concordance_ncol <- 6
-panel_s32a <- panel_gene_concordance(joint, along_protein, literature_symbols,
-                                     palette_scope(palette_table, "literature"),
-                                     min_genes = 1, ncol = concordance_ncol)
-
-signs <- read_optional(params$concordance_signs)
-panel_s32b <- if (is.null(signs)) {
-  placeholder_panel("single cell screen\nnot available")
-} else {
-  panel_sign_agreement(signs, edit_levels)
-}
+```{r supplementary-4-panels}
+sharing <- read_tsv(params$sharing_pairs, show_col_types = FALSE)
+placement <- read_optional(params$placement)
+background <- read_optional(params$background)
+heat <- as.integer(strsplit(params$heat_4_8, "-", fixed = TRUE)[[1]])
 
 extra_genes <- setdiff(c("ANKHD1", "ZDHHC16", "DYNLL1", "ZNF91", "DIP2A", "TTI1",
                          "BRD9", "TMEM14C", "SEPTIN6"), acceptor_genes)
@@ -433,7 +726,6 @@ sashimi_extra <- choose_sashimi(params$sashimi_dir, calls, literature_symbols,
                                 prefer_genes = extra_genes, n = 4,
                                 exclude = sashimi_main$path)
 sashimi_vectors <- c(sashimi_vectors, copy_sashimi_vectors(sashimi_extra, params$figure_dir))
-
 chosen_extra <- if (is.null(track_events)) NULL else
   choose_track_events(track_events, calls, track_junctions, literature_symbols,
                       prefer_edits = c("K700E", "K741E", "W658C", "L747W"),
@@ -441,507 +733,97 @@ chosen_extra <- if (is.null(track_events)) NULL else
                       exclude = paste(chosen_main$contrast, chosen_main$event,
                                       chosen_main$event_id))
 check_track_event_called(chosen_extra)
-panel_s32c <- if (!tracks_present || is.null(chosen_extra) || nrow(chosen_extra) == 0) {
-  placeholder_panel("junction tracks\nnot available")
-} else {
-  acceptor_set(chosen_extra, track_junctions, side_colours, event_colours[["A3SS"]],
-               ncol = 2)
+
+cryptic_windows <- read_optional(params$cryptic_windows)
+
+# In the order of figure 4: sharing between edits beside the cohort overlap,
+# the acceptor shifts, the sequence at the gained acceptors and more acceptor
+# examples beside d, the distances in the structure beside f.
+supplementary_4_panels <- function(order) {
+  down <- function(x) factor(x, levels = rev(order))
+  list(
+    logos = if (is.null(cryptic_windows)) placeholder_panel("acceptor windows\nnot available") else
+      try_panel("acceptor logos", panel_acceptor_logos(cryptic_windows, down)),
+    a = try_panel("overlap", panel_jaccard(
+      sharing, "overlap_coefficient",
+      "splicing events shared over the\nsmaller edit's events (overlap coefficient)",
+      transform = "sqrt")),
+    b = try_panel("shift direction", panel_shift_direction(
+      direction, down, ramp, params$min_shift_nt, params$max_shift_nt)),
+    c = if (!tracks_present || is.null(chosen_extra) || nrow(chosen_extra) == 0) {
+      placeholder_panel("junction tracks\nnot available")
+    } else {
+      acceptor_set(chosen_extra, track_junctions, side_colours, event_colours[["A3SS"]],
+                   ncol = 4)
+    },
+    d = if (is.null(placement)) placeholder_panel("structure distances\nnot available") else
+      try_panel("structure distances", panel_structure_distances(placement, down)))
 }
 
-panel_s32d <- panel_literature_heatmap(gene_calls, calls, literature_symbols,
-                                       along_protein, ramp, event_colours)
-
-# The heights are of the panel areas; the strips, axes, legends and tags are
-# outside them, in the rest of the page. a spans the page in square
-# facets, so its row grows with the edits it shows. d is a wrapped element
-# with absolute heights inside, so its row must fit all of it: the 6 mm
-# count strip, one cell_mm per gene and the edit names under the grid.
-concordance_rows <- ceiling(n_distinct(joint$condition_id) / concordance_ncol)
-n_literature <- gene_calls %>%
-  filter(event == "A3SS", toupper(gene) %in% literature_symbols) %>%
-  distinct(gene) %>%
-  nrow()
-literature_row_mm <- 6 + max(n_literature, length(edit_levels)) * cell_mm + 12
-s32_heights_mm <- c(concordance_rows * 30, 72, literature_row_mm)
-s32_height_mm <- sum(s32_heights_mm) + 50
-```
-
-```{r supplementary-3-2, fig.width = 180 / 25.4, fig.height = s32_height_mm / 25.4, out.width = "100%"}
-layout <- "
-AAAAAAAAAAAA
-BBBBCCCCCCCC
-DDDDDDDDDDDD
-"
-supplementary_3_2 <- wrap_plots(A = panel_s32a, B = panel_s32b, C = panel_s32c,
-                                D = panel_s32d,
-                                design = layout,
-                                heights = unit(s32_heights_mm, "mm")) +
-  plot_annotation(tag_levels = "a") &
-  print_tags
-
-supplementary_3_2_png <- save_figure(supplementary_3_2, "supplementary_figure_3_2",
-                                     params$figure_dir, width = 180 / 25.4,
-                                     height = s32_height_mm / 25.4)
-knitr::include_graphics(supplementary_3_2_png, rel_path = FALSE)
-```
-
-Supplementary figure 3.2. (a) DGE against splicing per gene. (b) Genes called on both platforms and their sign agreement. (c) A3SS acceptor use, further literature events, as in figure 3f. (d) Literature genes, A3SS deltaPSI per edit.
-
-`r figure_link("supplementary_figure_3_2")`
-
-# Figure 3 variants
-
-## Variant of figure 3i, published cohorts, all classes
-
-```{r variant-3-cohorts-panels}
-# Every cohort and every event class; 3i shows A3SS and the cohorts
-# with enough tested events.
-panel_v3c <- if (is.null(cohort_pairs)) {
-  placeholder_panel("published cohorts\nnot available")
-} else {
-  # The names of the strip rows extend past the edit names, so the panel has
-  # a left margin at the page edge.
-  try_panel("cohort sharing, all classes", panel_cohort_sharing(
-    cohort_pairs, "joint", rev(edit_levels), params$sharing_q, cohort_samples,
-    legend_position = "bottom") +
-      theme(plot.margin = margin(3.3 * cell_mm, 1, 1, 7, "mm"),
-            legend.justification = "left"))
-}
-n_all_cohorts <- if (is.null(cohort_pairs)) 8 else
-  length(cohort_tested_counts(cohort_pairs, "joint", rev(edit_levels)))
-v3c_row_mm <- length(edit_levels) * cell_mm
-v3c_height_mm <- v3c_row_mm + 50
-```
-
-```{r variant-3-cohorts, fig.width = 180 / 25.4, fig.height = v3c_height_mm / 25.4, out.width = "100%"}
-variant_3_cohorts <- wrap_plots(A = panel_v3c, design = "A#",
-                                widths = unit(c(n_all_cohorts * cell_mm, 1), c("mm", "null")),
-                                heights = unit(v3c_row_mm, "mm"))
-
-variant_3_cohorts_png <- save_guarded(variant_3_cohorts, "variant_figure_3_cohorts_all_classes",
-                                      params$figure_dir, width = 180 / 25.4,
-                                      height = v3c_height_mm / 25.4)
-knitr::include_graphics(variant_3_cohorts_png, rel_path = FALSE)
-```
-
-Variant of figure 3i. Published cohorts, all classes, every cohort.
-
-`r figure_link("variant_figure_3_cohorts_all_classes")`
-
-# Figure 4
-
-```{r figure-4-panels}
-# Every panel and every save is guarded, so a failing panel leaves a
-# placeholder and the rest of the page still renders.
-features <- tryCatch(as.data.frame(read_tsv(params$features, show_col_types = FALSE)),
-                     error = function(condition) NULL)
-protein <- tryCatch(read_protein_track(params$uniprot, params$heat_repeats),
-                    error = function(condition) NULL)
-figure_4_cell_mm <- 2.2
-heatmap_mm <- tryCatch(heatmap_extent_cells(features) * figure_4_cell_mm,
-                       error = function(condition) c(width = 90, height = 60))
-# The category and subgroup keys are already under a.
-no_repeat_keys <- guides(colour = "none", shape = "none")
-
-panel_4a <- try_panel("detection map",
-                      panel_detection_map(features, protein, "splicing_profile"))
-panel_4b <- try_panel("fitness against transcriptome",
-                      panel_fitness_transcriptome(features, "splicing_profile") +
-                        no_repeat_keys + square)
-panel_4c <- try_panel("feature heatmap",
-                      panel_feature_heatmap(features, "splicing_profile") + no_repeat_keys)
-panel_4d <- placeholder_panel("structure")
-# Figure 3 and the feature table count the same edgeR, rMATS and sample
-# tables, so they must agree on every edit.
-if (!is.null(features)) check_figure_against_features(per_edit, features, edit_levels)
-```
-
-```{r figure-4, fig.width = 7.09, fig.height = 7.28, out.width = "100%"}
-# a and the heatmap are absolute, so a has room for its row names and the
-# heatmap cells are square; the structure placeholder gets the remaining height.
-# free() keeps b's axis title next to its panel.
-map_mm <- 40
-figure_4_height_mm <- 185
-figure_4 <- wrap_plots(
-  A = panel_4a, B = free(panel_4b), C = panel_4c, D = panel_4d,
-  design = "AA\nBC\nDD",
-  widths = grid::unit.c(unit(1, "null"), unit(heatmap_mm[["width"]], "mm")),
-  heights = grid::unit.c(unit(map_mm, "mm"), unit(heatmap_mm[["height"]], "mm"),
-                         unit(1, "null"))) +
-  plot_annotation(tag_levels = "a") &
-  print_tags
-
-figure_4_png <- save_guarded(figure_4, "figure_4", params$figure_dir, width = 180 / 25.4,
-                             height = figure_4_height_mm / 25.4)
-knitr::include_graphics(figure_4_png, rel_path = FALSE)
-```
-
-Figure 4. (a) Detection map; HEAT repeats H1 to H20 from the 9K1R helices, H4 to H8 (Cretu et al. 2016) and H9 to H12 (Seiler et al. 2018) shaded. (b) Fitness against transcriptome. (c) Feature heatmap, one colour key per unit; contrasts are against the intergenic controls. Counts: DE up and down, genes at FDR 0.05 by sign of the fold change; gene sets, camera sets at FDR 0.05 per collection; SE to RI, rMATS events at FDR 0.05 per class; cryptic upstream, acceptors shifted 10 to 30 nt upstream. Fractions and scores: gDNA edited, mean editing of the passing libraries; RNA allele, edited allele fraction at the site; fitness, depletion as a fraction of the premature stop drop of the same day, and slope, its log2 fold change per day; cNMF shift, usage of the program changing most, minus the intergenic mean; A3SS upstream, upstream shifts over all shifts; screen rho, Spearman correlation of bulk and screen fold changes for the same edit, responsive genes; burial, percentile among modelled SF3B1 residues of the C-alpha atoms within 10 A of the residue's own, RNA-bound entry. Shared with cohort: fraction of a cohort's A3SS events also called in the edit, and max, the largest. Distances: nearest heavy atom to the branch point adenosine, the pre-mRNA and U2 snRNA, RNA-bound entry. Grey, no value. (d) Structure, placeholder.
-
-`r figure_link("figure_4")`
-
-# Supplementary figure 4.1
-
-```{r supplementary-4-1-panels}
-sharing <- read_tsv(params$sharing_pairs, show_col_types = FALSE)
-panel_s41a <- try_panel("Jaccard", panel_jaccard(
-  sharing, "jaccard", "splicing events shared over\nevents in either edit (Jaccard)"))
-
-direction <- read_tsv(params$direction, show_col_types = FALSE) %>%
-  mutate(condition_id = condition_of(contrast)) %>%
-  filter(condition_id %in% edit_levels)
-panel_s41b <- try_panel("shift direction", panel_shift_direction(
-  direction, along_protein_down, ramp, params$min_shift_nt, params$max_shift_nt))
-
-placement <- read_optional(params$placement)
-background <- read_optional(params$background)
-heat <- as.integer(strsplit(params$heat_4_8, "-", fixed = TRUE)[[1]])
-panel_s41c <- if (is.null(placement)) {
-  placeholder_panel("structure distances\nnot available")
-} else {
-  try_panel("structure distances", panel_structure_distances(placement, along_protein_down))
-}
-```
-
-```{r supplementary-4-1, fig.width = 180 / 25.4, fig.height = 150 / 25.4, out.width = "100%"}
-# The matrix of a is absolute, one cell_mm per edit, so its values are
-# legible; b is in the same row, and c gets the rest of the page.
 n_matrix <- length(unique(c(sharing$edit_a, sharing$edit_b)))
-s41_height_mm <- 150
-supplementary_4_1 <- wrap_plots(A = panel_s41a, B = panel_s41b, C = panel_s41c,
-                                design = "AB\nCC",
-                                widths = unit(c(n_matrix * cell_mm, 1), c("mm", "null")),
-                                heights = unit(c(n_matrix * cell_mm, 1), c("mm", "null"))) +
-  plot_annotation(tag_levels = "a") &
-  print_tags
-
-supplementary_4_1_png <- save_guarded(supplementary_4_1, "supplementary_figure_4_1",
-                                      params$figure_dir, width = 180 / 25.4,
-                                      height = s41_height_mm / 25.4)
-knitr::include_graphics(supplementary_4_1_png, rel_path = FALSE)
-```
-
-Supplementary figure 4.1. (a) Event sharing, Jaccard. (b) Acceptor shift direction. (c) Structure distances.
-
-`r figure_link("supplementary_figure_4_1")`
-
-# Figure N
-
-Working title, number undecided. Questions of 2026-09-11: the HEAT 4-8 hotspot; splicing, expression and fitness with gDNA editing held fixed.
-
-```{r figure-n-panels}
-literature_window <- if (!is.null(protein)) heat_region_window(protein$repeats) else NULL
-similarity_edits <- intersect(edit_levels[consequence_of[edit_levels] != "synonymous"],
-                              c(sharing$edit_a, sharing$edit_b))
-
-panel_na <- if (is.null(features) || is.null(literature_window)) {
-  placeholder_panel("feature table or\nHEAT repeats not available")
-} else {
-  try_panel("HEAT 4-8 A3SS share", panel_hd_a3ss_share(features, literature_window))
-}
-panel_nb <- if (is.null(features) || is.null(literature_window)) {
-  placeholder_panel("feature table or\nHEAT repeats not available")
-} else {
-  try_panel("HEAT 4-8 window upstream share",
-            panel_hd_window_upstream(features, direction, literature_window))
-}
-panel_nc <- try_panel("splicing against expression similarity",
-                      panel_splicing_expression_similarity(sharing, dge, similarity_edits,
-                                                           fdr = params$expression_fdr))
-panel_nd <- if (is.null(features) || is.null(literature_window)) {
-  placeholder_panel("feature table or\nHEAT repeats not available")
-} else {
-  try_panel("HEAT 4-8 structure against splicing",
-            panel_hd_structure_severity(features, literature_window))
-}
-panel_ne <- panel_nf <- placeholder_panel("feature table\nnot available")
-if (!is.null(features)) {
-  severity <- try_panel("severity agreement", panel_severity_agreement(features))
-  if (is.list(severity) && !inherits(severity, "ggplot")) {
-    panel_ne <- severity$de
-    panel_nf <- severity$fitness
-  } else {
-    panel_ne <- panel_nf <- severity
-  }
+supplementary_4_height_mm <- 358
+supplementary_4_layout <- function(panels) {
+  # Patchwork takes the plots in the alphabetical order of the letters, which
+  # is the order of the tags: a, b, the logos (C), the examples (D), the
+  # structure (E).
+  wrap_plots(A = panels$a, B = panels$b, C = panels$logos, D = panels$c, E = panels$d,
+             design = "AB#\nCCC\nDDD\nEEE",
+             widths = unit(c(n_matrix * cell_mm, 1, 0.45), c("mm", "null", "null")),
+             heights = unit(c(n_matrix * cell_mm, 110, 52, 48), "mm")) +
+    plot_annotation(tag_levels = "a",
+                    theme = theme(plot.margin = margin(4, 1, 4, 1, "mm"))) &
+    print_tags
 }
 ```
 
-- HEAT 4-8: the literature window, residues 605 to 797 from the repeat table.
-- a, b: without G241ter and the synonymous edits; 8 edits inside, 5 outside.
-- b: gains 10 to 30 nt from the lost acceptor, edits under 5 such events dropped. G915R is the only tested HEAT 9-12 edit, so a downstream shift there is based on one edit.
-- c: bulk against bulk, 14 edits.
-- d: 8 edits; N626D and K666R are under 15% gDNA editing.
-- c to f: permutation p, 10,000 draws, Freedman-Lane where editing is held fixed.
-
-```{r figure-n, fig.width = 180 / 25.4, fig.height = 140 / 25.4, out.width = "100%"}
-figure_n <- wrap_plots(A = panel_na, B = panel_nb, C = panel_nc,
-                       D = panel_nd, E = panel_ne, F = panel_nf,
-                       design = "ABC\nDEF") +
-  plot_layout(guides = "collect") +
-  plot_annotation(tag_levels = "a") &
-  print_tags &
-  theme(legend.position = "bottom")
-
-figure_n_png <- save_guarded(figure_n, "figure_n", params$figure_dir,
-                             width = 180 / 25.4, height = 140 / 25.4)
-knitr::include_graphics(figure_n_png, rel_path = FALSE)
+```{r supplementary-4, fig.width = 180 / 25.4, fig.height = supplementary_4_height_mm / 25.4, out.width = "100%"}
+supplementary_4_png <- save_guarded(
+  supplementary_4_layout(supplementary_4_panels(edit_levels)), "supplementary_figure_4",
+  params$figure_dir, width = 180 / 25.4, height = supplementary_4_height_mm / 25.4)
+knitr::include_graphics(supplementary_4_png, rel_path = FALSE)
 ```
 
-Figure N. (a) A3SS share, HEAT 4-8 against the rest. (b) Window A3SS gains at the upstream acceptor, same split. (c) Splicing events shared against DE genes shared, every edit pair. (d) Splicing events against distance to the pre-mRNA, HEAT 4-8 edits. (e) Splicing events against DE genes. (f) Splicing events against fitness at day 19.
+Supplementary figure 4. (a) Event sharing between edits. (b) A3SS acceptor shifts; annotated, the gained acceptor is in GENCODE, novel, it is not. (c) Gained acceptors: A at -15, T downstream; power by count. (d) Further known target acceptors. (e) Structure distances.
 
-`r figure_link("figure_n")`
+<details><summary>Tests</summary>
 
-# Figure 4 variants
+- a: overlap coefficient, shared events over the smaller set, square root colour scale; edits clustered on it
+- b: annotated, the gained acceptor is in GENCODE; novel, it is not
+- c: left, edits with at least 50 gained acceptors; letter height, base frequency minus the background's (percentage points); asterisk, chi-square against the background, Bonferroni over the 35 positions; right, edits with at least 10 gained acceptors, Wilson 95% interval, filled where A at -15 passes the same threshold (binomial against the background); dashed, background; below, power of that test at K700E's frequency; the edits' gained acceptors are largely shared events (a), so they are not independent replicates
+- d: as figure 4d
+- e: nearest atom distance in PDB 9K1R for the edits inside the modelled structure; dashed, 4.5 and 8 Angstrom
 
-## Variant of figure 4, transcriptome-only edits
+</details>
 
-```{r variant-4-transcriptome-panels}
-# The closing figure Melanie asked for: the edits with a transcriptome effect
-# and no fitness call.
-transcriptome_only <- if (is.null(features)) character() else
-  features$edit[features$category == "transcriptome only"]
-transcriptome_only <- transcriptome_only[order(match(transcriptome_only, edit_levels))]
-low_editing <- if (is.null(features)) character() else
-  features$edit[features$editing_gdna_pct < 15]
+`r figure_link("supplementary_figure_4")`
 
-panel_v4tb <- try_panel("fitness by day",
-                        panel_fitness_trajectories(features) + no_repeat_keys + square)
-panel_v4tc <- try_panel("fitness against transcriptome",
-                        panel_fitness_transcriptome(features, "splicing_profile") +
-                          no_repeat_keys + square)
+# Claims not supported
 
-# One literature A3SS event per transcriptome-only edit, drawn as 3f.
-chosen_blind <- if (is.null(track_events) || length(transcriptome_only) == 0) NULL else
-  choose_track_events_per_edit(track_events, calls, track_junctions, literature_symbols,
-                               edits = transcriptome_only,
-                               prefer_genes = c("BRD9", "ZNF91", "MAP3K7", "TMEM14C",
-                                                "KANSL3", "ANKHD1", "DYNLL1", "TTI1",
-                                                "DLST", "CHTF18", "INPPL1"))
-check_track_event_called(chosen_blind)
-blind_columns <- 4
-panel_v4td <- if (!tracks_present || is.null(chosen_blind) || nrow(chosen_blind) == 0) {
-  placeholder_panel("junction tracks\nnot available")
-} else {
-  acceptor_set(chosen_blind, track_junctions, side_colours, event_colours[["A3SS"]],
-               ncol = blind_columns)
+```{r unsupported-claims}
+# Continuous day 19 fitness against each class's fraction of the called
+# events, non-synonymous edits.
+class_rho <- if (is.null(fitness) || is.null(features)) NULL else {
+  per_edit_fitness <- fitness %>%
+    filter(day == fitness_day) %>%
+    group_by(edit = condition_id) %>%
+    summarise(lfc = mean(lfc_mean), .groups = "drop") %>%
+    inner_join(features, by = "edit") %>%
+    filter(consequence != "synonymous")
+  sapply(c(SE = "events_se", A5SS = "events_a5ss"), function(column) {
+    suppressWarnings(cor(per_edit_fitness$lfc,
+                         per_edit_fitness[[column]] / per_edit_fitness$events_total,
+                         method = "spearman"))
+  })
 }
-blind_rows <- if (is.null(chosen_blind)) 1 else max(1, ceiling(nrow(chosen_blind) / blind_columns))
+claim_rho <- if (is.null(class_rho)) "not computed" else
+  sprintf("rho %.2f and %.2f", class_rho[["SE"]], class_rho[["A5SS"]])
 ```
 
-`r if (length(low_editing)) sprintf("%s are edited in %s of the gDNA against %s for the other edits, so their small counts read as low editing as much as a small effect.", paste(low_editing, collapse = " and "), paste(sprintf("%.0f%%", features$editing_gdna_pct[features$edit %in% low_editing]), collapse = " and "), sprintf("%.0f to %.0f%%", min(features$editing_gdna_pct[!features$edit %in% low_editing]), max(features$editing_gdna_pct[!features$edit %in% low_editing])))` W658C has no depletion call and a significant depletion slope (FDR `r if (!is.null(features)) sprintf("%.3f", features$fitness_slope_fdr[features$edit == "W658C"])`): transcriptome only by the call rule, slope only in 4a.
+Claims the data do not support:
 
-```{r variant-4-transcriptome, fig.width = 7.09, fig.height = 7.28, out.width = "100%"}
-# As figure 4: a is absolute, b and c are square, d gets the rest in rows of
-# four events.
-variant_4_transcriptome <- wrap_plots(
-  A = panel_4a, B = free(panel_v4tb), C = free(panel_v4tc), D = panel_v4td,
-  design = "AA\nBC\nDD",
-  heights = grid::unit.c(unit(map_mm, "mm"), unit(50, "mm"),
-                         unit(38 * blind_rows, "mm"))) +
-  plot_annotation(tag_levels = "a") &
-  print_tags
-
-variant_4_transcriptome_png <- save_guarded(
-  variant_4_transcriptome, "variant_figure_4_transcriptome_only", params$figure_dir,
-  width = 180 / 25.4, height = figure_4_height_mm / 25.4)
-knitr::include_graphics(variant_4_transcriptome_png, rel_path = FALSE)
-```
-
-Variant of figure 4, the edits with a transcriptome effect and no fitness call. (a) Detection map, as figure 4a. (b) Fitness score by day, every edit, the last scored day named. (c) Fitness against transcriptome, as figure 4b. (d) A3SS acceptor use per library in a literature gene, one event per transcriptome-only edit, as figure 3f.
-
-`r figure_link("variant_figure_4_transcriptome_only")`
-
-## Variant of supplementary figure 4.1, sharing and protein tracks
-
-```{r variant-4-1-sharing-panels}
-# The order follows figure 4.
-panel_v41a <- panel_jaccard(sharing, "overlap_coefficient",
-                            "splicing events shared over\nevents in the smaller edit (overlap)")
-
-panel_v41b <- panel_jaccard(sharing, "overlap_coefficient",
-                            "splicing events shared between\nthe two edits (count, log1p)",
-                            values = "shared")
-
-panel_v41c <- panel_window_fraction(direction, along_protein_down,
-                                    params$min_shift_nt, params$max_shift_nt)
-
-panel_v41d <- panel_upset(calls, along_protein_down, literature_symbols,
-                          palette_scope(palette_table, "literature"))
-
-panel_v41e <- if (is.null(background) || is.null(placement)) {
-  placeholder_panel("structure\nnot available")
-} else {
-  panel_protein_tracks(background, placement, heat, consequence_colours,
-                       per_edit, event_counts %>% filter(condition_id %in% edit_levels),
-                       event_colours, ramp)
-}
-```
-
-```{r variant-4-1-sharing, fig.width = 7.09, fig.height = 10.2, out.width = "100%"}
-# c and d share row 2; beside the two grids of row 1 there is too little width
-# for c alone.
-layout <- "
-AB#
-CDD
-EEE
-"
-variant_4_1_sharing <- wrap_plots(A = panel_v41a, B = panel_v41b, C = panel_v41c,
-                                  D = panel_v41d, E = panel_v41e,
-                                  design = layout,
-                                  widths = unit(c(n_matrix * cell_mm, n_matrix * cell_mm, 1),
-                                                c("mm", "mm", "null")),
-                                  heights = unit(c(n_matrix * cell_mm, 1.3, 1.6),
-                                                 c("mm", "null", "null"))) +
-  plot_annotation(tag_levels = "a") &
-  print_tags
-
-variant_4_1_sharing_png <- save_guarded(variant_4_1_sharing,
-                                        "variant_supplementary_figure_4_1_sharing",
-                                        params$figure_dir, width = 7.09, height = 10.2)
-knitr::include_graphics(variant_4_1_sharing_png, rel_path = FALSE)
-```
-
-Variant of supplementary figure 4.1. (a) Event sharing, overlap coefficient. (b) Shared event counts. (c) Acceptor shift window. (d) Event set intersections. (e) Protein tracks, the branch point distance along the protein over editing, DE genes and splicing events.
-
-`r figure_link("variant_supplementary_figure_4_1_sharing")`
-
-## Variant of figure 4, grouped by cNMF program
-
-```{r variant-4-cnmf-panels}
-program_legend_rows <- tryCatch(
-  subgroup_legend_rows(levels(subgroup_of(features, "cnmf_program_label"))),
-  error = function(condition) 1)
-panel_v4ca <- try_panel("detection map by cNMF program",
-                        panel_detection_map(features, protein, "cnmf_program_label"))
-panel_v4cb <- try_panel("fitness against transcriptome by cNMF program",
-                        panel_fitness_transcriptome(features, "cnmf_program_label") +
-                          no_repeat_keys)
-panel_v4cc <- try_panel("feature heatmap by cNMF program",
-                        panel_feature_heatmap(features, "cnmf_program_label") +
-                          no_repeat_keys)
-```
-
-```{r variant-4-cnmf, fig.width = 7.09, fig.height = 7.1, out.width = "100%"}
-# As figure 4 without the structure row; the empty bottom row has the
-# remaining height, which increases with the rows of the program key.
-variant_4_cnmf_height_mm <- 164 + 4 * (program_legend_rows - 1)
-variant_4_cnmf <- wrap_plots(
-  A = panel_v4ca, B = free(panel_v4cb), C = panel_v4cc,
-  design = "AA\nBC\n##",
-  widths = grid::unit.c(unit(1, "null"), unit(heatmap_mm[["width"]], "mm")),
-  heights = grid::unit.c(unit(map_mm, "mm"), unit(heatmap_mm[["height"]], "mm"),
-                         unit(1, "null"))) +
-  plot_annotation(tag_levels = "a") &
-  print_tags
-
-variant_4_cnmf_png <- save_guarded(variant_4_cnmf, "variant_figure_4_cnmf",
-                                   params$figure_dir, width = 180 / 25.4,
-                                   height = variant_4_cnmf_height_mm / 25.4)
-knitr::include_graphics(variant_4_cnmf_png, rel_path = FALSE)
-```
-
-Variant of figure 4, the edits grouped by cNMF program instead of splicing profile. (a) Detection map. (b) Fitness against transcriptome. (c) Feature heatmap, columns as in figure 4c.
-
-`r figure_link("variant_figure_4_cnmf")`
-
-## Variant of figure 4, PCA of the feature table
-
-```{r variant-4-pca-panels}
-panel_v4pa <- try_panel("fitness against transcriptome",
-                        panel_fitness_transcriptome(features, "splicing_profile") + square)
-panel_v4pb <- try_panel("biplot", panel_biplot(features, "splicing_profile") +
-                          guides(colour = "none"))
-```
-
-```{r variant-4-pca, fig.width = 7.09, fig.height = 4.13, out.width = "100%"}
-variant_4_pca <- wrap_plots(A = panel_v4pa, B = panel_v4pb, design = "AB") +
-  plot_annotation(tag_levels = "a") &
-  print_tags
-
-variant_4_pca_png <- save_guarded(variant_4_pca, "variant_figure_4_pca",
-                                  params$figure_dir, width = 180 / 25.4,
-                                  height = 105 / 25.4)
-knitr::include_graphics(variant_4_pca_png, rel_path = FALSE)
-```
-
-Variant of figure 4b. (a) Fitness against transcriptome. (b) PCA of the standardised features, dropped columns named.
-
-`r figure_link("variant_figure_4_pca")`
-
-## Variant of figure 4, edits as two Sankeys
-
-- Lane: one edit, coloured by the first day the dropout screen called it depleted.
-- After the consequence the lane splits: widths are fractions within one edit and are not comparable between edits.
-- Programs: centred log2 ratio of mean cNMF usage over all moi 1 cells with the guide, against the mean of the intergenic controls. Drawn when the rise exceeds the largest rise of any control against the other controls, scaled by the square root of the median control cell count over the edit's. At most three per edit, the lane split in proportion to the rises.
-- Splicing: lane split by the edit's fraction of significant events per class, A3SS by the upstream fraction.
-
-```{r variant-4-sankey-panels}
-repeats <- read_optional(params$heat_repeats)
-cnmf_usage <- read_optional(params$cnmf_usage)
-cnmf_labels <- read_optional(params$cnmf_labels)
-sankey_rows <- tryCatch(sankey_edits(features, repeats),
-                        error = function(condition) NULL)
-
-program_pieces <- tryCatch(
-  sankey_program_pieces(as.data.frame(cnmf_usage), as.data.frame(cnmf_labels), sankey_rows),
-  error = function(condition) NULL)
-program_search <- tryCatch(
-  sankey_search(sankey_rows, program_pieces, sankey_target_start(sankey_rows, program_pieces)),
-  error = function(condition) NULL)
-panel_v4sa <- try_panel("programs sankey",
-                        panel_split_sankey(sankey_rows, program_pieces, program_search,
-                                           "programs rising against controls"))
-
-splicing_pieces <- tryCatch(sankey_splicing_pieces(features), error = function(condition) NULL)
-splicing_search <- tryCatch(
-  sankey_search(sankey_rows, splicing_pieces,
-                intersect(c(SANKEY_EVENT_CLASSES, SANKEY_NO_EVENTS), splicing_pieces$target),
-                edit_order = program_search$orders$edit),
-  error = function(condition) NULL)
-panel_v4sb <- try_panel("splicing sankey",
-                        panel_split_sankey(sankey_rows, splicing_pieces, splicing_search,
-                                           "splicing event classes"))
-
-sankey_extent <- function(panel) {
-  extent <- attr(panel, "sankey_mm")
-  if (is.null(extent)) c(width = 150, height = 60) else extent
-}
-sankey_a_mm <- sankey_extent(panel_v4sa)
-sankey_b_mm <- sankey_extent(panel_v4sb)
-```
-
-```{r variant-4-sankey, fig.width = 7.09, fig.height = 8.5, out.width = "100%"}
-variant_4_sankey <- wrap_plots(
-  A = panel_v4sa, B = panel_v4sb, design = "A#\nB#",
-  widths = grid::unit.c(unit(max(sankey_a_mm[["width"]], sankey_b_mm[["width"]]), "mm"),
-                        unit(1, "null")),
-  heights = grid::unit.c(unit(sankey_a_mm[["height"]], "mm"),
-                         unit(sankey_b_mm[["height"]], "mm"))) +
-  plot_annotation(tag_levels = "a") &
-  print_tags
-
-variant_4_sankey_png <- save_guarded(
-  variant_4_sankey, "variant_figure_4_sankey", params$figure_dir, width = 180 / 25.4,
-  height = (sankey_a_mm[["height"]] + sankey_b_mm[["height"]] + 16) / 25.4)
-knitr::include_graphics(variant_4_sankey_png, rel_path = FALSE)
-```
-
-```{r variant-4-sankey-interactive, results = "asis"}
-if (!is.null(sankey_rows)) {
-  sankey_hover <- setNames(
-    sankey_tooltips(sankey_rows, Filter(Negate(is.null),
-                                        list(programs = program_pieces,
-                                             splicing = splicing_pieces))),
-    sankey_rows$edit)
-  for (panel in list(panel_v4sa, panel_v4sb)) {
-    if (!is.null(attr(panel, "sankey_parts"))) cat(sankey_svg(panel, sankey_hover), "\n")
-  }
-}
-```
-
-(a) Protein region on the 20 HEAT repeats of 9K1R, edit, consequence, and the cNMF programs rising against the controls. (b) Same edits and order, split by splicing event class. Hovering an edit names its programs and event counts.
-
-`r figure_link("variant_figure_4_sankey")`
+- Fitness follows SE and A5SS fractions: `r claim_rho`.
+- Fitness calls separate edits: the screen calls intergenic controls depleted.
+- HEAT 9-12 favours downstream acceptors: one edit, G915R.
 
 # Session
 

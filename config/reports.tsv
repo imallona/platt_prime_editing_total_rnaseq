@@ -2,24 +2,25 @@
 # within a group are the order of the rows here. A report that is not built,
 # because its module is off, is left out of the page rather than linked dead.
 # A row whose report field is a URL is always linked and is not a build output.
-report	group	title	description
-assembled_figures.html	Manuscript	Assembled figures	Figures 3 and 4, supplementary figures 3.1 to 3.3 and 4.1, and variants named after their parent figure, redrawn from the run tables at print size, with PDF and SVG beside the page.
-http://platt-bioinfo.ethz.ch/reports/sf3b1_screen/	Manuscript	Single cell screen, reanalysis	The screen's own reanalysis, on the group server, outside this workflow.
-alignment_qc.html	Alignment and QC	Alignment and junction QC	STAR mapping rates, duplication, gene body coverage, the pooled junctions and the upstream acceptor usage per library, against the rMATS A3SS calls.
-multiqc.html	Alignment and QC	MultiQC	The raw FastQC, STAR, Picard and RSeQC output, collected without interpretation.
-edger_dge.html	Expression	Differential gene expression	edgeR quasi-likelihood tests of each edit against the intergenic controls, over the STAR gene counts.
-integration.html	Expression	Expression and splicing together	The two readouts on the same contrasts, and both against editing dose and depth.
-expression_splicing.html	Expression	Splicing and expression across edits	Shared axes of splicing and expression change across edits (PLS), direct against indirect splicing, same-gene decay, splicing regulators, replicate-level coupling, with the single cell programs and fitness as external checks.
-mofa.html	Expression	Shared expression and splicing factors	MOFA2 over the edited libraries with expression and splicing per class as views, controls projected; hotspot splicing factor, edit clusters, structure and fitness; screen programs and splicing regulators against the factors; edits against the predicted SF3B1-SUGP1 interface.
-mofa_no_synonymous.html	Expression	Shared factors without the synonymous edits	The same MOFA2 report with I641I and P363P left out of the fit and scored on its weights like the controls.
-questions.html	Expression	Questions of 2026-08-19, 2026-09-11 and 2026-10-14	Outliers, K666R, the A3SS fraction by residue; the mixscape KO fraction against editing and its NTC challenge; A3SS fraction and acceptor direction in HEAT 4-8; splicing against expression similarity by pair, gene and gene set; distance to the pre-mRNA; DE, splicing and fitness with editing held fixed. Whether the screen's variant clusters hold up, what separates the truncating and K700E-like classes, and whether the screen matches splicing better than the bulk run.
-splicing_calibration.html	Splicing	rMATS calibration	The splicing thresholds chosen against the control comparison.
-splicing_rmats.html	Splicing	Differential splicing, rMATS-turbo	Event counts, effect sizes and the per contrast tables.
-splicing_sashimi.html	Splicing	Splicing figures	Sashimi plots of the rMATS calls.
-splicing_event_overlaps_across_edits.html	Splicing	Splicing event overlaps across edits	How much of each rMATS signature is common to several edits, as UpSet panels per event class, and the edits clustered on what they share.
-cryptic_acceptor_logos.html	Splicing	Cryptic 3 prime acceptors, sequence logos	The sequence around the acceptors each edit gains, its information against the window count, the direction of the shift, and the edit clustering built on it.
-cnmf_programs.html	Single cell screen	cNMF programs, a screen diagnostic	Program usage per variant at day 6, against the matched bulk, with a gene set null.
-gene_concordance.html	Single cell screen	Gene level concordance, screen against bulk	Screen and bulk log2 fold changes per gene, matched pairs against mismatched, what rho tracks, and the edits clustered on both platforms.
-cohort_comparison.html	Published cohorts	Cryptic acceptors across cohorts	Uveal melanoma, CLL and TCGA against the prime editing edits: the direction of the acceptor gain per cohort and mutation, the shared splicing events, and every tumour and library placed on those events with the edit each mutation group follows.
-sf3b1_structure.html	Structure	SF3B1 edits in the spliceosome structure	Where each edit sits against the branch point adenosine, the RNA and the SF3b partners, and whether the tract mechanism the structures suggest shows up in this run.
-sf3b1_mutant_structures.html	Structure	The K700E and R625H structures against the wild type	K700E (9K1W) and R625H (9K1Y) superposed on 9K1R: residue and nucleotide displacement, the tract exit angle, and each edit's distance to the tract in both entries.
+# access: released is public; controlled needs an account.
+report	group	title	description	access
+assembled_figures.html	Manuscript	Assembled figures	Figures 3 and 4, supplementary figures 3.1 to 3.3 and 4.1, and variants named after their parent figure, redrawn from the run tables at print size, with PDF and SVG beside the page.	released
+http://platt-bioinfo.ethz.ch/reports/sf3b1_screen/	Manuscript	Single cell screen, reanalysis	The screen's own reanalysis, on the group server, outside this workflow.	controlled
+alignment_qc.html	Alignment and QC	Alignment and junction QC	STAR mapping rates, duplication, gene body coverage, the pooled junctions and the upstream acceptor usage per library, against the rMATS A3SS calls.	controlled
+multiqc.html	Alignment and QC	MultiQC	The raw FastQC, STAR, Picard and RSeQC output, collected without interpretation.	controlled
+edger_dge.html	Expression	Differential gene expression	edgeR quasi-likelihood tests of each edit against the intergenic controls, over the STAR gene counts.	controlled
+integration.html	Expression	Expression and splicing together	The two readouts on the same contrasts, and both against editing dose and depth.	controlled
+expression_splicing.html	Expression	Splicing and expression across edits	Shared axes of splicing and expression change across edits (PLS), direct against indirect splicing, same-gene decay, splicing regulators, replicate-level coupling, with the single cell programs and fitness as external checks.	controlled
+mofa.html	Expression	Shared expression and splicing factors	MOFA2 over the edited libraries with expression and splicing per class as views, controls projected; hotspot splicing factor, edit clusters, structure and fitness; screen programs and splicing regulators against the factors; edits against the predicted SF3B1-SUGP1 interface.	controlled
+mofa_no_synonymous.html	Expression	Shared factors without the synonymous edits	The same MOFA2 report with I641I and P363P left out of the fit and scored on its weights like the controls.	controlled
+questions.html	Expression	Questions of 2026-08-19, 2026-09-11 and 2026-10-14	Outliers, K666R, the A3SS fraction by residue; the mixscape KO fraction against editing and its NTC challenge; A3SS fraction and acceptor direction in HEAT 4-8; splicing against expression similarity by pair, gene and gene set; distance to the pre-mRNA; DE, splicing and fitness with editing held fixed. Whether the screen's variant clusters hold up, what separates the truncating and K700E-like classes, and whether the screen matches splicing better than the bulk run.	controlled
+splicing_calibration.html	Splicing	rMATS calibration	The splicing thresholds chosen against the control comparison.	controlled
+splicing_rmats.html	Splicing	Differential splicing, rMATS-turbo	Event counts, effect sizes and the per contrast tables.	controlled
+splicing_sashimi.html	Splicing	Splicing figures	Sashimi plots of the rMATS calls.	controlled
+splicing_event_overlaps_across_edits.html	Splicing	Splicing event overlaps across edits	How much of each rMATS signature is common to several edits, as UpSet panels per event class, and the edits clustered on what they share.	controlled
+cryptic_acceptor_logos.html	Splicing	Cryptic 3 prime acceptors, sequence logos	The sequence around the acceptors each edit gains, its information against the window count, the direction of the shift, and the edit clustering built on it.	controlled
+cnmf_programs.html	Single cell screen	cNMF programs, a screen diagnostic	Program usage per variant at day 6, against the matched bulk, with a gene set null.	controlled
+gene_concordance.html	Single cell screen	Gene level concordance, screen against bulk	Screen and bulk log2 fold changes per gene, matched pairs against mismatched, what rho tracks, and the edits clustered on both platforms.	controlled
+cohort_comparison.html	Published cohorts	Cryptic acceptors across cohorts	Uveal melanoma, CLL and TCGA against the prime editing edits: the direction of the acceptor gain per cohort and mutation, the shared splicing events, and every tumour and library placed on those events with the edit each mutation group follows.	controlled
+sf3b1_structure.html	Structure	SF3B1 edits in the spliceosome structure	Where each edit sits against the branch point adenosine, the RNA and the SF3b partners, and whether the tract mechanism the structures suggest shows up in this run.	controlled
+sf3b1_mutant_structures.html	Structure	The K700E and R625H structures against the wild type	K700E (9K1W) and R625H (9K1Y) superposed on 9K1R: residue and nucleotide displacement, the tract exit angle, and each edit's distance to the tract in both entries.	controlled

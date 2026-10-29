@@ -1169,7 +1169,7 @@ lab_groups <- bootstrap %>%
 multi <- lab_groups %>% filter(mean_jaccard >= 0.6, n_variants > 1)
 
 # The two classes the draft names, tested as given instead of being looked for.
-LIKE_K700E <- c("K700E", "K741E", "W658C", "A1190E", "K666R", "L747W")
+# LIKE_K700E is in similarity.R.
 named_groups <- bind_rows(lapply(sets$set, function(set_name) {
   values <- profile_matrix(set_name)
   variant <- sub("[|]d[0-9]+$", "", rownames(values))

@@ -14,8 +14,9 @@ the genes called at the FDR cut in at least one bulk contrast and at least one
 screen variant, since a correlation over every gene is mostly the genes neither
 measurement moved.
 
-Sign agreement is reported for the matched pairs alone, over the genes that
-edit called in both platforms.
+Sign agreement is reported for the matched pairs, over the genes that edit
+called in both platforms, and for every screen edit against every bulk edit,
+so the matched agreement can be read against the mismatched ones.
 
 The screen is 10x Flex and its counts are probe level, so a variant that
 changes splicing under a probe lowers that gene's count without changing its
@@ -111,6 +112,22 @@ def sign_agreement(screen_lfc, screen_padj, bulk_lfc, bulk_fdr, edits, cut):
     return pd.DataFrame(rows)
 
 
+def sign_agreement_pairs(screen_lfc, screen_padj, bulk_lfc, bulk_fdr, edits, cut):
+    """Sign agreement of every screen edit against every bulk edit."""
+    rows = []
+    for screen_edit in edits:
+        for bulk_edit in edits:
+            called = (screen_padj[screen_edit] < cut) & (bulk_fdr[bulk_edit] < cut)
+            both = called[called].index
+            same = np.sign(screen_lfc.loc[both, screen_edit]) == \
+                np.sign(bulk_lfc.loc[both, bulk_edit])
+            rows.append({"screen_edit": screen_edit, "bulk_edit": bulk_edit,
+                         "pair": "matched" if screen_edit == bulk_edit else "mismatched",
+                         "genes_called_both": len(both), "same_sign": int(same.sum()),
+                         "fraction_same_sign": same.mean() if len(both) else np.nan})
+    return pd.DataFrame(rows)
+
+
 def called_genes(screen_lfc, screen_padj, bulk_lfc, bulk_fdr, edits, cut):
     """The genes behind the sign agreement, with both measurements beside them."""
     frames = []
@@ -152,6 +169,7 @@ def parse_args(argv=None):
     parser.add_argument("--fdr", type=float, default=0.05)
     parser.add_argument("--pairs-output", required=True)
     parser.add_argument("--signs-output", required=True)
+    parser.add_argument("--sign-pairs-output", required=True)
     parser.add_argument("--genes-output", required=True)
     parser.add_argument("--responsive-output", required=True)
     return parser.parse_args(argv)
@@ -195,6 +213,8 @@ def main(argv=None):
     signs = sign_agreement(screen_lfc, screen_padj, bulk_lfc, bulk_fdr, edits,
                            args.fdr)
     signs.to_csv(args.signs_output, sep="\t", index=False)
+    sign_agreement_pairs(screen_lfc, screen_padj, bulk_lfc, bulk_fdr, edits,
+                         args.fdr).to_csv(args.sign_pairs_output, sep="\t", index=False)
 
     called_genes(screen_lfc, screen_padj, bulk_lfc, bulk_fdr, edits,
                  args.fdr).to_csv(args.genes_output, sep="\t", index=False)

@@ -1,8 +1,10 @@
 # Edit by feature profiles from each readout, and the tests over their pairwise
-# similarity, for the questions of 2026-10-14 in questions.Rmd. Needs
-# correlations.R and dplyr.
+# similarity, for questions.Rmd and the figures. Needs correlations.R and dplyr.
 
 CONTROL_PREFIX <- "^(inter_|chr)"
+
+# The edits the manuscript draft groups with K700E.
+LIKE_K700E <- c("K700E", "K741E", "W658C", "A1190E", "K666R", "L747W")
 
 # Mean per condition over the chosen libraries, minus the mean over the control
 # conditions. `values` is features by library; returns edits by features.

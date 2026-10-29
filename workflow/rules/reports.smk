@@ -5,12 +5,8 @@ Included last, so the module target functions it reads are already defined.
 
 
 FIGURES_DIR = results("reports", "figures")
-FIGURE_NAMES = ["figure_3", "figure_4", "figure_n", "supplementary_figure_3_1",
-                "supplementary_figure_3_2",
-                "variant_figure_3_cohorts_all_classes", "supplementary_figure_4_1",
-                "variant_figure_4_transcriptome_only",
-                "variant_supplementary_figure_4_1_sharing", "variant_figure_4_cnmf",
-                "variant_figure_4_pca", "variant_figure_4_sankey"]
+FIGURE_NAMES = ["figure_3", "supplementary_figure_3", "figure_4", "supplementary_figure_4",
+                "variant_figure_3_overlap", "variant_figure_4_full_heatmap"]
 
 
 def figures_enabled():
@@ -33,7 +29,7 @@ FIGURE_CONCORDANCE = optional_table(
     op.join(SC_DIR, "gene_concordance_pairs.tsv"),
     single_cell_enabled() and screen_de_present())
 FIGURE_CONCORDANCE_SIGNS = optional_table(
-    op.join(SC_DIR, "gene_concordance_signs.tsv"),
+    op.join(SC_DIR, "gene_concordance_sign_pairs.tsv"),
     single_cell_enabled() and screen_de_present())
 FIGURE_COHORT_PAIRS = optional_table(
     op.join(LIT_DIR, "cohort_sharing_pairs.tsv"), literature_enabled())
@@ -83,11 +79,17 @@ rule assembled_figures:
         allele_fraction=results("qc", "allele_fraction.tsv"),
         sharing_pairs=op.join(RMATS_DIR, "event_sharing_pairs.tsv"),
         direction=op.join(CRYPTIC_DIR, CONFIGURED, "acceptor_direction_summary.tsv"),
+        cryptic_windows=op.join(CRYPTIC_DIR, CONFIGURED, "acceptor_windows.tsv"),
         calibration=op.join(RMATS_DIR, "rmats_calibration.tsv"),
         sashimi_events=op.join(SASHIMI_DIR, "tracks", "events.tsv"),
         sashimi_junctions=op.join(SASHIMI_DIR, "tracks", "junctions.tsv"),
         features=FEATURES_TABLE,
         uniprot=STRUCTURE["uniprot"],
+        library_psi=op.join(RMATS_DIR, "library_psi.tsv"),
+        significant_events=op.join(RMATS_DIR, "significant_events.tsv"),
+        event_consequence=op.join(RMATS_DIR, "event_consequence.tsv"),
+        regulator_logfc=op.join(EXPRESSION_SPLICING_DIR, "regulator_logfc.tsv"),
+        fitness=umbrella_file("fitness"),
         optional=[path for path in (FIGURE_CONCORDANCE, FIGURE_CONCORDANCE_SIGNS,
                                     FIGURE_COHORT_PAIRS, FIGURE_COHORT_SAMPLES,
                                     FIGURE_COHORT_SETS,
@@ -101,8 +103,9 @@ rule assembled_figures:
         correlations="workflow/report/correlations.R",
         panels="workflow/report/figures.R",
         figure4_panels="workflow/report/figure4_panels.R",
-        figure_n_panels="workflow/report/figure_n_panels.R",
-        sankey="workflow/report/sankey.R",
+        heat_severity_panels="workflow/report/heat_severity_panels.R",
+        similarity="workflow/report/similarity.R",
+        mofa_panels="workflow/report/mofa_panels.R",
         rmd="workflow/report/assembled_figures.Rmd",
     output:
         html=results("reports", "assembled_figures.html"),
@@ -171,6 +174,7 @@ rule assembled_figures:
                 allele_fraction = '{input.allele_fraction}',
                 sharing_pairs = '{input.sharing_pairs}',
                 direction = '{input.direction}',
+                cryptic_windows = '{input.cryptic_windows}',
                 cohort_pairs = '{params.cohort_pairs}',
                 cohort_samples = '{params.cohort_samples}',
                 cohort_sets = '{params.cohort_sets}',
@@ -182,6 +186,11 @@ rule assembled_figures:
                 sashimi_events = '{input.sashimi_events}',
                 sashimi_junctions = '{input.sashimi_junctions}',
                 features = '{input.features}',
+                library_psi = '{input.library_psi}',
+                significant_events = '{input.significant_events}',
+                event_consequence = '{input.event_consequence}',
+                regulator_logfc = '{input.regulator_logfc}',
+                fitness = '{input.fitness}',
                 cnmf_usage = '{params.cnmf_usage}',
                 cnmf_labels = '{params.cnmf_labels}',
                 uniprot = '{input.uniprot}',

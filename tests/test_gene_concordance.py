@@ -97,6 +97,19 @@ def test_sign_agreement_counts_only_genes_called_on_both_sides():
     assert signs.loc[0, "fraction_same_sign"] == pytest.approx(0.5)
 
 
+def test_sign_pairs_cross_every_screen_edit_with_every_bulk_edit():
+    index = ["A", "B"]
+    screen_lfc = pd.DataFrame({"E1": [1.0, 1.0], "E2": [-1.0, 1.0]}, index=index)
+    bulk_lfc = pd.DataFrame({"E1": [1.0, 1.0], "E2": [1.0, 1.0]}, index=index)
+    called = pd.DataFrame({"E1": [0.01, 0.01], "E2": [0.01, 0.01]}, index=index)
+    pairs = gc.sign_agreement_pairs(screen_lfc, called, bulk_lfc, called,
+                                    ["E1", "E2"], cut=0.05).set_index(
+        ["screen_edit", "bulk_edit"])
+    assert len(pairs) == 4
+    assert pairs.loc[("E1", "E1"), "pair"] == "matched"
+    assert pairs.loc[("E2", "E1"), "fraction_same_sign"] == pytest.approx(0.5)
+
+
 def test_an_edit_calling_nothing_on_both_sides_gives_no_fraction():
     index = ["A"]
     frame = lambda v: pd.DataFrame({"K700E": v}, index=index)
@@ -128,7 +141,8 @@ def run_inputs(tmp_path, names):
         "differential": list(bulk.values()),
         "names": names,
         "outputs": [tmp_path / n for n in ("pairs.tsv", "signs.tsv",
-                                           "genes.tsv", "responsive.tsv")],
+                                           "genes.tsv", "responsive.tsv",
+                                           "sign_pairs.tsv")],
     }
 
 
@@ -141,7 +155,8 @@ def run(inputs, controls=("chr10",)):
              "--pairs-output", str(inputs["outputs"][0]),
              "--signs-output", str(inputs["outputs"][1]),
              "--genes-output", str(inputs["outputs"][2]),
-             "--responsive-output", str(inputs["outputs"][3])])
+             "--responsive-output", str(inputs["outputs"][3]),
+             "--sign-pairs-output", str(inputs["outputs"][4])])
     return pd.read_table(inputs["outputs"][0])
 
 

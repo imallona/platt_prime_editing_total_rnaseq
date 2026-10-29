@@ -144,3 +144,14 @@ def test_svg_text_names_helvetica(tmp_path):
     svg = (tmp_path / "probe.svg").read_text()
     families = set(re.findall(r'font-family: "?([^";]+)"?;', svg))
     assert families == {"Helvetica"}, families
+
+
+SCALED_SIZE = re.compile(r"(minor|major)_mm\s*\*")
+
+
+@pytest.mark.parametrize("name", ["figures.R", "figure4_panels.R", "heat_severity_panels.R",
+                                  "mofa_panels.R"])
+def test_no_text_is_scaled_below_the_print_sizes(name):
+    """Every text is minor_mm or major_mm; a fraction of it is a third size."""
+    text = (REPORT / name).read_text()
+    assert not SCALED_SIZE.search(text), f"{name} scales a text size"

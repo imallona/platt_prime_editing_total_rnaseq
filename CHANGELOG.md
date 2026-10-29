@@ -1,5 +1,33 @@
 # Changelog
 
+## 2026-10-29
+
+- Figure 3 overlap variant colours shared DE genes by count on a log scale; the overlap coefficient put pairs of one or two genes at the top.
+- Clustered and UpSet row order variants removed: edits along the protein everywhere but 3h and S4a. The two variants left sit in tabs beside figures 3 and 4.
+- Captions of 3f, 4e and S4b define their terms.
+- UpSets on full rows with every intersection of 10 or more genes; the top eight hid most shared sets.
+- S3e 20% smaller; S3g four facets per row, three named genes per edit.
+- Figure 3 laid out row by row in tag order; 3a 90 mm with every edit named clear of the replicates; 3g legend inside the panel.
+- 4f on the full row, column names under the grid, no empty dendrogram room; 4a cohort names vertical; 4c count header; S3d counts right of the ranges; S3e key beside the heatmap.
+- S4c: difference logos of K700E and W658C against the background over -30 to +5; A at -15 per edit with the power to detect it by number of gained acceptors.
+
+## 2026-10-28
+
+- Figures follow Alessio's order: one figure 3, S3, figure 4 and S4. Edits along the protein; clustered variants.
+- Two UpSets for up and down DE genes; variants with their pairwise overlap and with rows clustered on shared genes. HEAT 4-8 panels as facets. Pair scatters removed.
+- Figure 4: cohorts per event class, feature heatmap on a full row. S4: overlap coefficient.
+- `gene_concordance_sign_pairs.tsv`: sign agreement of every screen edit against every bulk edit; S3e shows the matched edit against the mismatched range.
+- Figure 4e: fitness against DE genes and against splicing events. S4c: K700E cryptic acceptor logo over background.
+- 4f trimmed of columns other panels show; the full heatmap is a variant. Fitness-call variants removed.
+- Supplementary panels lettered in reading order; draft claims the data do not support listed in the report.
+- Captions of five words or fewer per panel. Tests in a collapsed block.
+- `index.html`: released or controlled tag per report.
+- `slurm/10_render_figures.sh`: figures and index only.
+
+## 2026-10-27
+
+- Figures 3 and 4 after review (ADR 0050). Supplementary figure 3.3 added. Figure N removed.
+
 ## 2026-10-14
 
 ### Are the screen's clusters real, and what the screen adds

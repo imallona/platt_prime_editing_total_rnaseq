@@ -470,6 +470,7 @@ rule gene_concordance:
     output:
         pairs=op.join(SC_DIR, "gene_concordance_pairs.tsv"),
         signs=op.join(SC_DIR, "gene_concordance_signs.tsv"),
+        sign_pairs=op.join(SC_DIR, "gene_concordance_sign_pairs.tsv"),
         genes=op.join(SC_DIR, "gene_concordance_genes.tsv"),
         responsive=op.join(SC_DIR, "gene_concordance_responsive_lfc.tsv"),
     params:
@@ -495,6 +496,7 @@ rule gene_concordance:
             --fdr {params.fdr} \
             --pairs-output {output.pairs} \
             --signs-output {output.signs} \
+            --sign-pairs-output {output.sign_pairs} \
             --genes-output {output.genes} \
             --responsive-output {output.responsive}
         """

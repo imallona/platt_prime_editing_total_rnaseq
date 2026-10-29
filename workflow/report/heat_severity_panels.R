@@ -218,18 +218,21 @@ panel_events_against_de <- function(features, consequence_colours, controls = NU
     geom_point(aes(colour = consequence), size = 1.4) +
     ggrepel::geom_text_repel(aes(label = edit), size = minor_mm, family = font,
                              min.segment.length = 0, segment.size = 0.2,
-                             segment.colour = "grey60", box.padding = 0.25,
-                             max.overlaps = Inf, seed = 1) +
+                             segment.colour = "grey60", box.padding = 0.4,
+                             point.padding = 0.5, force = 3, max.overlaps = Inf, seed = 1) +
+    # Room right of the largest edit and above it for its name.
     scale_x_continuous(trans = pseudo_log, breaks = count_breaks, labels = scales::comma,
-                       expand = expansion(mult = 0.06)) +
+                       expand = expansion(mult = c(0.06, 0.2))) +
     scale_y_continuous(trans = pseudo_log, breaks = count_breaks, labels = scales::comma,
-                       expand = expansion(mult = 0.06)) +
+                       expand = expansion(mult = c(0.06, 0.12))) +
     scale_colour_manual(values = consequence_colours, name = NULL) +
     labs(x = "splicing events called\n(count, pseudo-log)",
          y = "DE genes called\n(count, pseudo-log)") +
     print_theme + square +
-    theme(legend.position = "bottom", legend.box.spacing = unit(1, "pt")) +
-    guides(colour = guide_legend(nrow = 2))
+    # Inside, in the empty corner of many events and few DE genes.
+    theme(legend.position = "inside", legend.position.inside = c(0.98, 0.02),
+          legend.justification = c(1, 0)) +
+    guides(colour = guide_legend(ncol = 1))
 }
 
 # The raw Spearman of splicing events against DE genes, and the partial

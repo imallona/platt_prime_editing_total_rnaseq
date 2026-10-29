@@ -3,7 +3,17 @@
 # The same call rules and palettes as the other reports; nothing is
 # recomputed here beyond counting and ordering.
 
-# 180 mm wide; heights follow the panels, which are rearranged by hand later.
+# 180 mm wide and at most 240 mm tall: an A4 page with margins, and a
+# journal page with the legend set apart.
+page_height_mm <- 240
+fit_page <- function(height_mm) {
+  if (height_mm > page_height_mm) {
+    stop(sprintf("figure is %.0f mm tall, over the %d mm page", height_mm, page_height_mm),
+         call. = FALSE)
+  }
+  height_mm
+}
+
 print_theme <- custom_theme +
   theme(
     text = element_text(size = minor_pt, family = font),
@@ -367,9 +377,11 @@ panel_event_shares <- function(counts, columns, event_colours, legend_title = "c
 
 # Pearson correlation of the delta PSI profiles of two edits, lower triangle in
 # the order of `tree`. Left to right: the dendrogram, the edit names and each
-# edit's gDNA editing, so similarity can be read against dose.
+# edit's gDNA editing, so similarity can be read against dose. `cell_mm`, the
+# expected cell size, sets the room for the names.
 panel_dpsi_similarity <- function(similarity, tree, editing,
-                                  legend_title = "delta PSI profile\ncorrelation (Pearson r)") {
+                                  legend_title = "delta PSI correlation (r)",
+                                  cell_mm = 4) {
   order <- tree$labels[tree$order]
   n <- length(order)
   cells <- expand_grid(row = seq_len(n), column = seq_len(n)) %>%
@@ -381,8 +393,8 @@ panel_dpsi_similarity <- function(similarity, tree, editing,
            text = ifelse(editing > 60, "white", "grey10"))
   # In cells: the editing column at 0, the names right aligned before it, the
   # dendrogram leaves just left of the longest name.
-  name_right <- -0.7
-  leaf_x <- name_right - 3.6
+  name_right <- -0.5 - 1 / cell_mm
+  leaf_x <- name_right - (1.25 * max(nchar(order)) + 3) / cell_mm
   dendrogram_room <- 3
   segments <- dendrogram_segments(tree)
   to_x <- function(height) leaf_x - dendrogram_room * height / max(tree$height)
@@ -398,13 +410,14 @@ panel_dpsi_similarity <- function(similarity, tree, editing,
                                       y = to_y(position), yend = to_y(position_end)),
                  linewidth = 0.25, colour = "grey30") +
     scale_fill_gradient2(low = "#467db8", mid = "#f7f7f7", high = "#e1475e",
-                         midpoint = 0, limits = c(-1, 1), name = legend_title) +
+                         midpoint = 0, limits = c(-1, 1), breaks = c(-1, 0, 1),
+                         name = legend_title) +
     scale_x_continuous(breaks = c(0, seq_len(n)), labels = c("gDNA edited (%)", order)) +
     coord_fixed(xlim = c(leaf_x - dendrogram_room - 0.2, n + 0.5), ylim = c(0.5, n + 0.5),
                 expand = FALSE, clip = "off") +
     labs(x = NULL, y = NULL) +
-    guides(fill = guide_colourbar(barheight = unit(2, "mm"), barwidth = unit(20, "mm"),
-                                  title.position = "top", direction = "horizontal")) +
+    guides(fill = guide_colourbar(barheight = unit(2, "mm"), barwidth = unit(14, "mm"),
+                                  title.position = "left", direction = "horizontal")) +
     print_theme + tile_axes + rotated_x +
     theme(axis.text.y = element_blank(), legend.position = "bottom",
           legend.box.spacing = unit(1, "pt"))
@@ -700,99 +713,6 @@ panel_cohort_sharing <- function(pairs, klass, rows, q, samples = NULL,
   figure
 }
 
-# Called sets as an UpSet: one bar per intersection of edits, the dots below
-# naming the edits, and each edit's whole set on the right. `sets` has one row
-# per edit and item (condition_id, item_id) and a `split` column that divides
-# each bar, coloured by `split_colours`.
-panel_set_upset <- function(sets, order_down, split_colours, item_name,
-                            min_items = 1, legend = TRUE, title = NULL) {
-  edit_levels <- levels(order_down(character(0)))
-  sets <- sets %>% filter(condition_id %in% edit_levels)
-  split_of <- sets %>% distinct(item_id, split)
-  signature_of <- vapply(split(sets$condition_id, sets$item_id),
-                         function(edits) paste(sort(unique(edits)), collapse = "&"),
-                         character(1))
-  per_item <- tibble(item_id = names(signature_of),
-                     signature = unname(signature_of)) %>%
-    left_join(split_of, by = "item_id")
-  sizes <- per_item %>%
-    count(signature, name = "items") %>%
-    filter(items >= min_items) %>%
-    arrange(desc(items)) %>%
-    mutate(rank = row_number())
-  bar_data <- per_item %>%
-    semi_join(sizes, by = "signature") %>%
-    count(signature, split, name = "n") %>%
-    left_join(sizes, by = "signature") %>%
-    mutate(split = factor(split, levels = names(split_colours)))
-  members <- sizes %>%
-    mutate(condition_id = strsplit(signature, "&", fixed = TRUE)) %>%
-    unnest(condition_id) %>%
-    mutate(condition_id = order_down(condition_id))
-  spans <- members %>%
-    group_by(rank) %>%
-    summarise(low = min(as.integer(condition_id)),
-              high = max(as.integer(condition_id)), .groups = "drop")
-  background <- expand_grid(rank = sizes$rank,
-                            condition_id = factor(edit_levels, levels = edit_levels))
-  set_sizes <- sets %>%
-    distinct(condition_id, item_id) %>%
-    count(condition_id, name = "items") %>%
-    mutate(condition_id = order_down(condition_id))
-
-  bars <- ggplot(bar_data, aes(factor(rank), n, fill = split)) +
-    geom_col(width = 0.75) +
-    geom_text(data = sizes, aes(factor(rank), items * 1.6, label = compact_count(items)),
-              inherit.aes = FALSE, angle = 90, hjust = 0, vjust = 0.5,
-              size = minor_mm, family = font) +
-    scale_fill_manual(values = split_colours, name = NULL, drop = FALSE,
-                      guide = if (legend) "legend" else "none") +
-    scale_y_continuous(trans = pseudo_log, breaks = c(10, 1000),
-                       labels = scales::comma,
-                       expand = expansion(mult = c(0, 1.3))) +
-    labs(x = NULL, y = sprintf("%s\n(count, log)", item_name), title = title) +
-    print_theme +
-    theme(axis.text.x = element_blank(), axis.ticks.x = element_blank(),
-          axis.line.x = element_blank(),
-          plot.title = element_text(hjust = 0, colour = unname(split_colours[1])),
-          legend.position = "top", legend.box.spacing = unit(1, "pt"),
-          plot.margin = margin(3, 3, 0, 3))
-
-  matrix_panel <- ggplot() +
-    geom_point(data = background, aes(factor(rank), condition_id),
-               colour = "grey88", size = 0.9) +
-    geom_segment(data = spans, aes(x = factor(rank), xend = factor(rank),
-                                   y = low, yend = high), colour = "grey25",
-                 linewidth = 0.35) +
-    geom_point(data = members, aes(factor(rank), condition_id), colour = "grey25",
-               size = 0.9) +
-    labs(x = sprintf("DE in exactly the dark-dot edits; intersections of %s or more %s",
-                     min_items, item_name), y = NULL) +
-    print_theme +
-    theme(axis.line = element_blank(), axis.ticks = element_blank(),
-          axis.text.x = element_blank(),
-          plot.margin = margin(0, 3, 3, 3))
-
-  totals_fill <- if (length(split_colours) == 1) unname(split_colours) else "grey45"
-  totals <- ggplot(set_sizes, aes(items, condition_id)) +
-    geom_col(width = 0.7, fill = totals_fill) +
-    geom_text(aes(label = compact_count(items)), hjust = -0.1,
-              size = minor_mm, family = font) +
-    scale_x_continuous(trans = pseudo_log, breaks = 1000,
-                       labels = scales::comma,
-                       expand = expansion(mult = c(0, 1.8))) +
-    coord_cartesian(clip = "off") +
-    labs(x = "per edit\n(count, log)", y = NULL) +
-    print_theme +
-    theme(axis.text.y = element_blank(), axis.ticks.y = element_blank(),
-          axis.line.y = element_blank(),
-          plot.margin = margin(0, 3, 3, 0))
-
-  wrap_elements(full = ((bars / matrix_panel) + plot_layout(heights = c(1, 2)) |
-                          (plot_spacer() / totals) + plot_layout(heights = c(1, 2))) +
-                  plot_layout(widths = c(7, 1)))
-}
-
 # One row per edit and gene called DE in `direction`, "up" or "down".
 dge_direction_sets <- function(dge, edits, fdr, direction) {
   dge %>%
@@ -801,19 +721,11 @@ dge_direction_sets <- function(dge, edits, fdr, direction) {
     transmute(condition_id, item_id = gene_id, split = direction)
 }
 
-panel_dge_upset <- function(dge, order_down, fdr, ramp, direction, min_genes = 10) {
-  sets <- dge_direction_sets(dge, levels(order_down(character(0))), fdr, direction)
-  colour <- c(ramp[[if (direction == "up") "dpsi_high" else "dpsi_low"]])
-  names(colour) <- direction
-  panel_set_upset(sets, order_down, colour, "genes", min_genes, legend = FALSE,
-                  title = sprintf("genes %s", direction))
-}
-
 # Genes DE in both edits of a pair: up in both below the diagonal, down in
-# both above it, the count in the cell and as the colour on a log scale, red
+# both above it, the count as the colour on a log scale, red
 # for up and blue for down. Counts, not a ratio to a set size, so a pair of
-# small sets does not reach the top of the scale. The diagonal gives each
-# edit's own up and down counts.
+# small sets does not reach the top of the scale. Two columns right of the
+# grid give each edit's own up and down counts.
 panel_dge_overlap <- function(dge, order, fdr, ramp) {
   sets <- lapply(c(up = "up", down = "down"), function(direction) {
     calls <- dge_direction_sets(dge, order, fdr, direction)
@@ -836,41 +748,33 @@ panel_dge_overlap <- function(dge, order, fdr, ramp) {
   key_labels <- scales::comma(abs(key_counts))
   key_labels[1] <- paste0(key_labels[1], "\ndown")
   key_labels[length(key_labels)] <- paste0(key_labels[length(key_labels)], "\nup")
-  diagonal <- tibble(x = seq_len(n), y = n + 1 - seq_len(n),
-                     label = sprintf("%s\n%s", compact_count(lengths(sets$up)),
-                                     compact_count(lengths(sets$down))))
+  diagonal <- tibble(x = seq_len(n), y = n + 1 - seq_len(n))
+  own_x <- n + c(up = 1.4, down = 3)
+  own <- tibble(y = rep(n + 1 - seq_len(n), 2),
+                x = rep(own_x, each = n),
+                label = compact_count(c(lengths(sets$up), lengths(sets$down))),
+                colour = rep(c(ramp[["dpsi_high"]], ramp[["dpsi_low"]]), each = n))
   ggplot() +
     geom_tile(data = cells, aes(x, y, fill = signed), colour = "white", linewidth = 0.15) +
-    geom_text(data = filter(cells, shared > 0),
-              aes(x, y, label = compact_count(shared, digits = 0),
-                  colour = abs(signed) > top / 2),
-              size = minor_mm, family = font) +
     geom_tile(data = diagonal, aes(x, y), fill = "grey92", colour = "white", linewidth = 0.15) +
-    geom_text(data = diagonal, aes(x, y, label = label), size = minor_mm,
-              family = font, lineheight = 0.75) +
+    annotate("text", x = own$x, y = own$y, label = own$label, colour = own$colour,
+             size = minor_mm, family = font) +
     scale_fill_gradient2(low = ramp[["dpsi_low"]], mid = "white", high = ramp[["dpsi_high"]],
                          midpoint = 0, limits = c(-top, top), na.value = "grey97",
                          breaks = sign(key_counts) * log10(abs(key_counts) + 1),
                          labels = key_labels,
                          name = "genes DE in both edits\n(count, log scale)") +
-    scale_colour_manual(values = c(`TRUE` = "white", `FALSE` = "grey15"), guide = "none") +
-    scale_x_continuous(breaks = seq_len(n), labels = order, expand = c(0, 0),
-                       position = "top") +
+    scale_x_continuous(breaks = c(seq_len(n), own_x),
+                       labels = c(order, "DE up", "DE down"),
+                       expand = c(0, 0), position = "top") +
     scale_y_continuous(breaks = n + 1 - seq_len(n), labels = order, expand = c(0, 0)) +
-    annotate("text", x = 0.5, y = c(0.2, -0.6),
-             label = c("below the diagonal: genes up in both edits",
-                       "above the diagonal: genes down in both edits"),
-             hjust = 0, vjust = 1, size = minor_mm, family = font,
-             colour = c(ramp[["dpsi_high"]], ramp[["dpsi_low"]])) +
-    annotate("text", x = 0.5, y = -1.4, label = "diagonal: up and down genes of the edit",
-             hjust = 0, vjust = 1, size = minor_mm, family = font, colour = "grey30") +
     coord_fixed(clip = "off") +
     labs(x = NULL, y = NULL) +
     guides(fill = guide_colourbar(barheight = unit(2, "mm"), barwidth = unit(30, "mm"),
-                                  title.position = "top", direction = "horizontal")) +
+                                  title.position = "left", direction = "horizontal")) +
     print_theme + tile_axes +
     theme(axis.text.x.top = element_text(angle = 90, hjust = 0, vjust = 0.5),
-          legend.position = "bottom", plot.margin = margin(3, 3, 6, 3))
+          legend.position = "bottom", plot.margin = margin(3, 3, 3, 3))
 }
 
 # Figure 4 ---------------------------------------------------------------
@@ -1460,8 +1364,10 @@ panel_read_sets <- function(summary, edit_levels, event_colours) {
     labs(x = "called splicing events,\nall reads (count, log1p)",
          y = "called splicing events,\n125 nt reads (count, log1p)") +
     print_theme + square +
-    theme(legend.position = "bottom", legend.box.spacing = unit(1, "pt")) +
-    guides(colour = guide_legend(nrow = 2, byrow = TRUE))
+    # Inside, in the empty corner of many calls on all reads and few on 125 nt.
+    theme(legend.position = "inside", legend.position.inside = c(1, 0),
+          legend.justification = c(1, 0)) +
+    guides(colour = guide_legend(ncol = 1))
 }
 
 # Acceptor use panels drawn from the extracted tracks -----------------------

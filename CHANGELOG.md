@@ -2,6 +2,10 @@
 
 ## 2026-10-29
 
+- Every figure 180 mm wide and at most 240 mm tall, text at 6 and 7 pt; `fit_page` stops a render that runs over. Four supplementary figures, S3 to S6, numbered and lettered in the order the story cites them.
+- Figure 3b: shared DE genes per edit pair, each edit's own up and down counts beside the grid; the UpSets are removed, since the matrix shows the same pairs. Figure 3 has seven panels, a to g.
+- Figure 4 without the feature heatmap; it moves to S6 with the structure distances, the full heatmap in a tab beside it.
+- S3: mixscape after the screen concordance. S4: misspliced against DE genes for edits with at least 10 such genes, event sharing, acceptor shifts. S5: acceptor examples, then the logos.
 - Figure 3 overlap variant colours shared DE genes by count on a log scale; the overlap coefficient put pairs of one or two genes at the top.
 - Clustered and UpSet row order variants removed: edits along the protein everywhere but 3h and S4a. The two variants left sit in tabs beside figures 3 and 4.
 - Captions of 3f, 4e and S4b define their terms.

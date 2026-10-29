@@ -32,7 +32,6 @@ for (file in c("palette.R", "theme.R", "figures.R", "figure4_panels.R")) {
 }
 pdf(NULL)
 edits <- c("E1", "E2", "E3")
-order_down <- function(x) factor(x, levels = rev(edits))
 ramp <- c(dpsi_high = "#e1475e", dpsi_low = "#467db8")
 
 # g1 goes up in E1 and E2, g2 down in E1 and E3, g3 up in E1 and down in E2,
@@ -42,7 +41,6 @@ dge <- tibble(
   gene_id = c("g1", "g1", "g2", "g2", "g3", "g3", "g4", "g5"),
   logFC = c(1, 1, -1, -1, 1, -1, 1, 1),
   FDR = c(0.01, 0.01, 0.01, 0.01, 0.01, 0.01, 0.01, 0.5))
-upset <- panel_dge_upset(dge, order_down, 0.05, ramp, "up", min_genes = 1)
 overlap <- panel_dge_overlap(dge, edits, 0.05, ramp)
 overlap_cells <- ggplot_build(overlap)$data[[1]]
 up <- dge_direction_sets(dge, edits, 0.05, "up")
@@ -67,7 +65,6 @@ fitness <- screen_fitness(paired)
 columns <- fitness_columns(fitness, c("G2ter", "K7E"))
 
 cat(jsonlite::toJSON(list(
-  upset_is_plot = inherits(upset, "patchwork") || inherits(upset, "ggplot"),
   up_genes = sort(unique(up$item_id)),
   down_genes = sort(unique(down$item_id)),
   up_rows = nrow(up),
@@ -92,13 +89,12 @@ def facts(tmp_path_factory):
     return json.loads(result.stdout)
 
 
-def test_the_dge_upsets_count_edit_genes_only(facts):
-    assert facts["upset_is_plot"]
+def test_the_dge_sets_count_edit_genes_only(facts):
     assert facts["up_genes"] == ["g1", "g3"]
     assert facts["down_genes"] == ["g2", "g3"]
 
 
-def test_a_gene_up_in_one_edit_and_down_in_another_is_in_both_upsets(facts):
+def test_a_gene_up_in_one_edit_and_down_in_another_is_in_both_sets(facts):
     assert facts["up_rows"] == 3
 
 

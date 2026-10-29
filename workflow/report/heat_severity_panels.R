@@ -158,7 +158,7 @@ panel_hd_acceptors <- function(features, direction, window, point_colour,
               size = minor_mm, family = font) +
     facet_wrap(~ measure, nrow = 1) +
     scale_x_continuous(breaks = c(1, 2.5), labels = c("in", "out"),
-                       limits = c(-3.5, 6.4), expand = c(0, 0)) +
+                       limits = c(-4, 7), expand = c(0, 0)) +
     scale_y_continuous(limits = c(0, 100)) +
     labs(x = "HEAT 4-8", y = "edit's calls (%)") +
     print_theme + square + theme(panel.spacing = unit(4, "mm"))
@@ -217,22 +217,24 @@ panel_events_against_de <- function(features, consequence_colours, controls = NU
   ggplot(data, aes(events_total, de_total)) +
     geom_point(aes(colour = consequence), size = 1.4) +
     ggrepel::geom_text_repel(aes(label = edit), size = minor_mm, family = font,
+                             # Names may sit above and right of the panel.
+                             xlim = c(NA, Inf), ylim = c(NA, Inf),
                              min.segment.length = 0, segment.size = 0.2,
                              segment.colour = "grey60", box.padding = 0.4,
-                             point.padding = 0.5, force = 3, max.overlaps = Inf, seed = 1) +
+                             point.padding = 0.5, force = 6, max.overlaps = Inf,
+                             max.iter = 1e5, max.time = 5, seed = 1) +
     # Room right of the largest edit and above it for its name.
     scale_x_continuous(trans = pseudo_log, breaks = count_breaks, labels = scales::comma,
-                       expand = expansion(mult = c(0.06, 0.2))) +
+                       expand = expansion(mult = c(0.06, 0.25))) +
     scale_y_continuous(trans = pseudo_log, breaks = count_breaks, labels = scales::comma,
-                       expand = expansion(mult = c(0.06, 0.12))) +
+                       expand = expansion(mult = c(0.08, 0.2))) +
     scale_colour_manual(values = consequence_colours, name = NULL) +
     labs(x = "splicing events called\n(count, pseudo-log)",
          y = "DE genes called\n(count, pseudo-log)") +
+    coord_cartesian(clip = "off") +
     print_theme + square +
-    # Inside, in the empty corner of many events and few DE genes.
-    theme(legend.position = "inside", legend.position.inside = c(0.98, 0.02),
-          legend.justification = c(1, 0)) +
-    guides(colour = guide_legend(ncol = 1))
+    # Colours as in the other panels; the controls point is named.
+    theme(legend.position = "none")
 }
 
 # The raw Spearman of splicing events against DE genes, and the partial

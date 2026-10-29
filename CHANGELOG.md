@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-10-29
+
+- Figure 3 overlap variant colours shared DE genes by count on a log scale; the overlap coefficient put pairs of one or two genes at the top.
+- Clustered and UpSet row order variants removed: edits along the protein everywhere but 3h and S4a. The two variants left sit in tabs beside figures 3 and 4.
+- Captions of 3f, 4e and S4b define their terms.
+- UpSets on full rows with every intersection of 10 or more genes; the top eight hid most shared sets.
+- S3e 20% smaller; S3g four facets per row, three named genes per edit.
+
 ## 2026-10-28
 
 - Figures follow Alessio's order: one figure 3, S3, figure 4 and S4. Edits along the protein; clustered variants.

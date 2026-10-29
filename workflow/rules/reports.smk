@@ -6,10 +6,7 @@ Included last, so the module target functions it reads are already defined.
 
 FIGURES_DIR = results("reports", "figures")
 FIGURE_NAMES = ["figure_3", "supplementary_figure_3", "figure_4", "supplementary_figure_4",
-                "variant_figure_3_clustered", "variant_figure_3_overlap",
-                "variant_figure_3_upset_rows", "variant_supplementary_figure_3_clustered",
-                "variant_figure_4_clustered", "variant_figure_4_full_heatmap",
-                "variant_supplementary_figure_4_clustered"]
+                "variant_figure_3_overlap", "variant_figure_4_full_heatmap"]
 
 
 def figures_enabled():

@@ -1,7 +1,7 @@
 # ADR 0050: Figures 3 and 4 after review
 
 Status: accepted
-Date: 2026-10-27, revised 2026-10-28
+Date: 2026-10-27, revised 2026-10-29
 
 ## Context
 
@@ -9,12 +9,12 @@ Alessio drafted the figures on 2026-10-20. RP commented on 2026-10-21. The draft
 
 ## Decision
 
-One figure 3, one supplementary figure 3, one figure 4 and one supplementary figure 4. Panels follow the order of Alessio's text. Supplementary panels follow the same order. One theme. Edits along the protein in every panel except the delta PSI heatmap, which shows its clustering. Variants with the clustering order are rendered beside them. Fitness is the mean log2 fold change against day 2, beside the intergenic and synonymous ranges. No fitness calls. Captions have at most five words per panel. Tests sit in a collapsed block under each figure.
+One figure 3, one supplementary figure 3, one figure 4 and one supplementary figure 4. Panels follow the order of Alessio's text. Supplementary panels follow the same order. One theme. Edits along the protein in every panel except the delta PSI heatmap and S4a, which show their clustering. A clustered order depends on the readout clustered, so no single one serves every panel. Fitness is the mean log2 fold change against day 2, beside the intergenic and synonymous ranges. No fitness calls. Captions have at most five words per panel, except where a panel needs a definition (3f, 4e, S4b). Tests sit in a collapsed block under each figure. Two variants, each in a tab beside its parent figure: the figure 3 overlap matrix and the full figure 4 heatmap.
 
 | Panel | Change |
 |---|---|
 | 3a | larger, every edit named |
-| 3b, 3c | one UpSet for up and one for down DE genes; variant: pairwise overlap, up below and down above the diagonal |
+| 3b, 3c | one UpSet for up and one for down DE genes, each on a full row with every intersection of 10 or more genes, rows along the protein; variant: shared DE genes per edit pair as a count on a log scale, up below and down above the diagonal; the overlap coefficient put pairs of one or two genes at the top |
 | 3f | HEAT 4-8 A3SS fraction and upstream gains as two facets |
 | 3g | synonymous edits and controls drawn at zero |
 | 3h | dendrogram on the left |

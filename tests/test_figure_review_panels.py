@@ -42,7 +42,7 @@ dge <- tibble(
   gene_id = c("g1", "g1", "g2", "g2", "g3", "g3", "g4", "g5"),
   logFC = c(1, 1, -1, -1, 1, -1, 1, 1),
   FDR = c(0.01, 0.01, 0.01, 0.01, 0.01, 0.01, 0.01, 0.5))
-upset <- panel_dge_upset(dge, order_down, 0.05, ramp, "up")
+upset <- panel_dge_upset(dge, order_down, 0.05, ramp, "up", min_genes = 1)
 overlap <- panel_dge_overlap(dge, edits, 0.05, ramp)
 overlap_cells <- ggplot_build(overlap)$data[[1]]
 up <- dge_direction_sets(dge, edits, 0.05, "up")

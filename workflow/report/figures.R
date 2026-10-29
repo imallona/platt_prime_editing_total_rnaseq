@@ -361,7 +361,7 @@ panel_event_shares <- function(counts, columns, event_colours, legend_title = "c
     guides(fill = guide_legend(nrow = 1, title.position = "left")) +
     print_theme +
     theme(axis.text.x = element_blank(), axis.ticks.x = element_blank(),
-          legend.position = "top", legend.box.spacing = unit(1, "pt"),
+          legend.position = "top", legend.box.spacing = unit(4, "pt"),
           legend.key.spacing.x = unit(4, "pt"),
           legend.text = element_text(size = minor_pt, margin = margin(l = 1.5)))
 }
@@ -706,7 +706,7 @@ panel_cohort_sharing <- function(pairs, klass, rows, q, samples = NULL,
 # per edit and item (condition_id, item_id) and a `split` column that divides
 # each bar, coloured by `split_colours`.
 panel_set_upset <- function(sets, order_down, split_colours, item_name,
-                            n_intersections = 16, legend = TRUE, title = NULL) {
+                            min_items = 1, legend = TRUE, title = NULL) {
   edit_levels <- levels(order_down(character(0)))
   sets <- sets %>% filter(condition_id %in% edit_levels)
   split_of <- sets %>% distinct(item_id, split)
@@ -718,8 +718,8 @@ panel_set_upset <- function(sets, order_down, split_colours, item_name,
     left_join(split_of, by = "item_id")
   sizes <- per_item %>%
     count(signature, name = "items") %>%
+    filter(items >= min_items) %>%
     arrange(desc(items)) %>%
-    head(n_intersections) %>%
     mutate(rank = row_number())
   bar_data <- per_item %>%
     semi_join(sizes, by = "signature") %>%
@@ -767,7 +767,8 @@ panel_set_upset <- function(sets, order_down, split_colours, item_name,
                  linewidth = 0.35) +
     geom_point(data = members, aes(factor(rank), condition_id), colour = "grey25",
                size = 0.9) +
-    labs(x = "DE in exactly the\ndark-dot edits", y = NULL) +
+    labs(x = sprintf("DE in exactly the dark-dot edits; intersections of %s or more %s",
+                     min_items, item_name), y = NULL) +
     print_theme +
     theme(axis.line = element_blank(), axis.ticks = element_blank(),
           axis.text.x = element_blank(),
@@ -790,7 +791,7 @@ panel_set_upset <- function(sets, order_down, split_colours, item_name,
 
   wrap_elements(full = ((bars / matrix_panel) + plot_layout(heights = c(1, 2)) |
                           (plot_spacer() / totals) + plot_layout(heights = c(1, 2))) +
-                  plot_layout(widths = c(3, 1)))
+                  plot_layout(widths = c(7, 1)))
 }
 
 # One row per edit and gene called DE in `direction`, "up" or "down".
@@ -801,33 +802,19 @@ dge_direction_sets <- function(dge, edits, fdr, direction) {
     transmute(condition_id, item_id = gene_id, split = direction)
 }
 
-# Edits clustered on the Jaccard overlap of their DE genes in one direction,
-# so edits sharing genes sit in neighbouring UpSet rows. An edit with no DE
-# gene shares nothing with any other.
-dge_overlap_order <- function(dge, edits, fdr, direction) {
-  calls <- dge_direction_sets(dge, edits, fdr, direction)
-  sets <- split(calls$item_id, factor(calls$condition_id, levels = edits))
-  similarity <- outer(seq_along(edits), seq_along(edits), Vectorize(function(i, j) {
-    union <- length(union(sets[[i]], sets[[j]]))
-    if (union == 0) 0 else length(intersect(sets[[i]], sets[[j]])) / union
-  }))
-  dimnames(similarity) <- list(edits, edits)
-  tree <- hclust(as.dist(1 - similarity), method = "average")
-  tree$labels[tree$order]
-}
-
-panel_dge_upset <- function(dge, order_down, fdr, ramp, direction, n_intersections = 8) {
+panel_dge_upset <- function(dge, order_down, fdr, ramp, direction, min_genes = 10) {
   sets <- dge_direction_sets(dge, levels(order_down(character(0))), fdr, direction)
   colour <- c(ramp[[if (direction == "up") "dpsi_high" else "dpsi_low"]])
   names(colour) <- direction
-  panel_set_upset(sets, order_down, colour, "genes", n_intersections, legend = FALSE,
+  panel_set_upset(sets, order_down, colour, "genes", min_genes, legend = FALSE,
                   title = sprintf("genes %s", direction))
 }
 
 # Genes DE in both edits of a pair: up in both below the diagonal, down in
-# both above it, the count in the cell and the overlap coefficient (shared
-# over the smaller of the two sets) as the colour, red for up and blue for
-# down. The diagonal gives each edit's own up and down counts.
+# both above it, the count in the cell and as the colour on a log scale, red
+# for up and blue for down. Counts, not a ratio to a set size, so a pair of
+# small sets does not reach the top of the scale. The diagonal gives each
+# edit's own up and down counts.
 panel_dge_overlap <- function(dge, order, fdr, ramp) {
   sets <- lapply(c(up = "up", down = "down"), function(direction) {
     calls <- dge_direction_sets(dge, order, fdr, direction)
@@ -840,13 +827,16 @@ panel_dge_overlap <- function(dge, order, fdr, ramp) {
   cells$shared <- mapply(function(direction, row, column) {
     length(intersect(sets[[direction]][[order[row]]], sets[[direction]][[order[column]]]))
   }, cells$direction, cells$row, cells$column)
-  cells$smaller <- mapply(function(direction, row, column) {
-    min(length(sets[[direction]][[order[row]]]), length(sets[[direction]][[order[column]]]))
-  }, cells$direction, cells$row, cells$column)
+  top <- log10(max(cells$shared, 1) + 1)
   cells <- cells %>%
-    mutate(overlap = ifelse(smaller > 0, shared / smaller, NA_real_),
-           signed = ifelse(direction == "up", overlap, -overlap),
+    mutate(signed = ifelse(direction == "up", 1, -1) * log10(shared + 1),
            x = column, y = n + 1 - row)
+  steps <- c(10, 100, 1000)
+  steps <- steps[log10(steps + 1) <= top]
+  key_counts <- c(-rev(steps), 0, steps)
+  key_labels <- scales::comma(abs(key_counts))
+  key_labels[1] <- paste0(key_labels[1], "\ndown")
+  key_labels[length(key_labels)] <- paste0(key_labels[length(key_labels)], "\nup")
   diagonal <- tibble(x = seq_len(n), y = n + 1 - seq_len(n),
                      label = sprintf("%s\n%s", compact_count(lengths(sets$up)),
                                      compact_count(lengths(sets$down))))
@@ -854,16 +844,16 @@ panel_dge_overlap <- function(dge, order, fdr, ramp) {
     geom_tile(data = cells, aes(x, y, fill = signed), colour = "white", linewidth = 0.15) +
     geom_text(data = filter(cells, shared > 0),
               aes(x, y, label = compact_count(shared, digits = 0),
-                  colour = abs(signed) > 0.5),
+                  colour = abs(signed) > top / 2),
               size = minor_mm, family = font) +
     geom_tile(data = diagonal, aes(x, y), fill = "grey92", colour = "white", linewidth = 0.15) +
     geom_text(data = diagonal, aes(x, y, label = label), size = minor_mm,
               family = font, lineheight = 0.75) +
     scale_fill_gradient2(low = ramp[["dpsi_low"]], mid = "white", high = ramp[["dpsi_high"]],
-                         midpoint = 0, limits = c(-1, 1), na.value = "grey97",
-                         breaks = c(-1, -0.5, 0, 0.5, 1),
-                         labels = c("1\ndown", "0.5", "0", "0.5", "1\nup"),
-                         name = "genes DE in both edits over the\nsmaller set (overlap coefficient)") +
+                         midpoint = 0, limits = c(-top, top), na.value = "grey97",
+                         breaks = sign(key_counts) * log10(abs(key_counts) + 1),
+                         labels = key_labels,
+                         name = "genes DE in both edits\n(count, log scale)") +
     scale_colour_manual(values = c(`TRUE` = "white", `FALSE` = "grey15"), guide = "none") +
     scale_x_continuous(breaks = seq_len(n), labels = order, expand = c(0, 0),
                        position = "top") +
@@ -1123,7 +1113,7 @@ panel_gene_concordance <- function(joint, order_along, literature_symbols,
   named <- data %>%
     filter(literature == "literature") %>%
     group_by(condition_id) %>%
-    slice_max(abs(delta_psi) + abs(logFC), n = 4, with_ties = FALSE) %>%
+    slice_max(abs(delta_psi) + abs(logFC), n = 3, with_ties = FALSE) %>%
     ungroup()
   ggplot(data, aes(delta_psi, logFC)) +
     geom_hline(yintercept = 0, colour = "grey75", linewidth = 0.2) +
@@ -1136,8 +1126,8 @@ panel_gene_concordance <- function(joint, order_along, literature_symbols,
                aes(colour = literature), size = 0.6, alpha = 0.9) +
     ggrepel::geom_text_repel(data = named,
                              aes(label = gene), size = minor_mm, family = font,
-                             min.segment.length = 0, segment.size = 0.2, force = 3,
-                             segment.colour = "grey60", box.padding = 0.35,
+                             min.segment.length = 0, segment.size = 0.2, force = 6,
+                             segment.colour = "grey60", box.padding = 0.5,
                              max.overlaps = Inf, seed = 1) +
     facet_wrap(~ condition_id, ncol = ncol) +
     scale_x_continuous(breaks = c(-0.5, 0, 0.5),
@@ -1264,12 +1254,12 @@ panel_pipeline_schematic <- function() {
               "FDR 0.05\n|dPSI| >= 0.1",
               "gene counts",
               "edgeR\nFDR 0.05"))
-  half_height <- 0.38
+  half_height <- 0.33
   arrows <- tibble(
     x = c(1.55, 1.3, 1.8, left, right), y = c(4, 3, 3, 2, 2) - half_height,
     xend = c(1.55, left, right, left, right), yend = c(3, 2, 2, 1, 1) + half_height)
   # Named beside the arrow that drops one library, which is where 54 becomes 53.
-  steps <- tibble(x = 1.62, y = 3.52, label = "1 dropped")
+  steps <- tibble(x = 1.6, y = 3.5, label = "1 dropped")
   ggplot() +
     geom_segment(data = arrows, aes(x = x, y = y, xend = xend, yend = yend),
                  linewidth = 0.3, colour = "grey40",

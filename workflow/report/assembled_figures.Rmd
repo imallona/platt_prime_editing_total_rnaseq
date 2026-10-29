@@ -686,7 +686,7 @@ Figure 4. (a) Published cohort overlap per class. (b) Events in known targets. (
 - c: Wilson 95% interval; blank under 10 genes
 - d: median acceptor reads per library, `r acceptor_text`
 - e: day `r fitness_day`, mean log2 fold change against day 2 over three replicates; bands, range of the screen's intergenic and synonymous elements on the same day`r if (length(unmatched_fitness)) paste0('; no screen element for ', paste(unmatched_fitness, collapse = ', ')) else ''`
-- f: fitness, screen log2 fold change per day; other columns as in the feature table (ADR 0036)
+- f: fitness, screen log2 fold change per day; other columns as in the feature table (ADR 0036); left out: cohort sharing (shown in a), screen correlation (S3c) and gene sets (used by no panel); every column in the full heatmap tab
 
 </details>
 
@@ -787,6 +787,7 @@ Supplementary figure 4. (a) Event sharing between edits. (b) A3SS acceptor shift
 - b: annotated, the gained acceptor is in GENCODE; novel, it is not
 - c: left, edits with at least 50 gained acceptors; letter height, base frequency minus the background's (percentage points); asterisk, chi-square against the background, Bonferroni over the 35 positions; right, edits with at least 10 gained acceptors, Wilson 95% interval, filled where A at -15 passes the same threshold (binomial against the background); dashed, background; below, power of that test at K700E's frequency; the edits' gained acceptors are largely shared events (a), so they are not independent replicates
 - d: as figure 4d
+- e: nearest atom distance in PDB 9K1R for the edits inside the modelled structure; dashed, 4.5 and 8 Angstrom
 
 </details>
 

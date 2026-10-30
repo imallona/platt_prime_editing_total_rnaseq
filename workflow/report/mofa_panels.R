@@ -880,8 +880,8 @@ figure_regulators <- function(genes, logfc, correlations, logcpm, events, spectr
 
 # Percent of genes moved toward the stop-prone form per edit, all genes and
 # regulators; blank under min_genes, where a percent rests on too few genes.
-# `count_x` places the two gene counts right of the 0-100 axis.
-panel_stop_prone <- function(summary, edits, min_genes = 10, count_x = c(103, 116)) {
+# `count_x` is the right edge of the two gene count columns, right of the 0-100 axis.
+panel_stop_prone <- function(summary, edits, min_genes = 10, count_x = c(114, 148)) {
   data <- bind_rows(
     summary %>% transmute(edit, set = "all genes", n = genes, moved = toward),
     summary %>% transmute(edit, set = "splicing regulators", n = regulators,
@@ -889,29 +889,33 @@ panel_stop_prone <- function(summary, edits, min_genes = 10, count_x = c(103, 11
     filter(n >= min_genes) %>%
     mutate(percent = 100 * moved / n, edit = factor(edit, levels = rev(edits))) %>%
     bind_cols(wilson_percent(.$moved, .$n))
-  # The two sets of an edit sit a little above and below its row.
+  # The two sets of an edit sit a little above and below its row; their counts
+  # sit on the row, right-aligned in one column per set.
   nudge <- c(`all genes` = 0.18, `splicing regulators` = -0.18)
   set_layers <- lapply(names(nudge), function(set_name) {
     rows <- data[data$set == set_name, ]
     shift <- position_nudge(y = nudge[[set_name]])
     list(geom_linerange(data = rows, aes(xmin = low, xmax = high), linewidth = 0.25,
                         position = shift),
-         geom_point(data = rows, size = 1.2, position = shift),
-         geom_text(data = rows, aes(x = ifelse(set == "all genes", count_x[1], count_x[2]),
-                                    label = n),
-                   size = minor_mm, family = font, hjust = 0, position = shift,
-                   show.legend = FALSE))
+         geom_point(data = rows, size = 1.2, position = shift))
   })
+  count_column <- c(`all genes` = count_x[1], `splicing regulators` = count_x[2])
+  count_header <- c(`all genes` = "all", `splicing regulators` = "regulators")
   ggplot(data, aes(percent, edit, colour = set)) +
     geom_vline(xintercept = 50, linewidth = 0.25, linetype = "dashed", colour = "grey60") +
     set_layers +
+    geom_text(aes(x = count_column[set], label = n), size = minor_mm, family = font,
+              hjust = 1, show.legend = FALSE) +
+    annotate("text", x = count_column, y = length(edits) + 0.9, label = count_header,
+             colour = c("grey25", "#e1475e"), hjust = 1, vjust = 0, size = minor_mm,
+             family = font) +
     scale_colour_manual(values = c(`all genes` = "grey25", `splicing regulators` = "#e1475e"),
                         name = NULL) +
-    scale_x_continuous(limits = c(0, count_x[2] + 10), breaks = seq(0, 100, 25),
+    scale_x_continuous(limits = c(0, count_x[2] + 2), breaks = seq(0, 100, 25),
                        expand = expansion(mult = c(0.02, 0))) +
     scale_y_discrete(drop = FALSE) +
-    annotate("text", x = count_x[1], y = length(edits) + 0.9, label = "genes (count)",
-             hjust = 0, vjust = 0, size = minor_mm, family = font) +
+    annotate("text", x = count_x[2], y = length(edits) + 1.8, label = "genes (count)",
+             hjust = 1, vjust = 0, size = minor_mm, family = font) +
     coord_cartesian(clip = "off") +
     labs(x = "genes moved toward the stop-prone form (%)", y = NULL) +
     print_theme + theme(legend.position = "bottom")

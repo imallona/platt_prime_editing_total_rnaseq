@@ -656,8 +656,7 @@ figure_4_panels <- function(order) {
       theme(plot.margin = margin(1, 1, 1, 1, "mm")),
     b_counts = panel_literature_counts(literature_counts, rows) +
       theme(plot.margin = margin(1, 1, 1, 1, "mm")),
-    c = try_panel("stop-prone splicing", panel_stop_prone(stop_summary, order,
-                                                          count_x = c(104, 132)) +
+    c = try_panel("stop-prone splicing", panel_stop_prone(stop_summary, order) +
                     scale_y_discrete(limits = rev(order), expand = expansion(add = 0.6)) +
                     labs(x = "genes toward the stop-prone form (%)") +
                     theme(legend.position = "bottom", legend.direction = "horizontal")),

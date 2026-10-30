@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-10-30
+
+- 4c gene counts on the edit's row, right-aligned in two headed columns, all genes and regulators.
+
 ## 2026-10-29
 
 - Compact layouts: figure 3 in columns, a over c beside b, d beside e, f beside a larger g; 3a axes to 80%; 3e one row per edit along the protein, HEAT 4-8 shaded, group medians dashed.

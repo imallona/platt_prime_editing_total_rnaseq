@@ -412,8 +412,10 @@ panel_fitness_against_de <- function(per_edit, controls, consequence_colours, da
                              max.overlaps = Inf, seed = 1) +
     facet_wrap(~ readout, nrow = 1) +
     scale_fill_manual(values = control_fitness_colours, drop = FALSE,
-                      name = sprintf("controls,\nday %d range", day)) +
-    scale_colour_manual(values = consequence_colours, name = NULL) +
+                      name = sprintf("controls,\nday %d range", day),
+                      guide = guide_legend(order = 1)) +
+    scale_colour_manual(values = consequence_colours, name = NULL,
+                        guide = guide_legend(order = 2)) +
     scale_y_continuous(breaks = log10(count_ticks + 1), labels = scales::comma(count_ticks)) +
     labs(x = sprintf("fitness screen, day %d\n(log2 fold change against day 2)", day),
          y = "called in the bulk run\n(count, log10 scale)") +

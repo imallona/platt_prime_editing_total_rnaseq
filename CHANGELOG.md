@@ -3,6 +3,7 @@
 ## 2026-10-30
 
 - 4c gene counts on the edit's row, right-aligned in two headed columns, all genes and regulators.
+- 4e legend order fixed: control ranges, then edit classes.
 
 ## 2026-10-29
 

@@ -8,6 +8,8 @@ FIGURES_DIR = results("reports", "figures")
 FIGURE_NAMES = ["figure_3", "figure_4", "supplementary_figure_3", "supplementary_figure_4",
                 "supplementary_figure_5", "supplementary_figure_6",
                 "variant_supplementary_figure_6_full_heatmap"]
+AGREED_FIGURE_NAMES = ["agreed_figure_3", "agreed_figure_4", "agreed_supplementary_figure_3",
+                       "agreed_supplementary_figure_4", "agreed_supplementary_figure_5"]
 
 
 def figures_enabled():
@@ -52,105 +54,89 @@ FIGURE_CNMF_LABELS = optional_table(
     op.join(SC_DIR, "cnmf_program_labels.tsv"), single_cell_enabled())
 
 
-rule assembled_figures:
-    """The manuscript figures, as PDF and SVG beside the page that shows them.
+# The inputs, params and render call of both figure reports. The agreed
+# figures reuse the draft's chunks, so they read the same tables.
+FIGURE_INPUTS = dict(
+    summary=op.join(RMATS_DIR, "rmats_summary.tsv"),
+    events=expand(
+        op.join(RMATS_DIR, "{read_set}", "{contrast}", "{event}.MATS.JC.txt"),
+        read_set=[EXPRESSION["integration_read_set"]],
+        contrast=sorted(RMATS_CONTRASTS),
+        event=RMATS_EVENTS,
+    ),
+    stats=EVENT_STATS,
+    differential=expand(
+        op.join(EXPRESSION_DIR, "edger_dge_results_{contrast}.tsv"),
+        contrast=sorted(RMATS_CONTRASTS)),
+    samples=config["samples"],
+    conditions=config["conditions"],
+    palette=config["palette"],
+    literature=op.join(REFERENCE_DIR, "literature_genes.tsv"),
+    gene_counts=op.join(EXPRESSION_DIR, "gene_counts.tsv"),
+    mixscape=umbrella_file("mixscape_summary"),
+    allele_fraction=results("qc", "allele_fraction.tsv"),
+    sharing_pairs=op.join(RMATS_DIR, "event_sharing_pairs.tsv"),
+    direction=op.join(CRYPTIC_DIR, CONFIGURED, "acceptor_direction_summary.tsv"),
+    cryptic_windows=op.join(CRYPTIC_DIR, CONFIGURED, "acceptor_windows.tsv"),
+    calibration=op.join(RMATS_DIR, "rmats_calibration.tsv"),
+    sashimi_events=op.join(SASHIMI_DIR, "tracks", "events.tsv"),
+    sashimi_junctions=op.join(SASHIMI_DIR, "tracks", "junctions.tsv"),
+    features=FEATURES_TABLE,
+    uniprot=STRUCTURE["uniprot"],
+    library_psi=op.join(RMATS_DIR, "library_psi.tsv"),
+    significant_events=op.join(RMATS_DIR, "significant_events.tsv"),
+    event_consequence=op.join(RMATS_DIR, "event_consequence.tsv"),
+    regulator_logfc=op.join(EXPRESSION_SPLICING_DIR, "regulator_logfc.tsv"),
+    fitness=umbrella_file("fitness"),
+    optional=[path for path in (FIGURE_CONCORDANCE, FIGURE_CONCORDANCE_SIGNS,
+                                FIGURE_COHORT_PAIRS, FIGURE_COHORT_SAMPLES,
+                                FIGURE_COHORT_SETS,
+                                FIGURE_PLACEMENT, FIGURE_BACKGROUND,
+                                FIGURE_HEAT_REPEATS, FIGURE_CNMF_USAGE,
+                                FIGURE_CNMF_LABELS) if path],
+    theme="workflow/report/theme.R",
+    condition_names="workflow/report/conditions.R",
+    outliers="workflow/report/outliers.R",
+    rmats_helpers="workflow/report/rmats.R",
+    correlations="workflow/report/correlations.R",
+    panels="workflow/report/figures.R",
+    figure4_panels="workflow/report/figure4_panels.R",
+    heat_severity_panels="workflow/report/heat_severity_panels.R",
+    similarity="workflow/report/similarity.R",
+    mofa_panels="workflow/report/mofa_panels.R",
+)
 
-    Every panel is redrawn from the tables the other reports read, at the
-    print theme. The acceptor panels read the junction tracks; the
-    rmats2sashimiplot PDFs of the same events are copied beside the figure.
-    """
-    input:
-        summary=op.join(RMATS_DIR, "rmats_summary.tsv"),
-        events=expand(
-            op.join(RMATS_DIR, "{read_set}", "{contrast}", "{event}.MATS.JC.txt"),
-            read_set=[EXPRESSION["integration_read_set"]],
-            contrast=sorted(RMATS_CONTRASTS),
-            event=RMATS_EVENTS,
-        ),
-        stats=EVENT_STATS,
-        differential=expand(
-            op.join(EXPRESSION_DIR, "edger_dge_results_{contrast}.tsv"),
-            contrast=sorted(RMATS_CONTRASTS)),
-        samples=config["samples"],
-        conditions=config["conditions"],
-        palette=config["palette"],
-        literature=op.join(REFERENCE_DIR, "literature_genes.tsv"),
-        gene_counts=op.join(EXPRESSION_DIR, "gene_counts.tsv"),
-        mixscape=umbrella_file("mixscape_summary"),
-        allele_fraction=results("qc", "allele_fraction.tsv"),
-        sharing_pairs=op.join(RMATS_DIR, "event_sharing_pairs.tsv"),
-        direction=op.join(CRYPTIC_DIR, CONFIGURED, "acceptor_direction_summary.tsv"),
-        cryptic_windows=op.join(CRYPTIC_DIR, CONFIGURED, "acceptor_windows.tsv"),
-        calibration=op.join(RMATS_DIR, "rmats_calibration.tsv"),
-        sashimi_events=op.join(SASHIMI_DIR, "tracks", "events.tsv"),
-        sashimi_junctions=op.join(SASHIMI_DIR, "tracks", "junctions.tsv"),
-        features=FEATURES_TABLE,
-        uniprot=STRUCTURE["uniprot"],
-        library_psi=op.join(RMATS_DIR, "library_psi.tsv"),
-        significant_events=op.join(RMATS_DIR, "significant_events.tsv"),
-        event_consequence=op.join(RMATS_DIR, "event_consequence.tsv"),
-        regulator_logfc=op.join(EXPRESSION_SPLICING_DIR, "regulator_logfc.tsv"),
-        fitness=umbrella_file("fitness"),
-        optional=[path for path in (FIGURE_CONCORDANCE, FIGURE_CONCORDANCE_SIGNS,
-                                    FIGURE_COHORT_PAIRS, FIGURE_COHORT_SAMPLES,
-                                    FIGURE_COHORT_SETS,
-                                    FIGURE_PLACEMENT, FIGURE_BACKGROUND,
-                                    FIGURE_HEAT_REPEATS, FIGURE_CNMF_USAGE,
-                                    FIGURE_CNMF_LABELS) if path],
-        theme="workflow/report/theme.R",
-        condition_names="workflow/report/conditions.R",
-        outliers="workflow/report/outliers.R",
-        rmats_helpers="workflow/report/rmats.R",
-        correlations="workflow/report/correlations.R",
-        panels="workflow/report/figures.R",
-        figure4_panels="workflow/report/figure4_panels.R",
-        heat_severity_panels="workflow/report/heat_severity_panels.R",
-        similarity="workflow/report/similarity.R",
-        mofa_panels="workflow/report/mofa_panels.R",
-        rmd="workflow/report/assembled_figures.Rmd",
-    output:
-        html=results("reports", "assembled_figures.html"),
-        figures=expand(op.join(FIGURES_DIR, "{name}.{extension}"),
-                       name=FIGURE_NAMES, extension=["pdf", "svg", "png"]),
-    params:
-        rmats_dir=RMATS_DIR,
-        read_set=EXPRESSION["integration_read_set"],
-        expression_dir=EXPRESSION_DIR,
-        mixscape_day=SINGLE_CELL.get("day", "d6").lstrip("d"),
-        concordance_pairs=FIGURE_CONCORDANCE,
-        concordance_signs=FIGURE_CONCORDANCE_SIGNS,
-        cohort_pairs=FIGURE_COHORT_PAIRS,
-        cohort_samples=FIGURE_COHORT_SAMPLES,
-        cohort_sets=FIGURE_COHORT_SETS,
-        placement=FIGURE_PLACEMENT,
-        background=FIGURE_BACKGROUND,
-        heat_repeats=FIGURE_HEAT_REPEATS,
-        cnmf_usage=FIGURE_CNMF_USAGE,
-        cnmf_labels=FIGURE_CNMF_LABELS,
-        sashimi_dir=SASHIMI_DIR,
-        figure_dir=FIGURES_DIR,
-        fdr=RMATS["fdr"],
-        min_delta_psi=RMATS["min_delta_psi"],
-        min_reads=RMATS["min_reads_per_replicate"],
-        psi_floor=EVENT_FILTER["psi_floor"],
-        min_mean_reads=EVENT_FILTER["min_mean_reads"],
-        expression_fdr=EXPRESSION["fdr"],
-        sharing_q=SHARING["q_value"],
-        min_shift=CRYPTIC["min_shift_nt"],
-        max_shift=CRYPTIC["max_shift_nt"],
-        heat_4_8="{}-{}".format(*config["sf3b1"]["windows"]["heat_4_8"]),
-        background_contrast=FEATURES["background_contrast"],
-        commit=report_version("workflow/report/assembled_figures.Rmd"),
-    threads: 1
-    resources:
-        mem_mb_per_cpu=16000,
-        runtime=60,
-    conda:
-        "../envs/qc-report.yaml"
-    log:
-        op.join(LOGS, "reports", "assembled_figures.log"),
-    shell:
-        """
+FIGURE_PARAMS = dict(
+    rmats_dir=RMATS_DIR,
+    read_set=EXPRESSION["integration_read_set"],
+    expression_dir=EXPRESSION_DIR,
+    mixscape_day=SINGLE_CELL.get("day", "d6").lstrip("d"),
+    concordance_pairs=FIGURE_CONCORDANCE,
+    concordance_signs=FIGURE_CONCORDANCE_SIGNS,
+    cohort_pairs=FIGURE_COHORT_PAIRS,
+    cohort_samples=FIGURE_COHORT_SAMPLES,
+    cohort_sets=FIGURE_COHORT_SETS,
+    placement=FIGURE_PLACEMENT,
+    background=FIGURE_BACKGROUND,
+    heat_repeats=FIGURE_HEAT_REPEATS,
+    cnmf_usage=FIGURE_CNMF_USAGE,
+    cnmf_labels=FIGURE_CNMF_LABELS,
+    sashimi_dir=SASHIMI_DIR,
+    figure_dir=FIGURES_DIR,
+    fdr=RMATS["fdr"],
+    min_delta_psi=RMATS["min_delta_psi"],
+    min_reads=RMATS["min_reads_per_replicate"],
+    psi_floor=EVENT_FILTER["psi_floor"],
+    min_mean_reads=EVENT_FILTER["min_mean_reads"],
+    expression_fdr=EXPRESSION["fdr"],
+    sharing_q=SHARING["q_value"],
+    min_shift=CRYPTIC["min_shift_nt"],
+    max_shift=CRYPTIC["max_shift_nt"],
+    heat_4_8="{}-{}".format(*config["sf3b1"]["windows"]["heat_4_8"]),
+    background_contrast=FEATURES["background_contrast"],
+)
+
+FIGURE_RENDER = """
         exec > {log} 2>&1
         Rscript -e "rmarkdown::render(
             input = normalizePath('{input.rmd}'),
@@ -211,6 +197,64 @@ rule assembled_figures:
         """
 
 
+rule assembled_figures:
+    """The manuscript figures, as PDF and SVG beside the page that shows them.
+
+    Every panel is redrawn from the tables the other reports read, at the
+    print theme. The acceptor panels read the junction tracks; the
+    rmats2sashimiplot PDFs of the same events are copied beside the figure.
+    """
+    input:
+        **FIGURE_INPUTS,
+        rmd="workflow/report/assembled_figures.Rmd",
+    output:
+        html=results("reports", "assembled_figures.html"),
+        figures=expand(op.join(FIGURES_DIR, "{name}.{extension}"),
+                       name=FIGURE_NAMES, extension=["pdf", "svg", "png"]),
+    params:
+        **FIGURE_PARAMS,
+        commit=report_version("workflow/report/assembled_figures.Rmd"),
+    threads: 1
+    resources:
+        mem_mb_per_cpu=16000,
+        runtime=60,
+    conda:
+        "../envs/qc-report.yaml"
+    log:
+        op.join(LOGS, "reports", "assembled_figures.log"),
+    shell:
+        FIGURE_RENDER
+
+
+rule agreed_figures:
+    """The panels agreed with the assembler, rearranged from the draft figures.
+
+    agreed_figures.Rmd runs the data and panel chunks of assembled_figures.Rmd
+    and lays the panels out again, with a few new ones.
+    """
+    input:
+        **FIGURE_INPUTS,
+        draft_rmd="workflow/report/assembled_figures.Rmd",
+        rmd="workflow/report/agreed_figures.Rmd",
+    output:
+        html=results("reports", "agreed_figures.html"),
+        figures=expand(op.join(FIGURES_DIR, "{name}.{extension}"),
+                       name=AGREED_FIGURE_NAMES, extension=["pdf", "svg", "png"]),
+    params:
+        **FIGURE_PARAMS,
+        commit=report_version("workflow/report/agreed_figures.Rmd"),
+    threads: 1
+    resources:
+        mem_mb_per_cpu=16000,
+        runtime=60,
+    conda:
+        "../envs/qc-report.yaml"
+    log:
+        op.join(LOGS, "reports", "agreed_figures.log"),
+    shell:
+        FIGURE_RENDER
+
+
 def report_index_inputs():
     """Every report html the enabled modules produce."""
     candidates = [
@@ -220,6 +264,7 @@ def report_index_inputs():
     ]
     if figures_enabled():
         candidates.append(results("reports", "assembled_figures.html"))
+        candidates.append(results("reports", "agreed_figures.html"))
     for targets in (splicing_targets(), expression_targets(),
                     single_cell_targets(), literature_targets(),
                     structure_targets()):

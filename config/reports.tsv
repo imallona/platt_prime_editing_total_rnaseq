@@ -5,6 +5,7 @@
 # access: released is public; controlled needs an account.
 report	group	title	description	access
 assembled_figures.html	Manuscript	Assembled figures	Figures 3 and 4, supplementary figures 3.1 to 3.3 and 4.1, and variants named after their parent figure, redrawn from the run tables at print size, with PDF and SVG beside the page.	released
+agreed_figures.html	Manuscript	Agreed figures	The panels agreed with the assembler: figures 3 and 4 and supplementary figures 3 to 5, rearranged from the assembled figures with a few new panels.	released
 http://platt-bioinfo.ethz.ch/reports/sf3b1_screen/	Manuscript	Single cell screen, reanalysis	The screen's own reanalysis, on the group server, outside this workflow.	controlled
 alignment_qc.html	Alignment and QC	Alignment and junction QC	STAR mapping rates, duplication, gene body coverage, the pooled junctions and the upstream acceptor usage per library, against the rMATS A3SS calls.	controlled
 multiqc.html	Alignment and QC	MultiQC	The raw FastQC, STAR, Picard and RSeQC output, collected without interpretation.	controlled

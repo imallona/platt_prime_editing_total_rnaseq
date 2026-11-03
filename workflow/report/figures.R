@@ -153,6 +153,53 @@ panel_mixscape <- function(data, consequence_colours) {
     print_theme + square
 }
 
+# The diverging map of the screen's correlation panels (figure 2e), matplotlib
+# RdBu_r, -1 to 1.
+screen_correlation_colours <- rev(RColorBrewer::brewer.pal(11, "RdBu"))
+
+# A per edit count against the edit's gDNA editing, every edit named.
+panel_against_editing <- function(per_edit, column, label, consequence_colours) {
+  data <- per_edit %>% mutate(value = .data[[column]])
+  ggplot(data, aes(editing, value)) +
+    geom_point(aes(colour = consequence), size = 1.6) +
+    ggrepel::geom_text_repel(aes(label = condition_id), size = minor_mm,
+                             family = font, min.segment.length = 0,
+                             max.overlaps = Inf, box.padding = 0.3, point.padding = 0.2,
+                             force = 3, max.iter = 1e5, max.time = 2,
+                             segment.colour = "grey50", segment.size = 0.25,
+                             seed = 1, show.legend = FALSE) +
+    scale_colour_manual(values = consequence_colours, guide = "none") +
+    scale_x_continuous(limits = c(0, NA), expand = expansion(mult = 0.12)) +
+    scale_y_continuous(trans = pseudo_log, breaks = count_breaks, labels = scales::comma) +
+    labs(x = "edited alleles\nin gDNA (%)", y = label,
+         subtitle = spearman_label(data$editing, data$value)) +
+    print_theme + square
+}
+
+# Edited allele in the RNA of each condition at every edit's site, mean over
+# the replicates. The diagonal is the condition's own edit.
+panel_site_crosstalk <- function(fractions, rows, columns) {
+  data <- fractions %>%
+    filter(sample_condition %in% rows, site_condition %in% columns) %>%
+    group_by(sample_condition, site_condition) %>%
+    summarise(percent = 100 * mean(alt_fraction, na.rm = TRUE), .groups = "drop") %>%
+    mutate(label = ifelse(round(percent) >= 1, as.character(round(percent)), ""),
+           text = ifelse(percent > 40, "white", "grey10"))
+  ggplot(data, aes(site_condition, sample_condition, fill = percent)) +
+    geom_tile(colour = "white", linewidth = 0.15) +
+    geom_text(aes(label = label, colour = text), size = minor_mm, family = font) +
+    scale_fill_gradient(low = "white", high = "grey25", limits = c(0, 100),
+                        breaks = c(0, 50, 100), name = "edited allele\nin RNA (%)") +
+    scale_colour_identity() +
+    scale_x_discrete(limits = columns, expand = c(0, 0)) +
+    scale_y_discrete(limits = rev(rows), expand = c(0, 0)) +
+    labs(x = "edit site", y = "condition") +
+    guides(fill = guide_colourbar(barheight = unit(2, "mm"), barwidth = unit(14, "mm"),
+                                  title.position = "left", direction = "horizontal")) +
+    print_theme + tile_axes + rotated_x +
+    theme(legend.position = "bottom", legend.box.spacing = unit(1, "pt"))
+}
+
 # Up and down regulated genes per edit on one signed linear axis, one column
 # per edit, the most DE genes first. The counts stand at the bar ends.
 panel_dge_counts <- function(per_edit, ramp) {
@@ -365,7 +412,9 @@ panel_event_shares <- function(counts, columns, event_colours, legend_title = "c
                       name = legend_title) +
     scale_y_continuous(breaks = c(0, 0.5, 1), labels = c("0", "50", "100"),
                        expand = c(0, 0)) +
-    scale_x_discrete(limits = columns, expand = c(0, 0)) +
+    scale_x_discrete(limits = columns) +
+    # The tile range of panel_event_counts, so the bars sit over its columns.
+    coord_cartesian(xlim = c(0.5, length(columns) + 0.5), expand = FALSE) +
     labs(x = NULL, y = "class fraction (%)") +
     guides(fill = guide_legend(nrow = 1, title.position = "left")) +
     print_theme +
@@ -381,7 +430,9 @@ panel_event_shares <- function(counts, columns, event_colours, legend_title = "c
 # expected cell size, sets the room for the names.
 panel_dpsi_similarity <- function(similarity, tree, editing,
                                   legend_title = "delta PSI correlation (r)",
-                                  cell_mm = 4) {
+                                  cell_mm = 4,
+                                  colours = c("#467db8", "#f7f7f7", "#e1475e"),
+                                  column_labels = TRUE) {
   order <- tree$labels[tree$order]
   n <- length(order)
   cells <- expand_grid(row = seq_len(n), column = seq_len(n)) %>%
@@ -409,8 +460,7 @@ panel_dpsi_similarity <- function(similarity, tree, editing,
     geom_segment(data = segments, aes(x = to_x(height), xend = to_x(height_end),
                                       y = to_y(position), yend = to_y(position_end)),
                  linewidth = 0.25, colour = "grey30") +
-    scale_fill_gradient2(low = "#467db8", mid = "#f7f7f7", high = "#e1475e",
-                         midpoint = 0, limits = c(-1, 1), breaks = c(-1, 0, 1),
+    scale_fill_gradientn(colours = colours, limits = c(-1, 1), breaks = c(-1, 0, 1),
                          name = legend_title) +
     scale_x_continuous(breaks = c(0, seq_len(n)), labels = c("gDNA edited (%)", order)) +
     coord_fixed(xlim = c(leaf_x - dendrogram_room - 0.2, n + 0.5), ylim = c(0.5, n + 0.5),
@@ -420,7 +470,8 @@ panel_dpsi_similarity <- function(similarity, tree, editing,
                                   title.position = "left", direction = "horizontal")) +
     print_theme + tile_axes + rotated_x +
     theme(axis.text.y = element_blank(), legend.position = "bottom",
-          legend.box.spacing = unit(1, "pt"))
+          legend.box.spacing = unit(1, "pt")) +
+    if (!column_labels) theme(axis.text.x = element_blank())
 }
 
 # rmats2sashimiplot draws one raster per called event. Only their PDFs are used
@@ -1287,6 +1338,30 @@ panel_pipeline_schematic <- function() {
               lineheight = 0.95) +
     scale_x_continuous(limits = c(0.4, 2.7)) +
     scale_y_continuous(limits = c(0.55, 4.45)) +
+    theme_void() +
+    theme(plot.margin = margin(3, 3, 3, 3))
+}
+
+# The wet lab steps before the libraries, as boxes in one column.
+panel_experiment_schematic <- function() {
+  boxes <- tibble(
+    y = c(3, 2, 1),
+    label = c("HAP1 dMLH1 PE7 cells",
+              "pegRNA lentivirus\n3 independent transductions",
+              "day 6: gDNA amplicons\nand total RNA"))
+  half_height <- 0.33
+  arrows <- tibble(y = c(3, 2) - half_height, yend = c(2, 1) + half_height)
+  ggplot() +
+    geom_segment(data = arrows, aes(x = 1, xend = 1, y = y, yend = yend),
+                 linewidth = 0.3, colour = "grey40",
+                 arrow = arrow(length = unit(1.2, "mm"), type = "closed")) +
+    geom_rect(data = boxes, aes(xmin = 0.05, xmax = 1.95, ymin = y - half_height,
+                                ymax = y + half_height),
+              fill = "white", colour = "grey40", linewidth = 0.3) +
+    geom_text(data = boxes, aes(1, y, label = label), size = minor_mm, family = font,
+              lineheight = 0.95) +
+    scale_x_continuous(limits = c(0, 2)) +
+    scale_y_continuous(limits = c(0.55, 3.45)) +
     theme_void() +
     theme(plot.margin = margin(3, 3, 3, 3))
 }

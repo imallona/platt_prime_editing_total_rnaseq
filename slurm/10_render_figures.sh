@@ -1,5 +1,5 @@
 #!/bin/bash
-# Render the assembled figures and the report index again, after the gene
+# Render the assembled and agreed figures and the report index again, after the gene
 # concordance tables they read, and nothing else.
 #
 #   sbatch slurm/10_render_figures.sh
@@ -30,8 +30,8 @@ conda activate "$SNAKEMAKE_ENV"
 export CONDA_BASE SNAKEMAKE_ENV
 cd "${SLURM_SUBMIT_DIR:-$PWD}"
 
-TARGETS="gene_concordance assembled_figures reports_index ${ALSO:-}"
-FORCED="assembled_figures reports_index"
+TARGETS="gene_concordance assembled_figures agreed_figures reports_index ${ALSO:-}"
+FORCED="assembled_figures agreed_figures reports_index"
 
 args=(FULL=1 EULER_CORES=8 "TARGETS=$TARGETS" "ALLOWED=$TARGETS" "FORCE=$FORCED" "$@")
 

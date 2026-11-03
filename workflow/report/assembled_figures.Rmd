@@ -670,7 +670,7 @@ figure_4_panels <- function(order) {
 row_2_mm <- 44
 row_e_mm <- 52
 figure_4_height_mm <- fit_page(length(all_rows) * row_cell_mm + row_2_mm + row_e_mm + 88)
-figure_4_layout <- function(panels) {
+figure_4_row_1 <- function(panels) {
   cohort_widths <- if (length(cohort_columns)) lengths(cohort_columns) * row_cell_mm else 30
   top_mm <- 22
   row_1_plots <- c(panels$a, list(panels$b, panels$b_counts))
@@ -688,11 +688,14 @@ figure_4_layout <- function(panels) {
   row_1_plots[[1]] <- row_1_plots[[1]] + bold_tag("a", -2.5)
   row_1_plots[[length(panels$a) + 1]] <- row_1_plots[[length(panels$a) + 1]] +
     bold_tag("b", 0)
-  row_1 <- wrap_plots(row_1_plots, nrow = 1,
-                      widths = unit(c(cohort_widths,
-                                      length(literature_genes_shown) * row_cell_mm, 14),
-                                    "mm"),
-                      heights = unit(length(all_rows) * row_cell_mm, "mm"))
+  wrap_plots(row_1_plots, nrow = 1,
+             widths = unit(c(cohort_widths, length(literature_genes_shown) * row_cell_mm, 14),
+                           "mm"),
+             heights = unit(length(all_rows) * row_cell_mm, "mm"))
+}
+
+figure_4_layout <- function(panels) {
+  row_1 <- figure_4_row_1(panels)
   row_2 <- wrap_plots(panels$c, panels$d, nrow = 1, widths = c(1, 1.1))
   # d holds two events of two plots each.
   tags <- c(rep("", length(panels$a)), "", "", "c", "d", "", "", "", "e")

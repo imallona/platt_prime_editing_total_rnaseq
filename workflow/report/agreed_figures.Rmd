@@ -122,8 +122,8 @@ agreed_3_panels <- function(order) {
   stop_summary <- stop_prone_summary(stop_prone_genes(consequence_events, regulator_genes),
                                      order)
   # a without its fixed aspect ratio, so its y axis takes b's height.
-  list(a = panel_allele_agreement(alleles, consequence_colours, box_padding = 0.25,
-                                  force = 8) + no_key + theme(aspect.ratio = NULL),
+  list(a = panel_allele_agreement(alleles, consequence_colours, box_padding = 0.1,
+                                  force = 15) + no_key + theme(aspect.ratio = NULL),
        b = draft_s3$b + no_key + coord_cartesian(clip = "off"),
        c = draft$b,
        d = if (is.null(concordance)) placeholder_panel("single cell screen\nnot available") else
@@ -147,8 +147,10 @@ agreed_3_panels <- function(order) {
        key = pegrna_key())
 }
 
-agreed_3_heights_mm <- c(60, 40, 32, 48, 52)
-agreed_3_height_mm <- fit_page(238)
+# Row 1 keeps a and b at the panel height a had as a square panel; c spans rows
+# 1 and 2 with little room to spare.
+agreed_3_heights_mm <- c(42, 40, 32, 48, 52)
+agreed_3_height_mm <- fit_page(sum(agreed_3_heights_mm) + 6)
 agreed_3_layout <- function(panels) {
   design <- "
 AAAAAAAAAAAAACCCCCCCCCCCC

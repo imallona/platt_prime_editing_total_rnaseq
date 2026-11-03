@@ -121,7 +121,9 @@ agreed_3_panels <- function(order) {
   right_key <- theme(legend.position = "right", legend.direction = "vertical")
   stop_summary <- stop_prone_summary(stop_prone_genes(consequence_events, regulator_genes),
                                      order)
-  list(a = draft$a + no_key, b = draft_s3$b + no_key + coord_cartesian(clip = "off"),
+  list(a = panel_allele_agreement(alleles, consequence_colours, box_padding = 0.3,
+                                  force = 6) + no_key,
+       b = draft_s3$b + no_key + coord_cartesian(clip = "off"),
        c = draft$b,
        d = if (is.null(concordance)) placeholder_panel("single cell screen\nnot available") else
          panel_concordance(concordance) + coord_cartesian(clip = "off"),
@@ -270,7 +272,7 @@ logfc_tree <- hclust(as.dist(1 - logfc_similarity), method = "average")
 
 agreed_cell_mm <- 2.3
 agreed_4_panels <- function(order) {
-  draft <- figure_4_panels(order)
+  draft <- figure_4_panels(order, fitness_repel = list(box_padding = 0.25, force = 6))
   draft_3 <- figure_3_panels(order)
   list(a = draft$a, b = draft$b, b_counts = draft$b_counts, c = draft$d, d = draft_3$f,
        e = panel_dpsi_similarity(logfc_similarity, logfc_tree, editing_of,

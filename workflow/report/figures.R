@@ -1075,7 +1075,9 @@ panel_structure_distances <- function(placement, order_down) {
 
 # One point per library, every edit named at the mean of its libraries.
 # Synonymous libraries are drawn last, so the missense points do not cover them.
-panel_allele_agreement <- function(alleles, consequence_colours) {
+# `box_padding` and `force` tune the name placement for smaller panels.
+panel_allele_agreement <- function(alleles, consequence_colours, box_padding = 0.45,
+                                   force = 4) {
   data <- alleles %>%
     mutate(rna = 100 * alt_fraction) %>%
     arrange(consequence == "synonymous")
@@ -1102,9 +1104,9 @@ panel_allele_agreement <- function(alleles, consequence_colours) {
     ggrepel::geom_text_repel(data = labels, aes(label = label),
                              nudge_x = labels$nudge_x, nudge_y = labels$nudge_y,
                              size = minor_mm, family = font, min.segment.length = 0,
-                             max.overlaps = Inf, box.padding = 0.3, point.padding = 0.4,
-                             point.size = 2, force_pull = 0.3,
-                             force = 6, max.iter = 1e6, max.time = 10,
+                             max.overlaps = Inf, box.padding = box_padding,
+                             point.padding = 0.4, point.size = 2, force_pull = 0.3,
+                             force = force, max.iter = 1e6, max.time = 10,
                              segment.colour = "grey50", segment.size = 0.2,
                              seed = 1, show.legend = FALSE) +
     scale_colour_manual(values = consequence_colours, name = NULL) +

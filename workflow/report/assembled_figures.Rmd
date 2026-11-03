@@ -594,7 +594,8 @@ feature_heatmap <- function(order, heatmap_table) {
     cell_mm = heatmap_cell_mm(heatmap_table)))
 }
 
-figure_4_panels <- function(order) {
+# `fitness_repel` passes name placement settings to panel_fitness_against_de.
+figure_4_panels <- function(order, fitness_repel = list()) {
   rows <- c("controls", rev(order))
   cohorts <- if (is.null(cohort_pairs)) {
     list(placeholder_panel("published cohorts\nnot available"))
@@ -642,10 +643,10 @@ figure_4_panels <- function(order) {
                    group_by(condition_id) %>%
                    summarise(fitness = mean(lfc_mean), .groups = "drop"),
                  by = "condition_id")
-    try_panel("fitness against DE genes and splicing events", panel_fitness_against_de(
+    try_panel("fitness against DE genes and splicing events", do.call(panel_fitness_against_de, c(list(
       per_edit_fitness,
       fitness_on_day %>% filter(variant_type %in% names(control_fitness_colours)),
-      consequence_colours, fitness_day) +
+      consequence_colours, fitness_day), fitness_repel)) +
         theme(aspect.ratio = NULL, legend.position = "right", legend.box = "vertical",
               legend.direction = "vertical"))
   }

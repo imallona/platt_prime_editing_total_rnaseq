@@ -2,6 +2,7 @@
 
 ## 2026-11-03
 
+- Agreed figure 3, third round: a and b on one y axis height; d narrower, coloured by pegRNA type, key on its right; f with its axis title next to the axis, "edited (%)" and "# DSEs"; i as wide as one h facet.
 - Agreed figure 3 after the assembler's second round: 3a, S3b, 3b and S3d with one pegRNA type key, 3c over 3g beside 3d, 3e and 4c without the regulators. Legends of the class shares and HEAT panels on the right. S3b leaves S3, 3g leaves figure 4.
 - Agreed figures: every tag in the top left corner of its panel's area, clear of the panel.
 - 3a labels repelled harder.

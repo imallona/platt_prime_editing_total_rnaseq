@@ -202,8 +202,10 @@ panel_dge_counts <- function(per_edit, ramp) {
 
 # Matched screen and bulk edit against every mismatched pairing, strongest
 # first. The grey bar spans the mismatched pairings; the point is black when
-# the matched edit beats all of them.
-panel_concordance <- function(pairs, gene_set = "responsive") {
+# the matched edit beats all of them. With `consequence_of`, named by edit, the
+# point takes its edit's consequence colour instead, filled when it beats them.
+panel_concordance <- function(pairs, gene_set = "responsive", consequence_of = NULL,
+                              consequence_colours = NULL) {
   responsive <- pairs %>% filter(gene_set == !!gene_set)
   matched <- responsive %>%
     filter(pair == "matched") %>%
@@ -220,13 +222,17 @@ panel_concordance <- function(pairs, gene_set = "responsive") {
     geom_hline(yintercept = 0, linewidth = 0.25, colour = "grey60") +
     geom_linerange(aes(ymin = worst, ymax = best), colour = "grey80",
                    linewidth = 0.7) +
-    geom_point(aes(y = rho, colour = beats), size = 1.5) +
+    {if (is.null(consequence_of)) geom_point(aes(y = rho, colour = beats), size = 1.5)
+     else geom_point(aes(y = rho, colour = consequence_of[as.character(condition_id)],
+                         shape = beats), size = 1.5, stroke = 0.6)} +
     geom_text(aes(y = pmax(rho, best), label = paste0(sprintf("%.2f", rho),
                                                       ifelse(beats, " *", ""))),
               angle = 90, hjust = -0.3, size = minor_mm, family = font) +
     scale_y_continuous(expand = expansion(mult = c(0.05, 0.65))) +
-    scale_colour_manual(values = c(`TRUE` = "black", `FALSE` = "grey55"),
-                        guide = "none") +
+    {if (is.null(consequence_of))
+       scale_colour_manual(values = c(`TRUE` = "black", `FALSE` = "grey55"), guide = "none")
+     else list(scale_colour_manual(values = consequence_colours, guide = "none"),
+               scale_shape_manual(values = c(`TRUE` = 16, `FALSE` = 1), guide = "none"))} +
     labs(x = NULL, y = sprintf("bulk and screen\nconcordance\n(rho, %s genes)",
                                paste(n_genes, collapse = "/"))) +
     print_theme + rotated_x
@@ -335,8 +341,8 @@ no_row_labels <- theme(axis.text.y = element_blank(), axis.ticks.y = element_bla
 # With `editing`, named by edit, a top row gives each edit's gDNA editing in
 # greys, so a low count can be read against a low dose.
 panel_event_counts <- function(counts, columns, class_levels, editing = NULL,
-                               legend_title = "splicing events (count, log1p)") {
-  editing_row <- "gDNA edited (%)"
+                               legend_title = "splicing events (count, log1p)",
+                               editing_row = "gDNA edited (%)") {
   rows <- rev(c(if (!is.null(editing)) editing_row, "Total", class_levels))
   data <- with_total_column(counts, class_levels) %>%
     mutate(event = factor(event, levels = rows))

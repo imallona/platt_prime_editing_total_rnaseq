@@ -237,12 +237,10 @@ agreed_4_panels <- function(order) {
   list(a = draft$a, b = draft$b, b_counts = draft$b_counts, c = draft$d, d = draft_3$f,
        e = panel_dpsi_similarity(dpsi_similarity, edit_tree, editing_of,
                                  cell_mm = agreed_cell_mm,
-                                 colours = screen_correlation_colours,
                                  column_labels = FALSE),
        f = panel_dpsi_similarity(logfc_similarity, logfc_tree, editing_of,
                                  legend_title = "log2 fold change correlation (r)",
                                  cell_mm = agreed_cell_mm,
-                                 colours = screen_correlation_colours,
                                  column_labels = FALSE),
        g = draft$e)
 }
@@ -281,7 +279,6 @@ Figure 4. (a) Published cohort overlap per class. (b) Events in known targets. (
 - d: non-synonymous edits, `r de_text`
 - e: Pearson over every called event, average linkage; grey column, gDNA edited (%)
 - f: Pearson over the `r length(de_genes)` genes DE in any edit, average linkage; grey column, gDNA edited (%)
-- e, f: the colour scale of the screen's correlations (figure 2e)
 - g: day `r fitness_day`, mean log2 fold change against day 2 over three replicates
 
 </details>

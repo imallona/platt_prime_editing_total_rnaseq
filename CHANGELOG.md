@@ -3,7 +3,6 @@
 ## 2026-11-03
 
 - `agreed_figures.Rmd`: the panel set agreed with the assembler, as its own report. Figure 3 is 3a, 3b, S3d, 3c, 3d, 3e and 4c; S3 adds the experiment steps, an indel placeholder, editing at every edit's site and DE genes and splicing events against gDNA editing, and drops mixscape; figure 4 is 4a, 4b, 4d, 3f, 3g, its DE genes counterpart and 4e; S4 is S5a, S5b, S4a and S4b; S5 is S6.
-- 3g and its DE counterpart in the agreed set use the RdBu colour scale of the screen's correlations.
 - 3d bars aligned with the counts below them.
 - 4e labels repelled harder, so none overlap.
 

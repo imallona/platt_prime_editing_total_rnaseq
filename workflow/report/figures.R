@@ -153,10 +153,6 @@ panel_mixscape <- function(data, consequence_colours) {
     print_theme + square
 }
 
-# The diverging map of the screen's correlation panels (figure 2e), matplotlib
-# RdBu_r, -1 to 1.
-screen_correlation_colours <- rev(RColorBrewer::brewer.pal(11, "RdBu"))
-
 # A per edit count against the edit's gDNA editing, every edit named.
 panel_against_editing <- function(per_edit, column, label, consequence_colours) {
   data <- per_edit %>% mutate(value = .data[[column]])
@@ -430,9 +426,7 @@ panel_event_shares <- function(counts, columns, event_colours, legend_title = "c
 # expected cell size, sets the room for the names.
 panel_dpsi_similarity <- function(similarity, tree, editing,
                                   legend_title = "delta PSI correlation (r)",
-                                  cell_mm = 4,
-                                  colours = c("#467db8", "#f7f7f7", "#e1475e"),
-                                  column_labels = TRUE) {
+                                  cell_mm = 4, column_labels = TRUE) {
   order <- tree$labels[tree$order]
   n <- length(order)
   cells <- expand_grid(row = seq_len(n), column = seq_len(n)) %>%
@@ -460,7 +454,8 @@ panel_dpsi_similarity <- function(similarity, tree, editing,
     geom_segment(data = segments, aes(x = to_x(height), xend = to_x(height_end),
                                       y = to_y(position), yend = to_y(position_end)),
                  linewidth = 0.25, colour = "grey30") +
-    scale_fill_gradientn(colours = colours, limits = c(-1, 1), breaks = c(-1, 0, 1),
+    scale_fill_gradient2(low = "#467db8", mid = "#f7f7f7", high = "#e1475e",
+                         midpoint = 0, limits = c(-1, 1), breaks = c(-1, 0, 1),
                          name = legend_title) +
     scale_x_continuous(breaks = c(0, seq_len(n)), labels = c("gDNA edited (%)", order)) +
     coord_fixed(xlim = c(leaf_x - dendrogram_room - 0.2, n + 0.5), ylim = c(0.5, n + 0.5),

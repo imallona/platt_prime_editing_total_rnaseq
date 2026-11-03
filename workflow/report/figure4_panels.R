@@ -408,8 +408,8 @@ panel_fitness_against_de <- function(per_edit, controls, consequence_colours, da
     geom_point(aes(colour = consequence), size = 1.5) +
     ggrepel::geom_text_repel(aes(label = condition_id), size = minor_mm, family = font,
                              min.segment.length = 0.2, segment.colour = "grey60",
-                             segment.size = 0.25, box.padding = 0.3, point.size = 2,
-                             force = 3, max.iter = 1e5, max.time = 2,
+                             segment.size = 0.25, box.padding = 0.25, point.size = 2,
+                             force = 6, max.iter = 1e5, max.time = 2,
                              max.overlaps = Inf, seed = 1) +
     facet_wrap(~ readout, nrow = 1) +
     scale_fill_manual(values = control_fitness_colours, drop = FALSE,

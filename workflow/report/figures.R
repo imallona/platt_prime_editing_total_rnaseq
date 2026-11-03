@@ -1102,9 +1102,9 @@ panel_allele_agreement <- function(alleles, consequence_colours) {
     ggrepel::geom_text_repel(data = labels, aes(label = label),
                              nudge_x = labels$nudge_x, nudge_y = labels$nudge_y,
                              size = minor_mm, family = font, min.segment.length = 0,
-                             max.overlaps = Inf, box.padding = 0.45, point.padding = 0.4,
+                             max.overlaps = Inf, box.padding = 0.3, point.padding = 0.4,
                              point.size = 2, force_pull = 0.3,
-                             force = 4, max.iter = 1e6, max.time = 10,
+                             force = 6, max.iter = 1e6, max.time = 10,
                              segment.colour = "grey50", segment.size = 0.2,
                              seed = 1, show.legend = FALSE) +
     scale_colour_manual(values = consequence_colours, name = NULL) +

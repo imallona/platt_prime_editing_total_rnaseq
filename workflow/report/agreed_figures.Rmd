@@ -76,13 +76,13 @@ knitr::read_chunk(draft_code)
 
 <div style="background: #b3261e; color: white; padding: 10px; text-align: center; font-size: 20px; letter-spacing: 1px;">Preliminary data - not final</div>
 
-The panel selection agreed with the assembler on the drafts of 2026-10-30 09:34 (report commit c0acd0c), redrawn from the current run. Same page size, text sizes and files as the assembled figures, under the `agreed_` prefix.
+The panel selection agreed with the assembler on the drafts of 2026-10-30 09:34 (report commit c0acd0c), with figure 3 rearranged on the agreed figures of 2026-11-03 09:44 (report commit 1f14858), redrawn from the current run. Same page size, text sizes and files as the assembled figures, under the `agreed_` prefix.
 
 | Agreed | Draft panels |
 |---|---|
-| Figure 3 | 3a, 3b, S3d, 3c, 3d, 3e, 4c |
-| Supplementary figure 3 | S3a with the experiment, indel rates (new), off-target editing (new), S3b, DE genes and splicing events against gDNA editing (new), S3e, S4c, S3f, S3g |
-| Figure 4 | 4a, 4b, 4d, 3f, 3g, the DE genes counterpart of 3g (new), 4e |
+| Figure 3 | 3a, S3b, 3b, S3d, 3c, 3d, 3g, 3e, 4c (all genes only) |
+| Supplementary figure 3 | S3a with the experiment, indel rates (new), off-target editing (new), DE genes and splicing events against gDNA editing (new), S3e, S4c, S3f, S3g |
+| Figure 4 | 4a, 4b, 4d, 3f, the DE genes counterpart of 3g (new), 4e |
 | Supplementary figure 4 | S5a, S5b, S4a, S4b |
 | Supplementary figure 5 | S6 |
 
@@ -91,37 +91,80 @@ Left out: S3c, mixscape against editing.
 # Figure 3
 
 ```{r agreed-3-panels}
-# Figure 3: 3a, 3b, S3d, 3c, 3d, 3e and 4c of the draft.
-agreed_3_panels <- function(order) {
-  draft <- figure_3_panels(order)
-  draft_4 <- figure_4_panels(order)
-  list(a = draft$a, b = draft$b,
-       c = if (is.null(concordance)) placeholder_panel("single cell screen\nnot available") else
-         panel_concordance(concordance),
-       d = draft$c, e = draft$d, e_counts = draft$d_counts, f = draft$e,
-       g = draft_4$c + theme(plot.margin = margin(4, 1, 1, 1, "mm")))
+# Each tag sits in the top left corner of its panel's area, and the panel
+# starts below and right of it, so no line from a tag crosses a panel.
+agreed_tags <- theme(plot.tag = element_text(size = major_pt, face = "bold", family = font,
+                                             hjust = 0, vjust = 1),
+                     plot.tag.position = c(0, 1), plot.tag.location = "plot")
+tag_room <- margin(5, 3, 1, 4, "mm")
+clear_of_tag <- function(plot) plot + theme(plot.margin = tag_room)
+free <- function(plot) wrap_elements(full = clear_of_tag(plot))
+
+# One pegRNA type key for 3a, S3d and the concordance panel.
+pegrna_key <- function() {
+  types <- c("control", "missense", "nonsense", "synonymous")
+  key <- ggplot(tibble(type = factor(types, levels = types), x = 1), aes(x, x, colour = type)) +
+    geom_point(size = 1.6) +
+    scale_colour_manual(values = c(control = "grey55", consequence_colours[types[-1]]),
+                        name = "pegRNA type") +
+    guides(colour = guide_legend(nrow = 1, title.position = "left")) +
+    print_theme + theme(legend.position = "bottom")
+  grid <- ggplotGrob(key)
+  wrap_elements(full = grid$grobs[[which(grid$layout$name == "guide-box-bottom")]])
 }
 
-# a over c on the left and b beside both; d beside e; f and g below.
-agreed_3_heights_mm <- c(52, 46, 34, 34, 60)
-agreed_3_height_mm <- fit_page(sum(agreed_3_heights_mm) + 4)
+# Figure 3: 3a, S3d, 3b and 3c, then 3d over 4e beside 3e, then 3f and 3g.
+agreed_3_panels <- function(order) {
+  draft <- figure_3_panels(order)
+  draft_s3 <- supplementary_3_panels(order)
+  no_key <- theme(legend.position = "none")
+  right_key <- theme(legend.position = "right", legend.direction = "vertical")
+  stop_summary <- stop_prone_summary(stop_prone_genes(consequence_events, regulator_genes),
+                                     order)
+  list(a = draft$a + no_key, b = draft_s3$b + no_key + coord_cartesian(clip = "off"),
+       c = draft$b,
+       d = if (is.null(concordance)) placeholder_panel("single cell screen\nnot available") else
+         panel_concordance(concordance) + coord_cartesian(clip = "off"),
+       e = draft$c,
+       f = draft$d + right_key + guides(fill = guide_legend(ncol = 1, title.position = "top")),
+       f_counts = draft$d_counts + right_key +
+         guides(fill = guide_colourbar(title = "splicing events\n(count, log1p)",
+                                       barheight = unit(14, "mm"), barwidth = unit(2, "mm"),
+                                       title.position = "top")),
+       g = panel_dpsi_similarity(dpsi_similarity, edit_tree, editing_of, cell_mm = 2.3,
+                                 column_labels = FALSE),
+       h = draft$e + right_key,
+       i = try_panel("stop-prone splicing",
+                     panel_stop_prone(stop_summary, order, sets = "all genes") +
+                       scale_y_discrete(limits = rev(order), expand = expansion(add = 0.6)) +
+                       labs(x = "genes toward the stop-prone form (%)")),
+       key = pegrna_key())
+}
+
+agreed_3_heights_mm <- c(64, 34, 6, 32, 48, 52)
+agreed_3_height_mm <- fit_page(238)
 agreed_3_layout <- function(panels) {
   design <- "
-AAAAAAAAAAAAABBBBBBBBBBBBBBBBBBBBBBB
-CCCCCCCCCCCCCBBBBBBBBBBBBBBBBBBBBBBB
-DDDDDDDDDDDDEEEEEEEEEEEEEEEEEEEEEEEE
-DDDDDDDDDDDDFFFFFFFFFFFFFFFFFFFFFFFF
-GGGGGGGGGGGGGGGGHHHHHHHHHHHHHHHHHHHH
+AAAAAAAAAABBBBBBBBBBCCCCCCCCCCCCCCCC
+DDDDDDDDDDDDDDDDDDDDCCCCCCCCCCCCCCCC
+KKKKKKKKKKKKKKKKKKKKCCCCCCCCCCCCCCCC
+EEEEEEEEEEEEFFFFFFFFFFFFFFFFFFFFFFFF
+HHHHHHHHHHHHFFFFFFFFFFFFFFFFFFFFFFFF
+IIIIIIIIIIIIIIIIIJJJJJJJJJJJJJJJJJJJ
 "
-  free <- function(plot) wrap_elements(full = plot)
-  plots <- list(A = free(panels$a), B = free(panels$b), C = free(panels$c),
-                D = free(panels$d), E = panels$e, F = panels$e_counts, G = free(panels$f),
-                H = free(panels$g))
-  tags <- c("a", "b", "c", "d", "e", "", "f", "g")
+  # Every panel out of the grid alignment, so the grid columns keep equal
+  # widths; the class shares and their counts are aligned with each other.
+  shares <- wrap_plots(panels$f, panels$f_counts, ncol = 1)
+  # c's count columns sit right of its panel.
+  plots <- list(A = free(panels$a), B = free(panels$b),
+                C = wrap_elements(full = panels$c + theme(plot.margin = margin(5, 6, 1, 4, "mm"))),
+                D = free(panels$d), E = free(panels$e), F = free(shares),
+                H = free(panels$g), I = free(panels$h), J = free(panels$i), K = panels$key)
+  tags <- c("a", "b", "c", "d", "e", "f", "g", "h", "i", "")
   do.call(wrap_plots, c(plots, list(design = design, heights = agreed_3_heights_mm))) +
     plot_annotation(tag_levels = list(tags),
                     theme = theme(plot.margin = margin(1, 1, 1, 1, "mm"))) &
-    print_tags
+    agreed_tags
 }
 ```
 
@@ -132,14 +175,16 @@ agreed_3_png <- save_guarded(agreed_3_layout(agreed_3_panels(edit_levels)), "agr
 knitr::include_graphics(agreed_3_png, rel_path = FALSE)
 ```
 
-Figure 3. (a) RNA against gDNA editing. (b) DE genes shared per edit pair: up below the diagonal, down above, each edit's own right of the grid. (c) Bulk and screen concordance. (d) rMATS event classes. (e) Event classes per edit. (f) Edits in HEAT 4-8, shaded, against the others: left, A3SS fraction of all called events; right, fraction of A3SS shifts of 10-30 nt that gain the upstream acceptor. (g) Genes toward the stop-prone form.
+Figure 3. (a) RNA against gDNA editing. (b) SF3B1 expression. (c) DE genes shared per edit pair: up below the diagonal, down above, each edit's own right of the grid. (d) Bulk and screen concordance. (e) rMATS event classes. (f) Event classes per edit. (g) Delta PSI profile correlation. (h) Edits in HEAT 4-8, shaded, against the others: left, A3SS fraction of all called events; right, fraction of A3SS shifts of 10-30 nt that gain the upstream acceptor. (i) Genes toward the stop-prone form.
 
 <details><summary>Tests</summary>
 
-- b: edgeR FDR `r params$expression_fdr`; genes DE in the same direction in both edits
-- c: Spearman over the screen's responsive genes; grey bar, mismatched edits; asterisk, matched edit above every mismatched one
-- f: dashed, group median; left, A3SS fraction of all calls, `r a3ss_text`; right, upstream acceptor gained among A3SS shifts of 10-30 nt, `r window_text`; `r window_note`
-- g: Wilson 95% interval; blank under 10 genes
+- b: asterisk, edgeR FDR `r params$expression_fdr` against the controls
+- c: edgeR FDR `r params$expression_fdr`; genes DE in the same direction in both edits
+- d: Spearman over the screen's responsive genes; grey bar, mismatched edits; asterisk, matched edit above every mismatched one
+- g: Pearson over every called event, average linkage; grey column, gDNA edited (%)
+- h: dashed, group median; left, A3SS fraction of all calls, `r a3ss_text`; right, upstream acceptor gained among A3SS shifts of 10-30 nt, `r window_text`; `r window_note`
+- i: Wilson 95% interval; blank under 10 genes
 
 </details>
 
@@ -149,39 +194,35 @@ Figure 3. (a) RNA against gDNA editing. (b) DE genes shared per edit pair: up be
 
 ```{r agreed-s3-panels}
 # Supplementary figure 3: S3a with the wet lab steps, the indel rates, the
-# off-target editing, S3b, DE genes and splicing events against gDNA
-# editing, S3e, S4c, S3f and S3g of the draft. S3c is left out.
+# off-target editing, DE genes and splicing events against gDNA editing, S3e,
+# S4c, S3f and S3g of the draft. S3b moved to figure 3, S3c is left out.
 agreed_s3_panels <- function(order) {
   draft <- supplementary_3_panels(order)
   draft_4 <- supplementary_4_panels(order)
   list(a = wrap_plots(panel_experiment_schematic(), draft$a, ncol = 1, heights = c(0.75, 1)),
        b = placeholder_panel("indel rate per variant,\nday 6 gDNA amplicons:\ntable not available"),
        c = placeholder_panel("editing at off-target sites\nper pegRNA:\ntable not available"),
-       d = draft$b,
-       e = panel_against_editing(per_edit %>% mutate(de_total = dge_up + dge_down), "de_total",
+       d = panel_against_editing(per_edit %>% mutate(de_total = dge_up + dge_down), "de_total",
                                  "DE genes\n(count, pseudo-log)", consequence_colours),
-       f = panel_against_editing(per_edit, "events",
+       e = panel_against_editing(per_edit, "events",
                                  "splicing events\n(count, pseudo-log)", consequence_colours),
-       g = draft$e, h = draft_4$c + theme(plot.margin = margin(4, 1, 1, 1, "mm")), i = draft$f, j = draft$g)
+       f = draft$e, g = draft_4$c, h = draft$f, i = draft$g)
 }
 
-agreed_s3_heights_mm <- c(70, 50, 52, 52)
-agreed_s3_height_mm <- fit_page(sum(agreed_s3_heights_mm) + 14)
+agreed_s3_heights_mm <- c(70, 54, 52, 52)
+agreed_s3_height_mm <- fit_page(sum(agreed_s3_heights_mm) + 4)
 agreed_s3_layout <- function(panels) {
   design <- "
 AAAAAAAABBBBBBBBBBCCCCCCCCCC
-DDDDDDDDDDDDEEEEEEEEFFFFFFFF
-GGGGGGGGGGGGGGGGGHHHHHHHHHHH
-IIIIIIIIIIIIIIIIIIJJJJJJJJJJ
+######DDDDDDDDEEEEEEEE######
+FFFFFFFFFFFFFFFFFGGGGGGGGGGG
+HHHHHHHHHHHHHHHHHHIIIIIIIIII
 "
-  # Every panel out of the alignment, so the grid columns keep equal widths.
-  free <- function(plot) wrap_elements(full = plot)
   wrap_plots(A = free(panels$a), B = free(panels$b), C = free(panels$c), D = free(panels$d),
              E = free(panels$e), F = free(panels$f), G = free(panels$g), H = free(panels$h),
-             I = free(panels$i), J = free(panels$j), design = design,
-             heights = agreed_s3_heights_mm) +
+             I = free(panels$i), design = design, heights = agreed_s3_heights_mm) +
     plot_annotation(tag_levels = "a") &
-    print_tags
+    agreed_tags
 }
 ```
 
@@ -192,17 +233,16 @@ agreed_s3_png <- save_guarded(agreed_s3_layout(agreed_s3_panels(edit_levels)),
 knitr::include_graphics(agreed_s3_png, rel_path = FALSE)
 ```
 
-Supplementary figure 3. (a) Experiment and analysis steps. (b) Indel rate per variant, day 6 gDNA. (c) Editing at off-target sites per pegRNA. (d) SF3B1 expression. (e) DE genes against gDNA editing. (f) Splicing events against gDNA editing. (g) Shared DE genes, matched against mismatched. (h) A3SS acceptor shifts. (i) Control calls by threshold. (j) Read length consistency.
+Supplementary figure 3. (a) Experiment and analysis steps. (b) Indel rate per variant, day 6 gDNA. (c) Editing at off-target sites per pegRNA. (d) DE genes against gDNA editing. (e) Splicing events against gDNA editing. (f) Shared DE genes, matched against mismatched. (g) A3SS acceptor shifts. (h) Control calls by threshold. (i) Read length consistency.
 
 <details><summary>Tests</summary>
 
 - b: no table of indel rates in this run
 - c: no table of off-target editing in this run
-- d: asterisk, edgeR FDR `r params$expression_fdr` against the controls
-- e, f: Spearman over the edits
-- g: genes called DE both in the bulk run and in the screen; dot, the edit's own screen result; grey range and tick, every other edit's screen result against this edit's bulk result; right, the percentage of those genes with a fold change of the same sign on both platforms, matched and median mismatched
-- h: annotated, the gained acceptor is in GENCODE; novel, it is not
-- i: control calls over edit calls; boxed, the threshold used
+- d, e: Spearman over the edits
+- f: genes called DE both in the bulk run and in the screen; dot, the edit's own screen result; grey range and tick, every other edit's screen result against this edit's bulk result; right, the percentage of those genes with a fold change of the same sign on both platforms, matched and median mismatched
+- g: annotated, the gained acceptor is in GENCODE; novel, it is not
+- h: control calls over edit calls; boxed, the threshold used
 
 </details>
 
@@ -211,7 +251,8 @@ Supplementary figure 3. (a) Experiment and analysis steps. (b) Indel rate per va
 # Figure 4
 
 ```{r agreed-4-panels}
-# Figure 4: 4a, 4b, 4d, 3f, 3g beside its DE counterpart, and 4e of the draft.
+# Figure 4: 4a, 4b, 4d, 3f, the DE counterpart of 3g, and 4e of the draft. 3g
+# moved to figure 3.
 # The DE counterpart of 3g: Pearson correlation of the edits' log2 fold
 # changes over the genes DE in any edit, clustered as 3g.
 de_genes <- dge %>%
@@ -232,30 +273,30 @@ agreed_4_panels <- function(order) {
   draft <- figure_4_panels(order)
   draft_3 <- figure_3_panels(order)
   list(a = draft$a, b = draft$b, b_counts = draft$b_counts, c = draft$d, d = draft_3$f,
-       e = panel_dpsi_similarity(dpsi_similarity, edit_tree, editing_of,
-                                 cell_mm = agreed_cell_mm,
-                                 column_labels = FALSE),
-       f = panel_dpsi_similarity(logfc_similarity, logfc_tree, editing_of,
+       e = panel_dpsi_similarity(logfc_similarity, logfc_tree, editing_of,
                                  legend_title = "log2 fold change correlation (r)",
                                  cell_mm = agreed_cell_mm,
                                  column_labels = FALSE),
-       g = draft$e)
+       f = draft$e)
 }
 
 # Rows of 4a and 4b at 2.3 mm, under the draft's 2.6 mm, to fit the page.
 row_cell_mm <- 2.3
-agreed_4_rows_mm <- c(28, 37, 40)
+agreed_4_rows_mm <- c(34, 52, 42)
 # Panel areas; the labels and keys of each row take the rest of the page.
 agreed_4_height_mm <- fit_page(238)
 agreed_4_layout <- function(panels) {
-  row_2 <- wrap_plots(panels$c, wrap_elements(full = panels$d), nrow = 1, widths = c(1.4, 1))
-  row_3 <- wrap_plots(wrap_elements(full = panels$e), wrap_elements(full = panels$f), nrow = 1)
-  tags <- c(rep("", length(panels$a)), "", "", "c", "", "", "", "d", "e", "f", "g")
-  (figure_4_row_1(panels) / row_2 / row_3 / wrap_elements(full = panels$g)) +
+  row_2 <- wrap_plots(free(panels$c), plot_spacer(), nrow = 1, widths = c(1.4, 1))
+  row_3 <- wrap_plots(free(panels$d), free(panels$e), nrow = 1)
+  # The tags of a and b are drawn by figure_4_row_1, left of the row names and
+  # above the column names.
+  tags <- c(rep("", length(panels$a) + 2), "c", "d", "e", "f")
+  (figure_4_row_1(panels, tag_x = c(a = -7.3, b = -0.5), tag_rise = 9) / row_2 / row_3 /
+     free(panels$f)) +
     plot_layout(heights = unit(c(length(all_rows) * row_cell_mm, agreed_4_rows_mm), "mm")) +
     plot_annotation(tag_levels = list(tags),
-                    theme = theme(plot.margin = margin(4, 1, 1, 1, "mm"))) &
-    print_tags
+                    theme = theme(plot.margin = margin(1, 1, 1, 1, "mm"))) &
+    agreed_tags
 }
 ```
 
@@ -266,7 +307,7 @@ agreed_4_png <- save_guarded(agreed_4_layout(agreed_4_panels(edit_levels)), "agr
 knitr::include_graphics(agreed_4_png, rel_path = FALSE)
 ```
 
-Figure 4. (a) Published cohort overlap per class. (b) Events in known targets. (c) DLST and MAP3K7 acceptors. (d) Splicing events against DE genes. (e) Delta PSI profile correlation. (f) Log2 fold change correlation. (g) Fitness screen against DE genes and splicing events called; bands, day `r fitness_day` range of the intergenic and synonymous screen elements.
+Figure 4. (a) Published cohort overlap per class. (b) Events in known targets. (c) DLST and MAP3K7 acceptors. (d) Splicing events against DE genes. (e) Log2 fold change correlation. (f) Fitness screen against DE genes and splicing events called; bands, day `r fitness_day` range of the intergenic and synonymous screen elements.
 
 <details><summary>Tests</summary>
 
@@ -274,9 +315,8 @@ Figure 4. (a) Published cohort overlap per class. (b) Events in known targets. (
 - b: known missplicing targets called in at least four edits; bars, known targets misspliced per edit
 - c: median acceptor reads per library, `r acceptor_text`
 - d: non-synonymous edits, `r de_text`
-- e: Pearson over every called event, average linkage; grey column, gDNA edited (%)
-- f: Pearson over the `r length(de_genes)` genes DE in any edit, average linkage; grey column, gDNA edited (%)
-- g: day `r fitness_day`, mean log2 fold change against day 2 over three replicates
+- e: Pearson over the `r length(de_genes)` genes DE in any edit, average linkage; grey column, gDNA edited (%)
+- f: day `r fitness_day`, mean log2 fold change against day 2 over three replicates
 
 </details>
 
@@ -296,13 +336,14 @@ agreed_s4_panels <- function(order) {
 agreed_s4_heights_mm <- c(46, 76, n_matrix * cell_mm)
 agreed_s4_height_mm <- fit_page(238)
 agreed_s4_layout <- function(panels) {
-  bottom <- wrap_plots(panels$c, panels$d, nrow = 1,
+  bottom <- wrap_plots(clear_of_tag(panels$c), clear_of_tag(panels$d), nrow = 1,
                        widths = unit(c(1, n_matrix * cell_mm), c("null", "mm")))
+  # a and b are composites of several plots; their own margins keep the tags clear.
   wrap_plots(panels$a, panels$b, bottom, ncol = 1,
              heights = unit(agreed_s4_heights_mm, "mm")) +
     plot_annotation(tag_levels = "a",
-                    theme = theme(plot.margin = margin(4, 1, 4, 1, "mm"))) &
-    print_tags
+                    theme = theme(plot.margin = margin(1, 1, 1, 1, "mm"))) &
+    agreed_tags
 }
 ```
 
@@ -330,8 +371,15 @@ Supplementary figure 4. (a) Further known target acceptors. (b) Gained acceptors
 
 ```{r agreed-s5, out.width = "100%"}
 agreed_s5_panels <- supplementary_6_panels(edit_levels)
+agreed_s5_layout <- function(panels) {
+  wrap_plots(free(panels$a), free(panels$b), ncol = 1,
+             heights = unit(c(panels$heatmap_mm[["height"]] + 12, structure_mm), "mm")) +
+    plot_annotation(tag_levels = "a",
+                    theme = theme(plot.margin = margin(1, 1, 1, 1, "mm"))) &
+    agreed_tags
+}
 agreed_s5_png <- save_guarded(
-  supplementary_6_layout(agreed_s5_panels), "agreed_supplementary_figure_5",
+  agreed_s5_layout(agreed_s5_panels), "agreed_supplementary_figure_5",
   params$figure_dir, width = 180 / 25.4,
   height = supplementary_6_height(agreed_s5_panels$heatmap_mm) / 25.4)
 knitr::include_graphics(agreed_s5_png, rel_path = FALSE)

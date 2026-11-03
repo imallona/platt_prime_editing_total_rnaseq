@@ -172,30 +172,6 @@ panel_against_editing <- function(per_edit, column, label, consequence_colours) 
     print_theme + square
 }
 
-# Edited allele in the RNA of each condition at every edit's site, mean over
-# the replicates. The diagonal is the condition's own edit.
-panel_site_crosstalk <- function(fractions, rows, columns) {
-  data <- fractions %>%
-    filter(sample_condition %in% rows, site_condition %in% columns) %>%
-    group_by(sample_condition, site_condition) %>%
-    summarise(percent = 100 * mean(alt_fraction, na.rm = TRUE), .groups = "drop") %>%
-    mutate(label = ifelse(round(percent) >= 1, as.character(round(percent)), ""),
-           text = ifelse(percent > 40, "white", "grey10"))
-  ggplot(data, aes(site_condition, sample_condition, fill = percent)) +
-    geom_tile(colour = "white", linewidth = 0.15) +
-    geom_text(aes(label = label, colour = text), size = minor_mm, family = font) +
-    scale_fill_gradient(low = "white", high = "grey25", limits = c(0, 100),
-                        breaks = c(0, 50, 100), name = "edited allele\nin RNA (%)") +
-    scale_colour_identity() +
-    scale_x_discrete(limits = columns, expand = c(0, 0)) +
-    scale_y_discrete(limits = rev(rows), expand = c(0, 0)) +
-    labs(x = "edit site", y = "condition") +
-    guides(fill = guide_colourbar(barheight = unit(2, "mm"), barwidth = unit(14, "mm"),
-                                  title.position = "left", direction = "horizontal")) +
-    print_theme + tile_axes + rotated_x +
-    theme(legend.position = "bottom", legend.box.spacing = unit(1, "pt"))
-}
-
 # Up and down regulated genes per edit on one signed linear axis, one column
 # per edit, the most DE genes first. The counts stand at the bar ends.
 panel_dge_counts <- function(per_edit, ramp) {

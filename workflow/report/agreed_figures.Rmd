@@ -81,7 +81,7 @@ The panel selection agreed with the assembler on the drafts of 2026-10-30 09:34 
 | Agreed | Draft panels |
 |---|---|
 | Figure 3 | 3a, 3b, S3d, 3c, 3d, 3e, 4c |
-| Supplementary figure 3 | S3a with the experiment, indel rates (new), editing at other sites (new), S3b, DE genes and splicing events against gDNA editing (new), S3e, S4c, S3f, S3g |
+| Supplementary figure 3 | S3a with the experiment, indel rates (new), off-target editing (new), S3b, DE genes and splicing events against gDNA editing (new), S3e, S4c, S3f, S3g |
 | Figure 4 | 4a, 4b, 4d, 3f, 3g, the DE genes counterpart of 3g (new), 4e |
 | Supplementary figure 4 | S5a, S5b, S4a, S4b |
 | Supplementary figure 5 | S6 |
@@ -149,17 +149,14 @@ Figure 3. (a) RNA against gDNA editing. (b) DE genes shared per edit pair: up be
 
 ```{r agreed-s3-panels}
 # Supplementary figure 3: S3a with the wet lab steps, the indel rates, the
-# editing at other sites, S3b, DE genes and splicing events against gDNA
+# off-target editing, S3b, DE genes and splicing events against gDNA
 # editing, S3e, S4c, S3f and S3g of the draft. S3c is left out.
-site_fractions <- read_tsv(params$allele_fraction, show_col_types = FALSE)
-control_conditions <- sort(conditions$condition_id[conditions$group != "edited"])
 agreed_s3_panels <- function(order) {
   draft <- supplementary_3_panels(order)
   draft_4 <- supplementary_4_panels(order)
   list(a = wrap_plots(panel_experiment_schematic(), draft$a, ncol = 1, heights = c(0.75, 1)),
        b = placeholder_panel("indel rate per variant,\nday 6 gDNA amplicons:\ntable not available"),
-       c = panel_site_crosstalk(site_fractions, c(order, control_conditions), order) +
-         theme(plot.margin = margin(4, 1, 1, 1, "mm")),
+       c = placeholder_panel("editing at off-target sites\nper pegRNA:\ntable not available"),
        d = draft$b,
        e = panel_against_editing(per_edit %>% mutate(de_total = dge_up + dge_down), "de_total",
                                  "DE genes\n(count, pseudo-log)", consequence_colours),
@@ -172,7 +169,7 @@ agreed_s3_heights_mm <- c(70, 50, 52, 52)
 agreed_s3_height_mm <- fit_page(sum(agreed_s3_heights_mm) + 14)
 agreed_s3_layout <- function(panels) {
   design <- "
-AAAAAAABBBBBBCCCCCCCCCCCCCCC
+AAAAAAAABBBBBBBBBBCCCCCCCCCC
 DDDDDDDDDDDDEEEEEEEEFFFFFFFF
 GGGGGGGGGGGGGGGGGHHHHHHHHHHH
 IIIIIIIIIIIIIIIIIIJJJJJJJJJJ
@@ -195,12 +192,12 @@ agreed_s3_png <- save_guarded(agreed_s3_layout(agreed_s3_panels(edit_levels)),
 knitr::include_graphics(agreed_s3_png, rel_path = FALSE)
 ```
 
-Supplementary figure 3. (a) Experiment and analysis steps. (b) Indel rate per variant, day 6 gDNA. (c) Edited allele in RNA at every edit's site. (d) SF3B1 expression. (e) DE genes against gDNA editing. (f) Splicing events against gDNA editing. (g) Shared DE genes, matched against mismatched. (h) A3SS acceptor shifts. (i) Control calls by threshold. (j) Read length consistency.
+Supplementary figure 3. (a) Experiment and analysis steps. (b) Indel rate per variant, day 6 gDNA. (c) Editing at off-target sites per pegRNA. (d) SF3B1 expression. (e) DE genes against gDNA editing. (f) Splicing events against gDNA editing. (g) Shared DE genes, matched against mismatched. (h) A3SS acceptor shifts. (i) Control calls by threshold. (j) Read length consistency.
 
 <details><summary>Tests</summary>
 
 - b: no table of indel rates in this run
-- c: mean over the replicates; blank under 1 percent
+- c: no table of off-target editing in this run
 - d: asterisk, edgeR FDR `r params$expression_fdr` against the controls
 - e, f: Spearman over the edits
 - g: genes called DE both in the bulk run and in the screen; dot, the edit's own screen result; grey range and tick, every other edit's screen result against this edit's bulk result; right, the percentage of those genes with a fold change of the same sign on both platforms, matched and median mismatched

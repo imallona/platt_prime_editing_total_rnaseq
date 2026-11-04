@@ -540,8 +540,10 @@ literature_gene_order <- function(calls, literature_symbols, edits, min_edits = 
 # Genes along x and the shared rows along y, one pie per edit and gene. Above
 # each gene a bar counts the edits that missplice it, drawn in the top margin
 # the way the cohort strip is, so the rows stay those of the other panels.
+# `count_title` names the bars; `class_key` adds a key of the event classes.
 panel_literature_classes <- function(calls, literature_symbols, rows, edits,
-                                     event_colours, event_levels, min_edits = 4) {
+                                     event_colours, event_levels, min_edits = 4,
+                                     count_title = "edits (count)", class_key = FALSE) {
   gene_order <- literature_gene_order(calls, literature_symbols, edits, min_edits)
   per_cell <- calls %>%
     filter(gene %in% gene_order, condition_id %in% edits) %>%
@@ -578,9 +580,11 @@ panel_literature_classes <- function(calls, literature_symbols, rows, edits,
     geom_text(data = per_gene, aes(x, top, label = edits), vjust = -0.3,
               size = minor_mm, family = font) +
     annotate("text", x = length(gene_order) + 0.5, y = base + bar_room + 0.7,
-             label = "edits (count)", hjust = 1, vjust = 0, size = minor_mm,
+             label = count_title, hjust = 1, vjust = 0, size = minor_mm,
              family = font) +
-    scale_fill_manual(values = event_colours, drop = FALSE, guide = "none") +
+    scale_fill_manual(values = event_colours, drop = FALSE, name = "splicing event",
+                      guide = if (class_key) guide_legend(nrow = 1, title.position = "left")
+                              else "none") +
     scale_x_continuous(breaks = seq_along(gene_order), labels = gene_order) +
     scale_y_continuous(breaks = seq_along(rows), labels = rows) +
     coord_fixed(xlim = c(0.5, length(gene_order) + 0.5),
@@ -606,14 +610,15 @@ literature_gene_counts <- function(calls, literature_symbols, edits) {
            genes = ifelse(events > 0, genes, NA_integer_))
 }
 
-panel_literature_counts <- function(counts, rows) {
+panel_literature_counts <- function(counts, rows,
+                                    title = "known targets\nmisspliced\n(count)") {
   data <- counts %>%
     mutate(label = ifelse(is.na(genes), "no calls", genes))
   top <- max(data$genes, na.rm = TRUE)
   # The title is a grob in the top margin, beside the strips of the cohort and
   # pie panels, so the row scale and the row height stay those of the panels
   # beside it.
-  title <- grid::textGrob("known targets\nmisspliced\n(count)", x = 0, y = 0, hjust = 0, vjust = 0,
+  title <- grid::textGrob(title, x = 0, y = 0, hjust = 0, vjust = 0,
                           gp = grid::gpar(fontsize = minor_pt, fontfamily = font,
                                           lineheight = 0.9))
   ggplot(data, aes(y = condition_id)) +
@@ -687,9 +692,16 @@ cohort_recovery <- function(pairs, klass, rows, q) {
 # the cohort's splicing events the edit also calls, size the shared count, a
 # black ring an FDR under q. The strip above gives each cohort's carriers and
 # its splicing events in the tested universe, the denominator of the share.
+# `cohort_order` and `cohort_labels`, named by cohort, set the columns and
+# their names; `strip_names` and `strip_gap`, in cells, the strip rows;
+# `size_title` the key of the shared counts.
 panel_cohort_sharing <- function(pairs, klass, rows, q, samples = NULL,
                                  show_rows = TRUE, legend_title = NULL,
-                                 legend_position = "bottom", exclude = character()) {
+                                 legend_position = "bottom", exclude = character(),
+                                 cohort_order = NULL, cohort_labels = NULL,
+                                 strip_names = c("splicing events", "carriers"),
+                                 strip_gap = 1.2,
+                                 size_title = "splicing events\nshared (count)") {
   if (is.null(legend_title)) {
     klass_name <- if (klass == "joint") "" else paste0(klass, " ")
     legend_title <- sprintf("cohort %ssplicing events\nshared with the edit (%%)",
@@ -697,14 +709,15 @@ panel_cohort_sharing <- function(pairs, klass, rows, q, samples = NULL,
   }
   data <- cohort_recovery(pairs, klass, rows, q) %>%
     filter(!cohort %in% exclude)
-  cohorts <- sort(unique(data$cohort))
+  cohorts <- if (is.null(cohort_order)) sort(unique(data$cohort)) else
+    intersect(cohort_order, unique(data$cohort))
   data <- data %>% mutate(cohort = factor(cohort, levels = cohorts))
   tested <- cohort_tested_counts(pairs, klass, rows)
   carriers <- cohort_carrier_counts(samples)
   # Heights in cells. Rotated numbers of up to four characters, clear of the
   # panel tags that sit just above the grid. The long row name, splicing
   # events, takes the upper row so it clears the tag of the panel on the left.
-  strip_y <- length(rows) + c(2.8, 1.6)
+  strip_y <- length(rows) + 1.6 + c(strip_gap, 0)
   strip <- tibble(cohort = factor(rep(cohorts, 2), levels = cohorts),
                   y = rep(strip_y, each = length(cohorts)),
                   label = c(compact_count(unname(tested[cohorts])),
@@ -722,16 +735,17 @@ panel_cohort_sharing <- function(pairs, klass, rows, q, samples = NULL,
     geom_text(data = strip, aes(cohort, y, label = label), inherit.aes = FALSE,
               angle = 90, size = minor_mm, family = font, colour = "grey15") +
     annotate("text", x = 0.1, y = strip_y,
-             label = if (show_rows) c("splicing events", "carriers") else "",
+             label = if (show_rows) strip_names else "",
              hjust = 1, size = minor_mm, family = font, colour = "grey15") +
     scale_size(trans = "log10", range = c(0.8, 3.4),
                limits = c(1, max(100, drawn$shared)), breaks = c(1, 10, 100),
-               name = "splicing events\nshared (count)") +
+               name = size_title) +
     scale_fill_gradient(low = "#c6dbe6", high = "#0b3c52", limits = c(0, NA),
                         breaks = c(0, 0.1, 0.2, 0.3, 0.4, 0.5),
                         labels = scales::label_percent(accuracy = 1),
                         name = legend_title) +
-    scale_x_discrete(drop = FALSE) +
+    scale_x_discrete(drop = FALSE,
+                     labels = if (is.null(cohort_labels)) waiver() else cohort_labels) +
     scale_colour_manual(values = c(ring = "black"),
                         labels = sprintf("overlap\nFDR < %s", q), name = NULL) +
     scale_y_discrete(limits = rows) +

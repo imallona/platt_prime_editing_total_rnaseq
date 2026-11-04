@@ -82,8 +82,8 @@ The panel selection agreed with the assembler on the drafts of 2026-10-30 09:34 
 |---|---|
 | Figure 3 | 3a, S3b, 3b, S3d, 3c, 3d, 3e, 3g as a full matrix |
 | Supplementary figure 3 | S3a with the experiment, indel rates (new), off-target editing (new), DE genes and splicing events against gDNA editing (new), 4c (all genes only), S3e, S4c, S3f, S3g |
-| Figure 4 | 4a, 4b, 4d, 3f, the DE genes counterpart of 3g (new), 4e |
-| Supplementary figure 4 | S5a, S5b, S4a, S4b |
+| Figure 4 | 4a, 4b, 4d with ANKHD1 from S5a, 3f, 4e |
+| Supplementary figure 4 | S5a without ANKHD1, S5b, S4a, S4b |
 | Supplementary figure 5 | S6 |
 
 Left out: S3c, mixscape against editing.
@@ -276,48 +276,97 @@ Supplementary figure 3. (a) Experiment and analysis steps. (b) Indel rate per va
 # Figure 4
 
 ```{r agreed-4-panels}
-# Figure 4: 4a, 4b, 4d, 3f, the DE counterpart of 3g, and 4e of the draft. 3g
-# moved to figure 3.
-# The DE counterpart of 3g: Pearson correlation of the edits' log2 fold
-# changes over the genes DE in any edit, clustered as 3g.
-de_genes <- dge %>%
-  filter(condition_id %in% edit_levels, FDR <= params$expression_fdr) %>%
-  pull(gene_id) %>%
-  unique()
-logfc_wide <- dge %>%
-  filter(condition_id %in% edit_levels, gene_id %in% de_genes) %>%
-  select(condition_id, gene_id, logFC) %>%
-  pivot_wider(names_from = gene_id, values_from = logFC)
-logfc <- as.matrix(logfc_wide[, -1])
-rownames(logfc) <- logfc_wide$condition_id
-logfc_similarity <- cor(t(logfc[edit_levels, ]), use = "pairwise.complete.obs")
-logfc_tree <- hclust(as.dist(1 - logfc_similarity), method = "average")
+# Figure 4: 4a, 4b, 4d with ANKHD1 from the draft's S5a, 3f and 4e of the draft.
+# Cohorts in the assembler's order; the two from Alsafadi et al. carry an
+# asterisk, the others are TCGA.
+agreed_cohorts <- c(`R625H, SKCM` = "R625H SKCM", `R625H, UVM` = "R625H UVM",
+                    `R625C, UVM` = "R625C UVM", `R625, UVM (Alsafadi)` = "R625 UVM*",
+                    `K666, UVM (Alsafadi)` = "K666 UVM*", `K700E, BRCA` = "K700E BRCA",
+                    `E902K, BLCA` = "E902K BLCA")
+agreed_acceptor_genes <- c("DLST", "MAP3K7", "ANKHD1")
+agreed_acceptors <- if (is.null(track_events)) NULL else
+  choose_track_events(track_events, calls, track_junctions, literature_symbols,
+                      prefer_edits = c("K700E", "W658C", "K741E"),
+                      prefer_genes = agreed_acceptor_genes, n = 3)
+check_track_event_called(agreed_acceptors)
+if (tracks_present) {
+  stopifnot("an agreed figure 4 acceptor gene is missing from the tracks tables" =
+              setequal(agreed_acceptors$gene, agreed_acceptor_genes))
+}
+agreed_acceptor_text <- if (tracks_present && !is.null(agreed_acceptors) &&
+                            nrow(agreed_acceptors) > 0)
+  acceptor_reads_text(agreed_acceptors, track_junctions) else ""
 
-agreed_cell_mm <- 2.3
 agreed_4_panels <- function(order) {
-  draft <- figure_4_panels(order, fitness_repel = list(box_padding = 0.25, force = 6))
+  draft <- figure_4_panels(order, fitness_repel = list(box_padding = 0.15, force = 12))
   draft_3 <- figure_3_panels(order)
-  list(a = draft$a, b = draft$b, b_counts = draft$b_counts, c = draft$d, d = draft_3$f,
-       e = panel_dpsi_similarity(logfc_similarity, logfc_tree, editing_of,
-                                 legend_title = "log2 fold change correlation (r)",
-                                 cell_mm = agreed_cell_mm,
-                                 column_labels = FALSE),
-       f = draft$e)
+  rows <- c("controls", rev(order))
+  cohorts <- if (is.null(cohort_pairs)) {
+    list(placeholder_panel("published cohorts\nnot available"))
+  } else {
+    lapply(seq_along(cohort_columns), function(i) {
+      klass <- names(cohort_columns)[i]
+      tested <- cohort_tested_counts(cohort_pairs, klass, rows)
+      panel <- try_panel(paste("cohort sharing", klass), panel_cohort_sharing(
+        cohort_pairs, klass, rows, params$sharing_q, cohort_samples,
+        show_rows = i == 1, legend_title = "cohort DSEs shared\nwith edit (%)",
+        exclude = setdiff(names(tested), cohort_columns[[klass]]),
+        cohort_order = names(agreed_cohorts), cohort_labels = agreed_cohorts,
+        strip_names = c("DSEs", "carriers"), strip_gap = 2.4,
+        size_title = "n. shared DSEs") +
+          annotate("text", x = (length(cohort_columns[[klass]]) + 1) / 2,
+                   y = length(rows) + 5.6, label = klass, size = major_mm, family = font))
+      panel <- if (i > 1) panel + guides(fill = "none", size = "none", colour = "none") else panel +
+        guides(fill = guide_colourbar(barheight = unit(2, "mm"), barwidth = unit(20, "mm"),
+                                      title.position = "left", direction = "horizontal",
+                                      order = 1),
+               size = guide_legend(title.position = "left", nrow = 1, order = 2,
+                                   override.aes = list(fill = "grey45", colour = NA))) +
+        theme(legend.justification = c(0, 1), legend.box = "vertical",
+              legend.box.just = "left",
+              legend.title = element_text(margin = margin(r = 2, unit = "mm")))
+      panel
+    })
+  }
+  acceptors <- if (!tracks_present || is.null(agreed_acceptors) || nrow(agreed_acceptors) == 0) {
+    placeholder_panel("junction tracks\nnot available")
+  } else {
+    wrap_plots(lapply(seq_len(nrow(agreed_acceptors)), function(i) {
+      acceptor_event(agreed_acceptors[i, ], track_junctions, side_colours,
+                     event_colours[["A3SS"]],
+                     title = sprintf("%s, %s", agreed_acceptors$gene[i],
+                                     sub("_vs_.*$", "", agreed_acceptors$contrast[i])),
+                     reads_in_labels = FALSE, schematic_height = 0.6, wrapped = FALSE)
+    }), ncol = 3)
+  }
+  list(a = cohorts,
+       b = panel_literature_classes(calls, literature_symbols, rows, edit_levels,
+                                    event_colours, event_levels,
+                                    count_title = "n. variants", class_key = TRUE) +
+         theme(plot.margin = margin(1, 1, 1, 1, "mm"), legend.position = "bottom"),
+       b_counts = panel_literature_counts(literature_counts, rows,
+                                          title = "n. misspliced\nknown targets") +
+         theme(plot.margin = margin(1, 1, 1, 1, "mm")),
+       c = acceptors, d = draft_3$f,
+       # The key under e, so its two facets take the width.
+       e = draft$e + theme(legend.position = "bottom", legend.direction = "horizontal",
+                           legend.box = "horizontal") +
+         guides(fill = guide_legend(nrow = 2, title.position = "top", order = 1),
+                colour = guide_legend(nrow = 2, order = 2)))
 }
 
 # Rows of 4a and 4b at 2.3 mm, under the draft's 2.6 mm, to fit the page.
 row_cell_mm <- 2.3
-agreed_4_rows_mm <- c(34, 52, 42)
+agreed_4_rows_mm <- c(30, 80)
 # Panel areas; the labels and keys of each row take the rest of the page.
-agreed_4_height_mm <- fit_page(238)
+agreed_4_height_mm <- fit_page(236)
 agreed_4_layout <- function(panels) {
-  row_2 <- wrap_plots(free(panels$c), plot_spacer(), nrow = 1, widths = c(1.4, 1))
-  row_3 <- wrap_plots(free(panels$d), free(panels$e), nrow = 1)
+  row_3 <- wrap_plots(free(panels$d), free(panels$e), nrow = 1, widths = c(1, 2.8))
   # The tags of a and b are drawn by figure_4_row_1, left of the row names and
-  # above the column names.
-  tags <- c(rep("", length(panels$a) + 2), "c", "d", "e", "f")
-  (figure_4_row_1(panels, tag_x = c(a = -7.3, b = -0.5), tag_rise = 9) / row_2 / row_3 /
-     free(panels$f)) +
+  # above the column names. c holds three events of two plots each.
+  tags <- c(rep("", length(panels$a) + 2), "c", rep("", 5), "d", "e")
+  (figure_4_row_1(panels, tag_x = c(a = -7.3, b = -0.5), tag_rise = 7.5,
+                  top_mm = 18) / panels$c / row_3) +
     plot_layout(heights = unit(c(length(all_rows) * row_cell_mm, agreed_4_rows_mm), "mm")) +
     plot_annotation(tag_levels = list(tags),
                     theme = theme(plot.margin = margin(1, 1, 1, 1, "mm"))) &
@@ -333,16 +382,15 @@ agreed_4_png <- save_guarded(agreed_4_layout(agreed_4_panels(edit_levels)), "agr
 knitr::include_graphics(agreed_4_png, rel_path = FALSE)
 ```
 
-Figure 4. (a) Published cohort overlap per class. (b) Events in known targets. (c) DLST and MAP3K7 acceptors. (d) Splicing events against DE genes. (e) Log2 fold change correlation. (f) Fitness screen against DE genes and splicing events called; bands, day `r fitness_day` range of the intergenic and synonymous screen elements.
+Figure 4. (a) Published cohort overlap per class; asterisk, cohorts of Alsafadi et al., the others from TCGA. (b) Events in known targets. (c) DLST, MAP3K7 and ANKHD1 acceptors. (d) Splicing events against DE genes. (e) Fitness screen against DE genes and splicing events called; bands, day `r fitness_day` range of the intergenic and synonymous screen elements.
 
 <details><summary>Tests</summary>
 
 - a: cohorts with at least `r min_cohort_events` events of the class; black ring, overlap hypergeometric FDR under `r params$sharing_q`
 - b: known missplicing targets called in at least four edits; bars, known targets misspliced per edit
-- c: median acceptor reads per library, `r acceptor_text`
+- c: median acceptor reads per library, `r agreed_acceptor_text`
 - d: non-synonymous edits, `r de_text`
-- e: Pearson over the `r length(de_genes)` genes DE in any edit, average linkage; grey column, gDNA edited (%)
-- f: day `r fitness_day`, mean log2 fold change against day 2 over three replicates
+- e: day `r fitness_day`, mean log2 fold change against day 2 over three replicates
 
 </details>
 
@@ -355,7 +403,15 @@ Figure 4. (a) Published cohort overlap per class. (b) Events in known targets. (
 agreed_s4_panels <- function(order) {
   draft_5 <- supplementary_5_panels(order)
   draft_4 <- supplementary_4_panels(order)
-  list(a = draft_5$a, b = draft_5$b, c = draft_4$a, d = draft_4$b)
+  # ANKHD1 moved to figure 4c.
+  extra <- if (is.null(chosen_extra)) NULL else
+    chosen_extra[!chosen_extra$gene %in% agreed_acceptor_genes, ]
+  a <- if (!tracks_present || is.null(extra) || nrow(extra) == 0) {
+    placeholder_panel("junction tracks\nnot available")
+  } else {
+    acceptor_set(extra, track_junctions, side_colours, event_colours[["A3SS"]], ncol = 4)
+  }
+  list(a = a, b = draft_5$b, c = draft_4$a, d = draft_4$b)
 }
 
 # Panel areas; the labels and keys of each row take the rest of the page.

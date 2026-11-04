@@ -672,10 +672,9 @@ row_2_mm <- 44
 row_e_mm <- 52
 figure_4_height_mm <- fit_page(length(all_rows) * row_cell_mm + row_2_mm + row_e_mm + 88)
 # `tag_x` places the tags of a and b in cells from the first column, `tag_rise`
-# above the top row.
-figure_4_row_1 <- function(panels, tag_x = c(a = -2.5, b = 0), tag_rise = 6) {
+# above the top row; `top_mm` is the room above the rows.
+figure_4_row_1 <- function(panels, tag_x = c(a = -2.5, b = 0), tag_rise = 6, top_mm = 22) {
   cohort_widths <- if (length(cohort_columns)) lengths(cohort_columns) * row_cell_mm else 30
-  top_mm <- 22
   row_1_plots <- c(panels$a, list(panels$b, panels$b_counts))
   row_1_plots[[1]] <- row_1_plots[[1]] + theme(plot.margin = margin(top_mm, 1, 1, 18, "mm"))
   for (i in seq_along(row_1_plots)[-1]) {

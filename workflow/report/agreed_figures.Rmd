@@ -117,7 +117,7 @@ agreed_3_panels <- function(order) {
   # The two measures of the HEAT panel name their x axes, under the axes.
   heat_axes <- c(`A3SS events of all\nthe edit's events` = "A3SS events\n(%)",
                  `upstream gains of the\nA3SS shifts of 10-30 nt` = "upstream gains\n(% of A3SS)")
-  # a without its fixed aspect ratio, so its y axis takes b's height.
+  # a is sized by the layout, square at b's panel height.
   list(a = panel_allele_agreement(alleles, consequence_colours, box_padding = 0.1,
                                   force = 15) + no_key + theme(aspect.ratio = NULL),
        b = draft_s3$b + no_key + coord_cartesian(clip = "off"),
@@ -152,6 +152,7 @@ agreed_3_panels <- function(order) {
 
 # Row 1: a and b at one panel height, c spanning rows 1 and 2; row 2: d and e;
 # rows 3 and 4: f on the left, g over h on the right.
+a_b_panel_mm <- 34
 agreed_3_heights_mm <- c(42, 40, 48, 44)
 agreed_3_height_mm <- fit_page(sum(agreed_3_heights_mm) + 6)
 agreed_3_layout <- function(panels) {
@@ -161,11 +162,14 @@ DDDDDDDDEEEEECCCCCCCCCCCC
 FFFFFFFFFFFFFFGGGGGGGGGGG
 FFFFFFFFFFFFFFHHHHHHHHHHH
 "
-  # a and b share their panel heights; the class shares and their counts are
+  # a and b share one panel height, a square at that height and b right next
+  # to it; the class shares and their counts are
   # aligned with each other, with the shares' axis title next to its axis.
   # Every other panel sits out of the grid alignment.
   a_b <- wrap_plots(patchwork::free(clear_of_tag(panels$a), type = "label", side = "b"),
-                    clear_of_tag(panels$b), nrow = 1, widths = c(1, 1.3))
+                    clear_of_tag(panels$b), nrow = 1,
+                    widths = unit(c(a_b_panel_mm, 1), c("mm", "null")),
+                    heights = unit(a_b_panel_mm, "mm"))
   shares <- wrap_plots(patchwork::free(panels$f, type = "label", side = "l"),
                        panels$f_counts, ncol = 1)
   plots <- list(A = a_b,

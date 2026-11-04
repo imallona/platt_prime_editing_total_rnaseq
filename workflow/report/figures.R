@@ -543,7 +543,8 @@ literature_gene_order <- function(calls, literature_symbols, edits, min_edits = 
 # `count_title` names the bars; `class_key` adds a key of the event classes.
 panel_literature_classes <- function(calls, literature_symbols, rows, edits,
                                      event_colours, event_levels, min_edits = 4,
-                                     count_title = "edits (count)", class_key = FALSE) {
+                                     count_title = "edits (count)", class_key = FALSE,
+                                     count_title_mm = minor_mm) {
   gene_order <- literature_gene_order(calls, literature_symbols, edits, min_edits)
   per_cell <- calls %>%
     filter(gene %in% gene_order, condition_id %in% edits) %>%
@@ -580,7 +581,7 @@ panel_literature_classes <- function(calls, literature_symbols, rows, edits,
     geom_text(data = per_gene, aes(x, top, label = edits), vjust = -0.3,
               size = minor_mm, family = font) +
     annotate("text", x = length(gene_order) + 0.5, y = base + bar_room + 0.7,
-             label = count_title, hjust = 1, vjust = 0, size = minor_mm,
+             label = count_title, hjust = 1, vjust = 0, size = count_title_mm,
              family = font) +
     scale_fill_manual(values = event_colours, drop = FALSE, name = "splicing event",
                       guide = if (class_key) guide_legend(nrow = 1, title.position = "left")
@@ -611,7 +612,8 @@ literature_gene_counts <- function(calls, literature_symbols, edits) {
 }
 
 panel_literature_counts <- function(counts, rows,
-                                    title = "known targets\nmisspliced\n(count)") {
+                                    title = "known targets\nmisspliced\n(count)",
+                                    title_pt = minor_pt) {
   data <- counts %>%
     mutate(label = ifelse(is.na(genes), "no calls", genes))
   top <- max(data$genes, na.rm = TRUE)
@@ -619,7 +621,7 @@ panel_literature_counts <- function(counts, rows,
   # pie panels, so the row scale and the row height stay those of the panels
   # beside it.
   title <- grid::textGrob(title, x = 0, y = 0, hjust = 0, vjust = 0,
-                          gp = grid::gpar(fontsize = minor_pt, fontfamily = font,
+                          gp = grid::gpar(fontsize = title_pt, fontfamily = font,
                                           lineheight = 0.9))
   ggplot(data, aes(y = condition_id)) +
     geom_col(aes(x = coalesce(genes, 0L)), width = 0.75, fill = "grey45") +

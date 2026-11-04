@@ -342,10 +342,12 @@ agreed_4_panels <- function(order) {
   list(a = cohorts,
        b = panel_literature_classes(calls, literature_symbols, rows, edit_levels,
                                     event_colours, event_levels,
-                                    count_title = "n. variants", class_key = TRUE) +
+                                    count_title = "n. variants", class_key = TRUE,
+                                    count_title_mm = major_mm) +
          theme(plot.margin = margin(1, 1, 1, 1, "mm"), legend.position = "bottom"),
        b_counts = panel_literature_counts(literature_counts, rows,
-                                          title = "n. misspliced\nknown targets") +
+                                          title = "n. misspliced\nknown targets",
+                                          title_pt = major_pt) +
          theme(plot.margin = margin(1, 1, 1, 1, "mm")),
        c = acceptors, d = draft_3$f,
        # The key under e, so its two facets take the width.
@@ -361,7 +363,9 @@ agreed_4_rows_mm <- c(26, 78)
 # Panel areas; the labels and keys of each row take the rest of the page.
 agreed_4_height_mm <- fit_page(236)
 agreed_4_layout <- function(panels) {
-  row_3 <- wrap_plots(free(panels$d), free(panels$e), nrow = 1, widths = c(1, 2.8))
+  # d steps in, so the row starts where the rows above start.
+  row_3 <- wrap_plots(wrap_elements(full = panels$d + theme(plot.margin = margin(5, 8, 1, 16, "mm"))),
+                      free(panels$e), nrow = 1, widths = c(1.35, 2.8))
   # The tags of a and b are drawn by figure_4_row_1, left of the row names and
   # above the column names. c holds three events of two plots each.
   tags <- c(rep("", length(panels$a) + 2), "c", rep("", 5), "d", "e")

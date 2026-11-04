@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-11-04
+
+- Agreed figure 3 in the assembler's alternative layout: d and e side by side, the class shares on the left with the HEAT panel and the delta PSI matrix right of them; the stop-prone panel moves to supplementary figure 3 as f.
+- Agreed figure 3: c legend "# DEGs"; no pegRNA key; the HEAT panel names its x axes under them; the delta PSI correlation as a full matrix, #882D77 to #019E73, its key on the right.
+- Agreed figures: the PDFs name the standard Helvetica font.
+
 ## 2026-11-03
 
 - Agreed figure 3: a and b shorter, at the panel height a had in round 2; c fills rows 1 and 2; the page 18 mm shorter.

@@ -77,12 +77,12 @@ try_panel <- function(label, expr) {
 
 # try_panel cannot catch an error raised while drawing, so the save is guarded
 # too: a figure that fails to draw is saved as a placeholder under its name.
-save_guarded <- function(figure, name, directory, width, height) {
-  tryCatch(save_figure(figure, name, directory, width, height), error = function(condition) {
+save_guarded <- function(figure, name, directory, width, height, ...) {
+  tryCatch(save_figure(figure, name, directory, width, height, ...), error = function(condition) {
     message("figure ", name, " failed: ", conditionMessage(condition))
     first_line <- strsplit(conditionMessage(condition), "\n")[[1]][1]
     save_figure(placeholder_panel(paste(name, first_line, sep = "\n")), name, directory,
-                width, height)
+                width, height, ...)
   })
 }
 

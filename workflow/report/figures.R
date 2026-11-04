@@ -91,10 +91,11 @@ helvetica_svg_fonts <- function() {
 # PDF and SVG for the assembler, PNG for the html. Returns the absolute PNG
 # path: pandoc runs from the Rmd's own directory, so a path relative to the
 # repository root or to the page reaches nothing and the image is dropped.
-save_figure <- function(figure, name, directory, width, height) {
+# `pdf_device` replaces cairo_pdf, which embeds the substitute font.
+save_figure <- function(figure, name, directory, width, height, pdf_device = cairo_pdf) {
   base <- file.path(directory, name)
   ggsave(paste0(base, ".pdf"), figure, width = width, height = height,
-         units = "in", device = cairo_pdf)
+         units = "in", device = pdf_device)
   ggsave(paste0(base, ".svg"), figure, width = width, height = height,
          units = "in", device = svglite::svglite,
          user_fonts = helvetica_svg_fonts())
@@ -160,13 +161,15 @@ panel_against_editing <- function(per_edit, column, label, consequence_colours) 
     geom_point(aes(colour = consequence), size = 1.6) +
     ggrepel::geom_text_repel(aes(label = condition_id), size = minor_mm,
                              family = font, min.segment.length = 0,
-                             max.overlaps = Inf, box.padding = 0.3, point.padding = 0.2,
-                             force = 3, max.iter = 1e5, max.time = 2,
+                             max.overlaps = Inf, box.padding = 0.15, point.padding = 0.2,
+                             force = 8, max.iter = 1e5, max.time = 5,
                              segment.colour = "grey50", segment.size = 0.25,
                              seed = 1, show.legend = FALSE) +
     scale_colour_manual(values = consequence_colours, guide = "none") +
     scale_x_continuous(limits = c(0, NA), expand = expansion(mult = 0.12)) +
-    scale_y_continuous(trans = pseudo_log, breaks = count_breaks, labels = scales::comma) +
+    # Room above the highest points for their names.
+    scale_y_continuous(trans = pseudo_log, breaks = count_breaks, labels = scales::comma,
+                       expand = expansion(mult = c(0.05, 0.2))) +
     labs(x = "edited alleles\nin gDNA (%)", y = label,
          subtitle = spearman_label(data$editing, data$value)) +
     print_theme + square
@@ -406,13 +409,17 @@ panel_event_shares <- function(counts, columns, event_colours, legend_title = "c
 # the order of `tree`. Left to right: the dendrogram, the edit names and each
 # edit's gDNA editing, so similarity can be read against dose. `cell_mm`, the
 # expected cell size, sets the room for the names.
+# `colours` gives the -1, 0 and +1 ends of the scale; `full` draws both
+# triangles of the symmetric matrix.
 panel_dpsi_similarity <- function(similarity, tree, editing,
                                   legend_title = "delta PSI correlation (r)",
-                                  cell_mm = 4, column_labels = TRUE) {
+                                  cell_mm = 4, column_labels = TRUE,
+                                  colours = c("#467db8", "#f7f7f7", "#e1475e"),
+                                  full = FALSE) {
   order <- tree$labels[tree$order]
   n <- length(order)
   cells <- expand_grid(row = seq_len(n), column = seq_len(n)) %>%
-    filter(column <= row) %>%
+    filter(full | column <= row) %>%
     mutate(value = similarity[cbind(order[row], order[column])],
            x = column, y = n + 1 - row)
   strip <- tibble(y = n + 1 - seq_len(n), editing = unname(editing[order])) %>%
@@ -436,7 +443,7 @@ panel_dpsi_similarity <- function(similarity, tree, editing,
     geom_segment(data = segments, aes(x = to_x(height), xend = to_x(height_end),
                                       y = to_y(position), yend = to_y(position_end)),
                  linewidth = 0.25, colour = "grey30") +
-    scale_fill_gradient2(low = "#467db8", mid = "#f7f7f7", high = "#e1475e",
+    scale_fill_gradient2(low = colours[1], mid = colours[2], high = colours[3],
                          midpoint = 0, limits = c(-1, 1), breaks = c(-1, 0, 1),
                          name = legend_title) +
     scale_x_continuous(breaks = c(0, seq_len(n)), labels = c("gDNA edited (%)", order)) +

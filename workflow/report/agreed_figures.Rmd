@@ -298,7 +298,7 @@ agreed_acceptor_text <- if (tracks_present && !is.null(agreed_acceptors) &&
   acceptor_reads_text(agreed_acceptors, track_junctions) else ""
 
 agreed_4_panels <- function(order) {
-  draft <- figure_4_panels(order, fitness_repel = list(box_padding = 0.15, force = 12))
+  draft <- figure_4_panels(order, fitness_repel = list(box_padding = 0.1, force = 15))
   draft_3 <- figure_3_panels(order)
   rows <- c("controls", rev(order))
   cohorts <- if (is.null(cohort_pairs)) {
@@ -355,9 +355,9 @@ agreed_4_panels <- function(order) {
                 colour = guide_legend(nrow = 2, order = 2)))
 }
 
-# Rows of 4a and 4b at 2.3 mm, under the draft's 2.6 mm, to fit the page.
-row_cell_mm <- 2.3
-agreed_4_rows_mm <- c(30, 80)
+# Rows of 4a and 4b at the cell size that spans the page width.
+row_cell_mm <- 2.9
+agreed_4_rows_mm <- c(26, 78)
 # Panel areas; the labels and keys of each row take the rest of the page.
 agreed_4_height_mm <- fit_page(236)
 agreed_4_layout <- function(panels) {
@@ -365,7 +365,7 @@ agreed_4_layout <- function(panels) {
   # The tags of a and b are drawn by figure_4_row_1, left of the row names and
   # above the column names. c holds three events of two plots each.
   tags <- c(rep("", length(panels$a) + 2), "c", rep("", 5), "d", "e")
-  (figure_4_row_1(panels, tag_x = c(a = -7.3, b = -0.5), tag_rise = 7.5,
+  (figure_4_row_1(panels, tag_x = c(a = -5.5, b = -0.5), tag_rise = 7.5,
                   top_mm = 18) / panels$c / row_3) +
     plot_layout(heights = unit(c(length(all_rows) * row_cell_mm, agreed_4_rows_mm), "mm")) +
     plot_annotation(tag_levels = list(tags),

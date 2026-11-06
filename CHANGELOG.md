@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-11-06
+
+- Fitness table from the dropout screen of the umbrella (plattlab/platt_sf3b1_prime_editing, PR 12), in place of Ab's: figure 4e, the agreed figure 4e and the fitness columns of the feature heatmap read it.
+
 ## 2026-11-04
 
 - Agreed figure 4: rows of a and b at 2.9 mm and d indented, so every row starts and ends at the same place; e labels respaced; "n. variants" and "n. misspliced known targets" at 7 pt like the other titles.

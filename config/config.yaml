@@ -618,12 +618,11 @@ screen_variant_names: config/screen_variant_names.tsv
 # gives the same result.
 umbrella_metadata:
   how: api
-  repo: imallona/platt_sf3b1_prime_editing
-  ssh_url: git@github.com:imallona/platt_sf3b1_prime_editing.git
-  # On data-fitness-and-editing-efficiency as of 2026-08-25, and not on main,
-  # which carries no data/ yet. The fetch names the commit, so that distinction
-  # only matters for finding it by hand.
-  commit: 47ac38c984a5812e4069a01510a273b1f951c186
+  repo: plattlab/platt_sf3b1_prime_editing
+  ssh_url: git@github.com:plattlab/platt_sf3b1_prime_editing.git
+  # The fitness table of platt_sf3b1_dropout_screen, cut from the day 6 stops
+  # (umbrella PR 12).
+  commit: 7fc3cba728047d09f1d0c75f000029ecf6838ca9
   # Every entry here becomes an output of fetch_umbrella_metadata, so adding a
   # table is a config entry. The files land under the commit's short sha, since
   # the workflow runs with --rerun-triggers mtime and a changed params value
@@ -631,7 +630,7 @@ umbrella_metadata:
   files:
     fitness:
       path: data/paired_lfc_results.tsv
-      sha256: b13f625986a12bc783c0cbf6aee0a6dd3c6d72757524bafb4ebcccf2189d3661
+      sha256: f7d7c22426dce52784822c4b34c85a4680558794128b3c9cd37945d5de33c3dc
     mixscape_summary:
       path: data/mixscape_fraction_and_editing_efficiency.tsv
       sha256: 32c13d7814af98d863daf86a5530603e0d11e56c01d1c594be58b993bc21bb87

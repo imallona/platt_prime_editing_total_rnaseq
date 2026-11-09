@@ -301,3 +301,52 @@ rule reports_index:
             --commit '{params.commit}' \
             {input.reports}
         """
+rule figure_candidates:
+    """Candidate panels for the splicing against expression slot. ADR 0041.
+
+    Alternatives to the agreed figures, drawn from the same tables at the
+    print theme, so a panel can be compared before it is adopted.
+    """
+    input:
+        tables=[op.join(EXPRESSION_SPLICING_DIR, name) for name in EXPRESSION_SPLICING_TABLES],
+        features=lambda w: FEATURES_TABLE,
+        palette=config["palette"],
+        conditions=config["conditions"],
+        theme="workflow/report/theme.R",
+        figures="workflow/report/figures.R",
+        rmd="workflow/report/figure_candidates.Rmd",
+    output:
+        html=results("reports", "figure_candidates.html"),
+        figures=expand(op.join(FIGURES_DIR, "{name}.{extension}"),
+                       name=["candidate_axes", "candidate_axes_supplement"],
+                       extension=["pdf", "svg", "png"]),
+    params:
+        table_dir=EXPRESSION_SPLICING_DIR,
+        figure_dir=FIGURES_DIR,
+        fitness_day=config["edit_features"].get("figure_fitness_day", "fitness_score_d19"),
+        commit=report_version("workflow/report/figure_candidates.Rmd"),
+    threads: 1
+    resources:
+        mem_mb_per_cpu=8000,
+        runtime=30,
+    conda:
+        "../envs/qc-report.yaml"
+    log:
+        op.join(LOGS, "expression", "figure_candidates.log"),
+    shell:
+        """
+        exec > {log} 2>&1
+        Rscript -e "rmarkdown::render(
+            input = normalizePath('{input.rmd}'),
+            output_file = basename('{output.html}'),
+            output_dir = normalizePath(dirname('{output.html}')),
+            knit_root_dir = getwd(),
+            params = list(
+                table_dir = '{params.table_dir}',
+                features = '{input.features}',
+                palette = '{input.palette}',
+                conditions = '{input.conditions}',
+                figure_dir = '{params.figure_dir}',
+                fitness_day = '{params.fitness_day}',
+                commit = '{params.commit}'))"
+        """

@@ -1,0 +1,563 @@
+---
+title: "Figure candidates"
+subtitle: "SF3B1 prime editing, HAP1 day 6: the splicing and expression axes, as candidate panels"
+author: "Izaskun Mallona"
+date: "`r paste(format(Sys.time(), '%Y-%m-%d %H:%M %Z'), '| report commit', params$commit)`"
+output:
+  html_document:
+    toc: true
+    toc_float: true
+    toc_depth: 2
+    code_folding: hide
+params:
+  table_dir: "results/expression/expression_splicing"
+  features: "results/reports/edit_features.tsv"
+  palette: "config/palette.tsv"
+  conditions: "config/conditions.tsv"
+  figure_dir: "results/reports/figures"
+  fitness_day: "fitness_score_d19"
+  heat_4_8: "643-840"
+  heat_9_12: "802-965"
+  commit: "unknown"
+---
+
+```{r setup, include = FALSE}
+knitr::opts_chunk$set(echo = TRUE, warning = FALSE, message = FALSE)
+
+library(dplyr)
+library(readr)
+library(tidyr)
+library(ggplot2)
+library(patchwork)
+library(ggrepel)
+
+source("workflow/report/palette.R")
+source("workflow/report/theme.R")
+source("workflow/report/conditions.R")
+source("workflow/report/figures.R")
+# try_panel and save_guarded: a panel or a figure that fails leaves a
+# placeholder under its name and the page still renders.
+source("workflow/report/figure4_panels.R")
+
+# save_figure takes inches; the layouts are measured in millimetres.
+mm <- function(millimetres) millimetres / 25.4
+
+palette_table <- read_palette(params$palette)
+consequence_colours <- palette_scope(palette_table, "consequence")
+event_colours <- palette_scope(palette_table, "event")
+ramp <- palette_scope(palette_table, "ramp")
+readout_colours <- palette_scope(palette_table, "readout")
+dir.create(params$figure_dir, showWarnings = FALSE, recursive = TRUE)
+
+figure_link <- function(name) {
+  sprintf("[PDF](figures/%s.pdf), [SVG](figures/%s.svg)", name, name)
+}
+```
+
+<div style="background: #b3261e; color: white; padding: 10px; text-align: center; font-size: 20px; letter-spacing: 1px;">Candidates - not the agreed figure set</div>
+
+Candidate panels for the paragraph on splicing against expression, drawn from the
+tables of `expression_splicing` (ADR 0041). The agreed figures are untouched; these are
+alternatives for one slot, 180 mm wide and under 240 mm tall, text at 6 and 7 pt.
+
+Claim, in the order the panels make it:
+
+1. Edits spread over two axes (C1a)
+2. Only two axes link splicing to expression (C1b)
+3. The sequence-placed events alone define axis 1 (C1c)
+4. Fitness rises with both axes, more steeply with axis 2 (C1d, C1e)
+5. The largest axis 1 weights are sequence-placed events, the largest axis 2 weights
+   splicing regulators (C1f, C1g)
+6. Both readouts correlate on each axis, and the reruns give the same axes (S1a to S1e)
+7. No event class shows the same-gene decay direction (S1f)
+
+```{r load}
+# Every table of the expression_splicing rule sits in one directory.
+read_table <- function(name) {
+  read_tsv(file.path(params$table_dir, name), show_col_types = FALSE)
+}
+
+axes <- read_table("pls_axes.tsv")
+scores <- read_table("pls_scores.tsv")
+gene_loadings <- read_table("pls_genes.tsv")
+event_loadings <- read_table("pls_events.tsv")
+null_draws <- read_table("pls_null.tsv")
+loo <- read_table("pls_leave_one_out.tsv")
+agreement <- read_table("pls_agreement.tsv")
+features <- read_tsv(params$features, show_col_types = FALSE)
+conditions <- read_tsv(params$conditions, show_col_types = FALSE)
+
+consequence_of <- setNames(conditions$consequence, conditions$condition_id)
+window_bounds <- function(text) as.numeric(strsplit(text, "-", fixed = TRUE)[[1]])
+heat_4_8 <- window_bounds(params$heat_4_8)
+heat_9_12 <- window_bounds(params$heat_9_12)
+
+region_of <- function(residue) {
+  ifelse(is.na(residue), "unknown",
+         ifelse(residue >= heat_4_8[1] & residue <= heat_4_8[2], "HEAT 4-8",
+                ifelse(residue >= heat_9_12[1] & residue <= heat_9_12[2], "HEAT 9-12",
+                       "elsewhere")))
+}
+region_shapes <- c(`HEAT 4-8` = 21, `HEAT 9-12` = 24, elsewhere = 22, unknown = 23)
+region_levels <- names(region_shapes)
+
+# Fitness is the depletion of the day the parameter names, as a fraction of the
+# premature stop drop of the same day: a continuous value, never a call.
+fitness_column <- params$fitness_day
+edit_table <- features %>%
+  transmute(edit,
+            residue,
+            consequence = coalesce(consequence, consequence_of[edit]),
+            fitness = suppressWarnings(as.numeric(.data[[fitness_column]])),
+            fitness_slope = suppressWarnings(as.numeric(fitness_slope))) %>%
+  mutate(region = factor(region_of(residue), levels = region_levels))
+
+plane <- scores %>%
+  left_join(edit_table, by = "edit") %>%
+  mutate(region = factor(coalesce(as.character(region), "unknown"), levels = region_levels))
+# An unused region would otherwise leave an empty entry in the shape key.
+region_levels <- region_levels[region_levels %in% as.character(plane$region)]
+region_shapes <- region_shapes[region_levels]
+
+main_axes <- axes %>% filter(analysis == "main")
+kept <- main_axes$axis[main_axes$permutation_p < 0.05]
+fitness_label <- sprintf("fitness (depletion, day %s)",
+                         sub("^fitness_score_d", "", fitness_column))
+
+spearman_rho <- function(x, y) {
+  usable <- is.finite(x) & is.finite(y)
+  suppressWarnings(stats::cor(x[usable], y[usable], method = "spearman"))
+}
+```
+
+# Candidate figure C1
+
+```{r c1-panels}
+# a. The plane. Edits are placed by their splicing scores on the two kept
+# axes, so the x and y of a point are both splicing; fitness is the fill and
+# the protein region the shape. Square, because both axes are the same unit.
+panel_plane <- function(data) {
+  ggplot(data, aes(splicing_1, splicing_2)) +
+    geom_hline(yintercept = 0, linewidth = 0.25, colour = "grey80") +
+    geom_vline(xintercept = 0, linewidth = 0.25, colour = "grey80") +
+    geom_point(aes(fill = fitness, shape = region), size = 1.9, stroke = 0.3,
+               colour = "grey25") +
+    geom_text_repel(aes(label = edit), size = minor_mm, family = font,
+                    min.segment.length = 0, segment.size = 0.15, max.overlaps = Inf,
+                    box.padding = 0.3, point.padding = 0.1, force = 2, seed = 1) +
+    scale_fill_gradient(low = ramp[["dpsi_mid"]], high = ramp[["dpsi_low"]],
+                        name = fitness_label) +
+    scale_shape_manual(values = region_shapes, breaks = region_levels,
+                       drop = FALSE, name = "protein region") +
+    guides(fill = guide_colourbar(order = 1, title.position = "top",
+                                  barwidth = unit(16, "mm"), barheight = unit(1.6, "mm")),
+           shape = guide_legend(order = 2,
+                                override.aes = list(fill = "grey70", size = 1.6))) +
+    scale_x_continuous(expand = expansion(mult = 0.14)) +
+    scale_y_continuous(expand = expansion(mult = 0.14)) +
+    labs(x = "splicing score, axis 1 (deltaPSI units)",
+         y = "splicing score, axis 2 (deltaPSI units)") +
+    print_theme +
+    theme(legend.position = "bottom", aspect.ratio = 1)
+}
+
+# b. Both readouts on each kept axis. The PLS maximises this correlation, so
+# the panel is a check that each axis couples the two views, not a test.
+panel_axis_agreement <- function(data, which_axes) {
+  axis_names <- sprintf("axis %d", which_axes)
+  long <- bind_rows(lapply(which_axes, function(index) {
+    tibble(edit = data$edit,
+           axis = factor(sprintf("axis %d", index), levels = axis_names),
+           splicing = data[[sprintf("splicing_%d", index)]],
+           expression = data[[sprintf("expression_%d", index)]],
+           consequence = data$consequence)
+  }))
+  labels <- long %>%
+    group_by(axis) %>%
+    summarise(label = sprintf("r = %.2f", stats::cor(splicing, expression)),
+              .groups = "drop")
+  ggplot(long, aes(splicing, expression)) +
+    geom_point(aes(colour = consequence), size = 1.2) +
+    geom_smooth(method = "lm", formula = y ~ x, se = FALSE, linewidth = 0.3,
+                colour = "grey45") +
+    geom_text(data = labels, aes(label = label), x = -Inf, y = Inf,
+              hjust = -0.15, vjust = 1.5, size = minor_mm, family = font,
+              inherit.aes = FALSE) +
+    scale_y_continuous(expand = expansion(mult = c(0.05, 0.2))) +
+    facet_wrap(~ axis, nrow = 1, scales = "free") +
+    scale_colour_manual(values = consequence_colours, name = "edit consequence") +
+    labs(x = "splicing score (deltaPSI units)", y = "expression score (log2 units)") +
+    print_theme +
+    theme(legend.position = "bottom", aspect.ratio = 1)
+}
+
+# c. How much cross-covariance each axis takes, and whether a permutation of
+# the splicing edit labels reaches it. Axis 3 onward is the null floor.
+panel_axis_shares <- function(table, max_axis = 6) {
+  data <- table %>%
+    filter(analysis == "main", axis <= max_axis) %>%
+    mutate(axis = factor(axis),
+           reached = permutation_p < 0.05)
+  ggplot(data, aes(axis, 100 * share)) +
+    geom_col(aes(fill = reached), width = 0.7) +
+    geom_text(aes(label = ifelse(reached, sprintf("p = %.4f", permutation_p), "")),
+              vjust = -0.5, size = minor_mm, family = font) +
+    scale_fill_manual(values = c(`TRUE` = readout_colours[["splicing"]],
+                                 `FALSE` = "grey80"),
+                      guide = "none") +
+    scale_y_continuous(expand = expansion(mult = c(0, 0.18))) +
+    labs(x = "axis", y = "cross-covariance (%)") +
+    print_theme +
+    theme(legend.position = "bottom")
+}
+
+# d. The same fit over the sequence-placed events only, and over the rest.
+# A3SS events moved onto an upstream acceptor in the cryptic window are placed
+# by sequence, so they are upstream of expression whatever the fit says.
+panel_event_sets <- function(table, which_axes) {
+  sets <- c(main = "all events", direct_events = "direct only",
+            indirect_events = "indirect only")
+  data <- table %>%
+    filter(analysis %in% names(sets), axis %in% which_axes) %>%
+    mutate(set = factor(sets[analysis], levels = unname(sets)),
+           axis = factor(sprintf("axis %d", axis), levels = sprintf("axis %d", which_axes)),
+           reached = permutation_p < 0.05)
+  ggplot(data, aes(100 * share, set)) +
+    geom_segment(aes(x = 0, xend = 100 * share, yend = set), linewidth = 0.3,
+                 colour = "grey70") +
+    geom_point(aes(fill = reached), size = 1.8, shape = 21, stroke = 0.3,
+               colour = "grey25") +
+    facet_wrap(~ axis, nrow = 1) +
+    scale_fill_manual(values = c(`TRUE` = readout_colours[["splicing"]],
+                                 `FALSE` = "grey80"),
+                      breaks = c(TRUE, FALSE),
+                      labels = c("p < 0.05", "not significant"),
+                      name = "permutation") +
+    guides(fill = guide_legend(override.aes = list(shape = 22, size = 1.8))) +
+    scale_x_continuous(expand = expansion(mult = c(0.02, 0.12))) +
+    labs(x = "cross-covariance (%)", y = NULL) +
+    print_theme +
+    theme(legend.position = "bottom")
+}
+
+# e and f. Fitness against each kept axis, one panel per axis, so the
+# difference between them is read off the same scale.
+panel_fitness_axis <- function(data, axis, column = "expression") {
+  score <- data[[sprintf("%s_%d", column, axis)]]
+  frame <- tibble(edit = data$edit, score = score, fitness = data$fitness,
+                  consequence = data$consequence, region = data$region)
+  rho <- spearman_rho(frame$score, frame$fitness)
+  ggplot(frame, aes(score, fitness)) +
+    geom_point(aes(colour = consequence, shape = region), size = 1.4, stroke = 0.4) +
+    geom_text_repel(aes(label = edit), size = minor_mm, family = font,
+                    min.segment.length = 0, segment.size = 0.15, max.overlaps = Inf,
+                    box.padding = 0.28, point.padding = 0.1, force = 2, seed = 1) +
+
+    scale_colour_manual(values = consequence_colours, name = "edit consequence") +
+    scale_shape_manual(values = region_shapes, breaks = region_levels, drop = FALSE,
+                       guide = "none") +
+    scale_x_continuous(expand = expansion(mult = 0.12)) +
+    scale_y_continuous(expand = expansion(mult = 0.12)) +
+    labs(x = sprintf("%s score, axis %d", column, axis), y = fitness_label,
+         subtitle = sprintf("Spearman rho = %+.2f", rho)) +
+    print_theme +
+    theme(legend.position = "bottom")
+}
+
+# g and h. What carries each axis. The weight of a feature is its bootstrap
+# ratio, so the question is whether the sequence-placed events and the
+# splicing regulators are weighted more heavily on one axis than the other.
+# Individual features are not named: with 754 events and 4676 genes the top of
+# either list is a handful of ties, and the claim is about the groups.
+regulator_names <- tryCatch(read_table("regulator_logfc.tsv")$gene_name,
+                            error = function(condition) character(0))
+
+panel_weights <- function(table, which_axes, group_column, group_values, group_name,
+                          group_colours, unit_label) {
+  axis_names <- sprintf("axis %d", which_axes)
+  long <- bind_rows(lapply(which_axes, function(index) {
+    weight <- abs(table[[sprintf("ratio.axis_%d", index)]])
+    tibble(axis = factor(sprintf("axis %d", index), levels = axis_names),
+           weight = weight,
+           group = factor(group_column, levels = group_values))
+  })) %>%
+    filter(is.finite(weight), !is.na(group))
+  medians <- long %>%
+    group_by(axis, group) %>%
+    summarise(weight = median(weight), label = sprintf("%.1f", median(weight)),
+              .groups = "drop")
+  ggplot(long, aes(group, weight, fill = group)) +
+    geom_boxplot(outlier.size = 0.15, outlier.colour = "grey70", linewidth = 0.2,
+                 width = 0.6) +
+    geom_text(data = medians, aes(x = group, label = label), y = Inf, vjust = 1.4,
+              size = minor_mm, family = font, inherit.aes = FALSE) +
+    facet_wrap(~ axis, nrow = 1) +
+    scale_fill_manual(values = group_colours, breaks = group_values, name = group_name) +
+    scale_y_continuous(expand = expansion(mult = c(0.03, 0.18))) +
+    labs(x = NULL, y = sprintf("weight on the axis\n(%s, absolute)", unit_label)) +
+    print_theme +
+    theme(axis.text.x = element_blank(), axis.ticks.x = element_blank(),
+          legend.position = "bottom")
+}
+```
+
+```{r c1-layout, fig.width = 180 / 25.4, fig.height = fit_page(236) / 25.4}
+event_weights <- try_panel("event weights", panel_weights(
+  event_loadings, kept,
+  group_column = ifelse(event_loadings$direct, "sequence placed", "other event"),
+  group_values = c("sequence placed", "other event"),
+  group_name = "acceptor placement",
+  group_colours = c(`sequence placed` = event_colours[["A3SS"]],
+                    `other event` = "grey80"),
+  unit_label = "bootstrap ratio"))
+
+gene_weights <- try_panel("gene weights", panel_weights(
+  gene_loadings, kept,
+  group_column = ifelse(gene_loadings$gene_name %in% regulator_names,
+                        "splicing regulator", "other gene"),
+  group_values = c("splicing regulator", "other gene"),
+  group_name = "gene set",
+  group_colours = c(`splicing regulator` = readout_colours[["splicing"]],
+                    `other gene` = "grey80"),
+  unit_label = "bootstrap ratio"))
+
+# Guides are collected once for the whole figure: the consequence and region
+# keys are shared by a, e and f, and the permutation key by c and d.
+# The plane takes the first row beside the two bar panels, so the scatters of
+# the second row come out square at 180 mm wide.
+c1 <- (try_panel("plane", panel_plane(plane)) |
+         (try_panel("axis shares", panel_axis_shares(axes)) /
+            try_panel("event sets", panel_event_sets(axes, kept)))) /
+  (try_panel("fitness on axis 1", panel_fitness_axis(plane, kept[1])) |
+     try_panel("fitness on axis 2", panel_fitness_axis(plane, kept[2]))) /
+  (event_weights | gene_weights) +
+  plot_layout(heights = c(2.25, 2.25, 1.1), guides = "collect") +
+  plot_annotation(tag_levels = "a") &
+  print_tags &
+  theme(legend.position = "bottom", legend.box = "vertical",
+        legend.justification = "left", legend.box.just = "left",
+        plot.tag.position = c(0, 1), plot.tag.location = "plot")
+
+save_guarded(c1, "candidate_axes", params$figure_dir, mm(180), mm(fit_page(236)))
+c1
+```
+
+Candidate C1. (a) Edits in the lesion plane. (b) Cross-covariance per axis.
+(c) Sequence-placed events alone. (d) Fitness against axis 1. (e) Fitness
+against axis 2. (f) Event weight by placement. (g) Gene weight by set.
+`r figure_link("candidate_axes")`
+
+<details><summary>Tests</summary>
+
+```{r c1-tests}
+main_axes %>%
+  filter(axis <= 4) %>%
+  transmute(axis, `cross-covariance (%)` = 100 * share,
+            `permutation p` = permutation_p,
+            `readout correlation` = score_r, genes, events, edits) %>%
+  knitr::kable(digits = 4,
+               caption = "Main fit. Permutation of the splicing edit labels.")
+
+axes %>%
+  filter(analysis %in% c("main", "direct_events", "indirect_events"), axis <= 2) %>%
+  transmute(analysis, axis, `cross-covariance (%)` = 100 * share,
+            `permutation p` = permutation_p, events) %>%
+  knitr::kable(digits = 4, caption = "Event sets. Direct events are sequence placed.")
+
+bind_rows(lapply(kept, function(index) {
+  expression_score <- plane[[sprintf("expression_%d", index)]]
+  splicing_score <- plane[[sprintf("splicing_%d", index)]]
+  tibble(axis = index,
+         readout = c("expression", "splicing"),
+         `Spearman rho against fitness` = c(
+           spearman_rho(expression_score, plane$fitness),
+           spearman_rho(splicing_score, plane$fitness)),
+         `rho against fitness slope` = c(
+           spearman_rho(expression_score, plane$fitness_slope),
+           spearman_rho(splicing_score, plane$fitness_slope)))
+})) %>%
+  knitr::kable(digits = 3,
+               caption = "Fitness against the axes, over the edits of the fit.")
+```
+
+</details>
+
+# Candidate supplement S1
+
+```{r s1-panels}
+# a. The permutation null of the leading singular value against the observed
+# values of the kept axes.
+panel_permutation_null <- function(draws, table, which_axes) {
+  observed <- table %>% filter(analysis == "main", axis %in% which_axes)
+  ggplot(draws %>% filter(axis == 1), aes(singular_value)) +
+    geom_histogram(bins = 40, fill = "grey75", colour = NA) +
+    geom_vline(data = observed, aes(xintercept = singular_value, colour = factor(axis)),
+               linewidth = 0.4) +
+    scale_colour_manual(values = c(`1` = readout_colours[["splicing"]],
+                                   `2` = readout_colours[["expression"]]),
+                        name = "observed axis") +
+    labs(x = "singular value, permuted labels", y = "permutations (count)") +
+    print_theme +
+    theme(legend.position = "bottom")
+}
+
+# b. Each edit dropped in turn, and the axis refitted: the correlation of the
+# refitted edit scores with the full fit.
+panel_leave_one_out <- function(table, which_axes) {
+  long <- table %>%
+    pivot_longer(starts_with("axis_"), names_to = "axis", values_to = "agreement") %>%
+    mutate(axis = as.integer(sub("^axis_", "", axis))) %>%
+    filter(axis %in% which_axes) %>%
+    mutate(axis = factor(sprintf("axis %d", axis), levels = sprintf("axis %d", which_axes)),
+           edit = factor(edit, levels = rev(by_residue(unique(edit)))))
+  ggplot(long, aes(agreement, edit)) +
+    geom_vline(xintercept = 1, linewidth = 0.25, colour = "grey80") +
+    geom_point(aes(colour = axis), size = 1.3) +
+    scale_colour_manual(values = c(`axis 1` = readout_colours[["splicing"]],
+                                   `axis 2` = readout_colours[["expression"]]),
+                        name = "refitted axis") +
+    scale_x_continuous(limits = c(0, 1.02), expand = expansion(mult = c(0.02, 0.02))) +
+    labs(x = "agreement with the full fit (r)", y = NULL) +
+    print_theme +
+    theme(legend.position = "bottom")
+}
+
+# c. The reruns of ADR 0041: per edited allele, at recurrence 3, and without
+# the synonymous edits.
+panel_sensitivity <- function(table, which_axes) {
+  sets <- c(main = "main", per_allele = "per allele", recurrence_3 = "recurrence 3",
+            no_synonymous = "no synonymous")
+  data <- table %>%
+    filter(analysis %in% names(sets), axis %in% which_axes) %>%
+    mutate(analysis = factor(sets[analysis], levels = unname(sets)),
+           axis = factor(sprintf("axis %d", axis), levels = sprintf("axis %d", which_axes)),
+           reached = permutation_p < 0.05)
+  ggplot(data, aes(analysis, -log10(permutation_p))) +
+    geom_hline(yintercept = -log10(0.05), linewidth = 0.25, linetype = "dashed",
+               colour = "grey60") +
+    geom_col(aes(fill = reached), width = 0.65) +
+    facet_wrap(~ axis, nrow = 1) +
+    scale_fill_manual(values = c(`TRUE` = readout_colours[["splicing"]],
+                                 `FALSE` = "grey80"),
+                      breaks = c(TRUE, FALSE),
+                      labels = c("p < 0.05", "not significant"),
+                      name = "permutation") +
+    scale_y_continuous(expand = expansion(mult = c(0, 0.12))) +
+    labs(x = NULL, y = "permutation p (-log10)") +
+    print_theme + rotated_x +
+    theme(legend.position = "bottom")
+}
+
+# d. The same-gene question, split by event class and by what the event does
+# to the reading frame. A gene whose event moves it toward a premature stop
+# should fall if the transcript is degraded; it does not, in any class.
+panel_cis_direction <- function(classes = c("SE", "RI", "A3SS")) {
+  cis <- read_table("cis_genes.tsv")
+  data <- cis %>%
+    filter(event %in% classes, is.finite(logFC)) %>%
+    mutate(event = factor(event, levels = classes),
+           frame = ifelse(toward_nonproductive %in% c(TRUE, "True", "TRUE"),
+                          "toward a premature stop", "frame kept or outside CDS"),
+           frame = factor(frame, levels = c("toward a premature stop",
+                                            "frame kept or outside CDS")))
+  counts <- data %>% count(event, frame)
+  ggplot(data, aes(event, logFC, fill = frame)) +
+    geom_hline(yintercept = 0, linewidth = 0.25, colour = "grey60") +
+    geom_boxplot(outlier.size = 0.2, outlier.colour = "grey60", linewidth = 0.2,
+                 width = 0.65, position = position_dodge(width = 0.75)) +
+    geom_text(data = counts, aes(y = -Inf, label = n), vjust = -0.6,
+              size = minor_mm, family = font,
+              position = position_dodge(width = 0.75)) +
+    scale_fill_manual(values = c(`toward a premature stop` = ramp[["dpsi_low"]],
+                                 `frame kept or outside CDS` = "grey80"),
+                      name = "reading frame") +
+    coord_cartesian(ylim = quantile(data$logFC, c(0.02, 0.98), na.rm = TRUE)) +
+    labs(x = "splicing event class", y = "gene expression (log2 fold change)") +
+    print_theme +
+    theme(legend.position = "bottom")
+}
+
+# e. The agreement of each rerun with the main fit, on both sides.
+panel_agreement <- function(table) {
+  data <- table %>%
+    pivot_longer(c(gene_salience_r, edit_score_r), names_to = "side",
+                 values_to = "agreement") %>%
+    mutate(side = recode(side, gene_salience_r = "gene weights",
+                         edit_score_r = "edit scores"),
+           analysis = sub("_", " ", analysis),
+           axis = factor(sprintf("axis %d", axis)))
+  ggplot(data, aes(agreement, analysis)) +
+    geom_vline(xintercept = 1, linewidth = 0.25, colour = "grey80") +
+    geom_point(aes(colour = side, shape = axis), size = 1.5) +
+    scale_colour_manual(values = c(`gene weights` = readout_colours[["expression"]],
+                                   `edit scores` = readout_colours[["splicing"]]),
+                        name = "side of the fit") +
+    scale_shape_manual(values = c(`axis 1` = 16, `axis 2` = 17), name = "axis") +
+    labs(x = "agreement with the main fit (r)", y = NULL) +
+    print_theme +
+    theme(legend.position = "bottom")
+}
+```
+
+```{r s1-layout, fig.width = 180 / 25.4, fig.height = fit_page(210) / 25.4}
+# The two dot plots share a row, and the bar panel sits with the boxplot: a
+# discrete panel paired with a rotated axis leaves a gap under its categories.
+s1 <- (try_panel("axis agreement", panel_axis_agreement(plane, kept)) |
+         try_panel("permutation null", panel_permutation_null(null_draws, axes, kept))) /
+  (try_panel("leave one out", panel_leave_one_out(loo, kept)) |
+     try_panel("agreement", panel_agreement(agreement))) /
+  (try_panel("sensitivity", panel_sensitivity(axes, kept)) |
+     try_panel("same gene direction", panel_cis_direction())) +
+  plot_layout(heights = c(1, 1.35, 1.1), guides = "collect") +
+  plot_annotation(tag_levels = "a") &
+  print_tags &
+  theme(legend.position = "bottom", legend.box = "vertical",
+        legend.justification = "left", legend.box.just = "left",
+        plot.tag.position = c(0, 1), plot.tag.location = "plot")
+
+save_guarded(s1, "candidate_axes_supplement", params$figure_dir, mm(180), mm(fit_page(210)))
+s1
+```
+
+Candidate S1. (a) Both readouts per axis. (b) Permutation null. (c) Each edit
+dropped. (d) Agreement with the main fit. (e) Reruns per analysis.
+(f) Same-gene direction by class.
+`r figure_link("candidate_axes_supplement")`
+
+<details><summary>Tests</summary>
+
+```{r s1-tests}
+axes %>%
+  filter(axis <= 2) %>%
+  transmute(analysis, axis, `cross-covariance (%)` = 100 * share,
+            `permutation p` = permutation_p, genes, events, edits) %>%
+  arrange(axis, analysis) %>%
+  knitr::kable(digits = 4, caption = "Every rerun, both kept axes.")
+
+read_table("cis_genes.tsv") %>%
+  filter(is.finite(logFC)) %>%
+  mutate(frame = ifelse(toward_nonproductive %in% c(TRUE, "True", "TRUE"),
+                        "toward a premature stop", "frame kept or outside CDS")) %>%
+  group_by(event, frame) %>%
+  summarise(genes = n(), `median log2 fold change` = median(logFC),
+            `share below zero` = mean(logFC < 0), .groups = "drop") %>%
+  knitr::kable(digits = 3,
+               caption = paste("Same-gene direction. Decay would put the",
+                               "premature stop group below zero."))
+```
+
+</details>
+
+# Findings
+
+- Two axes link the readouts. Axis 3 onward is at the permutation floor.
+- The sequence-placed events alone give axis 1, so axis 1 starts at splicing. They do
+  not give axis 2, whose direction is unresolved here.
+- Fitness rises with both axes and more steeply with axis 2, Spearman +0.81 against
+  +0.48 over 16 edits. K700E is high on axis 1 and depletes, so a high axis 1 score
+  still carries a fitness cost. The two axes differ in the slope of that cost.
+- No event class shows the same-gene decay direction, retained introns included, so the
+  missing coupling is not explained by unspliced RNA in a ribo-depleted library alone.
+  Stop position is not modelled (ADR 0041), so the consequence classes are approximate.
+- Sixteen edits and one timepoint: these are properties of edits, and nothing here is a
+  causal test.

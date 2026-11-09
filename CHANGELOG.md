@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-11-09
+
+- `figure_candidates.Rmd` and rule `figure_candidates`: candidate panels for the splicing against expression slot, from the `expression_splicing` tables (ADR 0041). C1 is the edits in the plane of the two axes with fitness as the fill, the cross-covariance per axis, the refit over the sequence-placed events alone, fitness against each axis, and the axis weights of events by placement and of genes by set. S1 is both readouts per axis, the permutation null, leave one edit out, the agreement of each rerun, the reruns per analysis, and the same-gene direction by event class. The agreed figures are unchanged.
+- Numbers behind the candidates: axis 1 takes 77% of the cross-covariance at permutation p 0.0006 and axis 2 14% at p 0.0008, axis 3 onward is not significant; the 91 sequence-placed events alone give axis 1 at p 0.001 with 95% of the cross-covariance and axis 2 at p 0.67; fitness at day 19 correlates with the axis 2 expression score at Spearman +0.81 and with axis 1 at +0.48; no event class shows the decay direction for genes whose event moves them toward a premature stop, skipped exons included.
+
 ## 2026-11-06
 
 - Fitness table from the dropout screen of the umbrella (plattlab/platt_sf3b1_prime_editing, PR 12), in place of Ab's: figure 4e, the agreed figure 4e and the fitness columns of the feature heatmap read it.

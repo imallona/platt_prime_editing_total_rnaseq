@@ -2,6 +2,11 @@
 
 ## 2026-11-10
 
+- Agreed figure 3c, replaced: the edits clustered on their DEG overlap, with the dendrogram on the rows as in 3h. The overlap of two edits is the genes DE in both in the same direction over the smaller edit's DEGs, clustered by average linkage on one minus it; edits with fewer than 10 DEGs (P363P, K666R) have no overlap, are grey and join the tree at its root. Right of the grid, each edit's DEGs up and down, shaded by count (`dge_similarity` and `panel_dge_similarity` in `figures.R`). Up is blue and down red. It replaces the pairwise counts with up below the diagonal and down above.
+- Agreed supplementary figure 6, new (`agreed_supplementary_figure_6`):
+  - a. Known missplicing targets with a called A3SS event in at least 3 edits and DE in at least one: a dot per gene and edit, filled by the gene's fold change, outlined when DE, an asterisk on frameshifting acceptors (`panel_known_target_a3ss_de`). TTI1 is down in all 6 edits with its frameshifting acceptor; MAP3K7 is DE only in K700E.
+  - b. Day 19 fitness against the share of each DSE class among the edit's DSEs, one square scatter per class, Spearman rho and permutation p in the strip (`panel_class_share_fitness`). No class share relates to fitness.
+  - c. The edits ordered by day 19 fitness with HEAT 4-8 membership, splicing profile, editing, DEG and DSE counts and the class shares, values printed in the cells (`panel_edit_classes`). Fitness is shown as a value, never as a call.
 - Agreed figure 4c: MAP3K7, DLST and TMEM14C acceptors, in the order the text names them (draft comment 34). ANKHD1 returns to supplementary figure 4a, which now has four acceptors.
 - Supplementary figure 4a: the DLST skipped exon right of the acceptors, as exon inclusion from the junction reads, the inclusion reads halved as rMATS counts them (`skipped_exon_event` in `figures.R`). The read counts move from the axis labels, where they collided, to the notes.
 

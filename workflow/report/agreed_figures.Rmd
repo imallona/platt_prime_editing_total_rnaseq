@@ -85,6 +85,7 @@ The panel selection agreed with the assembler on the drafts of 2026-10-30 09:34 
 | Figure 4 | 4a, 4b, 4d with TMEM14C added, 3f, 4e |
 | Supplementary figure 4 | S5a with the DLST skipped exon, S5b, S4a, S4b |
 | Supplementary figure 5 | S6 |
+| Supplementary figure 6 | new: known target A3SS events and DE, fitness against DSE class shares, edits by fitness |
 
 Left out: S3c, mixscape against editing.
 
@@ -109,6 +110,8 @@ do.call(grDevices::pdfFonts, helvetica_family)
 helvetica_pdf <- function(filename, ...) grDevices::pdf(filename, ..., useDingbats = FALSE)
 
 # Figure 3: 3a, S3d, 3b and 3c, 3d beside 3c, then 3e with 3f and 4e right of it.
+dge_overlap <- dge_similarity(dge, edit_levels, params$expression_fdr)
+
 agreed_3_panels <- function(order) {
   draft <- figure_3_panels(order)
   draft_s3 <- supplementary_3_panels(order)
@@ -121,10 +124,8 @@ agreed_3_panels <- function(order) {
   list(a = panel_allele_agreement(alleles, consequence_colours, box_padding = 0.1,
                                   force = 15) + no_key + theme(aspect.ratio = NULL),
        b = draft_s3$b + no_key + coord_cartesian(clip = "off"),
-       c = draft$b + guides(fill = guide_colourbar(title = "# DEGs", barheight = unit(2, "mm"),
-                                                   barwidth = unit(30, "mm"),
-                                                   title.position = "left",
-                                                   direction = "horizontal")),
+       c = panel_dge_similarity(dge_overlap, c(up = ramp[["dpsi_low"]], down = ramp[["dpsi_high"]]),
+                                cell_mm = 4),
        d = if (is.null(concordance)) placeholder_panel("single cell screen\nnot available") else
          panel_concordance(concordance, consequence_of = consequence_of,
                            consequence_colours = consequence_colours) +
@@ -192,12 +193,12 @@ agreed_3_png <- save_guarded(agreed_3_layout(agreed_3_panels(edit_levels)), "agr
 knitr::include_graphics(agreed_3_png, rel_path = FALSE)
 ```
 
-Figure 3. (a) RNA against gDNA editing. (b) SF3B1 expression. (c) DE genes shared per edit pair: up below the diagonal, down above, each edit's own right of the grid. (d) Bulk and screen concordance, coloured by pegRNA type. (e) rMATS event classes. (f) Event classes per edit. (g) Edits in HEAT 4-8, shaded, against the others: left, A3SS fraction of all called events; right, fraction of A3SS shifts of 10-30 nt that gain the upstream acceptor. (h) Delta PSI profile correlation.
+Figure 3. (a) RNA against gDNA editing. (b) SF3B1 expression. (c) DE genes shared between edits, clustered; right, each edit's DE genes up and down. (d) Bulk and screen concordance, coloured by pegRNA type. (e) rMATS event classes. (f) Event classes per edit. (g) Edits in HEAT 4-8, shaded, against the others: left, A3SS fraction of all called events; right, fraction of A3SS shifts of 10-30 nt that gain the upstream acceptor. (h) Delta PSI profile correlation.
 
 <details><summary>Tests</summary>
 
 - b: asterisk, edgeR FDR `r params$expression_fdr` against the controls
-- c: edgeR FDR `r params$expression_fdr`; genes DE in the same direction in both edits
+- c: edgeR FDR `r params$expression_fdr`; genes DE in the same direction in both edits, over the smaller edit's DE genes; average linkage on one minus that overlap; grey, edits with fewer than `r dge_overlap$min_degs` DE genes, which join the tree at its root
 - d: Spearman over the screen's responsive genes; grey bar, mismatched edits; filled and asterisk, matched edit above every mismatched one
 - g: dashed, group median; left, A3SS fraction of all calls, `r a3ss_text`; right, upstream acceptor gained among A3SS shifts of 10-30 nt, `r window_text`; `r window_note`
 - h: Pearson over every called event, average linkage; columns in the order of the rows; grey column, gDNA edited (%)
@@ -489,6 +490,63 @@ knitr::include_graphics(agreed_s5_png, rel_path = FALSE)
 Supplementary figure 5. (a) Edit features. (b) Structure distances. As draft supplementary figure 6.
 
 `r figure_link("agreed_supplementary_figure_5")`
+
+# Supplementary figure 6
+
+```{r agreed-s6, out.width = "100%"}
+agreed_fitness <- if (is.null(fitness)) NULL else fitness_per_edit(fitness, fitness_day)
+agreed_target_cells <- known_target_a3ss_de(consequence_events, dge, literature_symbols,
+                                            params$expression_fdr)
+agreed_share_tests <- if (is.null(agreed_fitness) || is.null(features)) NULL else
+  class_share_fitness_tests(features, agreed_fitness, params$permutations, seed = 20261110)
+class_strip_colours <- c(`HEAT 4-8` = structure_group_colours[["HEAT 4-8"]],
+                         `outside HEAT 4-8` = structure_group_colours[["other"]],
+                         `A3SS upstream` = "#cc6677", SE = "#88ccee", `no events` = "grey85")
+agreed_s6_panels <- list(
+  a = try_panel("known targets", panel_known_target_a3ss_de(
+    agreed_target_cells, c(up = ramp[["dpsi_low"]], down = ramp[["dpsi_high"]]))),
+  b = if (is.null(agreed_share_tests)) placeholder_panel("fitness screen\nnot available") else
+    try_panel("class shares", panel_class_share_fitness(agreed_share_tests, consequence_colours,
+                                                        fitness_day)),
+  c = if (is.null(agreed_fitness) || is.null(heat_window)) {
+    placeholder_panel("fitness screen\nnot available")
+  } else {
+    try_panel("edit classes", panel_edit_classes(features, agreed_fitness, heat_window, ramp,
+                                                 class_strip_colours))
+  })
+agreed_s6_heights_mm <- c(72, 52, 84)
+agreed_s6_layout <- function(panels) {
+  wrap_plots(A = free(panels$a), S = plot_spacer(), B = free(panels$b), C = free(panels$c),
+             design = "AS\nBB\nCC", heights = agreed_s6_heights_mm) +
+    plot_annotation(tag_levels = list(c("a", "b", "c")),
+                    theme = theme(plot.margin = margin(1, 1, 1, 1, "mm"))) &
+    agreed_tags
+}
+agreed_s6_png <- save_guarded(
+  agreed_s6_layout(agreed_s6_panels), "agreed_supplementary_figure_6",
+  params$figure_dir, width = 180 / 25.4,
+  height = fit_page(sum(agreed_s6_heights_mm) + 8) / 25.4, pdf_device = helvetica_pdf)
+knitr::include_graphics(agreed_s6_png, rel_path = FALSE)
+```
+
+Supplementary figure 6. (a) Known target A3SS events and DE. (b) Fitness against DSE class shares. (c) Edits by fitness.
+
+<details><summary>Tests</summary>
+
+- a: known missplicing targets with a called A3SS event in at least 3 edits and DE in at least one, edgeR FDR `r params$expression_fdr`; per gene and edit the event with the largest absolute deltaPSI; frameshift from the event consequence table
+- b: Spearman rho over the edits with called events, permutation p over `r params$permutations` draws; fitness, day `r fitness_day` mean over the screen elements of the edit, as figure 4e
+- c: rows by day `r fitness_day` fitness, most depleted first; HEAT 4-8 from the repeats of PDB 9K1R; profile, the dominant class of the edit's events, A3SS upstream when its A3SS shifts mostly gain the upstream acceptor; A3SS up, that upstream share (%)
+
+```{r agreed-s6-tests}
+if (!is.null(agreed_share_tests)) {
+  agreed_share_tests$tests %>%
+    knitr::kable(digits = 3, caption = "DSE class shares against fitness.")
+}
+```
+
+</details>
+
+`r figure_link("agreed_supplementary_figure_6")`
 
 # Session
 

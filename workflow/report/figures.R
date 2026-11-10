@@ -1062,6 +1062,61 @@ panel_dse_de_genes <- function(genes, order, direction_colours, min_edits = 3,
           legend.key.width = unit(6, "mm"))
 }
 
+# For each gene in `genes`, its most often called event, and per edit that
+# event's delta PSI against the controls (`dpsi`, edits by event keys) with the
+# gene's log2 fold change, whether the event is called in the edit and whether
+# the gene is DE there.
+dse_de_pairs <- function(dpsi, calls, dge, genes, edits, fdr) {
+  main_events <- calls %>%
+    filter(gene %in% genes, key %in% colnames(dpsi)) %>%
+    count(gene, event, key, sort = TRUE) %>%
+    group_by(gene) %>%
+    slice_head(n = 1) %>%
+    ungroup()
+  fold_changes <- dge %>%
+    filter(condition_id %in% edits) %>%
+    distinct(condition_id, gene_name, .keep_all = TRUE) %>%
+    transmute(edit = condition_id, gene = gene_name, logFC, de = FDR <= fdr)
+  bind_rows(lapply(seq_len(nrow(main_events)), function(i) {
+    main <- main_events[i, ]
+    called_in <- calls$condition_id[calls$key == main$key]
+    tibble(edit = edits, gene = main$gene, event = main$event,
+           delta_psi = unname(dpsi[edits, main$key]), dse = edits %in% called_in)
+  })) %>%
+    left_join(fold_changes, by = c("edit", "gene")) %>%
+    mutate(de = coalesce(de, FALSE),
+           call = factor(case_when(dse & de ~ "DSE and DE", dse ~ "DSE only",
+                                   de ~ "DE only", TRUE ~ "neither"),
+                         levels = c("DSE and DE", "DSE only", "DE only", "neither")),
+           facet = factor(paste(gene, event, sep = ", "),
+                          levels = paste(main_events$gene, main_events$event, sep = ", ")[
+                            match(genes[genes %in% main_events$gene], main_events$gene)]))
+}
+
+# One scatter per gene: each edit's delta PSI of the gene's main event against
+# its log2 fold change, filled by what was called; the edits with a call named.
+panel_dse_de_pairs <- function(pairs, both_colour, ncol = 2) {
+  named <- pairs %>% filter(call != "neither")
+  ggplot(pairs %>% arrange(desc(call)), aes(delta_psi, logFC)) +
+    geom_hline(yintercept = 0, linewidth = 0.25, colour = "grey60") +
+    geom_vline(xintercept = 0, linewidth = 0.25, colour = "grey60") +
+    geom_point(aes(fill = call), shape = 21, size = 1.3, stroke = 0.2, colour = "grey20") +
+    ggrepel::geom_text_repel(data = named, aes(label = edit), size = 0.85 * minor_mm,
+                             family = font, min.segment.length = 0, box.padding = 0.12,
+                             point.padding = 0.1, segment.size = 0.2, segment.colour = "grey50",
+                             max.overlaps = Inf, seed = 1) +
+    facet_wrap(~facet, ncol = ncol, scales = "free") +
+    scale_fill_manual(values = c(`DSE and DE` = both_colour, `DSE only` = "grey45",
+                                 `DE only` = "white", neither = "grey88"),
+                      drop = FALSE, name = NULL) +
+    scale_x_continuous(breaks = scales::breaks_extended(3), expand = expansion(mult = 0.15)) +
+    scale_y_continuous(breaks = scales::breaks_extended(3), expand = expansion(mult = 0.15)) +
+    labs(x = "delta PSI of the gene's main event", y = "log2 fold change") +
+    print_theme +
+    theme(legend.position = "bottom", legend.box.spacing = unit(1, "pt"),
+          panel.spacing = unit(1.5, "mm"))
+}
+
 # Each edit's day `day` fitness, the mean over the screen elements of the edit,
 # as figure 4e reads it.
 fitness_per_edit <- function(fitness, day) {

@@ -88,7 +88,7 @@ The panel selection agreed with the assembler on the drafts of 2026-10-30 09:34 
 | Figure 4 | 4a, 4b, 4d with TMEM14C added, 3f, 4e |
 | Supplementary figure 4 | S5a with the DLST skipped exon, S5b, S4a, S4b |
 | Supplementary figure 5 | S6 |
-| Supplementary figure 6 | new: known target A3SS events and DE, fitness against DSE class shares, edits by fitness |
+| Supplementary figure 6 | new: genes with a DSE also DE, splicing against expression of known targets, fitness against DSE class shares, edits by fitness |
 
 Left out: S3c, mixscape against editing.
 
@@ -521,9 +521,31 @@ agreed_share_tests <- if (is.null(agreed_fitness) || is.null(features)) NULL els
 class_strip_colours <- c(`HEAT 4-8` = structure_group_colours[["HEAT 4-8"]],
                          `outside HEAT 4-8` = structure_group_colours[["other"]],
                          `A3SS upstream` = "#cc6677", SE = "#88ccee", `no events` = "grey85")
+# The recurrent and the most cited known targets with an edit both DSE and DE.
+agreed_pair_genes <- c("TTI1", "PHGDH", "MAP3K7", "BRD9", "DLST", "SEPTIN6", "SUGP1", "SEPTIN2")
+agreed_pairs <- dse_de_pairs(dpsi, calls, dge, agreed_pair_genes, edit_levels,
+                             params$expression_fdr)
+
+# What kind of genes: direction of the fold change, and the share of events
+# shifting toward the nonproductive form, against the events of genes not DE.
+dse_de_up <- agreed_dse_de_genes %>% distinct(edit, gene, logFC) %>% summarise(up = 100 * mean(logFC > 0)) %>% pull(up)
+toward_of <- function(events) {
+  events %>%
+    inner_join(consequence_events %>% select(edit, key, toward), by = c("edit", "key")) %>%
+    summarise(toward = 100 * mean(toward, na.rm = TRUE)) %>%
+    pull(toward)
+}
+dse_only_events <- calls %>%
+  semi_join(tested_events %>% distinct(condition_id, gene), by = c("condition_id", "gene")) %>%
+  anti_join(agreed_dse_de_genes %>% distinct(condition_id = edit, gene), by = c("condition_id", "gene")) %>%
+  rename(edit = condition_id)
+dse_de_toward <- toward_of(agreed_dse_de_genes)
+dse_only_toward <- toward_of(dse_only_events)
+
 agreed_s6_panels <- list(
   a = try_panel("DSE and DE genes", panel_dse_de_genes(
     agreed_dse_de_genes, edit_levels, c(up = ramp[["dpsi_high"]], down = ramp[["dpsi_low"]]))),
+  e = try_panel("DSE and DE pairs", panel_dse_de_pairs(agreed_pairs, ramp[["dpsi_high"]])),
   b = if (is.null(agreed_share_tests)) placeholder_panel("fitness screen\nnot available") else
     try_panel("class shares", panel_class_share_fitness(agreed_share_tests, consequence_colours,
                                                         fitness_day)),
@@ -535,9 +557,9 @@ agreed_s6_panels <- list(
   })
 agreed_s6_heights_mm <- c(95, 52, 84)
 agreed_s6_layout <- function(panels) {
-  wrap_plots(A = free(panels$a), S = plot_spacer(), B = free(panels$b), C = free(panels$c),
-             design = "AS\nBB\nCC", heights = agreed_s6_heights_mm) +
-    plot_annotation(tag_levels = list(c("a", "b", "c")),
+  wrap_plots(A = free(panels$a), E = free(panels$e), B = free(panels$b), C = free(panels$c),
+             design = "AAAEE\nBBBBB\nCCCCC", heights = agreed_s6_heights_mm) +
+    plot_annotation(tag_levels = list(c("a", "b", "c", "d")),
                     theme = theme(plot.margin = margin(1, 1, 1, 1, "mm"))) &
     agreed_tags
 }
@@ -548,13 +570,14 @@ agreed_s6_png <- save_guarded(
 knitr::include_graphics(agreed_s6_png, rel_path = FALSE)
 ```
 
-Supplementary figure 6. (a) Genes with a DSE that are also DE. (b) Fitness against DSE class shares. (c) Edits by fitness.
+Supplementary figure 6. (a) Genes with a DSE that are also DE. (b) Splicing against expression of known targets, per edit. (c) Fitness against DSE class shares. (d) Edits by fitness.
 
 <details><summary>Tests</summary>
 
-- a: genes measured by both edgeR and rMATS with a called event and DE (edgeR FDR `r params$expression_fdr`) in the same edit; known missplicing targets with any such edit (`r n_distinct(agreed_dse_de_genes$gene[agreed_dse_de_genes$known_target])`), other genes with at least 3; label, classes of the called events; every event of every such gene in `agreed_dse_de_genes.tsv` (`r nrow(agreed_dse_de_genes)` events, `r n_distinct(paste(agreed_dse_de_genes$edit, agreed_dse_de_genes$gene))` gene and edit pairs)
-- b: Spearman rho over the edits with called events, permutation p over `r params$permutations` draws; fitness, day `r fitness_day` mean over the screen elements of the edit, as figure 4e
-- c: rows by day `r fitness_day` fitness, most depleted first; HEAT 4-8 from the repeats of PDB 9K1R; profile, the dominant class of the edit's events, A3SS upstream when its A3SS shifts mostly gain the upstream acceptor; A3SS up, that upstream share (%)
+- a: genes measured by both edgeR and rMATS with a called event and DE (edgeR FDR `r params$expression_fdr`) in the same edit; known missplicing targets with any such edit (`r n_distinct(agreed_dse_de_genes$gene[agreed_dse_de_genes$known_target])`), other genes with at least 3; label, classes of the called events; `r sprintf('%.0f', dse_de_up)`% of the gene and edit pairs up; `r sprintf('%.0f', dse_de_toward)`% of their events with a known direction shift toward the nonproductive form, against `r sprintf('%.0f', dse_only_toward)`% for the genes with a DSE not DE; every event of every such gene in `agreed_dse_de_genes.tsv` (`r nrow(agreed_dse_de_genes)` events, `r n_distinct(paste(agreed_dse_de_genes$edit, agreed_dse_de_genes$gene))` gene and edit pairs)
+- b: TTI1 and PHGDH, the known targets DSE and DE in most edits, and the most cited ones with an edit DSE and DE; per gene its event called in most edits, delta PSI of the inclusion form against the controls and the gene's log2 fold change in each edit; DSE, that event called in the edit; DE, edgeR FDR `r params$expression_fdr`
+- c: Spearman rho over the edits with called events, permutation p over `r params$permutations` draws; fitness, day `r fitness_day` mean over the screen elements of the edit, as figure 4e
+- d: rows by day `r fitness_day` fitness, most depleted first; HEAT 4-8 from the repeats of PDB 9K1R; profile, the dominant class of the edit's events, A3SS upstream when its A3SS shifts mostly gain the upstream acceptor; A3SS up, that upstream share (%)
 
 ```{r agreed-s6-tests}
 if (!is.null(agreed_share_tests)) {

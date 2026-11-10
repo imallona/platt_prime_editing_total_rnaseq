@@ -82,8 +82,8 @@ The panel selection agreed with the assembler on the drafts of 2026-10-30 09:34 
 |---|---|
 | Figure 3 | 3a, S3b, 3b, S3d, 3c, 3d, 3e, 3g as a full matrix |
 | Supplementary figure 3 | S3a with the experiment, indel rates (new), off-target editing (new), DE genes and splicing events against gDNA editing (new), 4c (all genes only), S3e, S4c, S3f, S3g |
-| Figure 4 | 4a, 4b, 4d with ANKHD1 from S5a, 3f, 4e |
-| Supplementary figure 4 | S5a without ANKHD1, S5b, S4a, S4b |
+| Figure 4 | 4a, 4b, 4d with TMEM14C added, 3f, 4e |
+| Supplementary figure 4 | S5a, S5b, S4a, S4b |
 | Supplementary figure 5 | S6 |
 
 Left out: S3c, mixscape against editing.
@@ -276,14 +276,15 @@ Supplementary figure 3. (a) Experiment and analysis steps. (b) Indel rate per va
 # Figure 4
 
 ```{r agreed-4-panels}
-# Figure 4: 4a, 4b, 4d with ANKHD1 from the draft's S5a, 3f and 4e of the draft.
+# Figure 4: 4a, 4b, 4d with TMEM14C added, 3f and 4e of the draft.
 # Cohorts in the assembler's order; the two from Alsafadi et al. carry an
 # asterisk, the others are TCGA.
 agreed_cohorts <- c(`R625H, SKCM` = "R625H SKCM", `R625H, UVM` = "R625H UVM",
                     `R625C, UVM` = "R625C UVM", `R625, UVM (Alsafadi)` = "R625 UVM*",
                     `K666, UVM (Alsafadi)` = "K666 UVM*", `K700E, BRCA` = "K700E BRCA",
                     `E902K, BLCA` = "E902K BLCA")
-agreed_acceptor_genes <- c("DLST", "MAP3K7", "ANKHD1")
+# In the order the text names them.
+agreed_acceptor_genes <- c("MAP3K7", "DLST", "TMEM14C")
 agreed_acceptors <- if (is.null(track_events)) NULL else
   choose_track_events(track_events, calls, track_junctions, literature_symbols,
                       prefer_edits = c("K700E", "W658C", "K741E"),
@@ -386,7 +387,7 @@ agreed_4_png <- save_guarded(agreed_4_layout(agreed_4_panels(edit_levels)), "agr
 knitr::include_graphics(agreed_4_png, rel_path = FALSE)
 ```
 
-Figure 4. (a) Published cohort overlap per class; asterisk, cohorts of Alsafadi et al., the others from TCGA. (b) Events in known targets. (c) DLST, MAP3K7 and ANKHD1 acceptors. (d) Splicing events against DE genes. (e) Fitness screen against DE genes and splicing events called; bands, day `r fitness_day` range of the intergenic and synonymous screen elements.
+Figure 4. (a) Published cohort overlap per class; asterisk, cohorts of Alsafadi et al., the others from TCGA. (b) Events in known targets. (c) MAP3K7, DLST and TMEM14C acceptors. (d) Splicing events against DE genes. (e) Fitness screen against DE genes and splicing events called; bands, day `r fitness_day` range of the intergenic and synonymous screen elements.
 
 <details><summary>Tests</summary>
 
@@ -407,7 +408,7 @@ Figure 4. (a) Published cohort overlap per class; asterisk, cohorts of Alsafadi 
 agreed_s4_panels <- function(order) {
   draft_5 <- supplementary_5_panels(order)
   draft_4 <- supplementary_4_panels(order)
-  # ANKHD1 moved to figure 4c.
+  # The genes of figure 4c are left out.
   extra <- if (is.null(chosen_extra)) NULL else
     chosen_extra[!chosen_extra$gene %in% agreed_acceptor_genes, ]
   a <- if (!tracks_present || is.null(extra) || nrow(extra) == 0) {

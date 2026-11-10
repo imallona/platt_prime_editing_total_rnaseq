@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-11-10
+
+- Agreed figure 4c: MAP3K7, DLST and TMEM14C acceptors, in the order the text names them (draft comment 34). ANKHD1 returns to supplementary figure 4a, which now has four acceptors.
+
 ## 2026-11-06
 
 - Fitness table from the dropout screen of the umbrella (plattlab/platt_sf3b1_prime_editing, PR 12), in place of Ab's: figure 4e, the agreed figure 4e and the fitness columns of the feature heatmap read it.

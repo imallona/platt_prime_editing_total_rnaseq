@@ -305,23 +305,30 @@ rule figure_candidates:
     """Candidate panels for the splicing against expression slot. ADR 0041.
 
     Alternatives to the agreed figures, drawn from the same tables at the
-    print theme, so a panel can be compared before it is adopted.
+    print theme, so a panel can be compared before it is adopted. D1 counts the
+    DEGs shared across edits from the edgeR tables of every edit.
     """
     input:
         tables=[op.join(EXPRESSION_SPLICING_DIR, name) for name in EXPRESSION_SPLICING_TABLES],
+        dge=[op.join(EXPRESSION_DIR, f"edger_dge_results_{contrast}.tsv")
+             for contrast in FEATURE_CONTRASTS if contrast.endswith(FEATURE_SUFFIX)],
         features=lambda w: FEATURES_TABLE,
         palette=config["palette"],
         conditions=config["conditions"],
         theme="workflow/report/theme.R",
         figures="workflow/report/figures.R",
+        sharedness="workflow/report/dge_sharedness.R",
         rmd="workflow/report/figure_candidates.Rmd",
     output:
         html=results("reports", "figure_candidates.html"),
         figures=expand(op.join(FIGURES_DIR, "{name}.{extension}"),
-                       name=["candidate_axes", "candidate_axes_supplement"],
+                       name=["candidate_axes", "candidate_axes_supplement", "dge_sharedness"],
                        extension=["pdf", "svg", "png"]),
+        source_data=expand(op.join(FIGURES_DIR, "dge_sharedness_{table}.tsv"),
+                           table=["genes", "bubbles", "recurrence"]),
     params:
         table_dir=EXPRESSION_SPLICING_DIR,
+        dge_suffix=FEATURE_SUFFIX,
         figure_dir=FIGURES_DIR,
         fitness_day=config["edit_features"].get("figure_fitness_day", "fitness_score_d19"),
         commit=report_version("workflow/report/figure_candidates.Rmd"),
@@ -348,5 +355,7 @@ rule figure_candidates:
                 conditions = '{input.conditions}',
                 figure_dir = '{params.figure_dir}',
                 fitness_day = '{params.fitness_day}',
+                dge_tables = '{input.dge}',
+                dge_suffix = '{params.dge_suffix}',
                 commit = '{params.commit}'))"
         """

@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-11-10
+
+- Candidate panel D1 in `figure_candidates.Rmd`, from `dge_sharedness.R`: the DEGs of each edit against the intergenic controls, the number of edits sharing each DEG in the same direction (k), and the DEGs per k against a null that keeps each edit's up and down counts. For the slot of the DEG overlap panel. Source data per DEG and per dot next to the figure. The rule `figure_candidates` now takes the edgeR tables of every edit.
+- Numbers behind D1: 608 down and 368 up DEGs are shared by 4 or more edits, against 7.0 and 4.9 expected (permutation p 0.001, 1000 draws); no DEG is shared by more than 10 of the 16 edits; over the DEGs shared by 6 or more edits, K666R (3 DEGs) moves 93% in the shared direction and the synonymous P363P 56%, median logFC 0.004.
+
 ## 2026-11-09
 
 - `figure_candidates.Rmd` and rule `figure_candidates`: candidate panels for the splicing against expression slot, from the `expression_splicing` tables (ADR 0041). C1 is the edits in the plane of the two axes with fitness as the fill, the cross-covariance per axis, the refit over the sequence-placed events alone, fitness against each axis, and the axis weights of events by placement and of genes by set. S1 is both readouts per axis, the permutation null, leave one edit out, the agreement of each rerun, the reruns per analysis, and the same-gene direction by event class. The agreed figures are unchanged.

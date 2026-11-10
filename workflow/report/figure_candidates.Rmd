@@ -18,6 +18,9 @@ params:
   fitness_day: "fitness_score_d19"
   heat_4_8: "643-840"
   heat_9_12: "802-965"
+  dge_tables: ""
+  dge_suffix: "_vs_intergenic"
+  permutations: 1000
   commit: "unknown"
 ---
 
@@ -38,6 +41,7 @@ source("workflow/report/figures.R")
 # try_panel and save_guarded: a panel or a figure that fails leaves a
 # placeholder under its name and the page still renders.
 source("workflow/report/figure4_panels.R")
+source("workflow/report/dge_sharedness.R")
 
 # save_figure takes inches; the layouts are measured in millimetres.
 mm <- function(millimetres) millimetres / 25.4
@@ -70,6 +74,9 @@ Claim, in the order the panels make it:
    splicing regulators (C1f, C1g)
 6. Both readouts correlate on each axis, and the reruns give the same axes (S1a to S1e)
 7. No event class shows the same-gene decay direction (S1f)
+
+A separate candidate, D1, replaces the DEG overlap panel: the edits share DEGs far above
+chance, as one graded response that the synonymous edit does not show.
 
 ```{r load}
 # Every table of the expression_splicing rule sits in one directory.
@@ -548,6 +555,105 @@ read_table("cis_genes.tsv") %>%
 
 </details>
 
+# Candidate panel D1
+
+DEGs shared across edits, for the slot of the DEG overlap panel.
+
+```{r d1-data}
+# The edgeR tables of the rule, space separated.
+dge <- read_dge_calls(strsplit(trimws(params$dge_tables), "\\s+")[[1]], params$dge_suffix)
+null_draws <- recurrence_null(dge$calls, dge$universe, params$permutations, seed = 20261110)
+recurrence <- recurrence_table(dge$calls, null_draws)
+tail_k <- 4
+tail_test <- recurrence_tail_test(recurrence, null_draws, tail_k)
+edit_order <- sharing_order(dge$calls, dge$edits)
+core_by_edit <- shared_core_by_edit(dge, min_k = 6)
+direction_colours <- c(up = ramp[["dpsi_low"]], down = ramp[["dpsi_high"]])
+
+tail_of <- function(direction) tail_test[tail_test$direction == direction, ]
+core_of <- function(edit) core_by_edit[core_by_edit$edit == edit, ]
+```
+
+How to read it. Every edit has a list of DEGs against the intergenic controls. A DEG is
+shared by k edits when it is called in k edits and changes in the same direction in all of
+them, so a gene up in some edits and down in others is never shared.
+
+- Top: the DEGs of each edit, up above the line and down below.
+- Middle: one column per edit. The dot in row k is the number of that edit's DEGs shared by
+  exactly k edits, so the dots of a column add up to the bars above it. Row 1 holds the DEGs
+  private to one edit.
+- Right: the number of distinct DEGs shared by exactly k edits, each gene counted once. The
+  open circles are the numbers expected if every edit kept its own numbers of up and down
+  DEGs but drew them at random from the `r scales::comma(length(dge$universe))` genes tested
+  in all edits.
+
+What it shows:
+
+- More DEGs are shared than chance gives at every k from 3 on. In `r tail_k` or more edits
+  there are `r tail_of("down")$observed` shared down DEGs against
+  `r round(tail_of("down")$expected, 1)` expected, and `r tail_of("up")$observed` up against
+  `r round(tail_of("up")$expected, 1)`.
+- The counts fall by about half with each step in k and stop at `r max(recurrence$k)`: no DEG
+  is shared by more of the `r length(dge$edits)` edits. The edits with the most DEGs share
+  the most.
+- Edits with few or no DEGs still move the shared genes, short of the FDR cut. Over the
+  `r n_distinct(dge$calls$gene_id[dge$calls$k >= 6])` DEGs shared by 6 or more edits, K666R
+  (`r sum(dge$calls$edit == "K666R")` DEGs) moves
+  `r round(100 * core_of("K666R")$same_sign)`% in the shared direction. The synonymous P363P,
+  compared against the same controls, moves `r round(100 * core_of("P363P")$same_sign)`%,
+  with a median logFC of `r round(core_of("P363P")$median_aligned_logfc, 3)`. A difference in
+  the control libraries would move these genes in every edit, P363P included.
+
+```{r d1-layout, fig.width = 128 / 25.4, fig.height = fit_page(80) / 25.4}
+d1 <- try_panel("dge sharedness",
+                panel_dge_sharedness(dge$calls, recurrence, dge$edits, edit_order,
+                                     direction_colours))
+save_guarded(d1, "dge_sharedness", params$figure_dir, mm(128), mm(fit_page(80)))
+d1
+
+write_tsv(sharedness_gene_table(dge$calls, edit_order),
+          file.path(params$figure_dir, "dge_sharedness_genes.tsv"))
+write_tsv(sharedness_bubble_table(dge$calls, edit_order),
+          file.path(params$figure_dir, "dge_sharedness_bubbles.tsv"))
+write_tsv(recurrence, file.path(params$figure_dir, "dge_sharedness_recurrence.tsv"))
+```
+
+Candidate D1. DEGs shared across edits. `r figure_link("dge_sharedness")`
+
+Source data: [genes](figures/dge_sharedness_genes.tsv), one row per DEG and direction with the
+edits sharing it; [dots](figures/dge_sharedness_bubbles.tsv), one row per dot with its genes;
+[counts per k](figures/dge_sharedness_recurrence.tsv), observed and expected.
+
+<details><summary>Tests</summary>
+
+```{r d1-tests}
+tail_test %>%
+  transmute(direction, `DEGs shared by 4 or more edits` = observed, expected,
+            `permutation p` = permutation_p) %>%
+  knitr::kable(digits = 4, caption = sprintf(
+    "Shared DEGs against %d random draws keeping each edit's up and down counts.",
+    params$permutations))
+
+recurrence %>%
+  pivot_wider(names_from = direction, values_from = c(genes, expected)) %>%
+  knitr::kable(digits = 1, caption = "DEGs shared by exactly k edits, observed and expected.")
+
+core_by_edit %>%
+  arrange(match(edit, edit_order)) %>%
+  transmute(edit, DEGs = as.integer(table(factor(dge$calls$edit, levels = edit_order))[edit]),
+            `shared direction (%)` = 100 * same_sign,
+            `median logFC, shared direction` = median_aligned_logfc) %>%
+  knitr::kable(digits = 3,
+               caption = "The DEGs shared by 6 or more edits, in each edit, called or not.")
+
+discordant <- dge$calls %>% distinct(gene_id, direction) %>% count(gene_id) %>% filter(n > 1)
+tibble(`DEGs up in some edits and down in others` = nrow(discordant),
+       `FDR cut` = 0.05, edits = length(dge$edits)) %>%
+  knitr::kable(caption = "Counted in each direction separately, never as shared.")
+```
+
+</details>
+
 # Findings
 
 - Two axes link the readouts. Axis 3 onward is at the permutation floor.
@@ -559,5 +665,9 @@ read_table("cis_genes.tsv") %>%
 - No event class shows the same-gene decay direction, retained introns included, so the
   missing coupling is not explained by unspliced RNA in a ribo-depleted library alone.
   Stop position is not modelled (ADR 0041), so the consequence classes are approximate.
+- The edits share DEGs far above chance, and the counts fall gradually with k. Edits with
+  more DEGs share more. The shared genes move in the same direction in edits too weak to
+  call them, and not in the synonymous P363P, so the sharing does not come from the
+  common controls.
 - Sixteen edits and one timepoint: these are properties of edits, and nothing here is a
   causal test.

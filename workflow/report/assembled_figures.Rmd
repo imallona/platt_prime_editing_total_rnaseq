@@ -44,6 +44,9 @@ params:
   event_consequence: "results/splicing/rmats/event_consequence.tsv"
   regulator_logfc: "results/expression/expression_splicing/regulator_logfc.tsv"
   fitness: ""
+  amplicons: ""
+  amplicon_day: "d6"
+  min_amplicon_reads: 3000
   cnmf_usage: "results/single_cell/cnmf_usage_by_variant.tsv"
   cnmf_labels: "results/single_cell/cnmf_program_labels.tsv"
   uniprot: "config/sf3b1_uniprot_O75533.json"
@@ -135,9 +138,21 @@ event_levels <- c("SE", "A5SS", "A3SS", "MXE", "RI")
 
 condition_of <- function(contrast) sub("_vs_.*$", "", contrast)
 
+# gDNA editing of an edited library from its CRISPResso2 amplicon sample,
+# correct edits over the classified reads; NA under the read minimum.
+amplicons <- if (nzchar(params$amplicons))
+  amplicon_rates(params$amplicons, params$amplicon_day, params$min_amplicon_reads)
+if (!is.null(amplicons)) {
+  samples <- samples %>%
+    left_join(amplicons %>% select(condition_id, replicate, amplicon_editing = editing),
+              by = c("condition_id", "replicate")) %>%
+    mutate(editing_eff = ifelse(condition_id %in% edited, amplicon_editing, editing_eff)) %>%
+    select(-amplicon_editing)
+}
+
 editing <- samples %>%
   group_by(condition_id) %>%
-  summarise(editing = mean(editing_eff), .groups = "drop")
+  summarise(editing = mean(editing_eff, na.rm = TRUE), .groups = "drop")
 
 # rMATS counts per class and edit, from the shared summary table.
 event_counts <- read_tsv(params$summary, show_col_types = FALSE) %>%
@@ -240,6 +255,7 @@ alleles <- read_tsv(params$allele_fraction, show_col_types = FALSE) %>%
   filter(own_site) %>%
   inner_join(samples %>% select(sample_id, condition_id, editing_eff),
              by = "sample_id") %>%
+  filter(!is.na(editing_eff)) %>%
   mutate(consequence = consequence_of[condition_id])
 
 # e counts the two intergenic controls against each other as one more column.

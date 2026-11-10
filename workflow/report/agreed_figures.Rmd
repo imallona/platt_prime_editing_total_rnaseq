@@ -44,6 +44,9 @@ params:
   event_consequence: "results/splicing/rmats/event_consequence.tsv"
   regulator_logfc: "results/expression/expression_splicing/regulator_logfc.tsv"
   fitness: ""
+  amplicons: ""
+  amplicon_day: "d6"
+  min_amplicon_reads: 3000
   cnmf_usage: "results/single_cell/cnmf_usage_by_variant.tsv"
   cnmf_labels: "results/single_cell/cnmf_program_labels.tsv"
   uniprot: "config/sf3b1_uniprot_O75533.json"
@@ -81,7 +84,7 @@ The panel selection agreed with the assembler on the drafts of 2026-10-30 09:34 
 | Agreed | Draft panels |
 |---|---|
 | Figure 3 | 3a, S3b, 3b, S3d, 3c, 3d, 3e, 3g as a full matrix |
-| Supplementary figure 3 | S3a with the experiment, indel rates (new), off-target editing (new), DE genes and splicing events against gDNA editing (new), 4c (all genes only), S3e, S4c, S3f, S3g |
+| Supplementary figure 3 | S3a with the experiment, correct edits and indels in gDNA (new), RNA editing at every edit's site (new), DE genes and splicing events against gDNA editing (new), 4c (all genes only), S3e, S4c, S3f, S3g |
 | Figure 4 | 4a, 4b, 4d with TMEM14C added, 3f, 4e |
 | Supplementary figure 4 | S5a with the DLST skipped exon, S5b, S4a, S4b |
 | Supplementary figure 5 | S6 |
@@ -213,14 +216,22 @@ Figure 3. (a) RNA against gDNA editing. (b) SF3B1 expression. (c) DE genes share
 # Supplementary figure 3: S3a with the wet lab steps, the indel rates, the
 # off-target editing, DE genes and splicing events against gDNA editing, 4c of
 # the draft without the regulators, S3e, S4c, S3f and S3g of the draft.
+# Every library at every edit's site, the own site included.
+site_alleles <- read_tsv(params$allele_fraction, show_col_types = FALSE)
+intergenic <- conditions$condition_id[conditions$group != "edited"]
+off_site <- site_alleles %>% filter(!own_site, sample_condition %in% edited)
+off_site_controls <- site_alleles %>% filter(sample_condition %in% intergenic)
+
 agreed_s3_panels <- function(order) {
   draft <- supplementary_3_panels(order)
   draft_4 <- supplementary_4_panels(order)
   stop_summary <- stop_prone_summary(stop_prone_genes(consequence_events, regulator_genes),
                                      order)
   list(a = wrap_plots(panel_experiment_schematic(), draft$a, ncol = 1, heights = c(0.75, 1)),
-       b = placeholder_panel("indel rate per variant,\nday 6 gDNA amplicons:\ntable not available"),
-       c = placeholder_panel("editing at off-target sites\nper pegRNA:\ntable not available"),
+       b = if (is.null(amplicons)) placeholder_panel("indel rate per variant,\nday 6 gDNA amplicons:\ntable not available") else
+         panel_amplicon_rates(amplicons, order, consequence_of, consequence_colours),
+       c = panel_site_editing(site_alleles, order, intergenic, ramp[["editing_low"]],
+                              ramp[["editing_high"]]),
        d = panel_against_editing(per_edit %>% mutate(de_total = dge_up + dge_down), "de_total",
                                  "DE genes\n(count, pseudo-log)", consequence_colours),
        e = panel_against_editing(per_edit, "events",
@@ -258,12 +269,13 @@ agreed_s3_png <- save_guarded(agreed_s3_layout(agreed_s3_panels(edit_levels)),
 knitr::include_graphics(agreed_s3_png, rel_path = FALSE)
 ```
 
-Supplementary figure 3. (a) Experiment and analysis steps. (b) Indel rate per variant, day 6 gDNA. (c) Editing at off-target sites per pegRNA. (d) DE genes against gDNA editing. (e) Splicing events against gDNA editing. (f) Genes toward the stop-prone form. (g) Shared DE genes, matched against mismatched. (h) A3SS acceptor shifts. (i) Control calls by threshold. (j) Read length consistency.
+Supplementary figure 3. (a) Experiment and analysis steps. (b) Correct edits and indels in the day 6 gDNA amplicons. (c) RNA reads with each edit at every edit's site. (d) DE genes against gDNA editing. (e) Splicing events against gDNA editing. (f) Genes toward the stop-prone form. (g) Shared DE genes, matched against mismatched. (h) A3SS acceptor shifts. (i) Control calls by threshold. (j) Read length consistency.
 
 <details><summary>Tests</summary>
 
-- b: no table of indel rates in this run
-- c: no table of off-target editing in this run
+- b: CRISPResso2 on the gDNA amplicons of the sequenced libraries; correct edits and indels as percent of the classified reads, the reads matching one amplicon unambiguously; bar, mean; dot, sample; samples under `r params$min_amplicon_reads` aligned reads left out`r if (!is.null(amplicons)) paste0(" (", sum(is.na(amplicons$editing)), " of ", nrow(amplicons), ")") else ""`
+- c: allele counts of the total RNA at the 16 edit sites, mean over the replicates; at another edit's site, `r sum(off_site$n_alt == 0)` of `r nrow(off_site)` library and site pairs have no read with that edit, the rest at most `r max(off_site$n_alt)` reads (`r sprintf("%.1f", 100 * max(off_site$alt_fraction))`%), as in the intergenic controls (at most `r max(off_site_controls$n_alt)` reads)
+- gDNA editing in figures 3 and 4 and their supplements: the same amplicons and filter as b
 - d, e: Spearman over the edits
 - f: Wilson 95% interval; blank under 10 genes
 - g: genes called DE both in the bulk run and in the screen; dot, the edit's own screen result; grey range and tick, every other edit's screen result against this edit's bulk result; right, the percentage of those genes with a fold change of the same sign on both platforms, matched and median mismatched

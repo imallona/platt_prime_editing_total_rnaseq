@@ -175,6 +175,64 @@ panel_against_editing <- function(per_edit, column, label, consequence_colours) 
     print_theme + square
 }
 
+# CRISPResso2 rates of the gDNA amplicons of one day, one row per sample, in
+# percent of the classified reads; NA for a sample under `min_aligned` aligned
+# reads. The intergenic controls are left out: CRISPResso2 classified none of
+# their reads.
+amplicon_rates <- function(path, harvest_day = "d6", min_aligned = 3000) {
+  read_tsv(path, show_col_types = FALSE) %>%
+    filter(day == harvest_day, condition != "intergenic") %>%
+    mutate(passing = Reference_Reads_aligned_all_amplicons >= min_aligned) %>%
+    transmute(condition_id = variant, replicate,
+              editing = ifelse(passing, percent_editing, NA_real_),
+              indel = ifelse(passing, indel_percentage, NA_real_))
+}
+
+# Correct edits and indels per edit in the gDNA amplicons: a bar at the mean
+# and a dot per sample, edits top to bottom in `order`.
+panel_amplicon_rates <- function(rates, order, consequence_of, consequence_colours) {
+  samples <- rates %>%
+    filter(condition_id %in% order, !is.na(editing)) %>%
+    pivot_longer(c(editing, indel), names_to = "measure", values_to = "percent") %>%
+    mutate(measure = factor(c(editing = "correct edit", indel = "indel")[measure],
+                            levels = c("correct edit", "indel")),
+           condition_id = factor(condition_id, levels = rev(order)),
+           consequence = consequence_of[as.character(condition_id)])
+  means <- samples %>%
+    group_by(condition_id, consequence, measure) %>%
+    summarise(percent = mean(percent), .groups = "drop")
+  ggplot(samples, aes(percent, condition_id)) +
+    geom_col(data = means, aes(fill = consequence), width = 0.7, alpha = 0.45) +
+    geom_point(aes(colour = consequence), size = 0.5) +
+    facet_wrap(~measure, nrow = 1, scales = "free_x") +
+    scale_fill_manual(values = consequence_colours, guide = "none") +
+    scale_colour_manual(values = consequence_colours, guide = "none") +
+    scale_x_continuous(limits = c(0, NA), expand = expansion(mult = c(0, 0.08))) +
+    labs(x = "gDNA amplicon reads (%)", y = NULL) +
+    print_theme
+}
+
+# RNA allele fraction of each edit's alternative base at every edit's site,
+# mean over the replicates; rows the libraries, columns the sites.
+panel_site_editing <- function(alleles, order, controls, low_colour, high_colour) {
+  rows <- c(order, controls)
+  data <- alleles %>%
+    filter(sample_condition %in% rows, site_condition %in% order) %>%
+    group_by(sample_condition, site_condition) %>%
+    summarise(percent = 100 * mean(alt_fraction), .groups = "drop") %>%
+    mutate(sample_condition = factor(sample_condition, levels = rev(rows)),
+           site_condition = factor(site_condition, levels = order))
+  ggplot(data, aes(site_condition, sample_condition, fill = percent)) +
+    geom_tile(colour = "white", linewidth = 0.15) +
+    scale_fill_gradient(low = low_colour, high = high_colour, limits = c(0, NA),
+                        name = "RNA reads with\nthe edit (%)") +
+    labs(x = "edit site", y = "library") +
+    coord_equal() +
+    print_theme + tile_axes + rotated_x +
+    theme(legend.position = "bottom",
+          legend.key.height = unit(2, "mm"), legend.key.width = unit(6, "mm"))
+}
+
 # Up and down regulated genes per edit on one signed linear axis, one column
 # per edit, the most DE genes first. The counts stand at the bar ends.
 panel_dge_counts <- function(per_edit, ramp) {

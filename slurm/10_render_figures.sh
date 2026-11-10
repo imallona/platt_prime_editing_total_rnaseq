@@ -6,7 +6,10 @@
 #   ALSO="edit_features gene_concordance_report" sbatch slurm/10_render_figures.sh
 #
 # ALSO names rules downstream of the concordance that its new output puts out
-# of date; they are allowed in the plan and nothing else is.
+# of date; they are allowed in the plan and nothing else is. RULES names rules
+# with wildcards, which cannot be targets but may run:
+#
+#   ALSO="edit_features" RULES="mofa mofa_report" sbatch slurm/10_render_figures.sh
 #
 # Both rules are forced. ALLOWED keeps other rules out. --allowed-rules does
 # not prune a plan with checkpoints, so the job stops if the plan names any
@@ -33,7 +36,9 @@ cd "${SLURM_SUBMIT_DIR:-$PWD}"
 TARGETS="gene_concordance assembled_figures agreed_figures reports_index ${ALSO:-}"
 FORCED="assembled_figures agreed_figures reports_index"
 
-args=(FULL=1 EULER_CORES=8 "TARGETS=$TARGETS" "ALLOWED=$TARGETS" "FORCE=$FORCED" "$@")
+RUNNABLE="$TARGETS ${RULES:-}"
+
+args=(FULL=1 EULER_CORES=8 "TARGETS=$TARGETS" "ALLOWED=$RUNNABLE" "FORCE=$FORCED" "$@")
 
 echo "host $(hostname), job ${SLURM_JOB_ID:-none}, $(date -Is)"
 echo "make euler ${args[*]}"
@@ -48,7 +53,7 @@ fi
 printf '%s\n' "$plan" | tail -30
 
 # The rule names of the first job stats table, which ends at a blank line.
-allowed=$(tr ' ' '\n' <<< "$TARGETS total" | grep -v '^$' | paste -sd'|')
+allowed=$(tr ' ' '\n' <<< "$RUNNABLE total" | grep -v '^$' | paste -sd'|')
 others=$(awk '/^Job stats:/{f=1; next} f && NF == 0 {exit} f && $2 ~ /^[0-9]+$/ {print $1}' <<< "$plan" |
     grep -vxE "$allowed" || true)
 if [ -n "$others" ]; then

@@ -3,6 +3,7 @@
 ## 2026-11-10
 
 - Agreed figure 4c: MAP3K7, DLST and TMEM14C acceptors, in the order the text names them (draft comment 34). ANKHD1 returns to supplementary figure 4a, which now has four acceptors.
+- Supplementary figure 4a: the DLST skipped exon right of the acceptors, as exon inclusion from the junction reads, the inclusion reads halved as rMATS counts them (`skipped_exon_event` in `figures.R`). The read counts move from the axis labels, where they collided, to the notes.
 
 ## 2026-11-06
 

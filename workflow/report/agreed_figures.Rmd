@@ -83,7 +83,7 @@ The panel selection agreed with the assembler on the drafts of 2026-10-30 09:34 
 | Figure 3 | 3a, S3b, 3b, S3d, 3c, 3d, 3e, 3g as a full matrix |
 | Supplementary figure 3 | S3a with the experiment, indel rates (new), off-target editing (new), DE genes and splicing events against gDNA editing (new), 4c (all genes only), S3e, S4c, S3f, S3g |
 | Figure 4 | 4a, 4b, 4d with TMEM14C added, 3f, 4e |
-| Supplementary figure 4 | S5a, S5b, S4a, S4b |
+| Supplementary figure 4 | S5a with the DLST skipped exon, S5b, S4a, S4b |
 | Supplementary figure 5 | S6 |
 
 Left out: S3c, mixscape against editing.
@@ -294,6 +294,20 @@ if (tracks_present) {
   stopifnot("an agreed figure 4 acceptor gene is missing from the tracks tables" =
               setequal(agreed_acceptors$gene, agreed_acceptor_genes))
 }
+# Supplementary figure 4a: the further acceptors without the genes of 4c, then
+# the DLST skipped exon, the second event class of a gene drawn in 4c.
+agreed_extra <- if (is.null(chosen_extra)) NULL else
+  chosen_extra[!chosen_extra$gene %in% agreed_acceptor_genes, ]
+agreed_skipped_exon <- if (is.null(track_events)) NULL else
+  choose_track_events(track_events, calls, track_junctions, literature_symbols,
+                      prefer_edits = c("K700E", "W658C", "K741E"),
+                      prefer_genes = "DLST", n = 1, event_class = "SE") %>%
+  filter(gene == "DLST")
+check_track_event_called(agreed_skipped_exon)
+agreed_extra <- bind_rows(agreed_extra, agreed_skipped_exon)
+agreed_extra_text <- if (tracks_present && !is.null(agreed_extra) && nrow(agreed_extra) > 0)
+  acceptor_reads_text(agreed_extra, track_junctions) else ""
+
 agreed_acceptor_text <- if (tracks_present && !is.null(agreed_acceptors) &&
                             nrow(agreed_acceptors) > 0)
   acceptor_reads_text(agreed_acceptors, track_junctions) else ""
@@ -408,13 +422,11 @@ Figure 4. (a) Published cohort overlap per class; asterisk, cohorts of Alsafadi 
 agreed_s4_panels <- function(order) {
   draft_5 <- supplementary_5_panels(order)
   draft_4 <- supplementary_4_panels(order)
-  # The genes of figure 4c are left out.
-  extra <- if (is.null(chosen_extra)) NULL else
-    chosen_extra[!chosen_extra$gene %in% agreed_acceptor_genes, ]
-  a <- if (!tracks_present || is.null(extra) || nrow(extra) == 0) {
+  a <- if (!tracks_present || is.null(agreed_extra) || nrow(agreed_extra) == 0) {
     placeholder_panel("junction tracks\nnot available")
   } else {
-    acceptor_set(extra, track_junctions, side_colours, event_colours[["A3SS"]], ncol = 4)
+    acceptor_set(agreed_extra, track_junctions, side_colours, event_colours[c("A3SS", "SE")],
+                 ncol = nrow(agreed_extra), reads_in_labels = FALSE)
   }
   list(a = a, b = draft_5$b, c = draft_4$a, d = draft_4$b)
 }
@@ -442,11 +454,11 @@ agreed_s4_png <- save_guarded(agreed_s4_layout(agreed_s4_panels(edit_levels)),
 knitr::include_graphics(agreed_s4_png, rel_path = FALSE)
 ```
 
-Supplementary figure 4. (a) Further known target acceptors. (b) Gained acceptors: A at -15, T downstream; power by count. (c) Misspliced against DE genes. (d) Event sharing between edits.
+Supplementary figure 4. (a) Further known target events. (b) Gained acceptors: A at -15, T downstream; power by count. (c) Misspliced against DE genes. (d) Event sharing between edits.
 
 <details><summary>Tests</summary>
 
-- a: as figure 4c
+- a: as figure 4c, median junction reads per library, `r agreed_extra_text`; the DLST skipped exon as exon inclusion, the inclusion reads halved as rMATS counts them
 - b: as draft supplementary figure 5b
 - c: one dot per gene with a called event and called DE in the edit, edits with at least `r min_joint_genes` such genes; agree, deltaPSI and fold change of the same sign
 - d: overlap coefficient, shared events over the smaller set, square root colour scale

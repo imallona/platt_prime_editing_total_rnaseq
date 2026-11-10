@@ -1579,6 +1579,115 @@ acceptor_event <- function(event_row, junctions, colours, class_colour, title = 
   if (wrapped) wrap_elements(full = stacked) else stacked
 }
 
+# The exons of a skipped exon event in genomic order: before, skipped, after.
+skipped_exon_forms <- function(exons) {
+  boxes <- arrange(event_exons(exons), from)
+  stopifnot("a skipped exon event needs three exons" = nrow(boxes) == 3)
+  list(before = boxes[1, ], skipped = boxes[2, ], after = boxes[3, ],
+       length = boxes$to[2] - boxes$from[2])
+}
+
+# Per library, the junction reads into and out of the skipped exon and across
+# it, and the share including the exon. Inclusion has two junctions and
+# skipping one, so the inclusion reads are halved, as rMATS counts them.
+exon_inclusion_reads <- function(event_row, junctions) {
+  forms <- skipped_exon_forms(event_row$exons)
+  arcs <- junctions %>%
+    filter(contrast == event_row$contrast, event == event_row$event,
+           event_id == event_row$event_id)
+  joins <- function(left, right) {
+    arcs$junction_start == left$to & arcs$junction_end == right$from
+  }
+  per_form <- arcs %>%
+    mutate(form = case_when(joins(forms$before, forms$skipped) |
+                              joins(forms$skipped, forms$after) ~ "inclusion",
+                            joins(forms$before, forms$after) ~ "skipping")) %>%
+    filter(!is.na(form)) %>%
+    group_by(sample_id, form) %>%
+    summarise(reads = sum(reads), .groups = "drop")
+  at <- function(form) per_form[per_form$form == form, c("sample_id", "reads")]
+  arcs %>%
+    distinct(sample_id, side) %>%
+    left_join(rename(at("inclusion"), inclusion = reads), by = "sample_id") %>%
+    left_join(rename(at("skipping"), skipping = reads), by = "sample_id") %>%
+    mutate(inclusion = coalesce(inclusion, 0), skipping = coalesce(skipping, 0),
+           reads = inclusion + skipping,
+           inclusion_share = ifelse(reads > 0,
+                                    100 * (inclusion / 2) / (inclusion / 2 + skipping),
+                                    NA_real_),
+           side = factor(side, levels = c("control", "edit")))
+}
+
+# Per library, the reads behind the share an event panel draws: upstream
+# acceptor use for an A3SS event, exon inclusion for a skipped exon.
+track_event_reads <- function(event_row, junctions) {
+  if (event_row$event == "SE") {
+    exon_inclusion_reads(event_row, junctions) %>% mutate(share = inclusion_share)
+  } else {
+    acceptor_reads(event_row, junctions) %>% mutate(share = upstream_share)
+  }
+}
+
+# A skipped exon not to scale: the exons on either side, the skipped exon in
+# the class colour, the inclusion arcs in grey and the skipping arc in colour.
+skipped_exon_schematic <- function(exon_length, class_colour, title = NULL) {
+  arc <- function(from, to, height) {
+    t <- seq(0, 1, length.out = 40)
+    tibble(x = from + (to - from) * t, y = 0.28 + height * 4 * t * (1 - t))
+  }
+  ggplot() +
+    annotate("segment", x = 1, xend = 3, y = 0, yend = 0, linewidth = 0.3,
+             colour = "grey45") +
+    annotate("rect", xmin = c(0, 3), xmax = c(1, 4), ymin = -0.28, ymax = 0.28,
+             fill = "grey30") +
+    annotate("rect", xmin = 1.75, xmax = 2.25, ymin = -0.28, ymax = 0.28,
+             fill = class_colour) +
+    geom_path(data = arc(1, 1.75, 0.5), aes(x, y), linewidth = 0.35, colour = "grey60") +
+    geom_path(data = arc(2.25, 3, 0.5), aes(x, y), linewidth = 0.35, colour = "grey60") +
+    geom_path(data = arc(1, 3, 1.05), aes(x, y), linewidth = 0.35, colour = class_colour) +
+    annotate("text", x = 2, y = -0.45, label = sprintf("%d nt", exon_length), vjust = 1,
+             size = minor_mm, family = font) +
+    scale_x_continuous(limits = c(0, 4), expand = c(0, 0)) +
+    scale_y_continuous(limits = c(-1.5, 1.45), expand = c(0, 0)) +
+    labs(x = NULL, y = NULL, title = title) +
+    theme_void() +
+    theme(plot.title = element_text(size = major_pt, family = font, hjust = 0.5),
+          plot.title.position = "plot", plot.margin = margin(1, 4, 0, 2))
+}
+
+# One skipped exon, laid out as acceptor_event: the schematic above the share
+# of the junction reads including the exon, one point per library.
+skipped_exon_event <- function(event_row, junctions, colours, class_colour, title = NULL,
+                               reads_in_labels = TRUE, schematic_height = 1.3,
+                               wrapped = TRUE) {
+  forms <- skipped_exon_forms(event_row$exons)
+  inclusion <- exon_inclusion_reads(event_row, junctions) %>% filter(!is.na(inclusion_share))
+  names_of <- c(control = "controls", edit = sub("_vs_.*$", "", event_row$contrast))
+  support <- inclusion %>%
+    group_by(side) %>%
+    summarise(reads = median(reads), .groups = "drop")
+  labels <- setNames(if (reads_in_labels) {
+    sprintf("%s\n%s reads", names_of[as.character(support$side)], compact_count(support$reads))
+  } else {
+    names_of[as.character(support$side)]
+  }, as.character(support$side))
+  shares <- ggplot(inclusion, aes(side, inclusion_share, colour = side)) +
+    stat_summary(fun = mean, fun.min = mean, fun.max = mean, geom = "crossbar",
+                 width = 0.45, linewidth = 0.25, colour = "grey20") +
+    geom_point(position = position_jitter(width = 0.12, height = 0, seed = 1),
+               size = 1.1) +
+    scale_colour_manual(values = colours, guide = "none") +
+    scale_x_discrete(labels = labels, drop = FALSE) +
+    scale_y_continuous(limits = c(0, 100), breaks = c(0, 50, 100)) +
+    labs(x = NULL, y = "exon inclusion\n(%)") +
+    print_theme + square +
+    theme(axis.text.x = element_text(angle = 30, hjust = 1),
+          plot.margin = margin(0, 4, 1, 2))
+  schematic <- skipped_exon_schematic(forms$length, class_colour, title)
+  stacked <- (schematic / shares) + plot_layout(heights = c(schematic_height, 2))
+  if (wrapped) wrap_elements(full = stacked) else stacked
+}
+
 # An event's coordinates as one sorted string, from a MATS key or from the
 # exons column of the tracks table, so an event matches across rMATS runs.
 event_coordinates <- function(x) {
@@ -1643,8 +1752,8 @@ choose_track_events_per_edit <- function(events, calls, junctions, literature_sy
 acceptor_reads_text <- function(chosen, junctions) {
   paste(vapply(seq_len(nrow(chosen)), function(i) {
     row <- chosen[i, ]
-    support <- acceptor_reads(row, junctions) %>%
-      filter(!is.na(upstream_share)) %>%
+    support <- track_event_reads(row, junctions) %>%
+      filter(!is.na(share)) %>%
       group_by(side) %>%
       summarise(reads = median(reads), .groups = "drop")
     reads_of <- setNames(support$reads, as.character(support$side))
@@ -1653,13 +1762,17 @@ acceptor_reads_text <- function(chosen, junctions) {
   }, ""), collapse = "; ")
 }
 
+# `class_colour` is one colour, or colours named by event class when the
+# chosen events mix acceptors and skipped exons.
 acceptor_set <- function(chosen, junctions, colours, class_colour, ncol,
                          reads_in_labels = TRUE, schematic_height = 1.3) {
   panels <- lapply(seq_len(nrow(chosen)), function(i) {
     row <- chosen[i, ]
-    acceptor_event(row, junctions, colours, class_colour,
-                   title = sprintf("%s, %s", row$gene, sub("_vs_.*$", "", row$contrast)),
-                   reads_in_labels = reads_in_labels, schematic_height = schematic_height)
+    draw <- if (row$event == "SE") skipped_exon_event else acceptor_event
+    colour <- if (is.null(names(class_colour))) class_colour else class_colour[[row$event]]
+    draw(row, junctions, colours, colour,
+         title = sprintf("%s, %s", row$gene, sub("_vs_.*$", "", row$contrast)),
+         reads_in_labels = reads_in_labels, schematic_height = schematic_height)
   })
   wrap_elements(full = wrap_plots(panels, ncol = ncol)) +
     theme(plot.margin = margin(0, 0, 0, 0))

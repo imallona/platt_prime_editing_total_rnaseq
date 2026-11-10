@@ -833,38 +833,34 @@ dge_direction_sets <- function(dge, edits, fdr, direction) {
     transmute(condition_id, item_id = gene_id, split = direction)
 }
 
-# DEG overlap of every pair of edits: genes DE in both in the same direction,
-# over the smaller edit's DEGs, and the tree clustered on it (average linkage
-# on one minus the overlap). An edit with fewer than `min_degs` DEGs has no
-# overlap, since a ratio over a handful of genes reaches 1 by chance, and joins
-# the tree at its root.
-dge_similarity <- function(dge, edits, fdr, min_degs = 10) {
-  calls <- bind_rows(dge_direction_sets(dge, edits, fdr, "up"),
-                     dge_direction_sets(dge, edits, fdr, "down")) %>%
-    mutate(item = paste(item_id, split))
-  sets <- split(calls$item, factor(calls$condition_id, levels = edits))
-  up <- table(factor(calls$condition_id[calls$split == "up"], levels = edits))
-  down <- table(factor(calls$condition_id[calls$split == "down"], levels = edits))
-  sizes <- lengths(sets)
-  similarity <- matrix(NA_real_, length(edits), length(edits), dimnames = list(edits, edits))
-  placed <- edits[sizes >= min_degs]
-  for (a in placed) for (b in placed) {
-    similarity[a, b] <- length(intersect(sets[[a]], sets[[b]])) / min(sizes[[a]], sizes[[b]])
+# Pearson correlation of the log2 fold changes of every pair of edits over the
+# genes DE in at least one of them, and the tree clustered on it (average
+# linkage on one minus r), with each edit's DEGs up and down. The correlation
+# does not depend on how many genes pass the FDR in each edit.
+dge_similarity <- function(dge, edits, fdr) {
+  called <- dge %>% filter(FDR <= fdr, condition_id %in% edits)
+  genes <- unique(called$gene_id)
+  fold_changes <- dge %>%
+    filter(condition_id %in% edits, gene_id %in% genes) %>%
+    select(gene_id, condition_id, logFC) %>%
+    pivot_wider(names_from = condition_id, values_from = logFC)
+  similarity <- cor(as.matrix(fold_changes[, edits]), use = "pairwise.complete.obs")
+  count_of <- function(direction) {
+    table(factor(called$condition_id[sign(called$logFC) == direction], levels = edits))
   }
-  filled <- similarity
-  filled[is.na(filled)] <- 0
-  diag(filled) <- 1
-  list(similarity = similarity, tree = hclust(as.dist(1 - filled), method = "average"),
-       up = setNames(as.integer(up), edits), down = setNames(as.integer(down), edits),
-       min_degs = min_degs)
+  list(similarity = similarity,
+       tree = hclust(as.dist(1 - similarity), method = "average"),
+       up = setNames(as.integer(count_of(1)), edits),
+       down = setNames(as.integer(count_of(-1)), edits),
+       genes = length(genes))
 }
 
-# The DEG overlap in the order of its tree, laid out as panel_dpsi_similarity:
-# the dendrogram, the edit names, the full matrix, then each edit's up and down
-# DEG counts, shaded by count on a log scale. Edits without an overlap are grey.
+# The DEG fold change correlation in the order of its tree, laid out as
+# panel_dpsi_similarity: the dendrogram, the edit names, the full matrix, then
+# each edit's up and down DEG counts, shaded by count on a log scale.
 panel_dge_similarity <- function(overlap, direction_colours, cell_mm = 4,
-                                 high_colour = "#019E73",
-                                 legend_title = "shared DEGs\n(overlap coefficient)") {
+                                 colours = c("#882D77", "#f7f7f7", "#019E73"),
+                                 legend_title = "DEG fold change\ncorrelation (r)") {
   tree <- overlap$tree
   order <- tree$labels[tree$order]
   n <- length(order)
@@ -900,8 +896,9 @@ panel_dge_similarity <- function(overlap, direction_colours, cell_mm = 4,
     geom_segment(data = segments, aes(x = to_x(height), xend = to_x(height_end),
                                       y = to_y(position), yend = to_y(position_end)),
                  linewidth = 0.25, colour = "grey30") +
-    scale_fill_gradient(low = "white", high = high_colour, limits = c(0, 1),
-                        breaks = c(0, 0.5, 1), na.value = "grey80", name = legend_title) +
+    scale_fill_gradient2(low = colours[1], mid = colours[2], high = colours[3],
+                         midpoint = 0, limits = c(-1, 1), breaks = c(-1, 0, 1),
+                         name = legend_title) +
     scale_x_continuous(breaks = margin_x, labels = c("DEGs up", "DEGs down")) +
     coord_fixed(xlim = c(leaf_x - dendrogram_room - 0.2, n + 3.85), ylim = c(0.5, n + 0.5),
                 expand = FALSE, clip = "off") +
@@ -911,6 +908,79 @@ panel_dge_similarity <- function(overlap, direction_colours, cell_mm = 4,
     print_theme + tile_axes + rotated_x +
     theme(axis.text.y = element_blank(), legend.position = "bottom",
           legend.box.spacing = unit(1, "pt"))
+}
+
+# Per edit, the genes with a called splicing event (DSE) and the DE genes among
+# the genes both edgeR and rMATS measured in that edit (`tested`, condition_id
+# and gene with a tested event): how many are both, against the DSE genes
+# times the DE genes over the measured genes expected by chance, with Fisher's
+# odds ratio, its BH adjusted p over the edits, and the percentage of the genes
+# in both with deltaPSI and fold change of one sign.
+dse_de_contingency <- function(gene_calls, dge, tested, edits, fdr) {
+  bind_rows(lapply(edits, function(this_edit) {
+    universe <- intersect(tested$gene[tested$condition_id == this_edit],
+                          dge$gene_name[dge$condition_id == this_edit])
+    dse <- gene_calls %>% filter(condition_id == this_edit, gene %in% universe)
+    de <- dge %>%
+      filter(condition_id == this_edit, FDR <= fdr, gene_name %in% universe) %>%
+      distinct(gene_name, .keep_all = TRUE)
+    in_both <- inner_join(dse, de %>% select(gene = gene_name, logFC), by = "gene")
+    n_dse <- nrow(dse)
+    n_de <- nrow(de)
+    n_both <- nrow(in_both)
+    n_all <- length(universe)
+    counts <- matrix(c(n_both, n_dse - n_both, n_de - n_both,
+                       n_all - n_dse - n_de + n_both), 2)
+    test <- if (n_dse > 0 && n_de > 0) fisher.test(counts) else NULL
+    tibble(edit = this_edit, universe = n_all, dse = n_dse, de = n_de, both = n_both,
+           expected = n_dse * n_de / n_all,
+           odds_ratio = if (is.null(test)) NA_real_ else unname(test$estimate),
+           p = if (is.null(test)) NA_real_ else test$p.value,
+           same_sign = if (n_both == 0) NA_real_ else
+             100 * mean(sign(in_both$delta_psi) == sign(in_both$logFC)))
+  })) %>%
+    mutate(q = p.adjust(p, method = "BH"))
+}
+
+# The contingency per edit: observed genes with a DSE and DE as a filled dot,
+# the count expected by chance as an open one, then the DSE and DE genes, the
+# odds ratio (asterisk at q < `q_cut`) and the same sign percentage as text.
+panel_dse_de_contingency <- function(table, order, q_cut = 0.05) {
+  data <- table %>%
+    filter(edit %in% order) %>%
+    mutate(row = factor(edit, levels = rev(order)))
+  dots <- data %>%
+    select(row, expected, observed = both) %>%
+    pivot_longer(c(expected, observed), names_to = "count", values_to = "genes")
+  counts <- ggplot(data, aes(y = row)) +
+    geom_segment(aes(x = expected, xend = both, yend = row), colour = "grey60",
+                 linewidth = 0.3) +
+    geom_point(data = dots, aes(x = genes, fill = count), shape = 21, size = 1.3,
+               stroke = 0.3) +
+    scale_fill_manual(values = c(expected = "white", observed = "grey15"), name = NULL) +
+    scale_x_continuous(trans = pseudo_log, breaks = count_breaks, labels = scales::comma,
+                       expand = expansion(mult = 0.05)) +
+    labs(x = "genes with a DSE\nand DE (count, pseudo-log)", y = NULL) +
+    print_theme +
+    theme(legend.position = "bottom", legend.box.spacing = unit(1, "pt"))
+  columns <- c(dse = "DSE\ngenes", de = "DE\ngenes", odds = "odds\nratio",
+               same = "same\nsign (%)")
+  text <- data %>%
+    transmute(row,
+              dse = scales::comma(dse), de = scales::comma(de),
+              odds = ifelse(is.na(odds_ratio), "-",
+                            paste0(sprintf("%.1f", odds_ratio),
+                                   ifelse(!is.na(q) & q < q_cut, "*", ""))),
+              same = ifelse(is.na(same_sign), "-", sprintf("%.0f", same_sign))) %>%
+    pivot_longer(-row, names_to = "column", values_to = "label") %>%
+    mutate(column = factor(columns[column], levels = columns))
+  values <- ggplot(text, aes(column, row, label = label)) +
+    geom_text(size = minor_mm, family = font) +
+    scale_x_discrete(position = "top") +
+    labs(x = NULL, y = NULL) +
+    print_theme + tile_axes +
+    theme(axis.text.y = element_blank(), panel.grid = element_blank())
+  counts + values + plot_layout(widths = c(1, 1.1))
 }
 
 # Each edit's day `day` fitness, the mean over the screen elements of the edit,

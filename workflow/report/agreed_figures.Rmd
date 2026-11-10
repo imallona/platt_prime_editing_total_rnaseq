@@ -196,12 +196,12 @@ agreed_3_png <- save_guarded(agreed_3_layout(agreed_3_panels(edit_levels)), "agr
 knitr::include_graphics(agreed_3_png, rel_path = FALSE)
 ```
 
-Figure 3. (a) RNA against gDNA editing. (b) SF3B1 expression. (c) DE genes shared between edits, clustered; right, each edit's DE genes up and down. (d) Bulk and screen concordance, coloured by pegRNA type. (e) rMATS event classes. (f) Event classes per edit. (g) Edits in HEAT 4-8, shaded, against the others: left, A3SS fraction of all called events; right, fraction of A3SS shifts of 10-30 nt that gain the upstream acceptor. (h) Delta PSI profile correlation.
+Figure 3. (a) RNA against gDNA editing. (b) SF3B1 expression. (c) DE gene fold change correlation between edits, clustered; right, each edit's DE genes up and down. (d) Bulk and screen concordance, coloured by pegRNA type. (e) rMATS event classes. (f) Event classes per edit. (g) Edits in HEAT 4-8, shaded, against the others: left, A3SS fraction of all called events; right, fraction of A3SS shifts of 10-30 nt that gain the upstream acceptor. (h) Delta PSI profile correlation.
 
 <details><summary>Tests</summary>
 
 - b: asterisk, edgeR FDR `r params$expression_fdr` against the controls
-- c: edgeR FDR `r params$expression_fdr`; genes DE in the same direction in both edits, over the smaller edit's DE genes; average linkage on one minus that overlap; grey, edits with fewer than `r dge_overlap$min_degs` DE genes, which join the tree at its root
+- c: Pearson r of the log2 fold changes over the `r dge_overlap$genes` genes DE (edgeR FDR `r params$expression_fdr`) in at least one edit; average linkage on one minus r; right, DE genes up and down per edit
 - d: Spearman over the screen's responsive genes; grey bar, mismatched edits; filled and asterisk, matched edit above every mismatched one
 - g: dashed, group median; left, A3SS fraction of all calls, `r a3ss_text`; right, upstream acceptor gained among A3SS shifts of 10-30 nt, `r window_text`; `r window_note`
 - h: Pearson over every called event, average linkage; columns in the order of the rows; grey column, gDNA edited (%)
@@ -432,6 +432,9 @@ Figure 4. (a) Published cohort overlap per class; asterisk, cohorts of Alsafadi 
 
 ```{r agreed-s4-panels}
 # Supplementary figure 4: S5a, S5b, S4a and S4b of the draft.
+dse_de <- dse_de_contingency(gene_calls, dge, tested_genes, edit_levels,
+                             params$expression_fdr)
+
 agreed_s4_panels <- function(order) {
   draft_5 <- supplementary_5_panels(order)
   draft_4 <- supplementary_4_panels(order)
@@ -441,7 +444,9 @@ agreed_s4_panels <- function(order) {
     acceptor_set(agreed_extra, track_junctions, side_colours, event_colours[c("A3SS", "SE")],
                  ncol = nrow(agreed_extra), reads_in_labels = FALSE)
   }
-  list(a = a, b = draft_5$b, c = draft_4$a, d = draft_4$b)
+  list(a = a, b = draft_5$b,
+       c = wrap_elements(full = panel_dse_de_contingency(dse_de, order)),
+       d = draft_4$b)
 }
 
 # Panel areas; the labels and keys of each row take the rest of the page.
@@ -467,13 +472,13 @@ agreed_s4_png <- save_guarded(agreed_s4_layout(agreed_s4_panels(edit_levels)),
 knitr::include_graphics(agreed_s4_png, rel_path = FALSE)
 ```
 
-Supplementary figure 4. (a) Further known target events. (b) Gained acceptors: A at -15, T downstream; power by count. (c) Misspliced against DE genes. (d) Event sharing between edits.
+Supplementary figure 4. (a) Further known target events. (b) Gained acceptors: A at -15, T downstream; power by count. (c) Genes with a DSE and DE, observed and expected by chance. (d) Event sharing between edits.
 
 <details><summary>Tests</summary>
 
 - a: as figure 4c, median junction reads per library, `r agreed_extra_text`; the DLST skipped exon as exon inclusion, the inclusion reads halved as rMATS counts them
 - b: as draft supplementary figure 5b
-- c: one dot per gene with a called event and called DE in the edit, edits with at least `r min_joint_genes` such genes; agree, deltaPSI and fold change of the same sign
+- c: per edit, among the genes measured by both edgeR and rMATS (`r scales::comma(min(dse_de$universe))` to `r scales::comma(max(dse_de$universe))`); DSE, a called rMATS event; DE, edgeR FDR `r params$expression_fdr`; expected, DSE genes times DE genes over all; odds ratio, Fisher's exact test per edit, asterisk at BH q < 0.05 over the edits; same sign, genes in both with deltaPSI and fold change of one sign
 - d: overlap coefficient, shared events over the smaller set, square root colour scale
 
 </details>

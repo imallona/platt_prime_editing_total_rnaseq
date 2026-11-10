@@ -198,21 +198,31 @@ event_keys <- variable_events(read_tsv(params$event_stats, show_col_types = FALS
 mats_files <- list.files(file.path(params$rmats_dir, params$read_set),
                          pattern = "\\.MATS\\.JC\\.txt$", recursive = TRUE,
                          full.names = TRUE)
-calls <- bind_rows(lapply(mats_files, function(path) {
+# Also the genes with at least one tested event per edit, for the contingency
+# of supplementary figure 4c.
+per_mats_file <- lapply(mats_files, function(path) {
   table <- read_tsv(path, show_col_types = FALSE, progress = FALSE,
                     name_repair = "minimal",
                     col_types = cols(.default = col_character()))
   table <- table[, !duplicated(names(table))]
   called <- rmats_call_table(table, params$fdr, params$min_delta_psi,
                              params$min_reads_per_replicate, event_keys)
-  if (!any(called$significant)) return(NULL)
-  tibble(condition_id = condition_of(basename(dirname(path))),
-         event = sub("\\.MATS\\.JC\\.txt$", "", basename(path)),
-         key = rmats_event_key(table)[called$significant],
-         gene = table$geneSymbol[called$significant],
-         delta_psi = as.numeric(table$IncLevelDifference)[called$significant])
-})) %>%
+  condition <- condition_of(basename(dirname(path)))
+  list(tested = tibble(condition_id = condition,
+                       gene = unique(table$geneSymbol[!is.na(called$refiltered_fdr)])),
+       calls = if (any(called$significant))
+         tibble(condition_id = condition,
+                event = sub("\\.MATS\\.JC\\.txt$", "", basename(path)),
+                key = rmats_event_key(table)[called$significant],
+                gene = table$geneSymbol[called$significant],
+                delta_psi = as.numeric(table$IncLevelDifference)[called$significant]))
+})
+calls <- bind_rows(lapply(per_mats_file, `[[`, "calls")) %>%
   filter(condition_id %in% edit_levels)
+tested_genes <- bind_rows(lapply(per_mats_file, `[[`, "tested")) %>%
+  filter(condition_id %in% edit_levels) %>%
+  distinct()
+rm(per_mats_file)
 
 # The strongest called event per gene and edit.
 gene_calls <- calls %>%

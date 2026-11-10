@@ -2,6 +2,7 @@
 
 ## 2026-11-10
 
+- `figure_candidates.Rmd`: fitness is the dropout screen's day 19 log2 fold change, the pinned table figure 4e reads (rule input `fitness`), in place of the feature table's function score, which came from the earlier screen. Depletion is negative on this scale, so the axes correlate at Spearman -0.81 (axis 2) and -0.48 (axis 1): depletion increases with both. The test against the old fitness slope is gone.
 - Candidate panel D1 in `figure_candidates.Rmd`, from `dge_sharedness.R`: the DEGs of each edit against the intergenic controls, the number of edits sharing each DEG in the same direction (k), and the DEGs per k against a null that keeps each edit's up and down counts. For the slot of the DEG overlap panel. Source data per DEG and per dot next to the figure. The rule `figure_candidates` now takes the edgeR tables of every edit.
 - Numbers behind D1: 608 down and 368 up DEGs are shared by 4 or more edits, against 7.0 and 4.9 expected (permutation p 0.001, 1000 draws); no DEG is shared by more than 10 of the 16 edits; over the DEGs shared by 6 or more edits, K666R (3 DEGs) moves 93% in the shared direction and the synonymous P363P 56%, median logFC 0.004.
 

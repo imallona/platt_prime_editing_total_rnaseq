@@ -313,6 +313,7 @@ rule figure_candidates:
         dge=[op.join(EXPRESSION_DIR, f"edger_dge_results_{contrast}.tsv")
              for contrast in FEATURE_CONTRASTS if contrast.endswith(FEATURE_SUFFIX)],
         features=lambda w: FEATURES_TABLE,
+        fitness=umbrella_file("fitness"),
         palette=config["palette"],
         conditions=config["conditions"],
         theme="workflow/report/theme.R",
@@ -330,7 +331,6 @@ rule figure_candidates:
         table_dir=EXPRESSION_SPLICING_DIR,
         dge_suffix=FEATURE_SUFFIX,
         figure_dir=FIGURES_DIR,
-        fitness_day=config["edit_features"].get("figure_fitness_day", "fitness_score_d19"),
         commit=report_version("workflow/report/figure_candidates.Rmd"),
     threads: 1
     resources:
@@ -354,7 +354,7 @@ rule figure_candidates:
                 palette = '{input.palette}',
                 conditions = '{input.conditions}',
                 figure_dir = '{params.figure_dir}',
-                fitness_day = '{params.fitness_day}',
+                fitness = '{input.fitness}',
                 dge_tables = '{input.dge}',
                 dge_suffix = '{params.dge_suffix}',
                 commit = '{params.commit}'))"

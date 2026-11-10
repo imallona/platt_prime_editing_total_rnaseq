@@ -15,7 +15,8 @@ params:
   palette: "config/palette.tsv"
   conditions: "config/conditions.tsv"
   figure_dir: "results/reports/figures"
-  fitness_day: "fitness_score_d19"
+  fitness: ""
+  fitness_day: 19
   heat_4_8: "643-840"
   heat_9_12: "802-965"
   dge_tables: ""
@@ -69,7 +70,7 @@ Claim, in the order the panels make it:
 1. Edits spread over two axes (C1a)
 2. Only two axes link splicing to expression (C1b)
 3. The sequence-placed events alone define axis 1 (C1c)
-4. Fitness rises with both axes, more steeply with axis 2 (C1d, C1e)
+4. Depletion increases with both axes, more steeply with axis 2 (C1d, C1e)
 5. The largest axis 1 weights are sequence-placed events, the largest axis 2 weights
    splicing regulators (C1f, C1g)
 6. Both readouts correlate on each axis, and the reruns give the same axes (S1a to S1e)
@@ -108,15 +109,20 @@ region_of <- function(residue) {
 region_shapes <- c(`HEAT 4-8` = 21, `HEAT 9-12` = 24, elsewhere = 22, unknown = 23)
 region_levels <- names(region_shapes)
 
-# Fitness is the depletion of the day the parameter names, as a fraction of the
-# premature stop drop of the same day: a continuous value, never a call.
-fitness_column <- params$fitness_day
+# Fitness is the dropout screen's log2 fold change against day 2 on the day the
+# parameter names, the mean over the screen elements of the edit, as figure 4e
+# reads it: a continuous value, never a call. Depletion is negative.
+screen <- read_tsv(params$fitness, show_col_types = FALSE) %>%
+  distinct(id, variant, day, lfc_mean) %>%
+  filter(day == params$fitness_day) %>%
+  mutate(edit = sub("\\*$", "ter", variant)) %>%
+  group_by(edit) %>%
+  summarise(fitness = mean(lfc_mean), .groups = "drop")
 edit_table <- features %>%
   transmute(edit,
             residue,
-            consequence = coalesce(consequence, consequence_of[edit]),
-            fitness = suppressWarnings(as.numeric(.data[[fitness_column]])),
-            fitness_slope = suppressWarnings(as.numeric(fitness_slope))) %>%
+            consequence = coalesce(consequence, consequence_of[edit])) %>%
+  left_join(screen, by = "edit") %>%
   mutate(region = factor(region_of(residue), levels = region_levels))
 
 plane <- scores %>%
@@ -128,8 +134,7 @@ region_shapes <- region_shapes[region_levels]
 
 main_axes <- axes %>% filter(analysis == "main")
 kept <- main_axes$axis[main_axes$permutation_p < 0.05]
-fitness_label <- sprintf("fitness (depletion, day %s)",
-                         sub("^fitness_score_d", "", fitness_column))
+fitness_label <- sprintf("fitness, day %s\n(log2 FC against day 2)", params$fitness_day)
 
 spearman_rho <- function(x, y) {
   usable <- is.finite(x) & is.finite(y)
@@ -152,8 +157,8 @@ panel_plane <- function(data) {
     geom_text_repel(aes(label = edit), size = minor_mm, family = font,
                     min.segment.length = 0, segment.size = 0.15, max.overlaps = Inf,
                     box.padding = 0.3, point.padding = 0.1, force = 2, seed = 1) +
-    scale_fill_gradient(low = ramp[["dpsi_mid"]], high = ramp[["dpsi_low"]],
-                        name = fitness_label) +
+    scale_fill_gradient2(low = ramp[["dpsi_low"]], mid = "white", high = ramp[["dpsi_high"]],
+                         midpoint = 0, name = fitness_label) +
     scale_shape_manual(values = region_shapes, breaks = region_levels,
                        drop = FALSE, name = "protein region") +
     guides(fill = guide_colourbar(order = 1, title.position = "top",
@@ -378,10 +383,7 @@ bind_rows(lapply(kept, function(index) {
          readout = c("expression", "splicing"),
          `Spearman rho against fitness` = c(
            spearman_rho(expression_score, plane$fitness),
-           spearman_rho(splicing_score, plane$fitness)),
-         `rho against fitness slope` = c(
-           spearman_rho(expression_score, plane$fitness_slope),
-           spearman_rho(splicing_score, plane$fitness_slope)))
+           spearman_rho(splicing_score, plane$fitness)))
 })) %>%
   knitr::kable(digits = 3,
                caption = "Fitness against the axes, over the edits of the fit.")
@@ -659,9 +661,10 @@ tibble(`DEGs up in some edits and down in others` = nrow(discordant),
 - Two axes link the readouts. Axis 3 onward is at the permutation floor.
 - The sequence-placed events alone give axis 1, so axis 1 starts at splicing. They do
   not give axis 2, whose direction is unresolved here.
-- Fitness rises with both axes and more steeply with axis 2, Spearman +0.81 against
-  +0.48 over 16 edits. K700E is high on axis 1 and depletes, so a high axis 1 score
-  still carries a fitness cost. The two axes differ in the slope of that cost.
+- Depletion increases with both axes and more steeply with axis 2: the day 19 fold
+  change against the expression scores, Spearman -0.81 on axis 2 and -0.48 on axis 1,
+  over 16 edits. K700E is high on axis 1 and depletes, so a high axis 1 score still
+  carries a fitness cost. The two axes differ in the slope of that cost.
 - No event class shows the same-gene decay direction, retained introns included, so the
   missing coupling is not explained by unspliced RNA in a ribo-depleted library alone.
   Stop position is not modelled (ADR 0041), so the consequence classes are approximate.

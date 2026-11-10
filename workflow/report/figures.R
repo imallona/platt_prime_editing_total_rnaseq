@@ -910,77 +910,156 @@ panel_dge_similarity <- function(overlap, direction_colours, cell_mm = 4,
           legend.box.spacing = unit(1, "pt"))
 }
 
-# Per edit, the genes with a called splicing event (DSE) and the DE genes among
-# the genes both edgeR and rMATS measured in that edit (`tested`, condition_id
-# and gene with a tested event): how many are both, against the DSE genes
-# times the DE genes over the measured genes expected by chance, with Fisher's
-# odds ratio, its BH adjusted p over the edits, and the percentage of the genes
-# in both with deltaPSI and fold change of one sign.
-dse_de_contingency <- function(gene_calls, dge, tested, edits, fdr) {
-  bind_rows(lapply(edits, function(this_edit) {
-    universe <- intersect(tested$gene[tested$condition_id == this_edit],
-                          dge$gene_name[dge$condition_id == this_edit])
-    dse <- gene_calls %>% filter(condition_id == this_edit, gene %in% universe)
-    de <- dge %>%
-      filter(condition_id == this_edit, FDR <= fdr, gene_name %in% universe) %>%
-      distinct(gene_name, .keep_all = TRUE)
-    in_both <- inner_join(dse, de %>% select(gene = gene_name, logFC), by = "gene")
-    n_dse <- nrow(dse)
-    n_de <- nrow(de)
-    n_both <- nrow(in_both)
-    n_all <- length(universe)
-    counts <- matrix(c(n_both, n_dse - n_both, n_de - n_both,
-                       n_all - n_dse - n_de + n_both), 2)
-    test <- if (n_dse > 0 && n_de > 0) fisher.test(counts) else NULL
-    tibble(edit = this_edit, universe = n_all, dse = n_dse, de = n_de, both = n_both,
-           expected = n_dse * n_de / n_all,
+# Genes with a called splicing event (DSE) that are also DE, against the count
+# expected by chance, per edit and event class. The genes are those edgeR and
+# rMATS both measured in the edit (`tested_events`: condition_id, event and gene
+# of every tested event). Splicing calls depend on expression and on the
+# number of events tested in a gene, so the expected count is summed over
+# strata of `expression_bins` logCPM quantiles by tested events (capped at
+# `max_events`), and the Mantel-Haenszel odds ratio and p are taken over the
+# same strata. q is BH adjusted over the edits of a class. The rows of
+# "all edits" pool the edits, with the edit as one more stratum.
+dse_de_enrichment <- function(tested_events, calls, dge, edits, fdr, classes,
+                              expression_bins = 10, max_events = 5) {
+  genes_of <- function(edit, class) {
+    tested <- tested_events %>%
+      filter(condition_id == edit, class == "all" | event == class) %>%
+      count(gene, name = "events")
+    called <- calls %>%
+      filter(condition_id == edit, class == "all" | event == class) %>%
+      pull(gene)
+    dge %>%
+      filter(condition_id == edit) %>%
+      distinct(gene_name, .keep_all = TRUE) %>%
+      transmute(gene = gene_name, logCPM, de = FDR <= fdr) %>%
+      inner_join(tested, by = "gene") %>%
+      mutate(dse = gene %in% called, edit = edit,
+             stratum = paste(ntile(logCPM, expression_bins), pmin(events, max_events)))
+  }
+  enrichment <- function(genes) {
+    expected <- genes %>%
+      group_by(stratum) %>%
+      summarise(expected = sum(dse) * sum(de) / n(), .groups = "drop")
+    tables <- table(factor(genes$dse, c(TRUE, FALSE)), factor(genes$de, c(TRUE, FALSE)),
+                    genes$stratum)
+    informative <- apply(tables, 3, function(cells) sum(cells[1, ]) > 0 &&
+                           sum(cells[, 1]) > 0 && sum(cells) > 1)
+    test <- if (sum(informative) > 0)
+      tryCatch(mantelhaen.test(tables[, , informative, drop = FALSE], exact = FALSE),
+               error = function(e) NULL)
+    counts <- c(genes = nrow(genes), dse = sum(genes$dse), de = sum(genes$de),
+                observed = sum(genes$dse & genes$de))
+    tibble(!!!as.list(counts), expected = sum(expected$expected),
            odds_ratio = if (is.null(test)) NA_real_ else unname(test$estimate),
-           p = if (is.null(test)) NA_real_ else test$p.value,
-           same_sign = if (n_both == 0) NA_real_ else
-             100 * mean(sign(in_both$delta_psi) == sign(in_both$logFC)))
-  })) %>%
-    mutate(q = p.adjust(p, method = "BH"))
+           p = if (is.null(test)) NA_real_ else test$p.value)
+  }
+  bind_rows(lapply(classes, function(class) {
+    per_edit <- lapply(edits, genes_of, class = class)
+    pooled <- bind_rows(per_edit) %>% mutate(stratum = paste(edit, stratum))
+    bind_rows(
+      bind_rows(lapply(per_edit, enrichment)) %>%
+        mutate(edit = edits, q = p.adjust(p, method = "BH")),
+      enrichment(pooled) %>% mutate(edit = "all edits", q = p)) %>%
+      mutate(class = class)
+  }))
 }
 
-# The contingency per edit: observed genes with a DSE and DE as a filled dot,
-# the count expected by chance as an open one, then the DSE and DE genes, the
-# odds ratio (asterisk at q < `q_cut`) and the same sign percentage as text.
-panel_dse_de_contingency <- function(table, order, q_cut = 0.05) {
+# The enrichment as a grid: edits in rows, the pooled row last, event classes
+# in columns. Fill, log2 of observed over expected (0.5 added to both, limits
+# +-`limit`), faded where q is at least `q_cut`; text, observed over expected
+# genes, an asterisk at q < `q_cut`; grey, no test, the edit having no DSE or
+# no DE gene in the class.
+panel_dse_de_enrichment <- function(table, order, colours, limit = 2, q_cut = 0.05) {
+  rows <- c(order, "all edits")
   data <- table %>%
-    filter(edit %in% order) %>%
-    mutate(row = factor(edit, levels = rev(order)))
-  dots <- data %>%
-    select(row, expected, observed = both) %>%
-    pivot_longer(c(expected, observed), names_to = "count", values_to = "genes")
-  counts <- ggplot(data, aes(y = row)) +
-    geom_segment(aes(x = expected, xend = both, yend = row), colour = "grey60",
-                 linewidth = 0.3) +
-    geom_point(data = dots, aes(x = genes, fill = count), shape = 21, size = 1.3,
-               stroke = 0.3) +
-    scale_fill_manual(values = c(expected = "white", observed = "grey15"), name = NULL) +
-    scale_x_continuous(trans = pseudo_log, breaks = count_breaks, labels = scales::comma,
-                       expand = expansion(mult = 0.05)) +
-    labs(x = "genes with a DSE\nand DE (count, pseudo-log)", y = NULL) +
-    print_theme +
-    theme(legend.position = "bottom", legend.box.spacing = unit(1, "pt"))
-  columns <- c(dse = "DSE\ngenes", de = "DE\ngenes", odds = "odds\nratio",
-               same = "same\nsign (%)")
-  text <- data %>%
-    transmute(row,
-              dse = scales::comma(dse), de = scales::comma(de),
-              odds = ifelse(is.na(odds_ratio), "-",
-                            paste0(sprintf("%.1f", odds_ratio),
-                                   ifelse(!is.na(q) & q < q_cut, "*", ""))),
-              same = ifelse(is.na(same_sign), "-", sprintf("%.0f", same_sign))) %>%
-    pivot_longer(-row, names_to = "column", values_to = "label") %>%
-    mutate(column = factor(columns[column], levels = columns))
-  values <- ggplot(text, aes(column, row, label = label)) +
-    geom_text(size = minor_mm, family = font) +
+    filter(edit %in% rows) %>%
+    mutate(ratio = log2((observed + 0.5) / (expected + 0.5)),
+           ratio = ifelse(is.na(odds_ratio), NA_real_, pmax(pmin(ratio, limit), -limit)),
+           label = paste0(observed, "/", ifelse(expected < 10, sprintf("%.1f", expected),
+                                                sprintf("%.0f", expected)),
+                          ifelse(!is.na(q) & q < q_cut, "*", "")),
+           significant = !is.na(q) & q < q_cut,
+           row = factor(edit, levels = rev(rows)),
+           column = factor(class, levels = unique(table$class)))
+  ggplot(data, aes(column, row, fill = ratio)) +
+    geom_tile(aes(alpha = significant), colour = "white", linewidth = 0.3) +
+    geom_text(aes(label = label), size = minor_mm, family = font) +
+    scale_alpha_manual(values = c(`FALSE` = 0.4, `TRUE` = 1), guide = "none") +
+    geom_hline(yintercept = 1.5, linewidth = 0.4, colour = "grey30") +
+    scale_fill_gradient2(low = colours[["low"]], mid = "white", high = colours[["high"]],
+                         midpoint = 0, limits = c(-limit, limit), na.value = "grey85",
+                         breaks = c(-limit, 0, limit),
+                         name = "DSE genes also DE,\nlog2 observed\nover expected") +
     scale_x_discrete(position = "top") +
     labs(x = NULL, y = NULL) +
     print_theme + tile_axes +
-    theme(axis.text.y = element_blank(), panel.grid = element_blank())
-  counts + values + plot_layout(widths = c(1, 1.1))
+    theme(legend.position = "bottom", legend.key.height = unit(2, "mm"),
+          legend.key.width = unit(6, "mm"))
+}
+
+# Every called splicing event in a gene that is DE in the same edit, among the
+# genes edgeR and rMATS both measured there: one row per event, with its
+# deltaPSI and refiltered rMATS FDR, the gene's edgeR statistics, and whether
+# the gene is a known missplicing target.
+dse_de_genes <- function(calls, dge, tested_events, edits, fdr, literature_symbols) {
+  measured <- tested_events %>% distinct(condition_id, gene)
+  de <- dge %>%
+    filter(condition_id %in% edits, FDR <= fdr) %>%
+    distinct(condition_id, gene_name, .keep_all = TRUE) %>%
+    transmute(condition_id, gene = gene_name, gene_id, logFC, logCPM, de_fdr = FDR)
+  calls %>%
+    filter(condition_id %in% edits) %>%
+    semi_join(measured, by = c("condition_id", "gene")) %>%
+    inner_join(de, by = c("condition_id", "gene")) %>%
+    transmute(edit = condition_id, gene, gene_id, event, key, delta_psi, event_fdr,
+              logFC, logCPM, de_fdr, known_target = toupper(gene) %in% literature_symbols) %>%
+    arrange(factor(edit, levels = edits), gene, event)
+}
+
+# Genes with a DSE that are also DE: the known targets with any such edit and
+# the other genes with at least `min_edits`. A dot per gene and edit, filled by
+# the log2 fold change; the left column marks the known targets, the right one
+# gives the classes of the gene's called events over the edits.
+panel_dse_de_genes <- function(genes, order, direction_colours, min_edits = 3,
+                               limit = 0.5) {
+  classes_of <- function(events) {
+    paste(intersect(c("SE", "A5SS", "A3SS", "MXE", "RI"), events), collapse = " ")
+  }
+  shown <- genes %>%
+    group_by(gene) %>%
+    summarise(edits = n_distinct(edit), known_target = first(known_target),
+              classes = classes_of(event), .groups = "drop") %>%
+    filter(known_target | edits >= min_edits) %>%
+    arrange(!known_target, desc(edits), gene)
+  columns <- c("known target", order, "classes")
+  rows <- rev(shown$gene)
+  cells <- genes %>%
+    filter(gene %in% shown$gene) %>%
+    distinct(gene, edit, logFC) %>%
+    mutate(row = factor(gene, levels = rows), column = factor(edit, levels = columns),
+           fill = pmax(pmin(logFC, limit), -limit))
+  marks <- shown %>%
+    filter(known_target) %>%
+    mutate(row = factor(gene, levels = rows), column = factor("known target", levels = columns))
+  labels <- shown %>%
+    mutate(row = factor(gene, levels = rows), column = factor("classes", levels = columns))
+  ggplot(cells, aes(column, row)) +
+    geom_tile(data = marks, fill = "grey30", width = 0.5, height = 0.7) +
+    geom_point(aes(fill = fill), shape = 21, size = 2.2, stroke = 0.2, colour = "grey30") +
+    geom_text(data = labels, aes(label = classes), hjust = 0, nudge_x = -0.4,
+              size = minor_mm, family = font) +
+    scale_fill_gradient2(low = direction_colours[["down"]], mid = "white",
+                         high = direction_colours[["up"]], midpoint = 0,
+                         limits = c(-limit, limit), breaks = c(-limit, 0, limit),
+                         name = "log2 fold change") +
+    scale_x_discrete(drop = FALSE, position = "top", expand = expansion(add = c(0.6, 2.5))) +
+    scale_y_discrete(limits = rows) +
+    labs(x = NULL, y = NULL) +
+    print_theme + tile_axes +
+    theme(axis.text.x.top = element_text(angle = 90, hjust = 0, vjust = 0.5),
+          panel.grid.major = element_line(colour = "grey92", linewidth = 0.2),
+          legend.position = "bottom", legend.key.height = unit(2, "mm"),
+          legend.key.width = unit(6, "mm"))
 }
 
 # Each edit's day `day` fitness, the mean over the screen elements of the edit,
@@ -991,55 +1070,6 @@ fitness_per_edit <- function(fitness, day) {
     group_by(condition_id) %>%
     summarise(fitness = mean(lfc_mean), .groups = "drop") %>%
     rename(edit = condition_id)
-}
-
-# The called A3SS events of known missplicing targets, the largest |deltaPSI|
-# per gene and edit, with the gene's fold change and DE call in the same edit.
-known_target_a3ss_de <- function(consequence_events, dge, literature_symbols, fdr) {
-  consequence_events %>%
-    filter(event == "A3SS", toupper(gene_name) %in% literature_symbols) %>%
-    group_by(gene_name, edit) %>%
-    slice_max(abs(delta_psi), n = 1, with_ties = FALSE) %>%
-    ungroup() %>%
-    left_join(dge %>% transmute(edit = condition_id, gene_id, logFC, FDR),
-              by = c("edit", "gene_id")) %>%
-    mutate(de = !is.na(FDR) & FDR <= fdr)
-}
-
-# Known targets with an A3SS event in at least `min_edits` edits and DE in at
-# least one: a dot per gene and edit with the event, filled by the gene's fold
-# change there, outlined black when the gene is DE. An asterisk marks a gene
-# whose acceptor shifts the reading frame in any edit.
-panel_known_target_a3ss_de <- function(cells, direction_colours, min_edits = 3) {
-  genes <- cells %>%
-    group_by(gene_name) %>%
-    summarise(edits = n(), de = sum(de), frameshift = any(consequence == "frameshift"),
-              .groups = "drop") %>%
-    filter(edits >= min_edits, de >= 1) %>%
-    arrange(desc(de), desc(edits), gene_name)
-  shown <- cells %>% filter(gene_name %in% genes$gene_name)
-  columns <- shown %>% count(edit, sort = TRUE) %>% pull(edit)
-  limit <- max(abs(shown$logFC), na.rm = TRUE)
-  labels <- setNames(ifelse(genes$frameshift, paste0(genes$gene_name, " *"), genes$gene_name),
-                     genes$gene_name)
-  shown <- shown %>%
-    mutate(gene = factor(gene_name, levels = rev(genes$gene_name)),
-           edit = factor(edit, levels = columns))
-  ggplot(shown, aes(edit, gene)) +
-    geom_point(aes(fill = logFC, colour = de), shape = 21, size = 2.2, stroke = 0.4) +
-    scale_fill_gradient2(low = direction_colours[["down"]], mid = "white",
-                         high = direction_colours[["up"]], midpoint = 0,
-                         limits = c(-limit, limit), name = "gene log2 FC") +
-    scale_colour_manual(values = c(`TRUE` = "black", `FALSE` = "grey75"),
-                        breaks = c(TRUE, FALSE), labels = c("DE", "not DE"), name = NULL) +
-    scale_y_discrete(labels = labels) +
-    labs(x = NULL, y = NULL, caption = "* frameshifting acceptor") +
-    guides(fill = guide_colourbar(barheight = unit(14, "mm"), barwidth = unit(2, "mm"),
-                                  title.position = "top")) +
-    print_theme + rotated_x +
-    theme(panel.grid.major = element_line(linewidth = 0.15, colour = "grey92"),
-          axis.line = element_blank(), axis.ticks = element_blank(),
-          legend.position = "right", plot.caption = element_text(hjust = 0))
 }
 
 # Spearman rho of each edit's DSE class shares against fitness, with a

@@ -247,6 +247,7 @@ rule agreed_figures:
         html=results("reports", "agreed_figures.html"),
         figures=expand(op.join(FIGURES_DIR, "{name}.{extension}"),
                        name=AGREED_FIGURE_NAMES, extension=["pdf", "svg", "png"]),
+        dse_de_genes=op.join(FIGURES_DIR, "agreed_dse_de_genes.tsv"),
     params:
         **FIGURE_PARAMS,
         commit=report_version("workflow/report/agreed_figures.Rmd"),

@@ -432,8 +432,8 @@ Figure 4. (a) Published cohort overlap per class; asterisk, cohorts of Alsafadi 
 
 ```{r agreed-s4-panels}
 # Supplementary figure 4: S5a, S5b, S4a and S4b of the draft.
-dse_de <- dse_de_contingency(gene_calls, dge, tested_genes, edit_levels,
-                             params$expression_fdr)
+dse_de <- dse_de_enrichment(tested_events, calls, dge, edit_levels, params$expression_fdr,
+                            c("all", event_levels))
 
 agreed_s4_panels <- function(order) {
   draft_5 <- supplementary_5_panels(order)
@@ -445,7 +445,8 @@ agreed_s4_panels <- function(order) {
                  ncol = nrow(agreed_extra), reads_in_labels = FALSE)
   }
   list(a = a, b = draft_5$b,
-       c = wrap_elements(full = panel_dse_de_contingency(dse_de, order)),
+       c = panel_dse_de_enrichment(dse_de, order,
+                                   c(low = ramp[["dpsi_low"]], high = ramp[["dpsi_high"]])),
        d = draft_4$b)
 }
 
@@ -472,13 +473,13 @@ agreed_s4_png <- save_guarded(agreed_s4_layout(agreed_s4_panels(edit_levels)),
 knitr::include_graphics(agreed_s4_png, rel_path = FALSE)
 ```
 
-Supplementary figure 4. (a) Further known target events. (b) Gained acceptors: A at -15, T downstream; power by count. (c) Genes with a DSE and DE, observed and expected by chance. (d) Event sharing between edits.
+Supplementary figure 4. (a) Further known target events. (b) Gained acceptors: A at -15, T downstream; power by count. (c) Genes with a DSE that are also DE, observed over expected by chance, per edit and event class. (d) Event sharing between edits.
 
 <details><summary>Tests</summary>
 
 - a: as figure 4c, median junction reads per library, `r agreed_extra_text`; the DLST skipped exon as exon inclusion, the inclusion reads halved as rMATS counts them
 - b: as draft supplementary figure 5b
-- c: per edit, among the genes measured by both edgeR and rMATS (`r scales::comma(min(dse_de$universe))` to `r scales::comma(max(dse_de$universe))`); DSE, a called rMATS event; DE, edgeR FDR `r params$expression_fdr`; expected, DSE genes times DE genes over all; odds ratio, Fisher's exact test per edit, asterisk at BH q < 0.05 over the edits; same sign, genes in both with deltaPSI and fold change of one sign
+- c: genes measured by both edgeR and rMATS in the edit; DSE, a called rMATS event of the class; DE, edgeR FDR `r params$expression_fdr`; expected, summed over strata of logCPM deciles by tested events per gene (1 to 5 or more), since splicing calls rise with both; Mantel-Haenszel test over the same strata, asterisk at BH q < 0.05 over the edits of a class; all edits, the edits pooled with the edit as a stratum, `r with(dse_de %>% filter(edit == "all edits", class == "all"), sprintf("%d observed against %.0f expected, odds ratio %.2f, p %s", observed, expected, odds_ratio, format.pval(p, digits = 2)))` over all classes; grey, no DSE or no DE gene
 - d: overlap coefficient, shared events over the smaller set, square root colour scale
 
 </details>
@@ -512,16 +513,17 @@ Supplementary figure 5. (a) Edit features. (b) Structure distances. As draft sup
 
 ```{r agreed-s6, out.width = "100%"}
 agreed_fitness <- if (is.null(fitness)) NULL else fitness_per_edit(fitness, fitness_day)
-agreed_target_cells <- known_target_a3ss_de(consequence_events, dge, literature_symbols,
-                                            params$expression_fdr)
+agreed_dse_de_genes <- dse_de_genes(calls, dge, tested_events, edit_levels,
+                                    params$expression_fdr, literature_symbols)
+write_tsv(agreed_dse_de_genes, file.path(params$figure_dir, "agreed_dse_de_genes.tsv"))
 agreed_share_tests <- if (is.null(agreed_fitness) || is.null(features)) NULL else
   class_share_fitness_tests(features, agreed_fitness, params$permutations, seed = 20261110)
 class_strip_colours <- c(`HEAT 4-8` = structure_group_colours[["HEAT 4-8"]],
                          `outside HEAT 4-8` = structure_group_colours[["other"]],
                          `A3SS upstream` = "#cc6677", SE = "#88ccee", `no events` = "grey85")
 agreed_s6_panels <- list(
-  a = try_panel("known targets", panel_known_target_a3ss_de(
-    agreed_target_cells, c(up = ramp[["dpsi_low"]], down = ramp[["dpsi_high"]]))),
+  a = try_panel("DSE and DE genes", panel_dse_de_genes(
+    agreed_dse_de_genes, edit_levels, c(up = ramp[["dpsi_high"]], down = ramp[["dpsi_low"]]))),
   b = if (is.null(agreed_share_tests)) placeholder_panel("fitness screen\nnot available") else
     try_panel("class shares", panel_class_share_fitness(agreed_share_tests, consequence_colours,
                                                         fitness_day)),
@@ -531,7 +533,7 @@ agreed_s6_panels <- list(
     try_panel("edit classes", panel_edit_classes(features, agreed_fitness, heat_window, ramp,
                                                  class_strip_colours))
   })
-agreed_s6_heights_mm <- c(72, 52, 84)
+agreed_s6_heights_mm <- c(95, 52, 84)
 agreed_s6_layout <- function(panels) {
   wrap_plots(A = free(panels$a), S = plot_spacer(), B = free(panels$b), C = free(panels$c),
              design = "AS\nBB\nCC", heights = agreed_s6_heights_mm) +
@@ -546,11 +548,11 @@ agreed_s6_png <- save_guarded(
 knitr::include_graphics(agreed_s6_png, rel_path = FALSE)
 ```
 
-Supplementary figure 6. (a) Known target A3SS events and DE. (b) Fitness against DSE class shares. (c) Edits by fitness.
+Supplementary figure 6. (a) Genes with a DSE that are also DE. (b) Fitness against DSE class shares. (c) Edits by fitness.
 
 <details><summary>Tests</summary>
 
-- a: known missplicing targets with a called A3SS event in at least 3 edits and DE in at least one, edgeR FDR `r params$expression_fdr`; per gene and edit the event with the largest absolute deltaPSI; frameshift from the event consequence table
+- a: genes measured by both edgeR and rMATS with a called event and DE (edgeR FDR `r params$expression_fdr`) in the same edit; known missplicing targets with any such edit (`r n_distinct(agreed_dse_de_genes$gene[agreed_dse_de_genes$known_target])`), other genes with at least 3; label, classes of the called events; every event of every such gene in `agreed_dse_de_genes.tsv` (`r nrow(agreed_dse_de_genes)` events, `r n_distinct(paste(agreed_dse_de_genes$edit, agreed_dse_de_genes$gene))` gene and edit pairs)
 - b: Spearman rho over the edits with called events, permutation p over `r params$permutations` draws; fitness, day `r fitness_day` mean over the screen elements of the edit, as figure 4e
 - c: rows by day `r fitness_day` fitness, most depleted first; HEAT 4-8 from the repeats of PDB 9K1R; profile, the dominant class of the edit's events, A3SS upstream when its A3SS shifts mostly gain the upstream acceptor; A3SS up, that upstream share (%)
 

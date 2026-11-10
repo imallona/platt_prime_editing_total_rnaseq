@@ -299,8 +299,10 @@ panel_concordance <- function(pairs, gene_set = "responsive", consequence_of = N
     print_theme + rotated_x
 }
 
-# The five rMATS classes as exon boxes and junction arcs, one row each.
-panel_splicing_schematic <- function(event_colours) {
+# The five rMATS classes as exon boxes and junction arcs, one row each; with
+# `classes`, only those.
+panel_splicing_schematic <- function(event_colours,
+                                     classes = c("SE", "A5SS", "A3SS", "MXE", "RI")) {
   exon <- function(class, from, to, alternative = FALSE) {
     tibble(class = class, from = from, to = to, alternative = alternative)
   }
@@ -324,7 +326,9 @@ panel_splicing_schematic <- function(event_colours) {
     arc("MXE", 12, 30, "inclusion"), arc("MXE", 44, 88, "inclusion"),
     arc("MXE", 12, 56, "alternative"), arc("MXE", 70, 88, "alternative"),
     arc("RI", 25, 75, "alternative"))
-  class_levels <- c("SE", "A5SS", "A3SS", "MXE", "RI")
+  class_levels <- classes
+  exons <- exons %>% filter(class %in% classes)
+  arcs <- arcs %>% filter(class %in% classes)
   class_names <- c(SE = "skipped exon", A5SS = "alternative 5' site",
                    A3SS = "alternative 3' site", MXE = "mutually exclusive exons",
                    RI = "retained intron")
@@ -1052,7 +1056,7 @@ panel_dse_de_genes <- function(genes, order, direction_colours, min_edits = 3,
                          high = direction_colours[["up"]], midpoint = 0,
                          limits = c(-limit, limit), breaks = c(-limit, 0, limit),
                          name = "log2 fold change") +
-    scale_x_discrete(drop = FALSE, position = "top", expand = expansion(add = c(0.6, 2.5))) +
+    scale_x_discrete(drop = FALSE, position = "top", expand = expansion(add = c(0.6, 4))) +
     scale_y_discrete(limits = rows) +
     labs(x = NULL, y = NULL) +
     print_theme + tile_axes +
@@ -1062,59 +1066,69 @@ panel_dse_de_genes <- function(genes, order, direction_colours, min_edits = 3,
           legend.key.width = unit(6, "mm"))
 }
 
-# For each gene in `genes`, its most often called event, and per edit that
-# event's delta PSI against the controls (`dpsi`, edits by event keys) with the
-# gene's log2 fold change, whether the event is called in the edit and whether
-# the gene is DE there.
-dse_de_pairs <- function(dpsi, calls, dge, genes, edits, fdr) {
-  main_events <- calls %>%
-    filter(gene %in% genes, key %in% colnames(dpsi)) %>%
-    count(gene, event, key, sort = TRUE) %>%
-    group_by(gene) %>%
-    slice_head(n = 1) %>%
-    ungroup()
-  fold_changes <- dge %>%
-    filter(condition_id %in% edits) %>%
-    distinct(condition_id, gene_name, .keep_all = TRUE) %>%
-    transmute(edit = condition_id, gene = gene_name, logFC, de = FDR <= fdr)
+# Per gene in `main_events` (gene, event, key), the event's PSI in every
+# library of the controls and of the edits calling it, and the gene's log2
+# fold change and DE call in those edits.
+gene_event_usage <- function(library_psi, samples, main_events, calls, dge, edits, fdr) {
+  controls <- samples$sample_id[samples$group == "control"]
   bind_rows(lapply(seq_len(nrow(main_events)), function(i) {
     main <- main_events[i, ]
-    called_in <- calls$condition_id[calls$key == main$key]
-    tibble(edit = edits, gene = main$gene, event = main$event,
-           delta_psi = unname(dpsi[edits, main$key]), dse = edits %in% called_in)
+    called_in <- intersect(edits, calls$condition_id[calls$key == main$key])
+    library_psi %>%
+      filter(key == main$key) %>%
+      inner_join(samples %>% select(sample_id, condition_id), by = "sample_id") %>%
+      filter(sample_id %in% controls | condition_id %in% called_in) %>%
+      transmute(gene = main$gene, event = main$event, sample_id, psi,
+                column = ifelse(sample_id %in% controls, "controls", condition_id))
   })) %>%
-    left_join(fold_changes, by = c("edit", "gene")) %>%
-    mutate(de = coalesce(de, FALSE),
-           call = factor(case_when(dse & de ~ "DSE and DE", dse ~ "DSE only",
-                                   de ~ "DE only", TRUE ~ "neither"),
-                         levels = c("DSE and DE", "DSE only", "DE only", "neither")),
-           facet = factor(paste(gene, event, sep = ", "),
-                          levels = paste(main_events$gene, main_events$event, sep = ", ")[
-                            match(genes[genes %in% main_events$gene], main_events$gene)]))
+    left_join(dge %>%
+                distinct(condition_id, gene_name, .keep_all = TRUE) %>%
+                transmute(column = condition_id, gene = gene_name, logFC, de = FDR <= fdr),
+              by = c("column", "gene"))
 }
 
-# One scatter per gene: each edit's delta PSI of the gene's main event against
-# its log2 fold change, filled by what was called; the edits with a call named.
-panel_dse_de_pairs <- function(pairs, both_colour, ncol = 2) {
-  named <- pairs %>% filter(call != "neither")
-  ggplot(pairs %>% arrange(desc(call)), aes(delta_psi, logFC)) +
-    geom_hline(yintercept = 0, linewidth = 0.25, colour = "grey60") +
-    geom_vline(xintercept = 0, linewidth = 0.25, colour = "grey60") +
-    geom_point(aes(fill = call), shape = 21, size = 1.3, stroke = 0.2, colour = "grey20") +
-    ggrepel::geom_text_repel(data = named, aes(label = edit), size = minor_mm,
-                             family = font, min.segment.length = 0, box.padding = 0.12,
-                             point.padding = 0.1, segment.size = 0.2, segment.colour = "grey50",
-                             max.overlaps = Inf, seed = 1) +
-    facet_wrap(~facet, ncol = ncol, scales = "free") +
-    scale_fill_manual(values = c(`DSE and DE` = both_colour, `DSE only` = "grey45",
-                                 `DE only` = "white", neither = "grey88"),
-                      drop = FALSE, name = NULL) +
-    scale_x_continuous(breaks = scales::breaks_extended(3), expand = expansion(mult = 0.15)) +
-    scale_y_continuous(breaks = scales::breaks_extended(3), expand = expansion(mult = 0.15)) +
-    labs(x = "delta PSI of the gene's main event", y = "log2 fold change") +
-    print_theme +
-    theme(legend.position = "bottom", legend.box.spacing = unit(1, "pt"),
-          panel.spacing = unit(1.5, "mm"))
+# One column per gene: the class schematic, the event's PSI per library for the
+# controls and the edits calling it (bar at the mean), and the gene's log2 fold
+# change in those edits, an asterisk where DE.
+panel_gene_events <- function(usage, genes, edits, event_colours, consequence_colours,
+                              consequence_of, ncol = 4) {
+  one_gene <- function(this_gene) {
+    data <- usage %>% filter(gene == this_gene)
+    columns <- c("controls", intersect(edits, data$column))
+    data <- data %>% mutate(column = factor(column, levels = columns),
+                            consequence = ifelse(column == "controls", "control",
+                                                 consequence_of[as.character(column)]))
+    colours <- c(consequence_colours, control = "grey55")
+    means <- data %>% group_by(column, consequence) %>% summarise(psi = mean(psi), .groups = "drop")
+    changes <- data %>% filter(column != "controls") %>% distinct(column, consequence, logFC, de)
+    schematic <- panel_splicing_schematic(event_colours, classes = unique(data$event)) +
+      labs(title = this_gene) +
+      theme(plot.title = element_text(size = major_pt, family = font, hjust = 0.5),
+            strip.text.y.left = element_blank())
+    usage_plot <- ggplot(data, aes(column, 100 * psi)) +
+      geom_col(data = means, aes(fill = consequence), width = 0.6, alpha = 0.35) +
+      geom_point(aes(colour = consequence), size = 0.7,
+                 position = position_jitter(width = 0.12, height = 0, seed = 1)) +
+      scale_fill_manual(values = colours, guide = "none") +
+      scale_colour_manual(values = colours, guide = "none") +
+      scale_y_continuous(limits = c(0, 100), breaks = c(0, 50, 100)) +
+      labs(x = NULL, y = "PSI (%)") +
+      print_theme + theme(axis.text.x = element_blank(), axis.ticks.x = element_blank())
+    change_plot <- ggplot(changes, aes(column, logFC)) +
+      geom_hline(yintercept = 0, linewidth = 0.25, colour = "grey60") +
+      geom_col(aes(fill = consequence), width = 0.6) +
+      geom_text(data = changes %>% filter(de),
+                aes(y = logFC, label = "*", vjust = ifelse(logFC < 0, 1.1, 0)),
+                size = asterisk_mm, family = font) +
+      scale_fill_manual(values = colours, guide = "none") +
+      scale_x_discrete(limits = columns, drop = FALSE) +
+      scale_y_continuous(breaks = scales::breaks_extended(3), expand = expansion(mult = 0.4)) +
+      coord_cartesian(clip = "off") +
+      labs(x = NULL, y = "log2 FC") +
+      print_theme + rotated_x
+    wrap_plots(schematic, usage_plot, change_plot, ncol = 1, heights = c(0.5, 1, 0.8))
+  }
+  wrap_plots(lapply(genes, one_gene), ncol = ncol)
 }
 
 # Each edit's day `day` fitness, the mean over the screen elements of the edit,
@@ -1153,7 +1167,7 @@ class_share_fitness_tests <- function(features, fitness, permutations, seed) {
 # its fitness, rho and permutation p in the strip.
 panel_class_share_fitness <- function(share_tests, consequence_colours, fitness_day) {
   strips <- share_tests$tests %>%
-    mutate(strip = sprintf("%s\nrho %.2f, p %.2f", class, rho, permutation_p))
+    mutate(strip = sprintf("%s\nrho %.2f\np %.2f", class, rho, permutation_p))
   data <- share_tests$shares %>%
     left_join(strips %>% select(class, strip), by = "class") %>%
     mutate(strip = factor(strip, levels = strips$strip))

@@ -1101,7 +1101,7 @@ panel_dse_de_pairs <- function(pairs, both_colour, ncol = 2) {
     geom_hline(yintercept = 0, linewidth = 0.25, colour = "grey60") +
     geom_vline(xintercept = 0, linewidth = 0.25, colour = "grey60") +
     geom_point(aes(fill = call), shape = 21, size = 1.3, stroke = 0.2, colour = "grey20") +
-    ggrepel::geom_text_repel(data = named, aes(label = edit), size = 0.85 * minor_mm,
+    ggrepel::geom_text_repel(data = named, aes(label = edit), size = minor_mm,
                              family = font, min.segment.length = 0, box.padding = 0.12,
                              point.padding = 0.1, segment.size = 0.2, segment.colour = "grey50",
                              max.overlaps = Inf, seed = 1) +

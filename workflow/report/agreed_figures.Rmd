@@ -114,6 +114,8 @@ helvetica_pdf <- function(filename, ...) grDevices::pdf(filename, ..., useDingba
 
 # Figure 3: 3a, S3d, 3b and 3c, 3d beside 3c, then 3e with 3f and 4e right of it.
 dge_overlap <- dge_similarity(dge, edit_levels, params$expression_fdr)
+# Printed size of one cell of the square-cell heatmaps in the single panel files.
+heat_cell_mm <- 4
 
 agreed_3_panels <- function(order) {
   draft <- figure_3_panels(order)
@@ -201,7 +203,7 @@ Figure 3. (a) RNA against gDNA editing. (b) SF3B1 expression. (c) DE gene fold c
 <details><summary>Tests</summary>
 
 - b: asterisk, edgeR FDR `r params$expression_fdr` against the controls
-- c: Pearson r of the log2 fold changes over the `r dge_overlap$genes` genes DE (edgeR FDR `r params$expression_fdr`) in at least one edit; average linkage on one minus r; colours span the largest r between two edits, the diagonal at the top colour; right, DE genes up and down per edit
+- c: Pearson r of the log2 fold changes over the `r dge_overlap$genes` genes DE (edgeR FDR `r params$expression_fdr`) in at least one edit; average linkage on one minus r; colours span the r between two different edits, rounded out to 0.1, white at the lowest r when no pair is negative and at 0 otherwise, the diagonal at the top colour; right, DE genes up and down per edit
 - d: Spearman over the screen's responsive genes; grey bar, mismatched edits; filled and asterisk, matched edit above every mismatched one
 - g: dashed, group median; left, A3SS fraction of all calls, `r a3ss_text`; right, upstream acceptor gained among A3SS shifts of 10-30 nt, `r window_text`; `r window_note`
 - h: Pearson over every called event, average linkage; columns in the order of the rows; colours as c; grey column, gDNA edited (%)
@@ -546,6 +548,111 @@ Supplementary figure 4. (a) MAP3K7, DLST and TMEM14C acceptors. (b) Genes with a
 </details>
 
 `r figure_link("agreed_supplementary_figure_4")`
+
+# Panels
+
+One file per panel under `figures/agreed_panels/` (PDF, SVG, PNG), for assembly outside R. Text is 6 and 7 pt in every file. The square-cell heatmaps (3c, 3h, Extended Data 5c, 5f and 6d) print one cell at `r heat_cell_mm` mm; the other panels are drawn at the size listed.
+
+```{r agreed-panels, results = "asis"}
+panel_dir <- file.path(params$figure_dir, "agreed_panels")
+dir.create(panel_dir, showWarnings = FALSE, recursive = TRUE)
+
+# The data area of a single panel plot, sized so that one unit of each axis
+# prints at `cell_mm`.
+with_cells <- function(plot, cell_mm) {
+  ranges <- ggplot_build(plot)$layout$panel_params[[1]]
+  table <- ggplotGrob(plot)
+  panel <- table$layout[table$layout$name == "panel", ]
+  table$widths[panel$l] <- unit(cell_mm * diff(ranges$x.range), "mm")
+  table$heights[panel$t] <- unit(cell_mm * diff(ranges$y.range), "mm")
+  table$respect <- FALSE
+  table
+}
+table_size_mm <- function(table) {
+  grDevices::pdf(NULL)
+  on.exit(grDevices::dev.off())
+  c(grid::convertWidth(sum(table$widths), "mm", valueOnly = TRUE),
+    grid::convertHeight(sum(table$heights), "mm", valueOnly = TRUE))
+}
+# `cell_mm` sizes the file from the cells; otherwise `size_mm` is the file's
+# width and height.
+save_panel <- function(name, content, plot, cell_mm = NULL, size_mm = NULL) {
+  figure <- if (is.null(cell_mm)) plot else
+    tryCatch(with_cells(plot, cell_mm), error = function(condition) plot)
+  size <- if (inherits(figure, "gtable")) table_size_mm(figure) + 2 else size_mm %||% c(90, 90)
+  png <- save_guarded(figure, name, panel_dir, size[1] / 25.4, size[2] / 25.4,
+                      pdf_device = helvetica_pdf)
+  cat(sprintf("\n\n`agreed_panels/%s`: %s; %.0f x %.0f mm\n\n![](%s){width=%.0f%%}\n\n",
+              name, content, size[1], size[2], png, min(100, 100 * size[1] / 180)))
+}
+
+figure_3 <- agreed_3_panels(edit_levels)
+figure_4 <- agreed_4_panels(edit_levels)
+extended_5 <- agreed_s3_panels(edit_levels)
+extended_6 <- agreed_s4_panels(edit_levels)
+correlation_colours <- c("#882D77", "#f7f7f7", "#019E73")
+
+save_panel("panel_3a", "3a, RNA against gDNA editing", figure_3$a + square, size_mm = c(55, 52))
+save_panel("panel_3b", "3b, SF3B1 expression", figure_3$b, size_mm = c(48, 52))
+save_panel("panel_3c", "3c, DE gene fold change correlation",
+           panel_dge_similarity(dge_overlap,
+                                c(up = ramp[["dpsi_low"]], down = ramp[["dpsi_high"]]),
+                                cell_mm = heat_cell_mm, colours = correlation_colours),
+           cell_mm = heat_cell_mm)
+save_panel("panel_3d", "3d, bulk and screen concordance", figure_3$d, size_mm = c(65, 48))
+save_panel("panel_3e", "3e, rMATS event classes", figure_3$e, size_mm = c(45, 45))
+save_panel("panel_3f", "3f, event classes per edit, shares over counts",
+           wrap_plots(patchwork::free(figure_3$f, type = "label", side = "l"),
+                      figure_3$f_counts, ncol = 1),
+           size_mm = c(105, 100))
+save_panel("panel_3g", "3g, A3SS fraction and upstream gains, HEAT 4-8 against the rest",
+           figure_3$g, size_mm = c(78, 50))
+save_panel("panel_3h", "3h, delta PSI profile correlation",
+           panel_dpsi_similarity(dpsi_similarity, edit_tree, editing_of, cell_mm = heat_cell_mm,
+                                 column_labels = FALSE, full = TRUE,
+                                 colours = correlation_colours,
+                                 legend_title = "delta PSI\ncorrelation (r)"),
+           cell_mm = heat_cell_mm)
+
+save_panel("panel_4ab", "4a and 4b on shared rows: cohort overlap, events in known targets",
+           figure_4_row_1(figure_4, tag_x = c(a = -5.5, b = -0.5), tag_rise = 7.5, top_mm = 18),
+           size_mm = c(180, length(all_rows) * row_cell_mm + 62))
+save_panel("panel_4c", "4c, known target events and the gene's expression", figure_4$c,
+           size_mm = c(180, 62))
+save_panel("panel_4d", "4d, splicing events against DE genes", figure_4$d, size_mm = c(62, 62))
+save_panel("panel_4e", "4e, fitness against DE genes and splicing events", figure_4$e,
+           size_mm = c(120, 75))
+
+save_panel("panel_ed5a", "Extended Data 5a, experiment and analysis steps", extended_5$a,
+           size_mm = c(52, 62))
+save_panel("panel_ed5b", "Extended Data 5b, correct edits and indels", extended_5$b,
+           size_mm = c(64, 62))
+save_panel("panel_ed5c", "Extended Data 5c, RNA reads with each edit at every site",
+           extended_5$c, cell_mm = heat_cell_mm)
+save_panel("panel_ed5d", "Extended Data 5d, DE genes against gDNA editing", extended_5$d,
+           size_mm = c(60, 60))
+save_panel("panel_ed5e", "Extended Data 5e, shared DE genes, matched against mismatched",
+           extended_5$e, size_mm = c(116, 50))
+# The key is taller than the five rows, so it hangs from the top of the grid.
+save_panel("panel_ed5f", "Extended Data 5f, control calls by threshold",
+           extended_5$f + theme(legend.justification = "top"), cell_mm = heat_cell_mm)
+save_panel("panel_ed5g", "Extended Data 5g, splicing events against gDNA editing", extended_5$g,
+           size_mm = c(60, 60))
+save_panel("panel_ed5h", "Extended Data 5h, A3SS acceptor shifts", extended_5$h,
+           size_mm = c(62, 70))
+save_panel("panel_ed5i", "Extended Data 5i, gained acceptor motif and power", extended_5$i,
+           size_mm = c(125, 72))
+
+save_panel("panel_ed6a", "Extended Data 6a, MAP3K7, DLST and TMEM14C acceptors", extended_6$a,
+           size_mm = c(180, 42))
+save_panel("panel_ed6b", "Extended Data 6b, DSE genes also DE, observed over expected",
+           extended_6$b, size_mm = c(78, 96))
+save_panel("panel_ed6c", "Extended Data 6c, genes with a DSE that are also DE", extended_6$c,
+           size_mm = c(112, 96))
+save_panel("panel_ed6d", "Extended Data 6d, edit features",
+           feature_heatmap(edit_levels, heatmap_trimmed, cell_mm = heat_cell_mm),
+           cell_mm = heat_cell_mm)
+```
 
 # Edits by fitness
 

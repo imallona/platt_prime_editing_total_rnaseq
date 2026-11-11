@@ -3,7 +3,8 @@
 ## 2026-11-11
 
 - Agreed figures rearranged so the panels follow the order the results text cites them; four pages remain. Figure 3 keeps its panels. Figure 4: a, b, the known target events with the gene's expression (from S6c, four genes: TTI1, PHGDH, SUGP1, MAP3K7), d, e. Supplementary figure 3 (Extended Data 5): S3a, S3b, S3c, S3d, S3g, S3i, S3e, S3h, S4b. Supplementary figure 4 (Extended Data 6): the MAP3K7, DLST and TMEM14C junction tracks from 4c, S6a, S6b, and the edit features heatmap from S5a, its cells shrunk to fit the height left on the page. Left out: S3f, S3j, S4a, S4c, S4d, S5b; the class share tests of S4c stay in the report as a table under Edits by fitness. `agreed_supplementary_figure_5` and `_6` are no longer written.
-- Figures 3c and 3h: the colour range spans the largest absolute correlation between two different edits, rounded up to 0.1 and symmetric around 0; the diagonal is squished to the top colour (`correlation_limit` in `figures.R`).
+- Figures 3c and 3h: the colour range spans the correlations between two different edits, rounded out to 0.1, and the diagonal is squished to the top colour. Without a negative pair the scale runs from white at the lowest r to green; with one it is symmetric around 0 (`correlation_fill` in `figures.R`).
+- Every panel of the agreed pages is also written as its own file under `figures/agreed_panels/` (`panel_3a` to `panel_ed6d`; 4a and 4b share rows and one file), for assembly outside R. The square-cell heatmaps 3c, 3h, Extended Data 5c, 5f and 6d print one cell at 4 mm.
 - `feature_heatmap` and `panel_feature_heatmap` take the cell size and `keys_right`, which stacks the colour keys right of the row names; used for Extended Data 6d. The key titles are 7 pt like the other legend titles.
 - `panel_acceptor_logos` takes the widths of its two columns; its titles run over two lines and its asterisks are smaller, so they stay apart when the logos share a row.
 

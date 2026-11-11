@@ -467,11 +467,23 @@ panel_event_shares <- function(counts, columns, event_colours, legend_title = "c
           legend.text = element_text(size = minor_pt, margin = margin(l = 1.5)))
 }
 
-# The colour range of a correlation matrix spans the pairs of different edits,
-# rounded up to 0.1; the diagonal is squished to the darkest colour.
-correlation_limit <- function(cells) {
+# The fill scale of a correlation matrix spans the r of the pairs of different
+# edits, rounded out to 0.1; the diagonal is squished to the darkest colour.
+# Without a negative pair the scale runs from `colours[2]` at the lowest r to
+# `colours[3]`; with one it is symmetric around 0 and `colours[1]` is its low end.
+correlation_fill <- function(cells, colours, legend_title) {
   off_diagonal <- cells$value[cells$row != cells$column]
-  ceiling(10 * max(abs(off_diagonal), na.rm = TRUE)) / 10
+  lower <- floor(10 * min(off_diagonal, na.rm = TRUE)) / 10
+  upper <- ceiling(10 * max(off_diagonal, na.rm = TRUE)) / 10
+  if (lower >= 0) {
+    return(scale_fill_gradient(low = colours[2], high = colours[3], limits = c(lower, upper),
+                               breaks = c(lower, upper), oob = scales::squish,
+                               name = legend_title))
+  }
+  limit <- max(-lower, upper)
+  scale_fill_gradient2(low = colours[1], mid = colours[2], high = colours[3], midpoint = 0,
+                       limits = c(-limit, limit), breaks = c(-limit, 0, limit),
+                       oob = scales::squish, name = legend_title)
 }
 
 # Pearson correlation of the delta PSI profiles of two edits, lower triangle in
@@ -491,7 +503,6 @@ panel_dpsi_similarity <- function(similarity, tree, editing,
     filter(full | column <= row) %>%
     mutate(value = similarity[cbind(order[row], order[column])],
            x = column, y = n + 1 - row)
-  r_limit <- correlation_limit(cells)
   strip <- tibble(y = n + 1 - seq_len(n), editing = unname(editing[order])) %>%
     mutate(fill = grDevices::grey(1 - 0.6 * pmin(editing, 100) / 100),
            text = ifelse(editing > 60, "white", "grey10"))
@@ -513,10 +524,7 @@ panel_dpsi_similarity <- function(similarity, tree, editing,
     geom_segment(data = segments, aes(x = to_x(height), xend = to_x(height_end),
                                       y = to_y(position), yend = to_y(position_end)),
                  linewidth = 0.25, colour = "grey30") +
-    scale_fill_gradient2(low = colours[1], mid = colours[2], high = colours[3],
-                         midpoint = 0, limits = c(-r_limit, r_limit),
-                         breaks = c(-r_limit, 0, r_limit), oob = scales::squish,
-                         name = legend_title) +
+    correlation_fill(cells, colours, legend_title) +
     scale_x_continuous(breaks = c(0, seq_len(n)), labels = c("gDNA edited (%)", order)) +
     coord_fixed(xlim = c(leaf_x - dendrogram_room - 0.2, n + 0.5), ylim = c(0.5, n + 0.5),
                 expand = FALSE, clip = "off") +
@@ -880,7 +888,6 @@ panel_dge_similarity <- function(overlap, direction_colours, cell_mm = 4,
   cells <- expand_grid(row = seq_len(n), column = seq_len(n)) %>%
     mutate(value = overlap$similarity[cbind(order[row], order[column])],
            x = column, y = n + 1 - row)
-  r_limit <- correlation_limit(cells)
   top <- log10(max(c(overlap$up, overlap$down)) + 1)
   shade <- function(count, colour) {
     strength <- log10(count + 1) / top
@@ -910,10 +917,7 @@ panel_dge_similarity <- function(overlap, direction_colours, cell_mm = 4,
     geom_segment(data = segments, aes(x = to_x(height), xend = to_x(height_end),
                                       y = to_y(position), yend = to_y(position_end)),
                  linewidth = 0.25, colour = "grey30") +
-    scale_fill_gradient2(low = colours[1], mid = colours[2], high = colours[3],
-                         midpoint = 0, limits = c(-r_limit, r_limit),
-                         breaks = c(-r_limit, 0, r_limit), oob = scales::squish,
-                         name = legend_title) +
+    correlation_fill(cells, colours, legend_title) +
     scale_x_continuous(breaks = margin_x, labels = c("DEGs up", "DEGs down")) +
     coord_fixed(xlim = c(leaf_x - dendrogram_room - 0.2, n + 3.85), ylim = c(0.5, n + 0.5),
                 expand = FALSE, clip = "off") +

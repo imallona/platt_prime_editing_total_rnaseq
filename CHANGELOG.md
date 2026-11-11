@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-11-11
+
+- Agreed figures rearranged so the panels follow the order the results text cites them; four pages remain. Figure 3 keeps its panels. Figure 4: a, b, the known target events with the gene's expression (from S6c, four genes: TTI1, PHGDH, SUGP1, MAP3K7), d, e. Supplementary figure 3 (Extended Data 5): S3a, S3b, S3c, S3d, S3g, S3i, S3e, S3h, S4b. Supplementary figure 4 (Extended Data 6): the MAP3K7, DLST and TMEM14C junction tracks from 4c, S6a, S6b, and the edit features heatmap from S5a, its cells shrunk to fit the height left on the page. Left out: S3f, S3j, S4a, S4c, S4d, S5b; the class share tests of S4c stay in the report as a table under Edits by fitness. `agreed_supplementary_figure_5` and `_6` are no longer written.
+- Figures 3c and 3h: the colour range spans the largest absolute correlation between two different edits, rounded up to 0.1 and symmetric around 0; the diagonal is squished to the top colour (`correlation_limit` in `figures.R`).
+- `feature_heatmap` takes the cell size as an argument.
+
 ## 2026-11-10
 
 - gDNA editing from the CRISPResso2 amplicons of the day 6 samples (umbrella `data/output_df_with_indel_ratio.tsv`, shared by Ab on 2026-11-10): correct edits over the reads CRISPResso2 classified, samples under 3000 aligned reads left out (config `amplicons`). Each RNA library takes the value of its own amplicon sample. It replaces `editing_eff` of the sample sheet in figures 3 and 4, their supplements and `edit_features.tsv`. That column divides by all aligned reads and kept the 4 samples under 3000 reads; edits move by up to 3.8 points (K666R 10.6 to 14.4, from dropping a 101 read sample).

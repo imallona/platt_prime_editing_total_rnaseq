@@ -467,11 +467,18 @@ panel_event_shares <- function(counts, columns, event_colours, legend_title = "c
           legend.text = element_text(size = minor_pt, margin = margin(l = 1.5)))
 }
 
+# The colour range of a correlation matrix spans the pairs of different edits,
+# rounded up to 0.1; the diagonal is squished to the darkest colour.
+correlation_limit <- function(cells) {
+  off_diagonal <- cells$value[cells$row != cells$column]
+  ceiling(10 * max(abs(off_diagonal), na.rm = TRUE)) / 10
+}
+
 # Pearson correlation of the delta PSI profiles of two edits, lower triangle in
 # the order of `tree`. Left to right: the dendrogram, the edit names and each
 # edit's gDNA editing, so similarity can be read against dose. `cell_mm`, the
 # expected cell size, sets the room for the names.
-# `colours` gives the -1, 0 and +1 ends of the scale; `full` draws both
+# `colours` gives the low, zero and high ends of the scale; `full` draws both
 # triangles of the symmetric matrix.
 panel_dpsi_similarity <- function(similarity, tree, editing,
                                   legend_title = "delta PSI correlation (r)",
@@ -484,6 +491,7 @@ panel_dpsi_similarity <- function(similarity, tree, editing,
     filter(full | column <= row) %>%
     mutate(value = similarity[cbind(order[row], order[column])],
            x = column, y = n + 1 - row)
+  r_limit <- correlation_limit(cells)
   strip <- tibble(y = n + 1 - seq_len(n), editing = unname(editing[order])) %>%
     mutate(fill = grDevices::grey(1 - 0.6 * pmin(editing, 100) / 100),
            text = ifelse(editing > 60, "white", "grey10"))
@@ -506,7 +514,8 @@ panel_dpsi_similarity <- function(similarity, tree, editing,
                                       y = to_y(position), yend = to_y(position_end)),
                  linewidth = 0.25, colour = "grey30") +
     scale_fill_gradient2(low = colours[1], mid = colours[2], high = colours[3],
-                         midpoint = 0, limits = c(-1, 1), breaks = c(-1, 0, 1),
+                         midpoint = 0, limits = c(-r_limit, r_limit),
+                         breaks = c(-r_limit, 0, r_limit), oob = scales::squish,
                          name = legend_title) +
     scale_x_continuous(breaks = c(0, seq_len(n)), labels = c("gDNA edited (%)", order)) +
     coord_fixed(xlim = c(leaf_x - dendrogram_room - 0.2, n + 0.5), ylim = c(0.5, n + 0.5),
@@ -871,10 +880,7 @@ panel_dge_similarity <- function(overlap, direction_colours, cell_mm = 4,
   cells <- expand_grid(row = seq_len(n), column = seq_len(n)) %>%
     mutate(value = overlap$similarity[cbind(order[row], order[column])],
            x = column, y = n + 1 - row)
-  # The colour range spans the pairs of different edits; the diagonal is
-  # squished to the darkest colour.
-  off_diagonal <- cells$value[cells$row != cells$column]
-  r_limit <- ceiling(10 * max(abs(off_diagonal), na.rm = TRUE)) / 10
+  r_limit <- correlation_limit(cells)
   top <- log10(max(c(overlap$up, overlap$down)) + 1)
   shade <- function(count, colour) {
     strength <- log10(count + 1) / top

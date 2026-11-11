@@ -32,10 +32,26 @@ def rule_blocks(text):
         yield name, text[position:end]
 
 
+# A shell given as the name of a module level string, shared by several rules.
+NAMED_SHELL = re.compile(r"^    shell:\n\s+([A-Z_]+)\s*$", re.M)
+
+
+def shell_text(block, text):
+    """The rule block with its named shell, if any, spelled out."""
+    name = NAMED_SHELL.search(block)
+    if not name:
+        return block
+    value = re.search(r'^%s = (""".*?""")' % name.group(1), text, re.M | re.S)
+    assert value, f"shell {name.group(1)} is not a module level string"
+    return block + value.group(1)
+
+
 def render_calls():
     """Rule name, the Rmd it renders, and its render call."""
     for path in RULES:
-        for rule, block in rule_blocks(path.read_text()):
+        text = path.read_text()
+        for rule, block in rule_blocks(text):
+            block = shell_text(block, text)
             for match in RENDER.finditer(block):
                 call = match.group(1)
                 key = RMD_PLACEHOLDER.search(call)
@@ -79,8 +95,12 @@ def test_passed_params_are_declared(rule, rmd, call):
 
 
 def test_every_report_rule_was_parsed():
-    assert len(CALLS) == sum(
-        path.read_text().count("rmarkdown::render(") for path in RULES)
+    expected = 0
+    for path in RULES:
+        text = path.read_text()
+        for _, block in rule_blocks(text):
+            expected += shell_text(block, text).count("rmarkdown::render(")
+    assert len(CALLS) == expected
 
 
 def script_render_calls():

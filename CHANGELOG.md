@@ -1,7 +1,66 @@
 # Changelog
 
+## 2026-11-10
+
+- gDNA editing from the CRISPResso2 amplicons of the day 6 samples (umbrella `data/output_df_with_indel_ratio.tsv`, shared by Ab on 2026-11-10): correct edits over the reads CRISPResso2 classified, samples under 3000 aligned reads left out (config `amplicons`). Each RNA library takes the value of its own amplicon sample. It replaces `editing_eff` of the sample sheet in figures 3 and 4, their supplements and `edit_features.tsv`. That column divides by all aligned reads and kept the 4 samples under 3000 reads; edits move by up to 3.8 points (K666R 10.6 to 14.4, from dropping a 101 read sample).
+- Agreed figure 3c: the edits clustered on the Pearson correlation of their log2 fold changes over the genes DE in at least one edit, in place of the overlap coefficient, which measured how much of a small DEG set a large one contains (N626D's 267 DEGs sat next to G241ter's 4605). Every edit is placed, P363P and K666R included; the DEGs up and down stay in the margin.
+- Agreed supplementary figure 4c, replaced: genes with a DSE that are also DE, observed over expected by chance, per edit and event class, with the edits pooled in a last row (`dse_de_enrichment`, `panel_dse_de_enrichment`). The genes are those edgeR and rMATS both measured in the edit. Splicing calls rise with expression and with the number of events tested in a gene, so the expected count is summed over strata of logCPM deciles by tested events, and the Mantel-Haenszel test uses the same strata; q is BH over the edits of a class. Pooled, 754 genes against 611 expected (odds ratio 1.40, p 4e-13), enriched in every class, retained introns most (145 against 91). It replaces the deltaPSI against fold change scatter, whose sign is a convention of each event class.
+- Agreed supplementary figure 6a, replaced: the genes with a DSE that are also DE in the same edit, all known missplicing targets with any such edit and the other genes with at least 3, a dot per gene and edit filled by the fold change, the event classes on the right (`dse_de_genes`, `panel_dse_de_genes`). It replaces the known target A3SS panel. TTI1 (down in 6 edits), PHGDH (down in 4) and SUGP1 (up in 4) lead. Every event behind it is written to `figures/agreed_dse_de_genes.tsv`: edit, gene, gene id, event class and key, deltaPSI, rMATS FDR, log2 fold change, logCPM, edgeR FDR and the known target flag.
+- Agreed supplementary figure 6, rearranged around splicing and expression: a, the DSE and DE enrichment grid, moved from 4c; b, the DSE and DE genes; c, new, for TTI1, PHGDH, MAP3K7, BRD9, DLST, SEPTIN6, SUGP1 and SEPTIN2 the class schematic, the PSI of the gene's most often called event per library in the controls and the edits calling it, and the gene's log2 fold change there (`gene_event_usage`, `panel_gene_events`). The notes give the direction of the DSE and DE genes (63% up) and the events shifting toward the nonproductive form (80%, against 70% for the genes with a DSE not DE). Fitness against DSE class shares moves to supplementary figure 4c; the edits by fitness leave the figures and stay in the report.
+- Agreed supplementary figure 3b, new: correct edits and indels per edit in the day 6 gDNA amplicons, a bar at the mean and a dot per sample (`panel_amplicon_rates`). It replaces the indel rate placeholder.
+- Agreed supplementary figure 3c, new: RNA reads with each edit's base at every edit's site, per library (`panel_site_editing`). At another edit's site 625 of 705 pairs have no read with that base and the rest at most 4, as in the intergenic controls. It replaces the off-target placeholder.
+- Agreed figure 3c, replaced: the edits clustered on their DEG overlap, with the dendrogram on the rows as in 3h. The overlap of two edits is the genes DE in both in the same direction over the smaller edit's DEGs, clustered by average linkage on one minus it; edits with fewer than 10 DEGs (P363P, K666R) have no overlap, are grey and join the tree at its root. Right of the grid, each edit's DEGs up and down, shaded by count (`dge_similarity` and `panel_dge_similarity` in `figures.R`). Up is blue and down red. It replaces the pairwise counts with up below the diagonal and down above.
+- Agreed supplementary figure 6, new (`agreed_supplementary_figure_6`):
+  - a. Known missplicing targets with a called A3SS event in at least 3 edits and DE in at least one: a dot per gene and edit, filled by the gene's fold change, outlined when DE, an asterisk on frameshifting acceptors (`panel_known_target_a3ss_de`). TTI1 is down in all 6 edits with its frameshifting acceptor; MAP3K7 is DE only in K700E.
+  - b. Day 19 fitness against the share of each DSE class among the edit's DSEs, one square scatter per class, Spearman rho and permutation p in the strip (`panel_class_share_fitness`). No class share relates to fitness.
+  - c. The edits ordered by day 19 fitness with HEAT 4-8 membership, splicing profile, editing, DEG and DSE counts and the class shares, values printed in the cells (`panel_edit_classes`). Fitness is shown as a value, never as a call.
+- Agreed figure 4c: MAP3K7, DLST and TMEM14C acceptors, in the order the text names them (draft comment 34). ANKHD1 returns to supplementary figure 4a, which now has four acceptors.
+- Supplementary figure 4a: the DLST skipped exon right of the acceptors, as exon inclusion from the junction reads, the inclusion reads halved as rMATS counts them (`skipped_exon_event` in `figures.R`). The read counts move from the axis labels, where they collided, to the notes.
+
+## 2026-11-09
+
+- `figure_candidates.Rmd` and rule `figure_candidates`: candidate panels for the splicing against expression slot, from the `expression_splicing` tables (ADR 0041). C1 is the edits in the plane of the two axes with fitness as the fill, the cross-covariance per axis, the refit over the sequence-placed events alone, fitness against each axis, and the axis weights of events by placement and of genes by set. S1 is both readouts per axis, the permutation null, leave one edit out, the agreement of each rerun, the reruns per analysis, and the same-gene direction by event class. The agreed figures are unchanged.
+- Numbers behind the candidates: axis 1 takes 77% of the cross-covariance at permutation p 0.0006 and axis 2 14% at p 0.0008, axis 3 onward is not significant; the 91 sequence-placed events alone give axis 1 at p 0.001 with 95% of the cross-covariance and axis 2 at p 0.67; fitness at day 19 correlates with the axis 2 expression score at Spearman +0.81 and with axis 1 at +0.48; no event class shows the decay direction for genes whose event moves them toward a premature stop, skipped exons included.
+- Candidate panel D1 in `figure_candidates.Rmd`, from `dge_sharedness.R`: the DEGs of each edit against the intergenic controls, the number of edits sharing each DEG in the same direction (k), and the DEGs per k against a null that keeps each edit's up and down counts. For the slot of the DEG overlap panel. Source data per DEG and per dot next to the figure. The rule `figure_candidates` now takes the edgeR tables of every edit.
+- Numbers behind D1: 608 down and 368 up DEGs are shared by 4 or more edits, against 7.0 and 4.9 expected (permutation p 0.001, 1000 draws); no DEG is shared by more than 10 of the 16 edits; over the DEGs shared by 6 or more edits, K666R (3 DEGs) moves 93% in the shared direction and the synonymous P363P 56%, median logFC 0.004.
+- `figure_candidates.Rmd`: fitness is the dropout screen's day 19 log2 fold change, the pinned table figure 4e reads (rule input `fitness`), in place of the feature table's function score, which came from the earlier screen. Depletion is negative on this scale, so the axes correlate at Spearman -0.81 (axis 2) and -0.48 (axis 1): depletion increases with both. The test against the old fitness slope is gone.
+
+## 2026-11-06
+
+- Fitness table from the dropout screen of the umbrella (plattlab/platt_sf3b1_prime_editing, PR 12), in place of Ab's: figure 4e, the agreed figure 4e and the fitness columns of the feature heatmap read it.
+
+## 2026-11-04
+
+- Agreed figure 4: rows of a and b at 2.9 mm and d indented, so every row starts and ends at the same place; e labels respaced; "n. variants" and "n. misspliced known targets" at 7 pt like the other titles.
+- Agreed figure 4, assembler's round on the page of report commit 4c0cd7f: 4a cohorts in his order, "(Alsafadi)" replaced by an asterisk explained in the caption, "DSEs", more room between the strip rows, legends "cohort DSEs shared with edit (%)" and "n. shared DSEs"; 4b "n. variants", "n. misspliced known targets" and a key of the event classes; 4c on its own row with DLST, MAP3K7 and ANKHD1, which leaves supplementary figure 4a; the log2 fold change correlation removed; the fitness panel is e, beside d, its key underneath.
+- Agreed figure 3 in the assembler's alternative layout: d and e side by side, the class shares on the left with the HEAT panel and the delta PSI matrix right of them; the stop-prone panel moves to supplementary figure 3 as f.
+- Agreed figure 3: c legend "# DEGs"; no pegRNA key; the HEAT panel names its x axes under them; the delta PSI correlation as a full matrix, #882D77 to #019E73, its key on the right.
+- Agreed figures: the PDFs name the standard Helvetica font.
+
+## 2026-11-03
+
+- Agreed figure 3: a and b shorter, at the panel height a had in round 2; c fills rows 1 and 2; the page 18 mm shorter.
+- Agreed figure 3, third round: a and b on one y axis height; d narrower, coloured by pegRNA type, key on its right; f with its axis title next to the axis, "edited (%)" and "# DSEs"; i as wide as one h facet.
+- Agreed figure 3 after the assembler's second round: 3a, S3b, 3b and S3d with one pegRNA type key, 3c over 3g beside 3d, 3e and 4c without the regulators. Legends of the class shares and HEAT panels on the right. S3b leaves S3, 3g leaves figure 4.
+- Agreed figures: every tag in the top left corner of its panel's area, clear of the panel.
+- 3a labels repelled harder.
+- `agreed_figures.Rmd`: the panel set agreed with the assembler, as its own report. Figure 3 is 3a, 3b, S3d, 3c, 3d, 3e and 4c; S3 adds the experiment steps, indel and off-target placeholders and DE genes and splicing events against gDNA editing, and drops mixscape; figure 4 is 4a, 4b, 4d, 3f, 3g, its DE genes counterpart and 4e; S4 is S5a, S5b, S4a and S4b; S5 is S6.
+- 3d bars aligned with the counts below them.
+- 4e labels repelled harder, so none overlap.
+
+## 2026-10-30
+
+- 4c gene counts on the edit's row, right-aligned in two headed columns, all genes and regulators.
+- 4e legend order fixed: control ranges, then edit classes.
+
 ## 2026-10-29
 
+- Compact layouts: figure 3 in columns, a over c beside b, d beside e, f beside a larger g; 3a axes to 80%; 3e one row per edit along the protein, HEAT 4-8 shaded, group medians dashed.
+- 4a legend names the black ring (overlap FDR). S3: mixscape moved to c, beside the editing panels; S3 panels out of the row alignment. S4a in a 3 by 2 grid. Legends inside panels where a corner is empty.
+- Every figure 180 mm wide and at most 240 mm tall, text at 6 and 7 pt; `fit_page` stops a render that runs over. Four supplementary figures, S3 to S6, numbered and lettered in the order the story cites them.
+- Figure 3b: shared DE genes per edit pair, each edit's own up and down counts beside the grid; the UpSets are removed, since the matrix shows the same pairs. Figure 3 has seven panels, a to g.
+- Figure 4 without the feature heatmap; it moves to S6 with the structure distances, the full heatmap in a tab beside it.
+- S3: mixscape after the screen concordance. S4: misspliced against DE genes for edits with at least 10 such genes, event sharing, acceptor shifts. S5: acceptor examples, then the logos.
 - Figure 3 overlap variant colours shared DE genes by count on a log scale; the overlap coefficient put pairs of one or two genes at the top.
 - Clustered and UpSet row order variants removed: edits along the protein everywhere but 3h and S4a. The two variants left sit in tabs beside figures 3 and 4.
 - Captions of 3f, 4e and S4b define their terms.

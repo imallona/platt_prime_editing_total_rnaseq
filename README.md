@@ -177,10 +177,12 @@ flowchart TB
   sashimi_plots --> assembled_figures
   cohort_sharing --> assembled_figures
   sf3b1_placement --> assembled_figures
+  assembled_figures -.->|chunks| agreed_figures
 ```
 
 - Reports only read upstream tables.
 - `assembled_figures`: `results/reports/assembled_figures.html`, PDF, SVG in `results/reports/figures/`
+- `agreed_figures`: the panels agreed with the assembler, `results/reports/agreed_figures.html`, files prefixed `agreed_` in `results/reports/figures/`. It runs the chunks of `assembled_figures.Rmd`, so both read the same tables.
 - Screen outputs: external, not regenerated here.
 - Cohort data: published, by accession.
 

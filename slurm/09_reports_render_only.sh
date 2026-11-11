@@ -36,7 +36,7 @@ cd "${SLURM_SUBMIT_DIR:-$PWD}"
 REPORT_RULES="${REPORT_RULES:-qc_report sashimi_report rmats_report rmats_sharing_report \
 splicing_calibration_report cryptic_acceptor_report edger_dge integration_report \
 questions_report expression_splicing_report cohort_report gene_concordance_report \
-cnmf_program_report sf3b1_structure_report sf3b1_mutant_structures_report assembled_figures}"
+cnmf_program_report sf3b1_structure_report sf3b1_mutant_structures_report assembled_figures agreed_figures}"
 
 echo "host $(hostname), job ${SLURM_JOB_ID:-none}, $(date -Is)"
 

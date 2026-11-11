@@ -618,12 +618,10 @@ screen_variant_names: config/screen_variant_names.tsv
 # gives the same result.
 umbrella_metadata:
   how: api
-  repo: imallona/platt_sf3b1_prime_editing
-  ssh_url: git@github.com:imallona/platt_sf3b1_prime_editing.git
-  # On data-fitness-and-editing-efficiency as of 2026-08-25, and not on main,
-  # which carries no data/ yet. The fetch names the commit, so that distinction
-  # only matters for finding it by hand.
-  commit: 47ac38c984a5812e4069a01510a273b1f951c186
+  repo: plattlab/platt_sf3b1_prime_editing
+  ssh_url: git@github.com:plattlab/platt_sf3b1_prime_editing.git
+  # The CRISPResso2 tables of the gDNA amplicons (umbrella PR 13).
+  commit: 872d6756e74e2d2952789691668cf26091b5c18d
   # Every entry here becomes an output of fetch_umbrella_metadata, so adding a
   # table is a config entry. The files land under the commit's short sha, since
   # the workflow runs with --rerun-triggers mtime and a changed params value
@@ -631,10 +629,22 @@ umbrella_metadata:
   files:
     fitness:
       path: data/paired_lfc_results.tsv
-      sha256: b13f625986a12bc783c0cbf6aee0a6dd3c6d72757524bafb4ebcccf2189d3661
+      sha256: f7d7c22426dce52784822c4b34c85a4680558794128b3c9cd37945d5de33c3dc
     mixscape_summary:
       path: data/mixscape_fraction_and_editing_efficiency.tsv
       sha256: 32c13d7814af98d863daf86a5530603e0d11e56c01d1c594be58b993bc21bb87
+    # CRISPResso2 counts per gDNA amplicon sample, the day 6 ones from the
+    # samples of the total RNA libraries.
+    amplicons:
+      path: data/output_df_with_indel_ratio.tsv
+      sha256: 20224749bc060693f8c9f246427f67ef2aa250e7044327532c783b4831d5b33d
+
+# gDNA editing and indels from the amplicons: correct edits and indels over
+# the reads CRISPResso2 classified, samples under min_aligned_reads aligned
+# reads left out, as in the plots of the paper.
+amplicons:
+  day: d6
+  min_aligned_reads: 3000
 
 single_cell:
   enabled: false

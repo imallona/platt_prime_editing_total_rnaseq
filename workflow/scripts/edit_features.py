@@ -79,11 +79,31 @@ def read_items(conditions_path, items=None):
     return rows
 
 
-def editing_efficiency(samples_path):
-    """Mean gDNA editing per condition over the libraries without a qc flag."""
+def editing_efficiency(samples_path, amplicons_path=None, day="d6",
+                       min_aligned=3000):
+    """Mean gDNA editing per condition over the libraries without a qc flag.
+
+    With the CRISPResso2 table of the amplicons, a library of an edited
+    condition takes the `percent_editing` of its amplicon sample of that day,
+    matched on condition and replicate: correct edits over the classified
+    reads, none under `min_aligned` aligned reads.
+    """
     samples = pd.read_table(samples_path, dtype=str, keep_default_na=False)
     kept = samples[samples["qc_flag"].str.strip() == ""].copy()
-    kept["editing_eff"] = pd.to_numeric(kept["editing_eff"])
+    kept["editing_eff"] = pd.to_numeric(kept["editing_eff"]).astype(float)
+    if amplicons_path:
+        amplicons = pd.read_table(amplicons_path)
+        passing = amplicons[
+            (amplicons["day"] == day)
+            & (amplicons["condition"] != "intergenic")
+            & (amplicons["Reference_Reads_aligned_all_amplicons"] >= min_aligned)]
+        measured = passing.set_index(["variant", "replicate"])["percent_editing"]
+        edited = kept["condition_id"].isin(
+            amplicons.loc[amplicons["condition"] != "intergenic", "variant"])
+        libraries = kept.loc[edited]
+        kept.loc[edited, "editing_eff"] = [
+            measured.get(key, float("nan")) for key in
+            zip(libraries["condition_id"], libraries["replicate"], strict=True)]
     return kept.groupby("condition_id")["editing_eff"].mean().to_dict()
 
 
@@ -296,7 +316,8 @@ def build(args):
     def per_contrast(table, item):
         return table.get(item + suffix, {})
 
-    gdna = editing_efficiency(args.samples)
+    gdna = editing_efficiency(args.samples, args.amplicons, args.amplicon_day,
+                              args.min_amplicon_reads)
     rna = allele_fraction(args.allele_fraction)
     fit = fitness(args.variant_effects, args.depletion_rates, args.slope_fdr)
     de = de_counts(args.dge, args.fdr)
@@ -352,6 +373,10 @@ def parse_args(argv=None):
     add("--conditions", required=True)
     add("--samples", required=True)
     add("--allele-fraction", required=True)
+    add("--amplicons", default=None,
+        help="CRISPResso2 table of the gDNA amplicons, for the gDNA editing")
+    add("--amplicon-day", default="d6")
+    add("--min-amplicon-reads", type=int, default=3000)
     add("--variant-effects", required=True)
     add("--depletion-rates", required=True)
     add("--dge", nargs="+", required=True)

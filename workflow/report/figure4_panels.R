@@ -77,12 +77,12 @@ try_panel <- function(label, expr) {
 
 # try_panel cannot catch an error raised while drawing, so the save is guarded
 # too: a figure that fails to draw is saved as a placeholder under its name.
-save_guarded <- function(figure, name, directory, width, height) {
-  tryCatch(save_figure(figure, name, directory, width, height), error = function(condition) {
+save_guarded <- function(figure, name, directory, width, height, ...) {
+  tryCatch(save_figure(figure, name, directory, width, height, ...), error = function(condition) {
     message("figure ", name, " failed: ", conditionMessage(condition))
     first_line <- strsplit(conditionMessage(condition), "\n")[[1]][1]
     save_figure(placeholder_panel(paste(name, first_line, sep = "\n")), name, directory,
-                width, height)
+                width, height, ...)
   })
 }
 
@@ -388,7 +388,9 @@ control_fitness_colours <- c(intergenic = "grey65", synonymous = "#cfe8e2")
 # of the screen's intergenic and synonymous elements, which have no amino acid
 # change, so an edit inside them drops no more than a control does. No edit is
 # classed by a fitness call.
-panel_fitness_against_de <- function(per_edit, controls, consequence_colours, day = 19) {
+# `box_padding` and `force` tune the name placement for smaller panels.
+panel_fitness_against_de <- function(per_edit, controls, consequence_colours, day = 19,
+                                     box_padding = 0.3, force = 3) {
   # The wider synonymous band first, so the intergenic band stays visible on it.
   bands <- controls %>%
     group_by(variant_type) %>%
@@ -408,12 +410,15 @@ panel_fitness_against_de <- function(per_edit, controls, consequence_colours, da
     geom_point(aes(colour = consequence), size = 1.5) +
     ggrepel::geom_text_repel(aes(label = condition_id), size = minor_mm, family = font,
                              min.segment.length = 0.2, segment.colour = "grey60",
-                             segment.size = 0.25, box.padding = 0.3, point.size = 2,
+                             segment.size = 0.25, box.padding = box_padding, point.size = 2,
+                             force = force, max.iter = 1e5, max.time = 2,
                              max.overlaps = Inf, seed = 1) +
     facet_wrap(~ readout, nrow = 1) +
     scale_fill_manual(values = control_fitness_colours, drop = FALSE,
-                      name = sprintf("controls,\nday %d range", day)) +
-    scale_colour_manual(values = consequence_colours, name = NULL) +
+                      name = sprintf("controls,\nday %d range", day),
+                      guide = guide_legend(order = 1)) +
+    scale_colour_manual(values = consequence_colours, name = NULL,
+                        guide = guide_legend(order = 2)) +
     scale_y_continuous(breaks = log10(count_ticks + 1), labels = scales::comma(count_ticks)) +
     labs(x = sprintf("fitness screen, day %d\n(log2 fold change against day 2)", day),
          y = "called in the bulk run\n(count, log10 scale)") +

@@ -116,7 +116,7 @@ def test_the_configured_pin_matches_the_recorded_hashes():
     config = yaml.safe_load((ROOT / "config" / "config.yaml").read_text())
     pin = config["umbrella_metadata"]
     assert len(pin["commit"]) == 40
-    assert set(pin["files"]) == {"fitness", "mixscape_summary"}
+    assert set(pin["files"]) == {"fitness", "mixscape_summary", "amplicons"}
     for entry in pin["files"].values():
         assert len(entry["sha256"]) == 64
         assert entry["path"].startswith("data/")

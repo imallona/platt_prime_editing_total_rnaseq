@@ -92,12 +92,13 @@ def test_a_title_with_markup_is_escaped(tmp_path):
     assert "&lt;script&gt;" in page
 
 
-def test_only_the_assembled_figures_are_released(metadata, built_rows, tmp_path):
+def test_only_the_figure_reports_are_released(metadata, built_rows, tmp_path):
     present = built_rows["report"].tolist()
     for name in present:
         (tmp_path / name).write_text("x")
     known = bi.rows_to_render(metadata, present)
     page = bi.render(known, [str(tmp_path / n) for n in present], "abc123")
-    assert page.count("(released)") == 1
+    assert page.count("(released)") == 2
     assert "Assembled figures</a> <span class='released'>" in page
-    assert page.count("(controlled)") == len(known) - 1
+    assert "Agreed figures</a> <span class='released'>" in page
+    assert page.count("(controlled)") == len(known) - 2

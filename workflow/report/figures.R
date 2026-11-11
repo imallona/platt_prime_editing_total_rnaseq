@@ -871,6 +871,10 @@ panel_dge_similarity <- function(overlap, direction_colours, cell_mm = 4,
   cells <- expand_grid(row = seq_len(n), column = seq_len(n)) %>%
     mutate(value = overlap$similarity[cbind(order[row], order[column])],
            x = column, y = n + 1 - row)
+  # The colour range spans the pairs of different edits; the diagonal is
+  # squished to the darkest colour.
+  off_diagonal <- cells$value[cells$row != cells$column]
+  r_limit <- ceiling(10 * max(abs(off_diagonal), na.rm = TRUE)) / 10
   top <- log10(max(c(overlap$up, overlap$down)) + 1)
   shade <- function(count, colour) {
     strength <- log10(count + 1) / top
@@ -901,7 +905,8 @@ panel_dge_similarity <- function(overlap, direction_colours, cell_mm = 4,
                                       y = to_y(position), yend = to_y(position_end)),
                  linewidth = 0.25, colour = "grey30") +
     scale_fill_gradient2(low = colours[1], mid = colours[2], high = colours[3],
-                         midpoint = 0, limits = c(-1, 1), breaks = c(-1, 0, 1),
+                         midpoint = 0, limits = c(-r_limit, r_limit),
+                         breaks = c(-r_limit, 0, r_limit), oob = scales::squish,
                          name = legend_title) +
     scale_x_continuous(breaks = margin_x, labels = c("DEGs up", "DEGs down")) +
     coord_fixed(xlim = c(leaf_x - dendrogram_room - 0.2, n + 3.85), ylim = c(0.5, n + 0.5),

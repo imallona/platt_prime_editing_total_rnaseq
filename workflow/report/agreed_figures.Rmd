@@ -86,11 +86,11 @@ The panel selection agreed with the assembler on the drafts of 2026-10-30 09:34 
 | Figure 3 | 3a to 3h | P65, P65, P67, P70, P72, P72, P74, P74 |
 | Supplementary figure 3 (Extended Data 5) | S3a, S3b, S3c, S3d, S3g, S3i, S3e, S3h, S4b | P65, P65, P65, P67, P70, P72, P72, P76, P76 |
 | Figure 4 | 4a, 4b, S6c (four genes), 4d, 4e | P87, P87, P89, P91, P95 |
-| Supplementary figure 4 (Extended Data 6) | 4c, S6a, S6b, S5a | P89, P92, P92, P95 |
+| Supplementary figure 4 (Extended Data 6) | S6c (the genes not in figure 4c, and TMEM14C), S6a, S6b, S5a | P89, P92, P92, P95 |
 
-Paragraphs of the results text in ScPE_manuscript_baseline.docx, with its figure references updated to these pages: in P89 the MAP3K7, DLST and TMEM14C acceptors are Extended Data Fig. 6a and the gene level PSI and expression Fig. 4c; Sf6a in P92 is Extended Data Fig. 6b, Sf6b-c is Extended Data Fig. 6c and Fig. 4c.
+Paragraphs of the results text in ScPE_manuscript_baseline.docx, with its figure references updated to these pages: in P89 MAP3K7 is Fig. 4c and DLST and TMEM14C are Extended Data Fig. 6a; Sf6a in P92 is Extended Data Fig. 6b, Sf6b-c is Extended Data Fig. 6c and Fig. 4c.
 
-Left out: S3f, S3j, S4a, S4c (its tests are a table under Edits by fitness), S4d, S5b, and four of the eight genes of S6c.
+Left out: S3f, S3j, S4a, S4c (its tests are a table under Edits by fitness), S4d, S5b and the junction tracks of 4c, whose MAP3K7 acceptor is in figure 4c.
 
 # Figure 3
 
@@ -306,19 +306,31 @@ agreed_cohorts <- c(`R625H, SKCM` = "R625H SKCM", `R625H, UVM` = "R625H UVM",
                     `K666, UVM (Alsafadi)` = "K666 UVM*", `K700E, BRCA` = "K700E BRCA",
                     `E902K, BLCA` = "E902K BLCA")
 
-# c: TTI1 and PHGDH, the known targets DSE and DE in most edits, and SUGP1 and
-# MAP3K7, two of the most cited known targets with an edit DSE and DE; each
-# with its event called in most edits. Four genes fill one row of the page.
-agreed_event_genes <- c("TTI1", "PHGDH", "SUGP1", "MAP3K7")
-agreed_main_events <- calls %>%
-  filter(gene %in% agreed_event_genes) %>%
-  count(gene, event, key, sort = TRUE) %>%
-  group_by(gene) %>%
-  slice_head(n = 1) %>%
-  ungroup()
-agreed_event_usage <- gene_event_usage(library_psi, samples, agreed_main_events, calls, dge,
-                                       edit_levels, params$expression_fdr)
-agreed_genes_shown <- intersect(agreed_event_genes, agreed_main_events$gene)
+# For each gene its event called in most edits, with the PSI per library and
+# the gene's fold change in the edits calling it.
+known_target_events <- function(genes) {
+  main_events <- calls %>%
+    filter(gene %in% genes) %>%
+    count(gene, event, key, sort = TRUE) %>%
+    group_by(gene) %>%
+    slice_head(n = 1) %>%
+    ungroup()
+  list(genes = intersect(genes, main_events$gene),
+       usage = gene_event_usage(library_psi, samples, main_events, calls, dge, edit_levels,
+                                params$expression_fdr))
+}
+panel_known_targets <- function(events) {
+  try_panel("known target events", panel_gene_events(
+    events$usage, events$genes, edit_levels, event_colours, consequence_colours,
+    consequence_of, ncol = length(events$genes)))
+}
+# Figure 4c: TTI1 and PHGDH, the known targets DSE and DE in most edits, and
+# SUGP1 and MAP3K7, two of the most cited known targets with an edit DSE and DE.
+# Four genes fill one row of the page.
+figure_4c_events <- known_target_events(c("TTI1", "PHGDH", "SUGP1", "MAP3K7"))
+# Extended Data 6a: the other known targets the text names, and the other most
+# cited ones with an edit DSE and DE.
+extended_6a_events <- known_target_events(c("DLST", "TMEM14C", "BRD9", "SEPTIN6", "SEPTIN2"))
 
 agreed_4_panels <- function(order) {
   draft <- figure_4_panels(order, fitness_repel = list(box_padding = 0.1, force = 15))
@@ -361,9 +373,7 @@ agreed_4_panels <- function(order) {
                                           title = "n. misspliced\nknown targets",
                                           title_pt = major_pt) +
          theme(plot.margin = margin(1, 1, 1, 1, "mm")),
-       c = try_panel("known target events", panel_gene_events(
-         agreed_event_usage, agreed_genes_shown, edit_levels, event_colours,
-         consequence_colours, consequence_of, ncol = length(agreed_genes_shown))),
+       c = panel_known_targets(figure_4c_events),
        d = draft_3$f,
        # The key under e, so its two facets take the width.
        e = draft$e + theme(legend.position = "bottom", legend.direction = "horizontal",
@@ -383,7 +393,7 @@ agreed_4_layout <- function(panels) {
                       free(panels$e), nrow = 1, widths = c(1.35, 2.8))
   # The tags of a and b are drawn by figure_4_row_1, left of the row names and
   # above the column names. c holds three plots per gene.
-  tags <- c(rep("", length(panels$a) + 2), "c", rep("", 3 * length(agreed_genes_shown) - 1),
+  tags <- c(rep("", length(panels$a) + 2), "c", rep("", 3 * length(figure_4c_events$genes) - 1),
             "d", "e")
   (figure_4_row_1(panels, tag_x = c(a = -5.5, b = -0.5), tag_rise = 7.5,
                   top_mm = 18) / panels$c / row_3) +
@@ -419,8 +429,9 @@ Figure 4. (a) Published cohort overlap per class; asterisk, cohorts of Alsafadi 
 # Supplementary figure 4
 
 ```{r agreed-s4-panels}
-# Supplementary figure 4 in the order the text cites it: the junction tracks of
-# 4c, S6a, S6b and S5a of the agreed figures of 2026-11-10.
+# Supplementary figure 4 in the order the text cites it: the known target
+# events not in figure 4c, then S6a, S6b and S5a of the agreed figures of
+# 2026-11-10.
 dse_de <- dse_de_enrichment(tested_events, calls, dge, edit_levels, params$expression_fdr,
                             c("all", event_levels))
 agreed_dse_de_genes <- dse_de_genes(calls, dge, tested_events, edit_levels,
@@ -443,23 +454,8 @@ dse_only_events <- calls %>%
 dse_de_toward <- toward_of(agreed_dse_de_genes)
 dse_only_toward <- toward_of(dse_only_events)
 
-# In the order the text names them.
-agreed_acceptor_genes <- c("MAP3K7", "DLST", "TMEM14C")
-agreed_acceptors <- if (is.null(track_events)) NULL else
-  choose_track_events(track_events, calls, track_junctions, literature_symbols,
-                      prefer_edits = c("K700E", "W658C", "K741E"),
-                      prefer_genes = agreed_acceptor_genes, n = 3)
-check_track_event_called(agreed_acceptors)
-if (tracks_present) {
-  stopifnot("an agreed acceptor gene is missing from the tracks tables" =
-              setequal(agreed_acceptors$gene, agreed_acceptor_genes))
-}
-agreed_acceptor_text <- if (tracks_present && !is.null(agreed_acceptors) &&
-                            nrow(agreed_acceptors) > 0)
-  acceptor_reads_text(agreed_acceptors, track_junctions) else ""
-
-agreed_s4_tracks_mm <- 42
-agreed_s4_genes_mm <- 96
+agreed_s4_events_mm <- 46
+agreed_s4_genes_mm <- 92
 agreed_s4_room_mm <- 8
 # The consequence key under the heatmap.
 heatmap_key_mm <- 12
@@ -480,34 +476,24 @@ cell_for <- function(extent, target_mm) {
   2 + (target_mm - heatmap_extent_at(2)[[extent]]) / per_cell_mm
 }
 agreed_heatmap_size <- tryCatch({
-  height_mm <- page_height_mm - agreed_s4_tracks_mm - agreed_s4_genes_mm -
+  height_mm <- page_height_mm - agreed_s4_events_mm - agreed_s4_genes_mm -
     2 * agreed_s4_room_mm - heatmap_key_mm
   cell_mm <- min(4, cell_for("height", height_mm), cell_for("width", 172))
   c(cell = cell_mm, heatmap_extent_at(cell_mm))
 }, error = function(condition) c(cell = 2.6, height = 60, width = 170))
 
 agreed_s4_panels <- function(order) {
-  acceptors <- if (!tracks_present || is.null(agreed_acceptors) || nrow(agreed_acceptors) == 0) {
-    placeholder_panel("junction tracks\nnot available")
-  } else {
-    wrap_plots(lapply(seq_len(nrow(agreed_acceptors)), function(i) {
-      acceptor_event(agreed_acceptors[i, ], track_junctions, side_colours,
-                     event_colours[["A3SS"]],
-                     title = sprintf("%s, %s", agreed_acceptors$gene[i],
-                                     sub("_vs_.*$", "", agreed_acceptors$contrast[i])),
-                     reads_in_labels = FALSE, schematic_height = 0.6)
-    }), nrow = 1)
-  }
-  list(a = acceptors,
+  list(a = panel_known_targets(extended_6a_events),
        b = panel_dse_de_enrichment(dse_de, order,
                                    c(low = ramp[["dpsi_low"]], high = ramp[["dpsi_high"]])),
        c = try_panel("DSE and DE genes", panel_dse_de_genes(
-         agreed_dse_de_genes, order, c(up = ramp[["dpsi_high"]], down = ramp[["dpsi_low"]]))),
+         agreed_dse_de_genes, order, c(up = ramp[["dpsi_high"]], down = ramp[["dpsi_low"]]),
+         drop_empty_edits = TRUE)),
        d = feature_heatmap(order, heatmap_trimmed, cell_mm = agreed_heatmap_size[["cell"]],
                            keys_right = TRUE))
 }
 
-agreed_s4_heights_mm <- c(agreed_s4_tracks_mm, agreed_s4_genes_mm,
+agreed_s4_heights_mm <- c(agreed_s4_events_mm, agreed_s4_genes_mm,
                           agreed_heatmap_size[["height"]] + agreed_s4_room_mm + heatmap_key_mm)
 agreed_s4_height_mm <- fit_page(sum(agreed_s4_heights_mm) + agreed_s4_room_mm)
 agreed_s4_layout <- function(panels) {
@@ -515,13 +501,13 @@ agreed_s4_layout <- function(panels) {
   middle <- wrap_plots(free(panels$b),
                        wrap_elements(full = panels$c + theme(plot.margin = margin(5, 10, 1, 4, "mm")),
                                      clip = FALSE),
-                       nrow = 1, widths = c(2.1, 2.9))
+                       nrow = 1, widths = c(2.3, 2.7))
   # The heatmap sits out of the panel alignment at its own width; its keys are
   # drawn in its right margin.
   heatmap <- panels$d + theme(plot.margin = margin(5, heatmap_keys_mm, 1, 4, "mm"))
   bottom <- wrap_plots(wrap_elements(full = heatmap), plot_spacer(), nrow = 1,
                        widths = unit(c(agreed_heatmap_size[["width"]] + 7, 1), c("mm", "null")))
-  wrap_plots(free(panels$a), middle, bottom, ncol = 1,
+  wrap_plots(wrap_elements(full = panels$a), middle, bottom, ncol = 1,
              heights = unit(agreed_s4_heights_mm, "mm")) +
     plot_annotation(tag_levels = list(c("a", "b", "c", "d")),
                     theme = theme(plot.margin = margin(1, 1, 1, 1, "mm"))) &
@@ -537,13 +523,13 @@ agreed_s4_png <- save_guarded(agreed_s4_layout(agreed_s4_panels(edit_levels)),
 knitr::include_graphics(agreed_s4_png, rel_path = FALSE)
 ```
 
-Supplementary figure 4. (a) MAP3K7, DLST and TMEM14C acceptors. (b) Genes with a DSE that are also DE, observed over expected by chance, per edit and event class. (c) Genes with a DSE that are also DE. (d) Edit features.
+Supplementary figure 4. (a) Further known target events and the gene's expression in the edits calling them. (b) Genes with a DSE that are also DE, observed over expected by chance, per edit and event class. (c) Genes with a DSE that are also DE. (d) Edit features.
 
 <details><summary>Tests</summary>
 
-- a: median acceptor reads per library, `r agreed_acceptor_text`
+- a: as figure 4c, for DLST and TMEM14C and for the other most cited known targets with an edit DSE and DE
 - b: genes measured by both edgeR and rMATS in the edit; DSE, a called rMATS event of the class; DE, edgeR FDR `r params$expression_fdr`; expected, summed over strata of logCPM deciles by tested events per gene (1 to 5 or more), since splicing calls rise with both; Mantel-Haenszel test over the same strata, asterisk at BH q < 0.05 over the edits of a class; all edits, the edits pooled with the edit as a stratum, `r with(dse_de %>% filter(edit == "all edits", class == "all"), sprintf("%d observed against %.0f expected, odds ratio %.2f, p %s", observed, expected, odds_ratio, format.pval(p, digits = 2)))` over all classes; grey, no DSE or no DE gene
-- c: genes measured by both edgeR and rMATS with a called event and DE (edgeR FDR `r params$expression_fdr`) in the same edit; known missplicing targets with any such edit (`r n_distinct(agreed_dse_de_genes$gene[agreed_dse_de_genes$known_target])`), other genes with at least 3; right, classes of the called events; `r sprintf('%.0f', dse_de_up)`% of the gene and edit pairs up; `r sprintf('%.0f', dse_de_toward)`% of their events with a known direction shift toward the nonproductive form, against `r sprintf('%.0f', dse_only_toward)`% for the genes with a DSE not DE; every event of every such gene in `agreed_dse_de_genes.tsv` (`r nrow(agreed_dse_de_genes)` events, `r n_distinct(paste(agreed_dse_de_genes$edit, agreed_dse_de_genes$gene))` gene and edit pairs)
+- c: genes measured by both edgeR and rMATS with a called event and DE (edgeR FDR `r params$expression_fdr`) in the same edit; known missplicing targets with any such edit (`r n_distinct(agreed_dse_de_genes$gene[agreed_dse_de_genes$known_target])`), other genes with at least 3; edits without a gene shown are left out; right, classes of the called events; `r sprintf('%.0f', dse_de_up)`% of the gene and edit pairs up; `r sprintf('%.0f', dse_de_toward)`% of their events with a known direction shift toward the nonproductive form, against `r sprintf('%.0f', dse_only_toward)`% for the genes with a DSE not DE; every event of every such gene in `agreed_dse_de_genes.tsv` (`r nrow(agreed_dse_de_genes)` events, `r n_distinct(paste(agreed_dse_de_genes$edit, agreed_dse_de_genes$gene))` gene and edit pairs)
 
 </details>
 
@@ -643,12 +629,12 @@ save_panel("panel_ed5h", "Extended Data 5h, A3SS acceptor shifts", extended_5$h,
 save_panel("panel_ed5i", "Extended Data 5i, gained acceptor motif and power", extended_5$i,
            size_mm = c(125, 72))
 
-save_panel("panel_ed6a", "Extended Data 6a, MAP3K7, DLST and TMEM14C acceptors", extended_6$a,
-           size_mm = c(180, 42))
+save_panel("panel_ed6a", "Extended Data 6a, further known target events and expression",
+           extended_6$a, size_mm = c(180, 62))
 save_panel("panel_ed6b", "Extended Data 6b, DSE genes also DE, observed over expected",
            extended_6$b, size_mm = c(78, 96))
 save_panel("panel_ed6c", "Extended Data 6c, genes with a DSE that are also DE", extended_6$c,
-           size_mm = c(112, 96))
+           size_mm = c(95, 96))
 save_panel("panel_ed6d", "Extended Data 6d, edit features",
            feature_heatmap(edit_levels, heatmap_trimmed, cell_mm = heat_cell_mm),
            cell_mm = heat_cell_mm)

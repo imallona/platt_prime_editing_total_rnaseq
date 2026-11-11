@@ -1039,8 +1039,9 @@ dse_de_genes <- function(calls, dge, tested_events, edits, fdr, literature_symbo
 # the other genes with at least `min_edits`. A dot per gene and edit, filled by
 # the log2 fold change; the left column marks the known targets, the right one
 # gives the classes of the gene's called events over the edits.
+# `drop_empty_edits` leaves out the edits without a gene shown.
 panel_dse_de_genes <- function(genes, order, direction_colours, min_edits = 3,
-                               limit = 0.5) {
+                               limit = 0.5, drop_empty_edits = FALSE) {
   classes_of <- function(events) {
     paste(intersect(c("SE", "A5SS", "A3SS", "MXE", "RI"), events), collapse = " ")
   }
@@ -1050,6 +1051,7 @@ panel_dse_de_genes <- function(genes, order, direction_colours, min_edits = 3,
               classes = classes_of(event), .groups = "drop") %>%
     filter(known_target | edits >= min_edits) %>%
     arrange(!known_target, desc(edits), gene)
+  if (drop_empty_edits) order <- intersect(order, genes$edit[genes$gene %in% shown$gene])
   columns <- c("known target", order, "classes")
   rows <- rev(shown$gene)
   cells <- genes %>%
@@ -1118,7 +1120,8 @@ panel_gene_events <- function(usage, genes, edits, event_colours, consequence_co
     changes <- data %>% filter(column != "controls") %>% distinct(column, consequence, logFC, de)
     schematic <- panel_splicing_schematic(event_colours, classes = unique(data$event)) +
       labs(title = this_gene) +
-      theme(plot.title = element_text(size = major_pt, family = font, hjust = 0.5),
+      theme(plot.title = element_text(size = major_pt, family = font, hjust = 0.5,
+                                      margin = margin(b = 3, unit = "mm")),
             strip.text.y.left = element_blank())
     usage_plot <- ggplot(data, aes(column, 100 * psi)) +
       geom_col(data = means, aes(fill = consequence), width = 0.6, alpha = 0.35) +

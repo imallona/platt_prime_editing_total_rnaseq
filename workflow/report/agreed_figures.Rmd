@@ -488,7 +488,7 @@ agreed_s4_panels <- function(order) {
                                    c(low = ramp[["dpsi_low"]], high = ramp[["dpsi_high"]])),
        c = try_panel("DSE and DE genes", panel_dse_de_genes(
          agreed_dse_de_genes, order, c(up = ramp[["dpsi_high"]], down = ramp[["dpsi_low"]]),
-         drop_empty_edits = TRUE)),
+         event_colours[event_levels], drop_empty_edits = TRUE)),
        d = feature_heatmap(order, heatmap_trimmed, cell_mm = agreed_heatmap_size[["cell"]],
                            keys_right = TRUE))
 }
@@ -497,11 +497,7 @@ agreed_s4_heights_mm <- c(agreed_s4_events_mm, agreed_s4_genes_mm,
                           agreed_heatmap_size[["height"]] + agreed_s4_room_mm + heatmap_key_mm)
 agreed_s4_height_mm <- fit_page(sum(agreed_s4_heights_mm) + agreed_s4_room_mm)
 agreed_s4_layout <- function(panels) {
-  # The class names right of c run into its right margin.
-  middle <- wrap_plots(free(panels$b),
-                       wrap_elements(full = panels$c + theme(plot.margin = margin(5, 10, 1, 4, "mm")),
-                                     clip = FALSE),
-                       nrow = 1, widths = c(2.3, 2.7))
+  middle <- wrap_plots(free(panels$b), free(panels$c), nrow = 1, widths = c(2.4, 2.6))
   # The heatmap sits out of the panel alignment at its own width; its keys are
   # drawn in its right margin.
   heatmap <- panels$d + theme(plot.margin = margin(5, heatmap_keys_mm, 1, 4, "mm"))
@@ -529,7 +525,7 @@ Supplementary figure 4. (a) Further known target events and the gene's expressio
 
 - a: as figure 4c, for DLST and TMEM14C and for the other most cited known targets with an edit DSE and DE
 - b: genes measured by both edgeR and rMATS in the edit; DSE, a called rMATS event of the class; DE, edgeR FDR `r params$expression_fdr`; expected, summed over strata of logCPM deciles by tested events per gene (1 to 5 or more), since splicing calls rise with both; Mantel-Haenszel test over the same strata, asterisk at BH q < 0.05 over the edits of a class; all edits, the edits pooled with the edit as a stratum, `r with(dse_de %>% filter(edit == "all edits", class == "all"), sprintf("%d observed against %.0f expected, odds ratio %.2f, p %s", observed, expected, odds_ratio, format.pval(p, digits = 2)))` over all classes; grey, no DSE or no DE gene
-- c: genes measured by both edgeR and rMATS with a called event and DE (edgeR FDR `r params$expression_fdr`) in the same edit; known missplicing targets with any such edit (`r n_distinct(agreed_dse_de_genes$gene[agreed_dse_de_genes$known_target])`), other genes with at least 3; edits without a gene shown are left out; right, classes of the called events; `r sprintf('%.0f', dse_de_up)`% of the gene and edit pairs up; `r sprintf('%.0f', dse_de_toward)`% of their events with a known direction shift toward the nonproductive form, against `r sprintf('%.0f', dse_only_toward)`% for the genes with a DSE not DE; every event of every such gene in `agreed_dse_de_genes.tsv` (`r nrow(agreed_dse_de_genes)` events, `r n_distinct(paste(agreed_dse_de_genes$edit, agreed_dse_de_genes$gene))` gene and edit pairs)
+- c: genes measured by both edgeR and rMATS with a called event and DE (edgeR FDR `r params$expression_fdr`) in the same edit; known missplicing targets with any such edit (`r n_distinct(agreed_dse_de_genes$gene[agreed_dse_de_genes$known_target])`), other genes with at least 3; edits without a gene shown are left out; right, the classes of the gene's called events, in the class colours of figure 3e; `r sprintf('%.0f', dse_de_up)`% of the gene and edit pairs up; `r sprintf('%.0f', dse_de_toward)`% of their events with a known direction shift toward the nonproductive form, against `r sprintf('%.0f', dse_only_toward)`% for the genes with a DSE not DE; every event of every such gene in `agreed_dse_de_genes.tsv` (`r nrow(agreed_dse_de_genes)` events, `r n_distinct(paste(agreed_dse_de_genes$edit, agreed_dse_de_genes$gene))` gene and edit pairs)
 
 </details>
 
@@ -634,7 +630,7 @@ save_panel("panel_ed6a", "Extended Data 6a, further known target events and expr
 save_panel("panel_ed6b", "Extended Data 6b, DSE genes also DE, observed over expected",
            extended_6$b, size_mm = c(78, 96))
 save_panel("panel_ed6c", "Extended Data 6c, genes with a DSE that are also DE", extended_6$c,
-           size_mm = c(95, 96))
+           size_mm = c(85, 96))
 save_panel("panel_ed6d", "Extended Data 6d, edit features",
            feature_heatmap(edit_levels, heatmap_trimmed, cell_mm = heat_cell_mm),
            cell_mm = heat_cell_mm)

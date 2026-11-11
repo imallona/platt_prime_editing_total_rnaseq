@@ -1039,20 +1039,20 @@ dse_de_genes <- function(calls, dge, tested_events, edits, fdr, literature_symbo
 # the other genes with at least `min_edits`. A dot per gene and edit, filled by
 # the log2 fold change; the left column marks the known targets, the right one
 # gives the classes of the gene's called events over the edits.
-# `drop_empty_edits` leaves out the edits without a gene shown.
-panel_dse_de_genes <- function(genes, order, direction_colours, min_edits = 3,
+# `drop_empty_edits` leaves out the edits without a gene shown. Right of the
+# edits, one column per event class in `class_colours`, filled where the gene
+# has a called event of the class.
+panel_dse_de_genes <- function(genes, order, direction_colours, class_colours, min_edits = 3,
                                limit = 0.5, drop_empty_edits = FALSE) {
-  classes_of <- function(events) {
-    paste(intersect(c("SE", "A5SS", "A3SS", "MXE", "RI"), events), collapse = " ")
-  }
   shown <- genes %>%
     group_by(gene) %>%
     summarise(edits = n_distinct(edit), known_target = first(known_target),
-              classes = classes_of(event), .groups = "drop") %>%
+              .groups = "drop") %>%
     filter(known_target | edits >= min_edits) %>%
     arrange(!known_target, desc(edits), gene)
   if (drop_empty_edits) order <- intersect(order, genes$edit[genes$gene %in% shown$gene])
-  columns <- c("known target", order, "classes")
+  # A blank column sets the classes apart from the edits.
+  columns <- c("known target", order, " ", names(class_colours))
   rows <- rev(shown$gene)
   cells <- genes %>%
     filter(gene %in% shown$gene) %>%
@@ -1062,18 +1062,20 @@ panel_dse_de_genes <- function(genes, order, direction_colours, min_edits = 3,
   marks <- shown %>%
     filter(known_target) %>%
     mutate(row = factor(gene, levels = rows), column = factor("known target", levels = columns))
-  labels <- shown %>%
-    mutate(row = factor(gene, levels = rows), column = factor("classes", levels = columns))
+  classes <- genes %>%
+    filter(gene %in% shown$gene, event %in% names(class_colours)) %>%
+    distinct(gene, event) %>%
+    mutate(row = factor(gene, levels = rows), column = factor(event, levels = columns))
   ggplot(cells, aes(column, row)) +
     geom_tile(data = marks, fill = "grey30", width = 0.5, height = 0.7) +
     geom_point(aes(fill = fill), shape = 21, size = 2.2, stroke = 0.2, colour = "grey30") +
-    geom_text(data = labels, aes(label = classes), hjust = 0, nudge_x = -0.4,
-              size = minor_mm, family = font) +
+    geom_tile(data = classes, fill = unname(class_colours[classes$event]), width = 0.8,
+              height = 0.8) +
     scale_fill_gradient2(low = direction_colours[["down"]], mid = "white",
                          high = direction_colours[["up"]], midpoint = 0,
                          limits = c(-limit, limit), breaks = c(-limit, 0, limit),
                          name = "log2 fold change") +
-    scale_x_discrete(drop = FALSE, position = "top", expand = expansion(add = c(0.6, 6))) +
+    scale_x_discrete(drop = FALSE, position = "top", expand = expansion(add = 0.6)) +
     scale_y_discrete(limits = rows) +
     labs(x = NULL, y = NULL) +
     print_theme + tile_axes +

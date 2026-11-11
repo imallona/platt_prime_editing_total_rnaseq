@@ -474,7 +474,7 @@ panel_event_shares <- function(counts, columns, event_colours, legend_title = "c
 correlation_fill <- function(cells, colours, legend_title) {
   off_diagonal <- cells$value[cells$row != cells$column]
   lower <- floor(10 * min(off_diagonal, na.rm = TRUE)) / 10
-  upper <- ceiling(10 * max(off_diagonal, na.rm = TRUE)) / 10
+  upper <- max(ceiling(10 * max(off_diagonal, na.rm = TRUE)) / 10, lower + 0.1)
   if (lower >= 0) {
     return(scale_fill_gradient(low = colours[2], high = colours[3], limits = c(lower, upper),
                                breaks = c(lower, upper), oob = scales::squish,

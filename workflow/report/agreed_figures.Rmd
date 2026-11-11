@@ -225,7 +225,6 @@ off_site_controls <- site_alleles %>% filter(sample_condition %in% intergenic)
 agreed_s3_panels <- function(order) {
   draft <- supplementary_3_panels(order)
   draft_4 <- supplementary_4_panels(order)
-  draft_5 <- supplementary_5_panels(order)
   list(a = wrap_plots(panel_experiment_schematic(), draft$a, ncol = 1, heights = c(0.75, 1)),
        b = if (is.null(amplicons)) placeholder_panel("indel rate per variant,\nday 6 gDNA amplicons:\ntable not available") else
          panel_amplicon_rates(amplicons, order, consequence_of, consequence_colours),
@@ -236,21 +235,33 @@ agreed_s3_panels <- function(order) {
        e = draft$e, f = draft$f,
        g = panel_against_editing(per_edit, "events",
                                  "splicing events\n(count, pseudo-log)", consequence_colours),
-       h = draft_4$c, i = draft_5$b)
+       # h is narrower than in the draft: its axis title takes two lines and
+       # the longest bar's count gets room.
+       h = draft_4$c +
+         scale_x_continuous(expand = expansion(mult = c(0.02, 0.2))) +
+         labs(x = sprintf("A3SS splicing events shifted\n%d to %d nt (count)",
+                          params$min_shift_nt, params$max_shift_nt)),
+       # The logos take less of the width than in the draft, so the two plots
+       # on the right keep room for the edit names.
+       i = if (is.null(cryptic_windows)) placeholder_panel("acceptor windows\nnot available") else
+         try_panel("acceptor logos", panel_acceptor_logos(
+           cryptic_windows, function(x) factor(x, levels = rev(order)), widths = c(2, 1))))
 }
 
-agreed_s3_heights_mm <- c(62, 50, 46, 56)
+agreed_s3_heights_mm <- c(62, 50, 48, 70)
 agreed_s3_height_mm <- fit_page(sum(agreed_s3_heights_mm) + 4)
 agreed_s3_layout <- function(panels) {
   design <- "
 AAAAAAAABBBBBBBBBBCCCCCCCCCC
 DDDDDDDDDDEEEEEEEEEEEEEEEEEE
-FFFFFFFFFFFFFFFFFFGGGGGGGGGG
-HHHHHHHHHHHIIIIIIIIIIIIIIIII
+FFFFFFFFFFFFFFFFFGGGGGGGGGGG
+HHHHHHHHHIIIIIIIIIIIIIIIIIII
 "
   wrap_plots(A = free(panels$a), B = free(panels$b), C = free(panels$c), D = free(panels$d),
-             E = free(panels$e), F = free(panels$f), G = free(panels$g), H = free(panels$h),
-             I = free(panels$i), design = design, heights = agreed_s3_heights_mm) +
+             E = wrap_elements(full = panels$e + theme(plot.margin = margin(9, 3, 1, 4, "mm"))),
+             F = free(panels$f), G = free(panels$g),
+             H = wrap_elements(full = panels$h + theme(plot.margin = margin(5, 3, 1, 8, "mm"))),
+             I = clear_of_tag(panels$i), design = design, heights = agreed_s3_heights_mm) +
     plot_annotation(tag_levels = "a") &
     agreed_tags
 }
@@ -361,7 +372,7 @@ agreed_4_panels <- function(order) {
 
 # Rows of 4a and 4b at the cell size that spans the page width.
 row_cell_mm <- 2.9
-agreed_4_rows_mm <- c(38, 66)
+agreed_4_rows_mm <- c(44, 60)
 # Panel areas; the labels and keys of each row take the rest of the page.
 agreed_4_height_mm <- fit_page(236)
 agreed_4_layout <- function(panels) {
@@ -445,26 +456,32 @@ agreed_acceptor_text <- if (tracks_present && !is.null(agreed_acceptors) &&
                             nrow(agreed_acceptors) > 0)
   acceptor_reads_text(agreed_acceptors, track_junctions) else ""
 
-agreed_s4_tracks_mm <- 34
+agreed_s4_tracks_mm <- 42
 agreed_s4_genes_mm <- 96
 agreed_s4_room_mm <- 8
+# The consequence key under the heatmap.
+heatmap_key_mm <- 12
+# Right of the row names: the keys, 30 mm wide, and a gap.
+heatmap_keys_mm <- 32
 
-# The heatmap takes the height left on the page. Its label rooms are fixed in
-# mm and its grid scales with the cell, so its height is linear in the cell
-# size and two cell sizes fix that line. The cell stays at most the draft's.
-heatmap_height_at <- function(cell_mm) {
+# The heatmap takes the height left on the page, its colour keys stacked right
+# of the grid. Its label rooms are fixed in mm and its grid scales with the
+# cell, so its height and width are linear in the cell size and two cell sizes
+# fix each line. The cell is the largest that fits both the height and the
+# page width.
+heatmap_extent_at <- function(cell_mm) {
   cell_mm * heatmap_extent_cells(heatmap_trimmed, keys_per_row = 3, cell_mm = cell_mm,
-                                 dendrogram = FALSE)[["height"]]
+                                 dendrogram = FALSE, keys_right = TRUE)
+}
+cell_for <- function(extent, target_mm) {
+  per_cell_mm <- heatmap_extent_at(3)[[extent]] - heatmap_extent_at(2)[[extent]]
+  2 + (target_mm - heatmap_extent_at(2)[[extent]]) / per_cell_mm
 }
 agreed_heatmap_size <- tryCatch({
-  budget_mm <- page_height_mm - agreed_s4_tracks_mm - agreed_s4_genes_mm -
-    2 * agreed_s4_room_mm
-  per_cell_mm <- heatmap_height_at(3) - heatmap_height_at(2)
-  cell_mm <- min(heatmap_cell_mm(heatmap_trimmed),
-                 2 + (budget_mm - heatmap_height_at(2)) / per_cell_mm)
-  c(cell = cell_mm, height = heatmap_height_at(cell_mm),
-    width = cell_mm * heatmap_extent_cells(heatmap_trimmed, keys_per_row = 3,
-                                           dendrogram = FALSE)[["width"]])
+  height_mm <- page_height_mm - agreed_s4_tracks_mm - agreed_s4_genes_mm -
+    2 * agreed_s4_room_mm - heatmap_key_mm
+  cell_mm <- min(4, cell_for("height", height_mm), cell_for("width", 172))
+  c(cell = cell_mm, heatmap_extent_at(cell_mm))
 }, error = function(condition) c(cell = 2.6, height = 60, width = 170))
 
 agreed_s4_panels <- function(order) {
@@ -484,17 +501,24 @@ agreed_s4_panels <- function(order) {
                                    c(low = ramp[["dpsi_low"]], high = ramp[["dpsi_high"]])),
        c = try_panel("DSE and DE genes", panel_dse_de_genes(
          agreed_dse_de_genes, order, c(up = ramp[["dpsi_high"]], down = ramp[["dpsi_low"]]))),
-       d = feature_heatmap(order, heatmap_trimmed, cell_mm = agreed_heatmap_size[["cell"]]))
+       d = feature_heatmap(order, heatmap_trimmed, cell_mm = agreed_heatmap_size[["cell"]],
+                           keys_right = TRUE))
 }
 
 agreed_s4_heights_mm <- c(agreed_s4_tracks_mm, agreed_s4_genes_mm,
-                          agreed_heatmap_size[["height"]] + agreed_s4_room_mm)
+                          agreed_heatmap_size[["height"]] + agreed_s4_room_mm + heatmap_key_mm)
 agreed_s4_height_mm <- fit_page(sum(agreed_s4_heights_mm) + agreed_s4_room_mm)
 agreed_s4_layout <- function(panels) {
-  middle <- wrap_plots(free(panels$b), free(panels$c), nrow = 1, widths = c(2, 3))
-  # The heatmap sits out of the panel alignment at its own width, on the left.
-  bottom <- wrap_plots(free(panels$d), plot_spacer(), nrow = 1,
-                       widths = unit(c(agreed_heatmap_size[["width"]] + 8, 1), c("mm", "null")))
+  # The class names right of c run into its right margin.
+  middle <- wrap_plots(free(panels$b),
+                       wrap_elements(full = panels$c + theme(plot.margin = margin(5, 10, 1, 4, "mm")),
+                                     clip = FALSE),
+                       nrow = 1, widths = c(2.1, 2.9))
+  # The heatmap sits out of the panel alignment at its own width; its keys are
+  # drawn in its right margin.
+  heatmap <- panels$d + theme(plot.margin = margin(5, heatmap_keys_mm, 1, 4, "mm"))
+  bottom <- wrap_plots(wrap_elements(full = heatmap), plot_spacer(), nrow = 1,
+                       widths = unit(c(agreed_heatmap_size[["width"]] + 7, 1), c("mm", "null")))
   wrap_plots(free(panels$a), middle, bottom, ncol = 1,
              heights = unit(agreed_s4_heights_mm, "mm")) +
     plot_annotation(tag_levels = list(c("a", "b", "c", "d")),

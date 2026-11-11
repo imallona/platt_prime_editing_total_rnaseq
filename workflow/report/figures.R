@@ -1067,7 +1067,7 @@ panel_dse_de_genes <- function(genes, order, direction_colours, min_edits = 3,
                          high = direction_colours[["up"]], midpoint = 0,
                          limits = c(-limit, limit), breaks = c(-limit, 0, limit),
                          name = "log2 fold change") +
-    scale_x_discrete(drop = FALSE, position = "top", expand = expansion(add = c(0.6, 4))) +
+    scale_x_discrete(drop = FALSE, position = "top", expand = expansion(add = c(0.6, 6))) +
     scale_y_discrete(limits = rows) +
     labs(x = NULL, y = NULL) +
     print_theme + tile_axes +
@@ -1336,7 +1336,8 @@ panel_dge_overlap <- function(dge, order, fdr, ramp) {
 # counts they overstate information (ADR 0024).
 panel_acceptor_logos <- function(windows, order_down, min_logo = 50, min_point = 10,
                                  upstream_nt = 30, downstream_nt = 5,
-                                 position = -15, base = "A", window_upstream = 50) {
+                                 position = -15, base = "A", window_upstream = 50,
+                                 widths = c(3, 1.1)) {
   bases <- c("A", "C", "G", "T")
   all_offsets <- c(seq(-window_upstream, -1), seq_len(downstream_nt))
   shown <- which(all_offsets >= -upstream_nt)
@@ -1374,12 +1375,14 @@ panel_acceptor_logos <- function(windows, order_down, min_logo = 50, min_point =
     x <- differences[[edit]]
     ggseqlogo::ggseqlogo(x$height, method = "custom", seq_type = "dna") +
       geom_hline(yintercept = 0, linewidth = 0.25, colour = "grey40") +
+      # Smaller than the other asterisks: neighbouring positions are about
+      # 2 mm apart when the logos share a row.
       annotate("text", x = x$marked, y = limit * 1.05, label = "*",
-               size = asterisk_mm, family = font, vjust = 0.6) +
+               size = 2 * major_mm, family = font, vjust = 0.6) +
       scale_x_continuous(breaks = breaks, labels = offsets[breaks],
                          expand = expansion(mult = 0.01)) +
       scale_y_continuous(limits = c(-limit, limit * 1.15), breaks = c(-limit, 0, limit)) +
-      labs(title = sprintf("%s, gained cryptic acceptors (n = %s) against background (n = %s)",
+      labs(title = sprintf("%s, gained cryptic acceptors (n = %s)\nagainst background (n = %s)",
                            edit, scales::comma(x$n), scales::comma(length(background))),
            x = "position from the first exonic base (nt)",
            y = "frequency over\nbackground (pp)") +
@@ -1442,7 +1445,7 @@ panel_acceptor_logos <- function(windows, order_down, min_logo = 50, min_point =
     print_theme +
     theme(aspect.ratio = 1, legend.position = "bottom")
   wrap_elements(full = wrap_plots(wrap_plots(logos, ncol = 1),
-                                  wrap_plots(points, power, ncol = 1), widths = c(3, 1.1)))
+                                  wrap_plots(points, power, ncol = 1), widths = widths))
 }
 
 # A set size that has to fit inside a tile: thousands become 4.9k, or 5k with

@@ -9,7 +9,8 @@ FIGURE_NAMES = ["figure_3", "figure_4", "supplementary_figure_3", "supplementary
                 "supplementary_figure_5", "supplementary_figure_6",
                 "variant_supplementary_figure_6_full_heatmap"]
 AGREED_FIGURE_NAMES = ["agreed_figure_3", "agreed_figure_4", "agreed_supplementary_figure_3",
-                       "agreed_supplementary_figure_4", "agreed_supplementary_figure_5"]
+                       "agreed_supplementary_figure_4", "agreed_supplementary_figure_5",
+                       "agreed_supplementary_figure_6"]
 
 
 def figures_enabled():

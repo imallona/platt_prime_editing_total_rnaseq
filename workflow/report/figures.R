@@ -775,6 +775,258 @@ dge_direction_sets <- function(dge, edits, fdr, direction) {
     transmute(condition_id, item_id = gene_id, split = direction)
 }
 
+# DEG overlap of every pair of edits: genes DE in both in the same direction,
+# over the smaller edit's DEGs, and the tree clustered on it (average linkage
+# on one minus the overlap). An edit with fewer than `min_degs` DEGs has no
+# overlap, since a ratio over a handful of genes reaches 1 by chance, and joins
+# the tree at its root.
+dge_similarity <- function(dge, edits, fdr, min_degs = 10) {
+  calls <- bind_rows(dge_direction_sets(dge, edits, fdr, "up"),
+                     dge_direction_sets(dge, edits, fdr, "down")) %>%
+    mutate(item = paste(item_id, split))
+  sets <- split(calls$item, factor(calls$condition_id, levels = edits))
+  up <- table(factor(calls$condition_id[calls$split == "up"], levels = edits))
+  down <- table(factor(calls$condition_id[calls$split == "down"], levels = edits))
+  sizes <- lengths(sets)
+  similarity <- matrix(NA_real_, length(edits), length(edits), dimnames = list(edits, edits))
+  placed <- edits[sizes >= min_degs]
+  for (a in placed) for (b in placed) {
+    similarity[a, b] <- length(intersect(sets[[a]], sets[[b]])) / min(sizes[[a]], sizes[[b]])
+  }
+  filled <- similarity
+  filled[is.na(filled)] <- 0
+  diag(filled) <- 1
+  list(similarity = similarity, tree = hclust(as.dist(1 - filled), method = "average"),
+       up = setNames(as.integer(up), edits), down = setNames(as.integer(down), edits),
+       min_degs = min_degs)
+}
+
+# The DEG overlap in the order of its tree, laid out as panel_dpsi_similarity:
+# the dendrogram, the edit names, the full matrix, then each edit's up and down
+# DEG counts, shaded by count on a log scale. Edits without an overlap are grey.
+panel_dge_similarity <- function(overlap, direction_colours, cell_mm = 4,
+                                 high_colour = "#019E73",
+                                 legend_title = "shared DEGs\n(overlap coefficient)") {
+  tree <- overlap$tree
+  order <- tree$labels[tree$order]
+  n <- length(order)
+  cells <- expand_grid(row = seq_len(n), column = seq_len(n)) %>%
+    mutate(value = overlap$similarity[cbind(order[row], order[column])],
+           x = column, y = n + 1 - row)
+  top <- log10(max(c(overlap$up, overlap$down)) + 1)
+  shade <- function(count, colour) {
+    strength <- log10(count + 1) / top
+    grDevices::rgb(grDevices::colorRamp(c("white", colour))(strength), maxColorValue = 255)
+  }
+  margin_x <- n + c(up = 1.45, down = 3.05)
+  margin <- bind_rows(lapply(c("up", "down"), function(direction) {
+    counts <- unname(overlap[[direction]][order])
+    tibble(x = margin_x[[direction]], y = n + 1 - seq_len(n), count = counts,
+           fill = shade(counts, direction_colours[[direction]]),
+           text = ifelse(log10(counts + 1) / top > 0.6, "white", "grey10"))
+  }))
+  name_right <- 0.5 - 1 / cell_mm
+  leaf_x <- name_right - (1.25 * max(nchar(order)) + 3) / cell_mm
+  dendrogram_room <- 3
+  segments <- dendrogram_segments(tree)
+  to_x <- function(height) leaf_x - dendrogram_room * height / max(tree$height)
+  to_y <- function(position) n + 1 - position
+  ggplot() +
+    geom_tile(data = cells, aes(x, y, fill = value), colour = "white", linewidth = 0.15) +
+    annotate("tile", x = margin$x, y = margin$y, width = 1.5, height = 0.9,
+             fill = margin$fill) +
+    annotate("text", x = margin$x, y = margin$y, label = compact_count(margin$count),
+             size = minor_mm, family = font, colour = margin$text) +
+    annotate("text", x = name_right, y = n + 1 - seq_len(n), label = order, hjust = 1,
+             size = minor_mm, family = font) +
+    geom_segment(data = segments, aes(x = to_x(height), xend = to_x(height_end),
+                                      y = to_y(position), yend = to_y(position_end)),
+                 linewidth = 0.25, colour = "grey30") +
+    scale_fill_gradient(low = "white", high = high_colour, limits = c(0, 1),
+                        breaks = c(0, 0.5, 1), na.value = "grey80", name = legend_title) +
+    scale_x_continuous(breaks = margin_x, labels = c("DEGs up", "DEGs down")) +
+    coord_fixed(xlim = c(leaf_x - dendrogram_room - 0.2, n + 3.85), ylim = c(0.5, n + 0.5),
+                expand = FALSE, clip = "off") +
+    labs(x = NULL, y = NULL) +
+    guides(fill = guide_colourbar(barheight = unit(2, "mm"), barwidth = unit(14, "mm"),
+                                  title.position = "left", direction = "horizontal")) +
+    print_theme + tile_axes + rotated_x +
+    theme(axis.text.y = element_blank(), legend.position = "bottom",
+          legend.box.spacing = unit(1, "pt"))
+}
+
+# Each edit's day `day` fitness, the mean over the screen elements of the edit,
+# as figure 4e reads it.
+fitness_per_edit <- function(fitness, day) {
+  fitness %>%
+    filter(day == !!day) %>%
+    group_by(condition_id) %>%
+    summarise(fitness = mean(lfc_mean), .groups = "drop") %>%
+    rename(edit = condition_id)
+}
+
+# The called A3SS events of known missplicing targets, the largest |deltaPSI|
+# per gene and edit, with the gene's fold change and DE call in the same edit.
+known_target_a3ss_de <- function(consequence_events, dge, literature_symbols, fdr) {
+  consequence_events %>%
+    filter(event == "A3SS", toupper(gene_name) %in% literature_symbols) %>%
+    group_by(gene_name, edit) %>%
+    slice_max(abs(delta_psi), n = 1, with_ties = FALSE) %>%
+    ungroup() %>%
+    left_join(dge %>% transmute(edit = condition_id, gene_id, logFC, FDR),
+              by = c("edit", "gene_id")) %>%
+    mutate(de = !is.na(FDR) & FDR <= fdr)
+}
+
+# Known targets with an A3SS event in at least `min_edits` edits and DE in at
+# least one: a dot per gene and edit with the event, filled by the gene's fold
+# change there, outlined black when the gene is DE. An asterisk marks a gene
+# whose acceptor shifts the reading frame in any edit.
+panel_known_target_a3ss_de <- function(cells, direction_colours, min_edits = 3) {
+  genes <- cells %>%
+    group_by(gene_name) %>%
+    summarise(edits = n(), de = sum(de), frameshift = any(consequence == "frameshift"),
+              .groups = "drop") %>%
+    filter(edits >= min_edits, de >= 1) %>%
+    arrange(desc(de), desc(edits), gene_name)
+  shown <- cells %>% filter(gene_name %in% genes$gene_name)
+  columns <- shown %>% count(edit, sort = TRUE) %>% pull(edit)
+  limit <- max(abs(shown$logFC), na.rm = TRUE)
+  labels <- setNames(ifelse(genes$frameshift, paste0(genes$gene_name, " *"), genes$gene_name),
+                     genes$gene_name)
+  shown <- shown %>%
+    mutate(gene = factor(gene_name, levels = rev(genes$gene_name)),
+           edit = factor(edit, levels = columns))
+  ggplot(shown, aes(edit, gene)) +
+    geom_point(aes(fill = logFC, colour = de), shape = 21, size = 2.2, stroke = 0.4) +
+    scale_fill_gradient2(low = direction_colours[["down"]], mid = "white",
+                         high = direction_colours[["up"]], midpoint = 0,
+                         limits = c(-limit, limit), name = "gene log2 FC") +
+    scale_colour_manual(values = c(`TRUE` = "black", `FALSE` = "grey75"),
+                        breaks = c(TRUE, FALSE), labels = c("DE", "not DE"), name = NULL) +
+    scale_y_discrete(labels = labels) +
+    labs(x = NULL, y = NULL, caption = "* frameshifting acceptor") +
+    guides(fill = guide_colourbar(barheight = unit(14, "mm"), barwidth = unit(2, "mm"),
+                                  title.position = "top")) +
+    print_theme + rotated_x +
+    theme(panel.grid.major = element_line(linewidth = 0.15, colour = "grey92"),
+          axis.line = element_blank(), axis.ticks = element_blank(),
+          legend.position = "right", plot.caption = element_text(hjust = 0))
+}
+
+# Spearman rho of each edit's DSE class shares against fitness, with a
+# permutation p over the edits.
+class_share_fitness_tests <- function(features, fitness, permutations, seed) {
+  classes <- c(events_se = "SE", events_a5ss = "A5SS", events_a3ss = "A3SS",
+               events_mxe = "MXE", events_ri = "RI")
+  shares <- features %>%
+    filter(events_total > 0) %>%
+    inner_join(fitness, by = "edit") %>%
+    pivot_longer(all_of(names(classes)), names_to = "column", values_to = "events") %>%
+    mutate(class = factor(classes[column], levels = classes),
+           share = 100 * events / events_total)
+  set.seed(seed)
+  tests <- shares %>%
+    group_by(class) %>%
+    summarise(rho = cor(share, fitness, method = "spearman"),
+              permutation_p = (1 + sum(replicate(permutations, abs(cor(
+                share, sample(fitness), method = "spearman"))) >= abs(rho))) /
+                (1 + permutations),
+              edits = n(), .groups = "drop")
+  list(shares = shares, tests = tests)
+}
+
+# One square scatter per class: the class share of each edit's DSEs against
+# its fitness, rho and permutation p in the strip.
+panel_class_share_fitness <- function(share_tests, consequence_colours, fitness_day) {
+  strips <- share_tests$tests %>%
+    mutate(strip = sprintf("%s\nrho %.2f, p %.2f", class, rho, permutation_p))
+  data <- share_tests$shares %>%
+    left_join(strips %>% select(class, strip), by = "class") %>%
+    mutate(strip = factor(strip, levels = strips$strip))
+  ggplot(data, aes(share, fitness)) +
+    geom_point(aes(colour = consequence), size = 1.1) +
+    facet_wrap(~ strip, nrow = 1, scales = "free_x") +
+    scale_colour_manual(values = consequence_colours, name = "edit consequence") +
+    labs(x = "class share of the edit's DSEs (%)",
+         y = sprintf("fitness, day %d\n(log2 FC against day 2)", fitness_day)) +
+    print_theme + square +
+    theme(legend.position = "bottom")
+}
+
+# Edits ordered by fitness, most depleted first, with the values behind the
+# variant classes of the text: HEAT 4-8 membership and splicing profile as
+# strips, then editing, DEG and DSE counts and the class shares of the DSEs.
+# Every cell prints its value, so the shading carries no legend.
+panel_edit_classes <- function(features, fitness, heat_window, ramp, strip_colours) {
+  data <- features %>%
+    left_join(fitness, by = "edit") %>%
+    mutate(region = ifelse(residue >= heat_window[["start"]] & residue <= heat_window[["end"]],
+                           "HEAT 4-8", "outside HEAT 4-8"),
+           profile = case_when(is.na(splicing_profile) ~ "no events",
+                               splicing_profile == "A3SS upstream" ~ "A3SS upstream",
+                               TRUE ~ "SE"))
+  order <- data %>% arrange(fitness) %>% pull(edit)
+  shares <- c(events_se = "SE", events_a5ss = "A5SS", events_a3ss = "A3SS",
+              events_mxe = "MXE", events_ri = "RI")
+  column_levels <- c("day 19", "gDNA (%)", "DEGs", "DSEs", shares, "A3SS up")
+  percent <- function(x) ifelse(is.na(x), "", sprintf("%.0f", x))
+  long <- bind_rows(
+    data %>% transmute(edit, group = "fitness", column = "day 19", value = fitness,
+                       label = sprintf("%.1f", fitness)),
+    data %>% transmute(edit, group = "editing", column = "gDNA (%)", value = editing_gdna_pct,
+                       label = percent(editing_gdna_pct)),
+    data %>% transmute(edit, group = "magnitude", column = "DEGs", value = log10(de_total + 1),
+                       label = compact_count(de_total)),
+    data %>% transmute(edit, group = "magnitude", column = "DSEs",
+                       value = log10(events_total + 1), label = compact_count(events_total)),
+    data %>%
+      pivot_longer(all_of(names(shares)), names_to = "key", values_to = "n") %>%
+      transmute(edit, group = "DSE classes (%)", column = shares[key],
+                value = ifelse(events_total > 0, 100 * n / events_total, NA_real_),
+                label = percent(value)),
+    data %>% transmute(edit, group = "DSE classes (%)", column = "A3SS up",
+                       value = 100 * a3ss_upstream_share, label = percent(value))) %>%
+    mutate(edit = factor(edit, levels = rev(order)),
+           group = factor(group, levels = c("fitness", "editing", "magnitude",
+                                            "DSE classes (%)")),
+           column = factor(column, levels = column_levels))
+  tiles <- function(group_name, scale, names = FALSE) {
+    ggplot(filter(long, group == group_name), aes(column, edit)) +
+      geom_tile(aes(fill = value), colour = "white", linewidth = 0.3) +
+      geom_text(aes(label = label), size = minor_mm, family = font, colour = "grey10") +
+      scale +
+      facet_grid(~ group) +
+      labs(x = NULL, y = NULL) +
+      print_theme + tile_axes + rotated_x +
+      theme(strip.text = element_text(size = major_pt), legend.position = "none",
+            axis.text.y = if (names) element_text(size = minor_pt) else element_blank())
+  }
+  strips <- data %>%
+    transmute(edit = factor(edit, levels = rev(order)), `HEAT 4-8` = region, profile) %>%
+    pivot_longer(-edit, names_to = "strip", values_to = "class") %>%
+    mutate(strip = factor(strip, levels = c("HEAT 4-8", "profile")))
+  strip_panel <- ggplot(strips, aes(strip, edit, fill = class)) +
+    geom_tile(colour = "white", linewidth = 0.3) +
+    scale_fill_manual(values = strip_colours, name = NULL) +
+    labs(x = NULL, y = NULL) +
+    print_theme + tile_axes + rotated_x +
+    theme(axis.text.y = element_blank(), axis.text.x = element_blank(),
+          legend.position = "bottom", legend.direction = "vertical") +
+    guides(fill = guide_legend(ncol = 1))
+  wrap_plots(
+    tiles("fitness", scale_fill_gradient2(low = ramp[["dpsi_low"]], mid = "white",
+                                          high = ramp[["dpsi_high"]], midpoint = 0),
+          names = TRUE),
+    strip_panel,
+    tiles("editing", scale_fill_gradient(low = "white", high = ramp[["editing_high"]],
+                                         limits = c(0, 100))),
+    tiles("magnitude", scale_fill_gradient(low = "white", high = "grey45")),
+    tiles("DSE classes (%)", scale_fill_gradient(low = "white", high = ramp[["viridis_25"]],
+                                                 limits = c(0, 100), na.value = "grey95")),
+    nrow = 1, widths = c(1, 2, 1, 2, 6))
+}
+
 # Genes DE in both edits of a pair: up in both below the diagonal, down in
 # both above it, the count as the colour on a log scale, red
 # for up and blue for down. Counts, not a ratio to a set size, so a pair of
@@ -1579,6 +1831,115 @@ acceptor_event <- function(event_row, junctions, colours, class_colour, title = 
   if (wrapped) wrap_elements(full = stacked) else stacked
 }
 
+# The exons of a skipped exon event in genomic order: before, skipped, after.
+skipped_exon_forms <- function(exons) {
+  boxes <- arrange(event_exons(exons), from)
+  stopifnot("a skipped exon event needs three exons" = nrow(boxes) == 3)
+  list(before = boxes[1, ], skipped = boxes[2, ], after = boxes[3, ],
+       length = boxes$to[2] - boxes$from[2])
+}
+
+# Per library, the junction reads into and out of the skipped exon and across
+# it, and the share including the exon. Inclusion has two junctions and
+# skipping one, so the inclusion reads are halved, as rMATS counts them.
+exon_inclusion_reads <- function(event_row, junctions) {
+  forms <- skipped_exon_forms(event_row$exons)
+  arcs <- junctions %>%
+    filter(contrast == event_row$contrast, event == event_row$event,
+           event_id == event_row$event_id)
+  joins <- function(left, right) {
+    arcs$junction_start == left$to & arcs$junction_end == right$from
+  }
+  per_form <- arcs %>%
+    mutate(form = case_when(joins(forms$before, forms$skipped) |
+                              joins(forms$skipped, forms$after) ~ "inclusion",
+                            joins(forms$before, forms$after) ~ "skipping")) %>%
+    filter(!is.na(form)) %>%
+    group_by(sample_id, form) %>%
+    summarise(reads = sum(reads), .groups = "drop")
+  at <- function(form) per_form[per_form$form == form, c("sample_id", "reads")]
+  arcs %>%
+    distinct(sample_id, side) %>%
+    left_join(rename(at("inclusion"), inclusion = reads), by = "sample_id") %>%
+    left_join(rename(at("skipping"), skipping = reads), by = "sample_id") %>%
+    mutate(inclusion = coalesce(inclusion, 0), skipping = coalesce(skipping, 0),
+           reads = inclusion + skipping,
+           inclusion_share = ifelse(reads > 0,
+                                    100 * (inclusion / 2) / (inclusion / 2 + skipping),
+                                    NA_real_),
+           side = factor(side, levels = c("control", "edit")))
+}
+
+# Per library, the reads behind the share an event panel draws: upstream
+# acceptor use for an A3SS event, exon inclusion for a skipped exon.
+track_event_reads <- function(event_row, junctions) {
+  if (event_row$event == "SE") {
+    exon_inclusion_reads(event_row, junctions) %>% mutate(share = inclusion_share)
+  } else {
+    acceptor_reads(event_row, junctions) %>% mutate(share = upstream_share)
+  }
+}
+
+# A skipped exon not to scale: the exons on either side, the skipped exon in
+# the class colour, the inclusion arcs in grey and the skipping arc in colour.
+skipped_exon_schematic <- function(exon_length, class_colour, title = NULL) {
+  arc <- function(from, to, height) {
+    t <- seq(0, 1, length.out = 40)
+    tibble(x = from + (to - from) * t, y = 0.28 + height * 4 * t * (1 - t))
+  }
+  ggplot() +
+    annotate("segment", x = 1, xend = 3, y = 0, yend = 0, linewidth = 0.3,
+             colour = "grey45") +
+    annotate("rect", xmin = c(0, 3), xmax = c(1, 4), ymin = -0.28, ymax = 0.28,
+             fill = "grey30") +
+    annotate("rect", xmin = 1.75, xmax = 2.25, ymin = -0.28, ymax = 0.28,
+             fill = class_colour) +
+    geom_path(data = arc(1, 1.75, 0.5), aes(x, y), linewidth = 0.35, colour = "grey60") +
+    geom_path(data = arc(2.25, 3, 0.5), aes(x, y), linewidth = 0.35, colour = "grey60") +
+    geom_path(data = arc(1, 3, 1.05), aes(x, y), linewidth = 0.35, colour = class_colour) +
+    annotate("text", x = 2, y = -0.45, label = sprintf("%d nt", exon_length), vjust = 1,
+             size = minor_mm, family = font) +
+    scale_x_continuous(limits = c(0, 4), expand = c(0, 0)) +
+    scale_y_continuous(limits = c(-1.5, 1.45), expand = c(0, 0)) +
+    labs(x = NULL, y = NULL, title = title) +
+    theme_void() +
+    theme(plot.title = element_text(size = major_pt, family = font, hjust = 0.5),
+          plot.title.position = "plot", plot.margin = margin(1, 4, 0, 2))
+}
+
+# One skipped exon, laid out as acceptor_event: the schematic above the share
+# of the junction reads including the exon, one point per library.
+skipped_exon_event <- function(event_row, junctions, colours, class_colour, title = NULL,
+                               reads_in_labels = TRUE, schematic_height = 1.3,
+                               wrapped = TRUE) {
+  forms <- skipped_exon_forms(event_row$exons)
+  inclusion <- exon_inclusion_reads(event_row, junctions) %>% filter(!is.na(inclusion_share))
+  names_of <- c(control = "controls", edit = sub("_vs_.*$", "", event_row$contrast))
+  support <- inclusion %>%
+    group_by(side) %>%
+    summarise(reads = median(reads), .groups = "drop")
+  labels <- setNames(if (reads_in_labels) {
+    sprintf("%s\n%s reads", names_of[as.character(support$side)], compact_count(support$reads))
+  } else {
+    names_of[as.character(support$side)]
+  }, as.character(support$side))
+  shares <- ggplot(inclusion, aes(side, inclusion_share, colour = side)) +
+    stat_summary(fun = mean, fun.min = mean, fun.max = mean, geom = "crossbar",
+                 width = 0.45, linewidth = 0.25, colour = "grey20") +
+    geom_point(position = position_jitter(width = 0.12, height = 0, seed = 1),
+               size = 1.1) +
+    scale_colour_manual(values = colours, guide = "none") +
+    scale_x_discrete(labels = labels, drop = FALSE) +
+    scale_y_continuous(limits = c(0, 100), breaks = c(0, 50, 100)) +
+    labs(x = NULL, y = "exon inclusion\n(%)") +
+    print_theme + square +
+    theme(axis.text.x = element_text(angle = 30, hjust = 1),
+          plot.margin = margin(0, 4, 1, 2))
+  schematic <- skipped_exon_schematic(forms$length, class_colour, title)
+  stacked <- (schematic / shares) + plot_layout(heights = c(schematic_height, 2))
+  if (wrapped) wrap_elements(full = stacked) else stacked
+}
+
 # An event's coordinates as one sorted string, from a MATS key or from the
 # exons column of the tracks table, so an event matches across rMATS runs.
 event_coordinates <- function(x) {
@@ -1643,8 +2004,8 @@ choose_track_events_per_edit <- function(events, calls, junctions, literature_sy
 acceptor_reads_text <- function(chosen, junctions) {
   paste(vapply(seq_len(nrow(chosen)), function(i) {
     row <- chosen[i, ]
-    support <- acceptor_reads(row, junctions) %>%
-      filter(!is.na(upstream_share)) %>%
+    support <- track_event_reads(row, junctions) %>%
+      filter(!is.na(share)) %>%
       group_by(side) %>%
       summarise(reads = median(reads), .groups = "drop")
     reads_of <- setNames(support$reads, as.character(support$side))
@@ -1653,13 +2014,17 @@ acceptor_reads_text <- function(chosen, junctions) {
   }, ""), collapse = "; ")
 }
 
+# `class_colour` is one colour, or colours named by event class when the
+# chosen events mix acceptors and skipped exons.
 acceptor_set <- function(chosen, junctions, colours, class_colour, ncol,
                          reads_in_labels = TRUE, schematic_height = 1.3) {
   panels <- lapply(seq_len(nrow(chosen)), function(i) {
     row <- chosen[i, ]
-    acceptor_event(row, junctions, colours, class_colour,
-                   title = sprintf("%s, %s", row$gene, sub("_vs_.*$", "", row$contrast)),
-                   reads_in_labels = reads_in_labels, schematic_height = schematic_height)
+    draw <- if (row$event == "SE") skipped_exon_event else acceptor_event
+    colour <- if (is.null(names(class_colour))) class_colour else class_colour[[row$event]]
+    draw(row, junctions, colours, colour,
+         title = sprintf("%s, %s", row$gene, sub("_vs_.*$", "", row$contrast)),
+         reads_in_labels = reads_in_labels, schematic_height = schematic_height)
   })
   wrap_elements(full = wrap_plots(panels, ncol = ncol)) +
     theme(plot.margin = margin(0, 0, 0, 0))

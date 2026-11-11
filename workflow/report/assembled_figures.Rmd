@@ -44,6 +44,9 @@ params:
   event_consequence: "results/splicing/rmats/event_consequence.tsv"
   regulator_logfc: "results/expression/expression_splicing/regulator_logfc.tsv"
   fitness: ""
+  amplicons: ""
+  amplicon_day: "d6"
+  min_amplicon_reads: 3000
   cnmf_usage: "results/single_cell/cnmf_usage_by_variant.tsv"
   cnmf_labels: "results/single_cell/cnmf_program_labels.tsv"
   uniprot: "config/sf3b1_uniprot_O75533.json"
@@ -135,9 +138,21 @@ event_levels <- c("SE", "A5SS", "A3SS", "MXE", "RI")
 
 condition_of <- function(contrast) sub("_vs_.*$", "", contrast)
 
+# gDNA editing of an edited library from its CRISPResso2 amplicon sample,
+# correct edits over the classified reads; NA under the read minimum.
+amplicons <- if (nzchar(params$amplicons))
+  amplicon_rates(params$amplicons, params$amplicon_day, params$min_amplicon_reads)
+if (!is.null(amplicons)) {
+  samples <- samples %>%
+    left_join(amplicons %>% select(condition_id, replicate, amplicon_editing = editing),
+              by = c("condition_id", "replicate")) %>%
+    mutate(editing_eff = ifelse(condition_id %in% edited, amplicon_editing, editing_eff)) %>%
+    select(-amplicon_editing)
+}
+
 editing <- samples %>%
   group_by(condition_id) %>%
-  summarise(editing = mean(editing_eff), .groups = "drop")
+  summarise(editing = mean(editing_eff, na.rm = TRUE), .groups = "drop")
 
 # rMATS counts per class and edit, from the shared summary table.
 event_counts <- read_tsv(params$summary, show_col_types = FALSE) %>%
@@ -183,21 +198,32 @@ event_keys <- variable_events(read_tsv(params$event_stats, show_col_types = FALS
 mats_files <- list.files(file.path(params$rmats_dir, params$read_set),
                          pattern = "\\.MATS\\.JC\\.txt$", recursive = TRUE,
                          full.names = TRUE)
-calls <- bind_rows(lapply(mats_files, function(path) {
+# Also every tested event's gene and class per edit, for the enrichment of
+# supplementary figure 4c.
+per_mats_file <- lapply(mats_files, function(path) {
   table <- read_tsv(path, show_col_types = FALSE, progress = FALSE,
                     name_repair = "minimal",
                     col_types = cols(.default = col_character()))
   table <- table[, !duplicated(names(table))]
   called <- rmats_call_table(table, params$fdr, params$min_delta_psi,
                              params$min_reads_per_replicate, event_keys)
-  if (!any(called$significant)) return(NULL)
-  tibble(condition_id = condition_of(basename(dirname(path))),
-         event = sub("\\.MATS\\.JC\\.txt$", "", basename(path)),
-         key = rmats_event_key(table)[called$significant],
-         gene = table$geneSymbol[called$significant],
-         delta_psi = as.numeric(table$IncLevelDifference)[called$significant])
-})) %>%
+  condition <- condition_of(basename(dirname(path)))
+  event <- sub("\\.MATS\\.JC\\.txt$", "", basename(path))
+  list(tested = tibble(condition_id = condition, event = event,
+                       gene = table$geneSymbol[!is.na(called$refiltered_fdr)]),
+       calls = if (any(called$significant))
+         tibble(condition_id = condition,
+                event = event,
+                key = rmats_event_key(table)[called$significant],
+                gene = table$geneSymbol[called$significant],
+                delta_psi = as.numeric(table$IncLevelDifference)[called$significant],
+                event_fdr = called$refiltered_fdr[called$significant]))
+})
+calls <- bind_rows(lapply(per_mats_file, `[[`, "calls")) %>%
   filter(condition_id %in% edit_levels)
+tested_events <- bind_rows(lapply(per_mats_file, `[[`, "tested")) %>%
+  filter(condition_id %in% edit_levels)
+rm(per_mats_file)
 
 # The strongest called event per gene and edit.
 gene_calls <- calls %>%
@@ -240,6 +266,7 @@ alleles <- read_tsv(params$allele_fraction, show_col_types = FALSE) %>%
   filter(own_site) %>%
   inner_join(samples %>% select(sample_id, condition_id, editing_eff),
              by = "sample_id") %>%
+  filter(!is.na(editing_eff)) %>%
   mutate(consequence = consequence_of[condition_id])
 
 # e counts the two intergenic controls against each other as one more column.

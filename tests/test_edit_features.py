@@ -446,3 +446,30 @@ def test_provenance_checksums_match_the_copies():
 def test_target_resolves_in_the_dag():
     assert_clean(dry_run("edit_features_all", *BASE, "--config", "priority_only=false"),
                  "edit_features_all")
+
+
+def test_amplicon_editing_replaces_the_sample_table(tmp_path):
+    samples = tmp_path / "samples.tsv"
+    write(samples, [{"condition_id": "K700E", "replicate": r, "editing_eff": "30",
+                     "qc_flag": flag} for r, flag in
+                    (("r1", ""), ("r2", ""), ("r3", ""), ("r4", "low"))]
+          + [{"condition_id": "chr6a", "replicate": "r1", "editing_eff": "0", "qc_flag": ""}],
+          ["condition_id", "replicate", "editing_eff", "qc_flag"])
+    amplicons = tmp_path / "amplicons.tsv"
+    write(amplicons, [
+        {"day": "d6", "replicate": "r1", "variant": "K700E", "condition": "missense",
+         "Reference_Reads_aligned_all_amplicons": 5000, "percent_editing": 40.0},
+        {"day": "d6", "replicate": "r2", "variant": "K700E", "condition": "missense",
+         "Reference_Reads_aligned_all_amplicons": 6000, "percent_editing": 50.0},
+        {"day": "d6", "replicate": "r3", "variant": "K700E", "condition": "missense",
+         "Reference_Reads_aligned_all_amplicons": 100, "percent_editing": 5.0},
+        {"day": "d6", "replicate": "r4", "variant": "K700E", "condition": "missense",
+         "Reference_Reads_aligned_all_amplicons": 9000, "percent_editing": 70.0},
+        {"day": "d4", "replicate": "r1", "variant": "K700E", "condition": "missense",
+         "Reference_Reads_aligned_all_amplicons": 9000, "percent_editing": 90.0},
+        {"day": "d6", "replicate": "r1", "variant": "chr6a", "condition": "intergenic",
+         "Reference_Reads_aligned_all_amplicons": 9000, "percent_editing": 0.0}],
+        ["day", "replicate", "variant", "condition",
+         "Reference_Reads_aligned_all_amplicons", "percent_editing"])
+    assert ef.editing_efficiency(samples) == {"K700E": 30.0, "chr6a": 0.0}
+    assert ef.editing_efficiency(samples, amplicons) == {"K700E": 45.0, "chr6a": 0.0}

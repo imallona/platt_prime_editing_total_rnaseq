@@ -4,6 +4,7 @@ After every module whose tables it joins and before reports.smk.
 """
 
 FEATURES = config["edit_features"]
+AMPLICONS = config["amplicons"]
 SCREEN_DIR = FEATURES["screen_dir"]
 FEATURES_TABLE = results("reports", "edit_features.tsv")
 FEATURE_CONTRASTS = sorted(EXPRESSION_CONTRASTS)
@@ -53,6 +54,7 @@ rule edit_features:
         conditions=config["conditions"],
         samples=config["samples"],
         allele_fraction=results("qc", "allele_fraction.tsv"),
+        amplicons=lambda w: umbrella_file("amplicons"),
         variant_effects=op.join(SCREEN_DIR, "variant_effects.tsv"),
         depletion_rates=op.join(SCREEN_DIR, "depletion_rates.tsv"),
         provenance=op.join(SCREEN_DIR, "provenance.tsv"),
@@ -83,6 +85,8 @@ rule edit_features:
         cnmf_subset=FEATURES["cnmf_subset"],
         cnmf_control_prefix=FEATURES["cnmf_control_prefix"],
         cohort_class=FEATURES["cohort_class"],
+        amplicon_day=AMPLICONS["day"],
+        min_amplicon_reads=AMPLICONS["min_aligned_reads"],
         optional=feature_optional_arguments(),
     threads: 1
     resources:
@@ -99,6 +103,9 @@ rule edit_features:
             --conditions {input.conditions} \
             --samples {input.samples} \
             --allele-fraction {input.allele_fraction} \
+            --amplicons {input.amplicons} \
+            --amplicon-day {params.amplicon_day} \
+            --min-amplicon-reads {params.min_amplicon_reads} \
             --variant-effects {input.variant_effects} \
             --depletion-rates {input.depletion_rates} \
             --dge {input.dge} \

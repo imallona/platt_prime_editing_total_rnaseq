@@ -89,6 +89,7 @@ FIGURE_INPUTS = dict(
     event_consequence=op.join(RMATS_DIR, "event_consequence.tsv"),
     regulator_logfc=op.join(EXPRESSION_SPLICING_DIR, "regulator_logfc.tsv"),
     fitness=umbrella_file("fitness"),
+    amplicons=umbrella_file("amplicons"),
     optional=[path for path in (FIGURE_CONCORDANCE, FIGURE_CONCORDANCE_SIGNS,
                                 FIGURE_COHORT_PAIRS, FIGURE_COHORT_SAMPLES,
                                 FIGURE_COHORT_SETS,
@@ -135,6 +136,8 @@ FIGURE_PARAMS = dict(
     max_shift=CRYPTIC["max_shift_nt"],
     heat_4_8="{}-{}".format(*config["sf3b1"]["windows"]["heat_4_8"]),
     background_contrast=FEATURES["background_contrast"],
+    amplicon_day=AMPLICONS["day"],
+    min_amplicon_reads=AMPLICONS["min_aligned_reads"],
 )
 
 FIGURE_RENDER = """
@@ -179,6 +182,9 @@ FIGURE_RENDER = """
                 event_consequence = '{input.event_consequence}',
                 regulator_logfc = '{input.regulator_logfc}',
                 fitness = '{input.fitness}',
+                amplicons = '{input.amplicons}',
+                amplicon_day = '{params.amplicon_day}',
+                min_amplicon_reads = {params.min_amplicon_reads},
                 cnmf_usage = '{params.cnmf_usage}',
                 cnmf_labels = '{params.cnmf_labels}',
                 uniprot = '{input.uniprot}',
@@ -241,6 +247,7 @@ rule agreed_figures:
         html=results("reports", "agreed_figures.html"),
         figures=expand(op.join(FIGURES_DIR, "{name}.{extension}"),
                        name=AGREED_FIGURE_NAMES, extension=["pdf", "svg", "png"]),
+        dse_de_genes=op.join(FIGURES_DIR, "agreed_dse_de_genes.tsv"),
     params:
         **FIGURE_PARAMS,
         commit=report_version("workflow/report/agreed_figures.Rmd"),

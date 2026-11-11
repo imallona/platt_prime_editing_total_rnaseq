@@ -620,9 +620,8 @@ umbrella_metadata:
   how: api
   repo: plattlab/platt_sf3b1_prime_editing
   ssh_url: git@github.com:plattlab/platt_sf3b1_prime_editing.git
-  # The fitness table of platt_sf3b1_dropout_screen, cut from the day 6 stops
-  # (umbrella PR 12).
-  commit: 7fc3cba728047d09f1d0c75f000029ecf6838ca9
+  # The CRISPResso2 tables of the gDNA amplicons (umbrella PR 13).
+  commit: 872d6756e74e2d2952789691668cf26091b5c18d
   # Every entry here becomes an output of fetch_umbrella_metadata, so adding a
   # table is a config entry. The files land under the commit's short sha, since
   # the workflow runs with --rerun-triggers mtime and a changed params value
@@ -634,6 +633,18 @@ umbrella_metadata:
     mixscape_summary:
       path: data/mixscape_fraction_and_editing_efficiency.tsv
       sha256: 32c13d7814af98d863daf86a5530603e0d11e56c01d1c594be58b993bc21bb87
+    # CRISPResso2 counts per gDNA amplicon sample, the day 6 ones from the
+    # samples of the total RNA libraries.
+    amplicons:
+      path: data/output_df_with_indel_ratio.tsv
+      sha256: 20224749bc060693f8c9f246427f67ef2aa250e7044327532c783b4831d5b33d
+
+# gDNA editing and indels from the amplicons: correct edits and indels over
+# the reads CRISPResso2 classified, samples under min_aligned_reads aligned
+# reads left out, as in the plots of the paper.
+amplicons:
+  day: d6
+  min_aligned_reads: 3000
 
 single_cell:
   enabled: false

@@ -273,6 +273,7 @@ def report_index_inputs():
     if figures_enabled():
         candidates.append(results("reports", "assembled_figures.html"))
         candidates.append(results("reports", "agreed_figures.html"))
+        candidates.append(results("reports", "figure_candidates.html"))
     for targets in (splicing_targets(), expression_targets(),
                     single_cell_targets(), literature_targets(),
                     structure_targets()):

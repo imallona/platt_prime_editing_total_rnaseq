@@ -25,7 +25,7 @@ SETTING = re.compile(r"^\s+(\w+) = '([^']*)',?\s*$", re.M)
 # Their values come from the run, not from a path, so a placeholder default is
 # what these are for.
 DYNAMIC = {"commit", "report_commits", "excluded", "collections", "screen_sources",
-           "dispersion_from", "stringency", "metadata_source"}
+           "dispersion_from", "stringency", "metadata_source", "dge_tables"}
 
 # umbrella_file() puts the pinned commit in the path, so no fixed default can
 # match one. Repinning moves them and this test would report the move as a

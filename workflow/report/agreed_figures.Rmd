@@ -451,7 +451,7 @@ agreed_s4_room_mm <- 8
 
 # The heatmap takes the height left on the page. Its label rooms are fixed in
 # mm and its grid scales with the cell, so its height is linear in the cell
-# size; two sizes give the line. The cell stays at most the draft's.
+# size and two cell sizes fix that line. The cell stays at most the draft's.
 heatmap_height_at <- function(cell_mm) {
   cell_mm * heatmap_extent_cells(heatmap_trimmed, keys_per_row = 3, cell_mm = cell_mm,
                                  dendrogram = FALSE)[["height"]]

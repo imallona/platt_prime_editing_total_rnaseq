@@ -273,6 +273,7 @@ def report_index_inputs():
     if figures_enabled():
         candidates.append(results("reports", "assembled_figures.html"))
         candidates.append(results("reports", "agreed_figures.html"))
+        candidates.append(results("reports", "figure_candidates.html"))
     for targets in (splicing_targets(), expression_targets(),
                     single_cell_targets(), literature_targets(),
                     structure_targets()):
@@ -308,4 +309,62 @@ rule reports_index:
             --output {output.html} \
             --commit '{params.commit}' \
             {input.reports}
+        """
+rule figure_candidates:
+    """Candidate panels for the splicing against expression slot. ADR 0041.
+
+    Alternatives to the agreed figures, drawn from the same tables at the
+    print theme, so a panel can be compared before it is adopted. D1 counts the
+    DEGs shared across edits from the edgeR tables of every edit.
+    """
+    input:
+        tables=[op.join(EXPRESSION_SPLICING_DIR, name) for name in EXPRESSION_SPLICING_TABLES],
+        dge=[op.join(EXPRESSION_DIR, f"edger_dge_results_{contrast}.tsv")
+             for contrast in FEATURE_CONTRASTS if contrast.endswith(FEATURE_SUFFIX)],
+        features=lambda w: FEATURES_TABLE,
+        fitness=umbrella_file("fitness"),
+        palette=config["palette"],
+        conditions=config["conditions"],
+        theme="workflow/report/theme.R",
+        figures="workflow/report/figures.R",
+        sharedness="workflow/report/dge_sharedness.R",
+        rmd="workflow/report/figure_candidates.Rmd",
+    output:
+        html=results("reports", "figure_candidates.html"),
+        figures=expand(op.join(FIGURES_DIR, "{name}.{extension}"),
+                       name=["candidate_axes", "candidate_axes_supplement", "dge_sharedness"],
+                       extension=["pdf", "svg", "png"]),
+        source_data=expand(op.join(FIGURES_DIR, "dge_sharedness_{table}.tsv"),
+                           table=["genes", "bubbles", "recurrence"]),
+    params:
+        table_dir=EXPRESSION_SPLICING_DIR,
+        dge_suffix=FEATURE_SUFFIX,
+        figure_dir=FIGURES_DIR,
+        commit=report_version("workflow/report/figure_candidates.Rmd"),
+    threads: 1
+    resources:
+        mem_mb_per_cpu=8000,
+        runtime=30,
+    conda:
+        "../envs/qc-report.yaml"
+    log:
+        op.join(LOGS, "expression", "figure_candidates.log"),
+    shell:
+        """
+        exec > {log} 2>&1
+        Rscript -e "rmarkdown::render(
+            input = normalizePath('{input.rmd}'),
+            output_file = basename('{output.html}'),
+            output_dir = normalizePath(dirname('{output.html}')),
+            knit_root_dir = getwd(),
+            params = list(
+                table_dir = '{params.table_dir}',
+                features = '{input.features}',
+                palette = '{input.palette}',
+                conditions = '{input.conditions}',
+                figure_dir = '{params.figure_dir}',
+                fitness = '{input.fitness}',
+                dge_tables = '{input.dge}',
+                dge_suffix = '{params.dge_suffix}',
+                commit = '{params.commit}'))"
         """

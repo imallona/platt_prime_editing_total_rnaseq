@@ -105,8 +105,8 @@ def test_the_event_counts_carry_an_editing_row_on_top(facts):
 
 def test_the_dpsi_panel_draws_the_lower_triangle_in_tree_order(facts):
     assert facts["dpsi_cells"] == 6
-    assert facts["dpsi_columns"][0] == "gDNA edited (%)"
-    order = facts["dpsi_columns"][1:]
+    assert facts["dpsi_columns"][-1] == "gDNA edited (%)"
+    order = facts["dpsi_columns"][:-1]
     assert abs(order.index("E1") - order.index("E2")) == 1
 
 

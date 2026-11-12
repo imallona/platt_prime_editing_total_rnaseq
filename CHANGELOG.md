@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-11-12
+
+- Agreed figure 3c, new estimator: the correlation of two edits takes one edit against chr10 and the other against chr6a, averaged over both assignments (`split_control_correlation` in `similarity.R`), over the genes DE in at least two edits, on mean log2 CPM shifts from the counts (`library_log_cpm`). Fold changes against the same 6 control libraries correlate at r 0.33 without any effect, so the pooled version sat between 0.2 and 0.65 for every pair and put K666R (3 DEGs) and P363P (0) mid tree. Thirteen alternatives were compared in `figure_3c_variants.html` (exploration, not a pipeline output); this is its variant D. No variant reproduces the K700E block of 3h: in expression the block is K700E with W658C, K741E with N626D, and G241ter with T358A.
+- Agreed figures 3c and 3h share one frame (`clustered_matrix_frame`) and one cell size on the page, so they are equally wide and their matrices line up; in 3h the gDNA editing column moved right of the matrix, where 3c has its DEG counts. Figure 3 is rearranged: c, g and h in the right column.
+- Extended Data 5i, power plot: the edit names are stacked in the empty corner above the curve, and the x axis keeps two breaks.
+- Figure 4c and Extended Data 6a: the fold change axis of the first gene and the captions name the asterisk (gene DE, edgeR FDR 0.05).
+- Extended Data 6b and 6c: blue is positive and red negative, as the DEG counts of figure 3c.
+- Extended Data 5e: a key names the dot (the same edit in the screen), the tick and the grey range (the other edits, median and range).
+- Text collisions: the asterisks of 4c and Extended Data 6a sit over the bar or the zero line, clear of the edit names; the key of Extended Data 5h moved under the panel, off the bar counts; the fold change note of 3b is written toward the middle of the panel, off the axis; the colour key title of Extended Data 6c sits over its bar; more room between the names of the editing scatters and of 4e.
+
 ## 2026-11-11
 
 - Agreed figures rearranged so the panels follow the order the results text cites them; four pages remain. Figure 3 keeps its panels. Figure 4: a, b, the known target events with the gene's expression (from S6c, four genes: TTI1, PHGDH, SUGP1, MAP3K7), d, e. Supplementary figure 3 (Extended Data 5): S3a, S3b, S3c, S3d, S3g, S3i, S3e, S3h, S4b. Supplementary figure 4 (Extended Data 6): the known target events of DLST, TMEM14C, BRD9, SEPTIN6 and SEPTIN2 in the format of figure 4c, S6a, S6b without the edits that have no gene shown and with the gene's event classes as tiles in the class colours instead of text, and the edit features heatmap from S5a, its cells shrunk to fit the height left on the page. Left out: S3f, S3j, S4a, S4c, S4d, S5b and the junction tracks of 4c, since the MAP3K7 acceptor is in figure 4c; the class share tests of S4c stay in the report as a table under Edits by fitness. `agreed_supplementary_figure_5` and `_6` are no longer written.

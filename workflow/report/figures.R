@@ -52,6 +52,8 @@ rotated_x <- theme(axis.text.x = element_text(angle = 90, hjust = 1, vjust = 0.5
 
 # A significance mark, larger than the text so it reads at print size.
 asterisk_mm <- 3 * major_mm
+# The mark over a logo position, where neighbours are about 2 mm apart.
+logo_asterisk_mm <- 2 * major_mm
 
 pseudo_log <- scales::pseudo_log_trans(sigma = 1, base = 10)
 count_breaks <- c(0, 10, 100, 1000, 10000)
@@ -161,7 +163,7 @@ panel_against_editing <- function(per_edit, column, label, consequence_colours) 
     geom_point(aes(colour = consequence), size = 1.6) +
     ggrepel::geom_text_repel(aes(label = condition_id), size = minor_mm,
                              family = font, min.segment.length = 0,
-                             max.overlaps = Inf, box.padding = 0.15, point.padding = 0.2,
+                             max.overlaps = Inf, box.padding = 0.3, point.padding = 0.2,
                              force = 8, max.iter = 1e5, max.time = 5,
                              segment.colour = "grey50", segment.size = 0.25,
                              seed = 1, show.legend = FALSE) +
@@ -470,7 +472,8 @@ panel_event_shares <- function(counts, columns, event_colours, legend_title = "c
 # The fill scale of a correlation matrix spans the r of the pairs of different
 # edits, rounded out to 0.1; the diagonal is squished to the darkest colour.
 # Without a negative pair the scale runs from `colours[2]` at the lowest r to
-# `colours[3]`; with one it is symmetric around 0 and `colours[1]` is its low end.
+# `colours[3]`; with one it has `colours[2]` at 0 and `colours[1]` below, equally
+# strong at equal distance from 0, and still spans only the r observed.
 correlation_fill <- function(cells, colours, legend_title) {
   off_diagonal <- cells$value[cells$row != cells$column]
   lower <- floor(10 * min(off_diagonal, na.rm = TRUE)) / 10
@@ -480,16 +483,30 @@ correlation_fill <- function(cells, colours, legend_title) {
                                breaks = c(lower, upper), oob = scales::squish,
                                name = legend_title))
   }
-  limit <- max(-lower, upper)
   scale_fill_gradient2(low = colours[1], mid = colours[2], high = colours[3], midpoint = 0,
-                       limits = c(-limit, limit), breaks = c(-limit, 0, limit),
+                       limits = c(lower, upper), breaks = c(lower, 0, upper),
                        oob = scales::squish, name = legend_title)
 }
 
+# The x layout shared by the clustered edit matrices (3c and 3h), in cells:
+# the dendrogram, the edit names right aligned before the matrix, the matrix
+# at 1 to n, and room for two value columns right of it. Both panels take
+# their x range from here, so at one cell size they are equally wide and
+# their matrices line up. `cell_mm`, the expected cell size, sets the room
+# for the names.
+clustered_matrix_frame <- function(order, cell_mm) {
+  n <- length(order)
+  name_right <- 0.5 - 1 / cell_mm
+  leaf_x <- name_right - (1.25 * max(nchar(order)) + 3) / cell_mm
+  dendrogram_room <- 3
+  list(name_right = name_right, leaf_x = leaf_x, dendrogram_room = dendrogram_room,
+       value_columns = n + c(1.45, 3.05), value_column_width = 1.5,
+       xlim = c(leaf_x - dendrogram_room - 0.2, n + 3.85))
+}
+
 # Pearson correlation of the delta PSI profiles of two edits, lower triangle in
-# the order of `tree`. Left to right: the dendrogram, the edit names and each
-# edit's gDNA editing, so similarity can be read against dose. `cell_mm`, the
-# expected cell size, sets the room for the names.
+# the order of `tree`. Left to right: the dendrogram, the edit names, the
+# matrix and each edit's gDNA editing, so similarity can be read against dose.
 # `colours` gives the low, zero and high ends of the scale; `full` draws both
 # triangles of the symmetric matrix.
 panel_dpsi_similarity <- function(similarity, tree, editing,
@@ -506,35 +523,32 @@ panel_dpsi_similarity <- function(similarity, tree, editing,
   strip <- tibble(y = n + 1 - seq_len(n), editing = unname(editing[order])) %>%
     mutate(fill = grDevices::grey(1 - 0.6 * pmin(editing, 100) / 100),
            text = ifelse(editing > 60, "white", "grey10"))
-  # In cells: the editing column at 0, the names right aligned before it, the
-  # dendrogram leaves just left of the longest name.
-  name_right <- -0.5 - 1 / cell_mm
-  leaf_x <- name_right - (1.25 * max(nchar(order)) + 3) / cell_mm
-  dendrogram_room <- 3
+  frame <- clustered_matrix_frame(order, cell_mm)
+  editing_x <- frame$value_columns[1]
   segments <- dendrogram_segments(tree)
-  to_x <- function(height) leaf_x - dendrogram_room * height / max(tree$height)
+  to_x <- function(height) frame$leaf_x - frame$dendrogram_room * height / max(tree$height)
   to_y <- function(position) n + 1 - position
   ggplot() +
     geom_tile(data = cells, aes(x, y, fill = value), colour = "white", linewidth = 0.15) +
-    annotate("tile", x = 0, y = strip$y, width = 0.9, height = 0.9, fill = strip$fill) +
-    annotate("text", x = 0, y = strip$y, label = round(strip$editing),
+    annotate("tile", x = editing_x, y = strip$y, width = frame$value_column_width,
+             height = 0.9, fill = strip$fill) +
+    annotate("text", x = editing_x, y = strip$y, label = round(strip$editing),
              size = minor_mm, family = font, colour = strip$text) +
-    annotate("text", x = name_right, y = strip$y, label = order, hjust = 1,
+    annotate("text", x = frame$name_right, y = strip$y, label = order, hjust = 1,
              size = minor_mm, family = font) +
     geom_segment(data = segments, aes(x = to_x(height), xend = to_x(height_end),
                                       y = to_y(position), yend = to_y(position_end)),
                  linewidth = 0.25, colour = "grey30") +
     correlation_fill(cells, colours, legend_title) +
-    scale_x_continuous(breaks = c(0, seq_len(n)), labels = c("gDNA edited (%)", order)) +
-    coord_fixed(xlim = c(leaf_x - dendrogram_room - 0.2, n + 0.5), ylim = c(0.5, n + 0.5),
-                expand = FALSE, clip = "off") +
+    scale_x_continuous(breaks = c(if (column_labels) seq_len(n), editing_x),
+                       labels = c(if (column_labels) order, "gDNA edited (%)")) +
+    coord_fixed(xlim = frame$xlim, ylim = c(0.5, n + 0.5), expand = FALSE, clip = "off") +
     labs(x = NULL, y = NULL) +
     guides(fill = guide_colourbar(barheight = unit(2, "mm"), barwidth = unit(14, "mm"),
                                   title.position = "left", direction = "horizontal")) +
     print_theme + tile_axes + rotated_x +
     theme(axis.text.y = element_blank(), legend.position = "bottom",
-          legend.box.spacing = unit(1, "pt")) +
-    if (!column_labels) theme(axis.text.x = element_blank())
+          legend.box.spacing = unit(1, "pt"))
 }
 
 # rmats2sashimiplot draws one raster per called event. Only their PDFs are used
@@ -854,18 +868,20 @@ dge_direction_sets <- function(dge, edits, fdr, direction) {
     transmute(condition_id, item_id = gene_id, split = direction)
 }
 
-# Pearson correlation of the log2 fold changes of every pair of edits over the
-# genes DE in at least one of them, and the tree clustered on it (average
-# linkage on one minus r), with each edit's DEGs up and down. The correlation
-# does not depend on how many genes pass the FDR in each edit.
-dge_similarity <- function(dge, edits, fdr) {
+# Correlation of the expression shifts of every pair of edits over the genes
+# DE in at least `min_edits` of them, and the tree clustered on it (average
+# linkage on one minus r), with each edit's DEGs up and down. The shifts are
+# mean log2 CPM differences from `counts` and the two edits of a pair are
+# taken against different control conditions (split_control_correlation in
+# similarity.R), so edits without an effect do not correlate through the
+# shared controls. Genes DE in a single edit are noise in every other edit
+# and are left out.
+dge_similarity <- function(dge, edits, fdr, counts, samples, min_edits = 2) {
   called <- dge %>% filter(FDR <= fdr, condition_id %in% edits)
-  genes <- unique(called$gene_id)
-  fold_changes <- dge %>%
-    filter(condition_id %in% edits, gene_id %in% genes) %>%
-    select(gene_id, condition_id, logFC) %>%
-    pivot_wider(names_from = condition_id, values_from = logFC)
-  similarity <- cor(as.matrix(fold_changes[, edits]), use = "pairwise.complete.obs")
+  recurrent <- called %>% count(gene_id) %>% filter(n >= min_edits) %>% pull(gene_id)
+  log_cpm <- library_log_cpm(counts[, c("gene_id", intersect(colnames(counts), samples$sample_id))])
+  genes <- intersect(recurrent, rownames(log_cpm))
+  similarity <- split_control_correlation(log_cpm[genes, , drop = FALSE], samples, edits)
   count_of <- function(direction) {
     table(factor(called$condition_id[sign(called$logFC) == direction], levels = edits))
   }
@@ -876,12 +892,12 @@ dge_similarity <- function(dge, edits, fdr) {
        genes = length(genes))
 }
 
-# The DEG fold change correlation in the order of its tree, laid out as
+# The expression shift correlation in the order of its tree, on the frame of
 # panel_dpsi_similarity: the dendrogram, the edit names, the full matrix, then
 # each edit's up and down DEG counts, shaded by count on a log scale.
 panel_dge_similarity <- function(overlap, direction_colours, cell_mm = 4,
                                  colours = c("#882D77", "#f7f7f7", "#019E73"),
-                                 legend_title = "DEG fold change\ncorrelation (r)") {
+                                 legend_title = "expression shift\ncorrelation (r)") {
   tree <- overlap$tree
   order <- tree$labels[tree$order]
   n <- length(order)
@@ -893,34 +909,31 @@ panel_dge_similarity <- function(overlap, direction_colours, cell_mm = 4,
     strength <- log10(count + 1) / top
     grDevices::rgb(grDevices::colorRamp(c("white", colour))(strength), maxColorValue = 255)
   }
-  margin_x <- n + c(up = 1.45, down = 3.05)
+  frame <- clustered_matrix_frame(order, cell_mm)
+  margin_x <- setNames(frame$value_columns, c("up", "down"))
   margin <- bind_rows(lapply(c("up", "down"), function(direction) {
     counts <- unname(overlap[[direction]][order])
     tibble(x = margin_x[[direction]], y = n + 1 - seq_len(n), count = counts,
            fill = shade(counts, direction_colours[[direction]]),
            text = ifelse(log10(counts + 1) / top > 0.6, "white", "grey10"))
   }))
-  name_right <- 0.5 - 1 / cell_mm
-  leaf_x <- name_right - (1.25 * max(nchar(order)) + 3) / cell_mm
-  dendrogram_room <- 3
   segments <- dendrogram_segments(tree)
-  to_x <- function(height) leaf_x - dendrogram_room * height / max(tree$height)
+  to_x <- function(height) frame$leaf_x - frame$dendrogram_room * height / max(tree$height)
   to_y <- function(position) n + 1 - position
   ggplot() +
     geom_tile(data = cells, aes(x, y, fill = value), colour = "white", linewidth = 0.15) +
-    annotate("tile", x = margin$x, y = margin$y, width = 1.5, height = 0.9,
-             fill = margin$fill) +
+    annotate("tile", x = margin$x, y = margin$y, width = frame$value_column_width,
+             height = 0.9, fill = margin$fill) +
     annotate("text", x = margin$x, y = margin$y, label = compact_count(margin$count),
              size = minor_mm, family = font, colour = margin$text) +
-    annotate("text", x = name_right, y = n + 1 - seq_len(n), label = order, hjust = 1,
+    annotate("text", x = frame$name_right, y = n + 1 - seq_len(n), label = order, hjust = 1,
              size = minor_mm, family = font) +
     geom_segment(data = segments, aes(x = to_x(height), xend = to_x(height_end),
                                       y = to_y(position), yend = to_y(position_end)),
                  linewidth = 0.25, colour = "grey30") +
     correlation_fill(cells, colours, legend_title) +
     scale_x_continuous(breaks = margin_x, labels = c("DEGs up", "DEGs down")) +
-    coord_fixed(xlim = c(leaf_x - dendrogram_room - 0.2, n + 3.85), ylim = c(0.5, n + 0.5),
-                expand = FALSE, clip = "off") +
+    coord_fixed(xlim = frame$xlim, ylim = c(0.5, n + 0.5), expand = FALSE, clip = "off") +
     labs(x = NULL, y = NULL) +
     guides(fill = guide_colourbar(barheight = unit(2, "mm"), barwidth = unit(14, "mm"),
                                   title.position = "left", direction = "horizontal")) +
@@ -1079,6 +1092,7 @@ panel_dse_de_genes <- function(genes, order, direction_colours, class_colours, m
     scale_y_discrete(limits = rows) +
     labs(x = NULL, y = NULL) +
     print_theme + tile_axes +
+    guides(fill = guide_colourbar(title.position = "top")) +
     theme(axis.text.x.top = element_text(angle = 90, hjust = 0, vjust = 0.5),
           panel.grid.major = element_line(colour = "grey92", linewidth = 0.2),
           legend.position = "bottom", legend.key.height = unit(2, "mm"),
@@ -1108,9 +1122,10 @@ gene_event_usage <- function(library_psi, samples, main_events, calls, dge, edit
 
 # One column per gene: the class schematic, the event's PSI per library for the
 # controls and the edits calling it (bar at the mean), and the gene's log2 fold
-# change in those edits, an asterisk where DE.
+# change in those edits, an asterisk where DE at `fdr`; the fold change axis
+# of the first gene names the asterisk.
 panel_gene_events <- function(usage, genes, edits, event_colours, consequence_colours,
-                              consequence_of, ncol = 4) {
+                              consequence_of, ncol = 4, fdr = 0.05) {
   one_gene <- function(this_gene) {
     data <- usage %>% filter(gene == this_gene)
     columns <- c("controls", intersect(edits, data$column))
@@ -1137,14 +1152,17 @@ panel_gene_events <- function(usage, genes, edits, event_colours, consequence_co
     change_plot <- ggplot(changes, aes(column, logFC)) +
       geom_hline(yintercept = 0, linewidth = 0.25, colour = "grey60") +
       geom_col(aes(fill = consequence), width = 0.6) +
-      geom_text(data = changes %>% filter(de),
-                aes(y = logFC, label = "*", vjust = ifelse(logFC < 0, 1.1, 0)),
-                size = asterisk_mm, family = font) +
+      # Over the bar when it rises and over the zero line when it falls, so
+      # no asterisk reaches the edit names under the axis.
+      geom_text(data = changes %>% filter(de), aes(y = pmax(logFC, 0), label = "*"),
+                vjust = 0.2, size = asterisk_mm, family = font) +
       scale_fill_manual(values = colours, guide = "none") +
       scale_x_discrete(limits = columns, drop = FALSE) +
-      scale_y_continuous(breaks = scales::breaks_extended(3), expand = expansion(mult = 0.4)) +
+      scale_y_continuous(breaks = scales::breaks_extended(3),
+                         expand = expansion(mult = c(0.1, 0.8))) +
       coord_cartesian(clip = "off") +
-      labs(x = NULL, y = "log2 FC") +
+      labs(x = NULL, y = if (this_gene == genes[1])
+        sprintf("log2 FC\n(* DE, FDR %s)", fdr) else "log2 FC") +
       print_theme + rotated_x
     wrap_plots(schematic, usage_plot, change_plot, ncol = 1, heights = c(0.5, 1, 0.8))
   }
@@ -1384,10 +1402,8 @@ panel_acceptor_logos <- function(windows, order_down, min_logo = 50, min_point =
     x <- differences[[edit]]
     ggseqlogo::ggseqlogo(x$height, method = "custom", seq_type = "dna") +
       geom_hline(yintercept = 0, linewidth = 0.25, colour = "grey40") +
-      # Smaller than the other asterisks: neighbouring positions are about
-      # 2 mm apart when the logos share a row.
       annotate("text", x = x$marked, y = limit * 1.05, label = "*",
-               size = 2 * major_mm, family = font, vjust = 0.6) +
+               size = logo_asterisk_mm, family = font, vjust = 0.6) +
       scale_x_continuous(breaks = breaks, labels = offsets[breaks],
                          expand = expansion(mult = 0.01)) +
       scale_y_continuous(limits = c(-limit, limit * 1.15), breaks = c(-limit, 0, limit)) +
@@ -1427,7 +1443,7 @@ panel_acceptor_logos <- function(windows, order_down, min_logo = 50, min_point =
     coord_cartesian(clip = "off") +
     labs(x = sprintf("%s at %d\n(%% of gained acceptors)", base, position), y = NULL) +
     print_theme +
-    theme(aspect.ratio = 1, plot.margin = margin(6, 14, 3, 3, "mm"))
+    theme(plot.margin = margin(6, 14, 3, 3, "mm"))
   largest <- at_position %>% slice_max(n, n = 1, with_ties = FALSE)
   grid_n <- round(10^seq(log10(5), log10(500), length.out = 60))
   power_at <- function(n) power.prop.test(n = n, p1 = background_share,
@@ -1435,26 +1451,31 @@ panel_acceptor_logos <- function(windows, order_down, min_logo = 50, min_point =
                                           sig.level = alpha)$power
   curve <- tibble(n = grid_n, power = 100 * vapply(grid_n, power_at, numeric(1)))
   at_position$power <- 100 * vapply(at_position$n, power_at, numeric(1))
+  label_n <- min(grid_n)
   power <- ggplot(curve, aes(n, power)) +
     geom_line(colour = "grey50", linewidth = 0.4) +
     geom_point(data = at_position, aes(shape = detected), size = 1.4, colour = "grey10",
                fill = "grey10") +
+    # The points follow the curve from bottom left to top right, so the names
+    # are stacked in the empty corner above it, each tied to its point.
     ggrepel::geom_text_repel(data = at_position, aes(label = edit), size = minor_mm,
                              family = font, min.segment.length = 0, segment.size = 0.2,
-                             segment.colour = "grey60", box.padding = 0.4, force = 4,
-                             nudge_y = ifelse(at_position$power < 20, 25, 0),
-                             direction = "both", max.overlaps = Inf, seed = 1) +
+                             segment.colour = "grey60", box.padding = 0.1, hjust = 0,
+                             nudge_x = log10(label_n) - log10(at_position$n),
+                             direction = "y", ylim = c(25, 100), max.overlaps = Inf,
+                             seed = 1) +
     scale_shape_manual(values = c(`TRUE` = 21, `FALSE` = 1),
                        labels = c(`TRUE` = "detected", `FALSE` = "not detected"),
                        name = NULL) +
-    scale_x_log10(breaks = c(10, 30, 100, 300)) +
+    scale_x_log10(breaks = c(10, 100)) +
     scale_y_continuous(limits = c(0, 100), breaks = c(0, 50, 100)) +
-    labs(x = "gained acceptors (count, log)",
+    labs(x = "gained acceptors\n(count, log)",
          y = sprintf("power at %s's\nfrequency (%%)", largest$edit)) +
     print_theme +
     theme(aspect.ratio = 1, legend.position = "bottom")
   wrap_elements(full = wrap_plots(wrap_plots(logos, ncol = 1),
-                                  wrap_plots(points, power, ncol = 1), widths = widths))
+                                  wrap_plots(points, power, ncol = 1, heights = c(1, 1.6)),
+                                  widths = widths))
 }
 
 # A set size that has to fit inside a tile: thousands become 4.9k, or 5k with
@@ -1735,13 +1756,19 @@ panel_sign_agreement <- function(sign_pairs, edit_levels) {
   top <- max(c(matched$genes, mismatched$high))
   column_x <- 10^(log10(top) + c(1.15, 1.85))
   header_y <- length(levels_shown) + 0.9
+  marks <- c(`same edit` = "grey10", `other edits, median` = "grey45",
+             `other edits, range` = "grey80")
   ggplot() +
     geom_linerange(data = mismatched, aes(y = condition_id, xmin = floor_at(low),
-                                          xmax = floor_at(high)),
-                   colour = "grey80", linewidth = 1.6) +
-    geom_point(data = mismatched, aes(floor_at(middle), condition_id), shape = 124,
-               size = 2.2, colour = "grey45") +
-    geom_point(data = matched, aes(genes, condition_id), size = 1.4, colour = "grey10") +
+                                          xmax = floor_at(high),
+                                          colour = "other edits, range"),
+                   linewidth = 1.6, key_glyph = "path") +
+    geom_point(data = mismatched, aes(floor_at(middle), condition_id,
+                                      colour = "other edits, median"),
+               shape = 124, size = 2.2) +
+    geom_point(data = matched, aes(genes, condition_id, colour = "same edit"), size = 1.4) +
+    scale_colour_manual(values = marks, breaks = names(marks), name = "screen edit") +
+    guides(colour = guide_legend(nrow = 1, override.aes = list(shape = c(16, 124, NA)))) +
     geom_text(data = matched, aes(label_x, condition_id, label = paste("n =", genes)),
               hjust = -0.2, size = minor_mm, family = font) +
     geom_text(data = matched, aes(column_x[1], condition_id,
@@ -1759,7 +1786,7 @@ panel_sign_agreement <- function(sign_pairs, edit_levels) {
                   expand = expansion(mult = c(0.02, 0.05))) +
     coord_cartesian(clip = "off") +
     labs(x = "genes DE in bulk and in the screen\n(count, log)", y = NULL) +
-    print_theme + theme(plot.margin = margin(12, 3, 3, 3, "mm"))
+    print_theme + theme(plot.margin = margin(12, 3, 3, 3, "mm"), legend.position = "bottom")
 }
 
 # The calibration grid at the configured deltaPSI; one psi floor per table.
@@ -1851,7 +1878,7 @@ panel_experiment_schematic <- function() {
   boxes <- tibble(
     y = c(3, 2, 1),
     label = c("HAP1 dMLH1 PE7 cells",
-              "pegRNA lentivirus\n3 independent transductions",
+              "pegRNA lentivirus,\n3 transductions",
               "day 6: gDNA amplicons\nand total RNA"))
   half_height <- 0.33
   arrows <- tibble(y = c(3, 2) - half_height, yend = c(2, 1) + half_height)
@@ -1899,7 +1926,9 @@ panel_sf3b1_expression <- function(counts_path, samples, edit_levels, dge,
     filter(sub("\\..*$", "", gene_id) == !!gene_id, FDR <= fdr,
            condition_id %in% edit_levels) %>%
     transmute(condition_id = factor(condition_id, levels = levels),
-              label = sprintf("log2FC %.2f\nFDR %.1g", logFC, FDR)) %>%
+              label = sprintf("log2FC %.2f\nFDR %.1g", logFC, FDR),
+              # Written toward the middle of the panel, away from the axis.
+              toward = ifelse(as.integer(condition_id) <= length(levels) / 2, 0, 1)) %>%
     inner_join(spans, by = "condition_id")
   colours <- c(consequence_colours, control = "grey55")
   ggplot(cpm, aes(condition_id, expression)) +
@@ -1913,8 +1942,8 @@ panel_sf3b1_expression <- function(counts_path, samples, edit_levels, dge,
     # the neighbouring conditions leave room; above, they ran over the controls.
     geom_text(data = called, aes(condition_id, high), label = "*", vjust = -0.05,
               size = asterisk_mm, family = font) +
-    geom_text(data = called, aes(condition_id, low, label = label), vjust = 1.2,
-              size = minor_mm, family = font, lineheight = 0.9) +
+    geom_text(data = called, aes(condition_id, low, label = label, hjust = toward),
+              vjust = 1.2, size = minor_mm, family = font, lineheight = 0.9) +
     scale_colour_manual(values = colours, name = NULL) +
     scale_y_continuous(expand = expansion(mult = c(0.4, 0.1))) +
     labs(x = NULL, y = "SF3B1 expression\n(log2 CPM)") +

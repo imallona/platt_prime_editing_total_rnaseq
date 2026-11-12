@@ -33,6 +33,16 @@ Figures 3 and 4 and supplementary figures 3 to 6, each 180 mm wide and at most 2
 
 G241ter correlates weakly with every edit. T358A shares at most 2% of its events with any edit by Jaccard, since G241ter's 4,860 events dominate the union; the overlap coefficient puts it next to G241ter (35 of 219 events). The neurodevelopmental comparison is not made: GSE287369 has no rMATS tables, and the patient data are at EGA under controlled access.
 
+## Revision 2026-11-12: figure 3c without the shared control floor
+
+The agreed 3c correlated edgeR fold changes over the genes DE in any edit. Every fold change is against the same 6 control libraries, so the noise of the control mean is in all of them: two edits without an effect have an expected r of (1/6) / (1/3 + 1/6) = 0.33. All pairs sat between 0.2 and 0.65, and edits with almost no DEGs clustered among the ones with thousands.
+
+Decision: for a pair of edits, one is taken against chr10 and the other against chr6a, and r is averaged over the two assignments, over the genes DE in at least two edits (variant D of thirteen compared on 2026-11-12). Shifts are mean log2 CPM differences from the counts, with library sizes as total counts, since edgeR is not in the figure environment. Shared DEG counts and Jaccard ranked the edits by DEG number; the overlap coefficient and the odds ratio were unstable for the small sets.
+
+Not done: choosing a variant for showing the eight edit K700E block of 3h. None does. Expression similarity follows splicing similarity weakly (Spearman 0.2 to 0.5 over the pairs).
+
+3c and 3h are drawn on one frame at one cell size.
+
 ## Consequences
 
 - Every figure fits an A4 page. The feature heatmap and the full UpSets left the main figures; the UpSets left the report.

@@ -211,3 +211,46 @@ def test_correlation_distance_ignores_effect_size(tmp_path):
     """)
     assert float(out[0]) == 0
     assert out[1] == "TRUE"
+
+
+def test_split_controls_remove_the_correlation_shared_controls_induce(tmp_path):
+    """Edits without an effect correlate through pooled controls, not through split ones."""
+    out = run_r(tmp_path, """
+        values <- matrix(rnorm(4000 * 15), 4000, 15,
+                         dimnames = list(paste0("f", 1:4000), samples$sample_id))
+        pooled <- cor(t(condition_profiles(values, samples)))["A", "B"]
+        split <- split_control_correlation(values, samples, c("A", "B", "C"))
+        cat(pooled, split["A", "B"], split["A", "A"])
+    """)
+    pooled, split, diagonal = map(float, out)
+    assert pooled == pytest.approx(1 / 3, abs=0.05)
+    assert split == pytest.approx(0, abs=0.05)
+    assert diagonal == 1
+
+
+def test_split_controls_keep_a_shared_effect(tmp_path):
+    """A and B carry one planted programme, C none."""
+    out = run_r(tmp_path, """
+        values <- matrix(rnorm(4000 * 15, sd = 0.3), 4000, 15,
+                         dimnames = list(paste0("f", 1:4000), samples$sample_id))
+        programme <- rnorm(4000)
+        values[, samples$condition_id %in% c("A", "B")] <-
+          values[, samples$condition_id %in% c("A", "B")] + programme
+        split <- split_control_correlation(values, samples, c("A", "B", "C"))
+        cat(split["A", "B"], split["A", "C"])
+    """)
+    shared, unrelated = map(float, out)
+    assert shared > 0.9
+    assert abs(unrelated) < 0.1
+
+
+def test_log_cpm_does_not_depend_on_library_size(tmp_path):
+    out = run_r(tmp_path, """
+        counts <- tibble(gene_id = c("g1", "g2"), deep = c(3000, 7000) * 100,
+                         shallow = c(3000, 7000) * 50)
+        log_cpm <- library_log_cpm(counts)
+        cat(log_cpm["g1", "deep"] - log_cpm["g1", "shallow"], 2^log_cpm["g1", "deep"])
+    """)
+    difference, cpm = map(float, out)
+    assert difference == pytest.approx(0, abs=1e-3)
+    assert cpm == pytest.approx(3e5, rel=1e-3)

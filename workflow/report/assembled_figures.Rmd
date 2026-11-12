@@ -611,14 +611,15 @@ heatmap_extent_mm <- function(table) {
 }
 row_cell_mm <- 2.6
 
-feature_heatmap <- function(order, heatmap_table) {
+feature_heatmap <- function(order, heatmap_table, cell_mm = heatmap_cell_mm(heatmap_table),
+                            keys_right = FALSE) {
   try_panel("feature heatmap", panel_feature_heatmap(
     heatmap_table, subgroup = NULL, tree = edit_tree,
     row_order = order, strip_by = "consequence",
     strip_colours = consequence_colours[intersect(names(consequence_colours),
                                                   heatmap_table$consequence)],
-    strip_title = "consequence", keys_per_row = 3,
-    cell_mm = heatmap_cell_mm(heatmap_table)))
+    strip_title = "consequence", keys_per_row = 3, cell_mm = cell_mm,
+    keys_right = keys_right))
 }
 
 # `fitness_repel` passes name placement settings to panel_fitness_against_de.

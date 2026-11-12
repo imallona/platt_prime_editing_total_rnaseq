@@ -18,6 +18,39 @@ condition_profiles <- function(values, samples, replicates = NULL) {
   t(profiles[, setdiff(colnames(profiles), controls), drop = FALSE])
 }
 
+# Pearson r between the shifts of two edits that share no control library.
+# A shift against the pooled controls carries the noise of the control mean
+# in every edit, so two edits without an effect still correlate (r 0.33 with
+# 3 libraries per edit and 6 controls). Here one edit of the pair is taken
+# against the first control condition and the other against the second, and r
+# is the mean over the two assignments, so edits without an effect have an
+# expected r of 0. Needs exactly two control conditions; the diagonal is 1.
+# `values` is features by library.
+split_control_correlation <- function(values, samples, edits) {
+  samples <- samples[samples$sample_id %in% colnames(values), ]
+  libraries <- split(samples$sample_id, samples$condition_id)
+  means <- sapply(libraries, function(ids) rowMeans(values[, ids, drop = FALSE], na.rm = TRUE))
+  controls <- sort(unique(samples$condition_id[samples$group == "control"]))
+  stopifnot(length(controls) == 2)
+  against_first <- means[, edits, drop = FALSE] - means[, controls[1]]
+  against_second <- means[, edits, drop = FALSE] - means[, controls[2]]
+  similarity <- (cor(against_first, against_second, use = "pairwise.complete.obs") +
+                   cor(against_second, against_first, use = "pairwise.complete.obs")) / 2
+  diag(similarity) <- 1
+  similarity
+}
+
+# Log2 counts per million per library, with a prior count scaled by library
+# size as edgeR's cpm does. Library sizes are the total counts. `counts` has
+# gene_id and one column per library.
+library_log_cpm <- function(counts, prior_count = 2) {
+  values <- as.matrix(counts[, setdiff(colnames(counts), "gene_id")])
+  rownames(values) <- counts$gene_id
+  sizes <- colSums(values)
+  prior <- prior_count * sizes / mean(sizes)
+  log2(t((t(values) + prior) / (sizes + 2 * prior)) * 1e6)
+}
+
 # Delta PSI per edit over the events any contrast called.
 dpsi_profiles <- function(library_psi, samples, called_keys, replicates = NULL) {
   psi <- library_psi[library_psi$key %in% called_keys, ]

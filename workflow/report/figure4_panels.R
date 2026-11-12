@@ -607,13 +607,14 @@ dendrogram_segments <- function(tree) {
 
 # Column positions and margins of the heatmap, in cells, shared with the
 # layout code that sizes the panel in absolute units. The colour keys are
-# drawn under the grid, `keys_per_row` to a row, all on one row by default.
+# drawn under the grid, `keys_per_row` to a row, all on one row by default;
+# with `keys_right` they are stacked right of the row names instead.
 # `cell_mm` is the printed size of one cell, so text measured in millimetres
 # gets room in cells.
 # Without a dendrogram, as when the rows follow a given order, its columns are
 # left out.
 heatmap_geometry <- function(features, keys_per_row = NULL, cell_mm = 2.6,
-                             dendrogram = TRUE) {
+                             dendrogram = TRUE, keys_right = FALSE) {
   domains <- feature_domains(features)
   domains <- domains[order(match(domains$unit, names(unit_scales)),
                            seq_len(nrow(domains))), ]
@@ -632,13 +633,19 @@ heatmap_geometry <- function(features, keys_per_row = NULL, cell_mm = 2.6,
   n_units <- length(unique(domains$unit))
   keys_per_row <- keys_per_row %||% n_units
   key_rows <- ceiling(n_units / keys_per_row)
-  key_room <- column_label_room + 5.9 + 4.4 * (key_rows - 1)
+  key_room <- if (keys_right) column_label_room + 0.6 else
+    column_label_room + 5.9 + 4.4 * (key_rows - 1)
   left <- if (dendrogram) dendrogram_right - dendrogram_width - 0.2 else -2.1
   xlim <- c(left, max(domains$x) + 0.65)
+  # Right of the grid: the row names, then the stacked keys, 30 mm wide.
+  names_room <- 1.25 / cell_mm * max(nchar(features$edit)) + 1
+  key_cells <- if (keys_right) 30 / cell_mm else min(16, diff(xlim) / keys_per_row - 5)
   list(domains = domains, n = n,
        strip_x = c(category = -1.55, subgroup = -0.6),
        dendrogram_right = dendrogram_right, dendrogram_width = dendrogram_width,
-       keys_per_row = keys_per_row, key_cells = min(16, diff(xlim) / keys_per_row - 5),
+       keys_per_row = keys_per_row, key_cells = key_cells, keys_right = keys_right,
+       keys_x = xlim[2] + names_room, cell_mm = cell_mm,
+       right_room = if (keys_right) names_room + key_cells + 1 else 0,
        column_label_room = column_label_room, key_room = key_room, xlim = xlim,
        ylim = c(0.5 - key_room, n + label_room))
 }
@@ -649,11 +656,18 @@ heatmap_geometry <- function(features, keys_per_row = NULL, cell_mm = 2.6,
 heatmap_keys <- function(geometry, steps = 40) {
   units <- unique(geometry$domains$unit)
   key_cells <- geometry$key_cells
-  column <- (seq_along(units) - 1) %% geometry$keys_per_row
-  row <- (seq_along(units) - 1) %/% geometry$keys_per_row
-  left <- geometry$xlim[1] + 0.3 + column * (key_cells + 5)
-  bar_top <- -2.4 - geometry$column_label_room - 4.4 * row
-  bar_bottom <- bar_top - 0.7
+  if (geometry$keys_right) {
+    # A key every 13 mm from the top of the grid down: two title lines, the
+    # bar and the tick labels.
+    left <- rep(geometry$keys_x, length(units))
+    bar_top <- geometry$n - (5 + 13 * (seq_along(units) - 1)) / geometry$cell_mm
+  } else {
+    column <- (seq_along(units) - 1) %% geometry$keys_per_row
+    row <- (seq_along(units) - 1) %/% geometry$keys_per_row
+    left <- geometry$xlim[1] + 0.3 + column * (key_cells + 5)
+    bar_top <- -2.4 - geometry$column_label_room - 4.4 * row
+  }
+  bar_bottom <- bar_top - if (geometry$keys_right) 2 / geometry$cell_mm else 0.7
   tiles <- do.call(rbind, lapply(seq_along(units), function(i) {
     scale <- unit_scales[[units[i]]]
     edges <- seq(scale$limits[1], scale$limits[2], length.out = steps + 1)
@@ -672,10 +686,12 @@ heatmap_keys <- function(geometry, steps = 40) {
   list(tiles = tiles, ticks = ticks, titles = titles, note_y = min(bar_bottom) - 1.6)
 }
 
+# The width leaves out the row names unless the keys are on the right, where
+# it counts the names and the keys.
 heatmap_extent_cells <- function(features, keys_per_row = NULL, cell_mm = 2.6,
-                                 dendrogram = TRUE) {
-  geometry <- heatmap_geometry(features, keys_per_row, cell_mm, dendrogram)
-  c(width = diff(geometry$xlim), height = diff(geometry$ylim))
+                                 dendrogram = TRUE, keys_right = FALSE) {
+  geometry <- heatmap_geometry(features, keys_per_row, cell_mm, dendrogram, keys_right)
+  c(width = diff(geometry$xlim) + geometry$right_room, height = diff(geometry$ylim))
 }
 
 # `tree`, when given, orders the rows and draws their dendrogram in place of the
@@ -684,9 +700,10 @@ heatmap_extent_cells <- function(features, keys_per_row = NULL, cell_mm = 2.6,
 panel_feature_heatmap <- function(features, subgroup = "splicing_profile", tree = NULL,
                                   strip_by = "category", strip_colours = category_colours,
                                   strip_title = "category", keys_per_row = NULL,
-                                  row_order = NULL, cell_mm = 2.6) {
+                                  row_order = NULL, cell_mm = 2.6, keys_right = FALSE) {
   check_categories(features)
-  geometry <- heatmap_geometry(features, keys_per_row, cell_mm, dendrogram = is.null(row_order))
+  geometry <- heatmap_geometry(features, keys_per_row, cell_mm, dendrogram = is.null(row_order),
+                               keys_right = keys_right)
   domains <- geometry$domains
   n <- geometry$n
   # The rows are ordered by clustering the column standardised table, so every
@@ -769,7 +786,7 @@ panel_feature_heatmap <- function(features, subgroup = "splicing_profile", tree 
     annotate("text", x = keys$ticks$x, y = keys$ticks$y, label = keys$ticks$label,
              vjust = 1, size = minor_mm, family = font) +
     annotate("text", x = keys$titles$x, y = keys$titles$y, label = keys$titles$label,
-             hjust = 0, vjust = 0, size = minor_mm, family = font, lineheight = 0.9) +
+             hjust = 0, vjust = 0, size = major_mm, family = font, lineheight = 0.9) +
     annotate("text", x = min(keys$titles$x), y = keys$note_y,
              label = paste("grey: no value;", order_note),
              hjust = 0, vjust = 1, size = minor_mm, family = font, colour = "grey30") +

@@ -9,8 +9,14 @@ FIGURE_NAMES = ["figure_3", "figure_4", "supplementary_figure_3", "supplementary
                 "supplementary_figure_5", "supplementary_figure_6",
                 "variant_supplementary_figure_6_full_heatmap"]
 AGREED_FIGURE_NAMES = ["agreed_figure_3", "agreed_figure_4", "agreed_supplementary_figure_3",
-                       "agreed_supplementary_figure_4", "agreed_supplementary_figure_5",
-                       "agreed_supplementary_figure_6"]
+                       "agreed_supplementary_figure_4"]
+# One file per panel, for assembly outside R.
+AGREED_PANEL_NAMES = (
+    ["panel_3" + letter for letter in "abcdefgh"]
+    + ["panel_4ab", "panel_4c", "panel_4d", "panel_4e"]
+    + ["panel_ed5" + letter for letter in "abcdefghi"]
+    + ["panel_ed6" + letter for letter in "abcd"]
+)
 
 
 def figures_enabled():
@@ -247,6 +253,8 @@ rule agreed_figures:
         html=results("reports", "agreed_figures.html"),
         figures=expand(op.join(FIGURES_DIR, "{name}.{extension}"),
                        name=AGREED_FIGURE_NAMES, extension=["pdf", "svg", "png"]),
+        panels=expand(op.join(FIGURES_DIR, "agreed_panels", "{name}.{extension}"),
+                      name=AGREED_PANEL_NAMES, extension=["pdf", "svg", "png"]),
         dse_de_genes=op.join(FIGURES_DIR, "agreed_dse_de_genes.tsv"),
     params:
         **FIGURE_PARAMS,

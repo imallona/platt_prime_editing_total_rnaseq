@@ -483,8 +483,10 @@ correlation_fill <- function(cells, colours, legend_title) {
                                breaks = c(lower, upper), oob = scales::squish,
                                name = legend_title))
   }
+  # The 0 label is dropped where it would run into the label of the low end.
+  breaks <- if (-lower < 0.25 * (upper - lower)) c(lower, upper) else c(lower, 0, upper)
   scale_fill_gradient2(low = colours[1], mid = colours[2], high = colours[3], midpoint = 0,
-                       limits = c(lower, upper), breaks = c(lower, 0, upper),
+                       limits = c(lower, upper), breaks = breaks,
                        oob = scales::squish, name = legend_title)
 }
 
@@ -1443,7 +1445,7 @@ panel_acceptor_logos <- function(windows, order_down, min_logo = 50, min_point =
     coord_cartesian(clip = "off") +
     labs(x = sprintf("%s at %d\n(%% of gained acceptors)", base, position), y = NULL) +
     print_theme +
-    theme(plot.margin = margin(6, 14, 3, 3, "mm"))
+    theme(plot.margin = margin(5, 14, 2, 3, "mm"))
   largest <- at_position %>% slice_max(n, n = 1, with_ties = FALSE)
   grid_n <- round(10^seq(log10(5), log10(500), length.out = 60))
   power_at <- function(n) power.prop.test(n = n, p1 = background_share,
@@ -1472,9 +1474,11 @@ panel_acceptor_logos <- function(windows, order_down, min_logo = 50, min_point =
     labs(x = "gained acceptors\n(count, log)",
          y = sprintf("power at %s's\nfrequency (%%)", largest$edit)) +
     print_theme +
-    theme(aspect.ratio = 1, legend.position = "bottom")
+    theme(legend.position = "bottom")
+  # Neither plot is square: the upper one needs a text line per edit and the
+  # lower one room for the edit names beside its curve.
   wrap_elements(full = wrap_plots(wrap_plots(logos, ncol = 1),
-                                  wrap_plots(points, power, ncol = 1, heights = c(1, 1.6)),
+                                  wrap_plots(points, power, ncol = 1, heights = c(1, 1.15)),
                                   widths = widths))
 }
 

@@ -269,10 +269,10 @@ agreed_s3_panels <- function(order) {
        # on the right has room for the edit names beside its curve.
        i = if (is.null(cryptic_windows)) placeholder_panel("acceptor windows\nnot available") else
          try_panel("acceptor logos", panel_acceptor_logos(
-           cryptic_windows, function(x) factor(x, levels = rev(order)), widths = c(1.8, 1.2))))
+           cryptic_windows, function(x) factor(x, levels = rev(order)), widths = c(2, 1))))
 }
 
-agreed_s3_heights_mm <- c(62, 50, 48, 70)
+agreed_s3_heights_mm <- c(62, 50, 48, 76)
 agreed_s3_height_mm <- fit_page(sum(agreed_s3_heights_mm) + 4)
 agreed_s3_layout <- function(panels) {
   design <- "

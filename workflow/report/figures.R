@@ -1204,21 +1204,36 @@ class_share_fitness_tests <- function(features, fitness, permutations, seed) {
 }
 
 # One square scatter per class: the class share of each edit's DSEs against
-# its fitness, rho and permutation p in the strip.
-panel_class_share_fitness <- function(share_tests, consequence_colours, fitness_day) {
+# its fitness, rho and permutation p in the strip. `ncol` wraps the classes
+# into that many columns, with the key in the empty last cell; one row with
+# the key below otherwise. `label_edits` are named beside their points.
+panel_class_share_fitness <- function(share_tests, consequence_colours, fitness_day,
+                                      ncol = NULL, label_edits = character()) {
   strips <- share_tests$tests %>%
-    mutate(strip = sprintf("%s\nrho %.2f\np %.2f", class, rho, permutation_p))
+    mutate(strip = sprintf("%s\nrho %.2f, p %.2f", class, rho, permutation_p))
   data <- share_tests$shares %>%
     left_join(strips %>% select(class, strip), by = "class") %>%
     mutate(strip = factor(strip, levels = strips$strip))
   ggplot(data, aes(share, fitness)) +
     geom_point(aes(colour = consequence), size = 1.1) +
-    facet_wrap(~ strip, nrow = 1, scales = "free_x") +
-    scale_colour_manual(values = consequence_colours, name = "edit consequence") +
-    labs(x = "class share of the edit's DSEs (%)",
+    ggrepel::geom_text_repel(data = data %>% filter(edit %in% label_edits), aes(label = edit),
+                             size = minor_mm, family = font, min.segment.length = 0,
+                             segment.size = 0.2, segment.colour = "grey60",
+                             box.padding = unit(0.6, "mm"), point.padding = unit(0.6, "mm"),
+                             force = 2, max.overlaps = Inf, seed = 1) +
+    facet_wrap(~ strip, nrow = if (is.null(ncol)) 1 else NULL, ncol = ncol,
+               scales = "free_x") +
+    scale_colour_manual(values = consequence_colours, name = "consequence") +
+    scale_x_continuous(breaks = function(limits) pretty(limits, n = 3)) +
+    labs(x = "fraction of the edit's DSEs (%)",
          y = sprintf("fitness, day %d\n(log2 FC against day 2)", fitness_day)) +
     print_theme + square +
-    theme(legend.position = "bottom")
+    if (is.null(ncol)) theme(legend.position = "bottom") else
+      theme(legend.position = "inside", legend.position.inside = c(1, 0),
+            legend.justification = c(1, 0), legend.margin = margin(0, 0, 0, 0),
+            legend.key.spacing.y = unit(0, "pt"),
+            # The strip text is wider than a narrow panel and runs into the gap.
+            panel.spacing.x = unit(4, "mm"), strip.clip = "off")
 }
 
 # Edits ordered by fitness, most depleted first, with the values behind the

@@ -86,11 +86,11 @@ The panel selection agreed with the assembler on the drafts of 2026-10-30 09:34 
 | Figure 3 | 3a to 3h | P65, P65, P67, P70, P72, P72, P74, P74 |
 | Supplementary figure 3 (Extended Data 5) | S3a, S3b, S3c, S3d, S3g, S3i, S3e, S3h, S4b | P65, P65, P65, P67, P70, P72, P72, P76, P76 |
 | Figure 4 | 4a, 4b, S6c (four genes), 4d, 4e | P87, P87, P89, P91, P95 |
-| Supplementary figure 4 (Extended Data 6) | S6c (the genes not in figure 4c, and TMEM14C), S6a, S6b, S5a | P89, P92, P92, P95 |
+| Supplementary figure 4 (Extended Data 6) | S6c (the genes not in figure 4c, and TMEM14C), S6a, S6b, S4c, S5a | P89, P92, P92, P95, P95 |
 
 Paragraphs of the results text in ScPE_manuscript_baseline.docx, with its figure references updated to these pages: in P89 MAP3K7 is Fig. 4c and DLST and TMEM14C are Extended Data Fig. 6a; Sf6a in P92 is Extended Data Fig. 6b, Sf6b-c is Extended Data Fig. 6c and Fig. 4c.
 
-Left out: S3f, S3j, S4a, S4c (its tests are a table under Edits by fitness), S4d, S5b and the junction tracks of 4c, whose MAP3K7 acceptor is in figure 4c.
+Left out: S3f, S3j, S4a, S4d, S5b and the junction tracks of 4c, whose MAP3K7 acceptor is in figure 4c.
 
 # Figure 3
 
@@ -452,7 +452,7 @@ Figure 4. (a) Published cohort overlap per class; asterisk, cohorts of Alsafadi 
 
 ```{r agreed-s4-panels}
 # Supplementary figure 4 in the order the text cites it: the known target
-# events not in figure 4c, then S6a, S6b and S5a of the agreed figures of
+# events not in figure 4c, then S6a, S6b, S4c and S5a of the agreed figures of
 # 2026-11-10.
 # Blue is positive and red negative in b and c, as the DEG counts of figure 3c.
 dse_de <- dse_de_enrichment(tested_events, calls, dge, edit_levels, params$expression_fdr,
@@ -477,33 +477,35 @@ dse_only_events <- calls %>%
 dse_de_toward <- toward_of(agreed_dse_de_genes)
 dse_only_toward <- toward_of(dse_only_events)
 
+agreed_fitness <- if (is.null(fitness)) NULL else fitness_per_edit(fitness, fitness_day)
+agreed_share_tests <- if (is.null(agreed_fitness) || is.null(features)) NULL else
+  class_share_fitness_tests(features, agreed_fitness, params$permutations, seed = 20261110)
+
 agreed_s4_events_mm <- 46
 agreed_s4_genes_mm <- 92
 agreed_s4_room_mm <- 8
-# The consequence key under the heatmap.
-heatmap_key_mm <- 12
-# Right of the row names: the keys, 30 mm wide, and a gap.
-heatmap_keys_mm <- 32
+# The edits named in d: the nonsense edit, the hotspot, and the edits with the
+# largest RI and A3SS fractions.
+agreed_s4_named <- c("G241ter", "K700E", "T358A", "R739G")
 
-# The heatmap takes the height left on the page, its colour keys stacked right
-# of the grid. Its label rooms are fixed in mm and its grid scales with the
-# cell, so its height and width are linear in the cell size and two cell sizes
-# fix each line. The cell is the largest that fits both the height and the
-# page width.
+# The heatmap takes the height left on the page, its colour keys in two rows
+# under it. Its label and key rooms are fixed in mm and its grid scales with
+# the cell, so its height is linear in the cell size and two cell sizes fix
+# the line. The class scatters take the width left of it.
 heatmap_extent_at <- function(cell_mm) {
-  cell_mm * heatmap_extent_cells(heatmap_trimmed, keys_per_row = 3, cell_mm = cell_mm,
-                                 dendrogram = FALSE, keys_right = TRUE)
+  cell_mm * heatmap_extent_cells(heatmap_trimmed, keys_per_row = 2, cell_mm = cell_mm,
+                                 dendrogram = FALSE, keys_compact = TRUE)
 }
-cell_for <- function(extent, target_mm) {
-  per_cell_mm <- heatmap_extent_at(3)[[extent]] - heatmap_extent_at(2)[[extent]]
-  2 + (target_mm - heatmap_extent_at(2)[[extent]]) / per_cell_mm
+cell_for_height <- function(target_mm) {
+  per_cell_mm <- heatmap_extent_at(3)[["height"]] - heatmap_extent_at(2)[["height"]]
+  2 + (target_mm - heatmap_extent_at(2)[["height"]]) / per_cell_mm
 }
 agreed_heatmap_size <- tryCatch({
   height_mm <- page_height_mm - agreed_s4_events_mm - agreed_s4_genes_mm -
-    2 * agreed_s4_room_mm - heatmap_key_mm
-  cell_mm <- min(4, cell_for("height", height_mm), cell_for("width", 172))
+    2 * agreed_s4_room_mm
+  cell_mm <- min(4, cell_for_height(height_mm))
   c(cell = cell_mm, heatmap_extent_at(cell_mm))
-}, error = function(condition) c(cell = 2.6, height = 60, width = 170))
+}, error = function(condition) c(cell = 2.6, height = 60, width = 90, overhang = 0))
 
 agreed_s4_panels <- function(order) {
   list(a = panel_known_targets(extended_6a_events),
@@ -512,23 +514,28 @@ agreed_s4_panels <- function(order) {
        c = try_panel("DSE and DE genes", panel_dse_de_genes(
          agreed_dse_de_genes, order, c(up = ramp[["dpsi_low"]], down = ramp[["dpsi_high"]]),
          event_colours[event_levels], drop_empty_edits = TRUE)),
-       d = feature_heatmap(order, heatmap_trimmed, cell_mm = agreed_heatmap_size[["cell"]],
-                           keys_right = TRUE))
+       d = if (is.null(agreed_share_tests)) placeholder_panel("fitness screen\nnot available") else
+         try_panel("class shares", panel_class_share_fitness(
+           agreed_share_tests, consequence_colours, fitness_day, ncol = 3,
+           label_edits = agreed_s4_named)),
+       e = feature_heatmap(order, heatmap_trimmed, cell_mm = agreed_heatmap_size[["cell"]],
+                           keys_compact = TRUE, keys_per_row = 2))
 }
 
 agreed_s4_heights_mm <- c(agreed_s4_events_mm, agreed_s4_genes_mm,
-                          agreed_heatmap_size[["height"]] + agreed_s4_room_mm + heatmap_key_mm)
+                          agreed_heatmap_size[["height"]] + agreed_s4_room_mm)
 agreed_s4_height_mm <- fit_page(sum(agreed_s4_heights_mm) + agreed_s4_room_mm)
 agreed_s4_layout <- function(panels) {
   middle <- wrap_plots(free(panels$b), free(panels$c), nrow = 1, widths = c(2.4, 2.6))
-  # The heatmap sits out of the panel alignment at its own width; its keys are
-  # drawn in its right margin.
-  heatmap <- panels$d + theme(plot.margin = margin(5, heatmap_keys_mm, 1, 4, "mm"))
-  bottom <- wrap_plots(wrap_elements(full = heatmap), plot_spacer(), nrow = 1,
-                       widths = unit(c(agreed_heatmap_size[["width"]] + 7, 1), c("mm", "null")))
+  # The heatmap sits out of the panel alignment at its own width; its keys
+  # run past the row names into its right margin.
+  heatmap <- panels$e +
+    theme(plot.margin = margin(5, agreed_heatmap_size[["overhang"]] + 1, 1, 4, "mm"))
+  bottom <- wrap_plots(free(panels$d), wrap_elements(full = heatmap), nrow = 1,
+                       widths = unit(c(1, agreed_heatmap_size[["width"]] + 7), c("null", "mm")))
   wrap_plots(wrap_elements(full = panels$a), middle, bottom, ncol = 1,
              heights = unit(agreed_s4_heights_mm, "mm")) +
-    plot_annotation(tag_levels = list(c("a", "b", "c", "d")),
+    plot_annotation(tag_levels = list(c("a", "b", "c", "d", "e")),
                     theme = theme(plot.margin = margin(1, 1, 1, 1, "mm"))) &
     agreed_tags
 }
@@ -542,7 +549,7 @@ agreed_s4_png <- save_guarded(agreed_s4_layout(agreed_s4_panels(edit_levels)),
 knitr::include_graphics(agreed_s4_png, rel_path = FALSE)
 ```
 
-Supplementary figure 4. (a) Further known target events and the gene's expression in the edits calling them; asterisk, gene DE (edgeR FDR `r params$expression_fdr`). (b) Genes with a DSE that are also DE, observed over expected by chance, per edit and event class. (c) Genes with a DSE that are also DE. (d) Edit features.
+Supplementary figure 4. (a) Further known target events and the gene's expression in the edits calling them; asterisk, gene DE (edgeR FDR `r params$expression_fdr`). (b) Genes with a DSE that are also DE, observed over expected by chance, per edit and event class. (c) Genes with a DSE that are also DE. (d) Fitness against DSE class fractions. (e) Edit features.
 
 <details><summary>Tests</summary>
 
@@ -550,13 +557,15 @@ Supplementary figure 4. (a) Further known target events and the gene's expressio
 - b: genes measured by both edgeR and rMATS in the edit; DSE, a called rMATS event of the class; DE, edgeR FDR `r params$expression_fdr`; expected, summed over strata of logCPM deciles by tested events per gene (1 to 5 or more), since splicing calls rise with both; Mantel-Haenszel test over the same strata, asterisk at BH q < 0.05 over the edits of a class; all edits, the edits pooled with the edit as a stratum, `r with(dse_de %>% filter(edit == "all edits", class == "all"), sprintf("%d observed against %.0f expected, odds ratio %.2f, p %s", observed, expected, odds_ratio, format.pval(p, digits = 2)))` over all classes; grey, no DSE or no DE gene
 - c: genes measured by both edgeR and rMATS with a called event and DE (edgeR FDR `r params$expression_fdr`) in the same edit; known missplicing targets with any such edit (`r n_distinct(agreed_dse_de_genes$gene[agreed_dse_de_genes$known_target])`), other genes with at least 3; edits without a gene shown are left out; right, the classes of the gene's called events, in the class colours of figure 3e; `r sprintf('%.0f', dse_de_up)`% of the gene and edit pairs up; `r sprintf('%.0f', dse_de_toward)`% of their events with a known direction shift toward the nonproductive form, against `r sprintf('%.0f', dse_only_toward)`% for the genes with a DSE not DE; every event of every such gene in `agreed_dse_de_genes.tsv` (`r nrow(agreed_dse_de_genes)` events, `r n_distinct(paste(agreed_dse_de_genes$edit, agreed_dse_de_genes$gene))` gene and edit pairs)
 
+- d: each class's fraction of the edit's DSEs against fitness, over the edits with called events; Spearman rho and permutation p over `r params$permutations` draws in the strip; fitness, day `r fitness_day` mean log2 fold change against day 2 over the screen elements of the edit, as figure 4e
+
 </details>
 
 `r figure_link("agreed_supplementary_figure_4")`
 
 # Panels
 
-One file per panel under `figures/agreed_panels/` (PDF, SVG, PNG), for assembly outside R. Text is 6 and 7 pt in every file. The square-cell heatmaps (3c, 3h, Extended Data 5c, 5f and 6d) print one cell at `r heat_cell_mm` mm; the other panels are drawn at the size listed.
+One file per panel under `figures/agreed_panels/` (PDF, SVG, PNG), for assembly outside R. Text is 6 and 7 pt in every file. The square-cell heatmaps (3c, 3h, Extended Data 5c, 5f and 6e) print one cell at `r heat_cell_mm` mm; the other panels are drawn at the size listed.
 
 ```{r agreed-panels, results = "asis"}
 panel_dir <- file.path(params$figure_dir, "agreed_panels")
@@ -642,7 +651,9 @@ save_panel("panel_ed6b", "Extended Data 6b, DSE genes also DE, observed over exp
            extended_6$b, size_mm = c(78, 96))
 save_panel("panel_ed6c", "Extended Data 6c, genes with a DSE that are also DE", extended_6$c,
            size_mm = c(85, 96))
-save_panel("panel_ed6d", "Extended Data 6d, edit features",
+save_panel("panel_ed6d", "Extended Data 6d, fitness against DSE class fractions",
+           extended_6$d, size_mm = c(90, 70))
+save_panel("panel_ed6e", "Extended Data 6e, edit features",
            feature_heatmap(edit_levels, heatmap_trimmed, cell_mm = heat_cell_mm),
            cell_mm = heat_cell_mm)
 ```
@@ -652,7 +663,6 @@ save_panel("panel_ed6d", "Extended Data 6d, edit features",
 Report only, out of the manuscript figures.
 
 ```{r agreed-edit-classes, fig.width = 180 / 25.4, fig.height = 84 / 25.4, out.width = "100%"}
-agreed_fitness <- if (is.null(fitness)) NULL else fitness_per_edit(fitness, fitness_day)
 class_strip_colours <- c(`HEAT 4-8` = structure_group_colours[["HEAT 4-8"]],
                          `outside HEAT 4-8` = structure_group_colours[["other"]],
                          `A3SS upstream` = "#cc6677", SE = "#88ccee", `no events` = "grey85")
@@ -667,8 +677,6 @@ if (is.null(agreed_fitness) || is.null(heat_window)) {
 Rows by day `r fitness_day` fitness, most depleted first; HEAT 4-8 from the repeats of PDB 9K1R; profile, the dominant class of the edit's events, A3SS upstream when its A3SS shifts mostly gain the upstream acceptor; A3SS up, that upstream share (%)
 
 ```{r agreed-share-tests}
-agreed_share_tests <- if (is.null(agreed_fitness) || is.null(features)) NULL else
-  class_share_fitness_tests(features, agreed_fitness, params$permutations, seed = 20261110)
 if (!is.null(agreed_share_tests)) {
   agreed_share_tests$tests %>%
     knitr::kable(digits = 3, caption = "DSE class shares against fitness.")

@@ -529,26 +529,27 @@ unit_scales <- list(
   count = list(limits = c(0, 4), ticks = log10(c(0, 10, 100, 1000) + 1),
                tick_labels = c("0", "10", "100", "1k"),
                colours = scales::viridis_pal()(9), values = seq(0, 1, length.out = 9),
-               title = "count\n(log10 scale)"),
+               title = "count\n(log10 scale)", short_title = "count (log10)"),
   fraction = list(limits = c(-0.5, 1.25), ticks = c(-0.5, 0, 0.5, 1),
                   tick_labels = c("-0.5", "0", "0.5", "1"),
                   colours = c("#467db8", "#f7f7f7", "#e1475e"),
                   values = scales::rescale(c(-0.5, 0, 1.25)),
-                  title = "fraction\nor score"),
+                  title = "fraction\nor score", short_title = "fraction or score"),
   share = list(limits = c(0, 0.3), ticks = c(0, 0.1, 0.2, 0.3),
                tick_labels = c("0", "10", "20", "30"),
                colours = c("#c6dbe6", "#0b3c52"), values = c(0, 1),
-               title = "shared with\ncohort (%)"),
+               title = "shared with\ncohort (%)", short_title = "cohort shared (%)"),
   lfc = list(limits = c(-3, 1), ticks = c(-3, -2, -1, 0, 1),
              tick_labels = c("-3", "-2", "-1", "0", "1"),
              colours = c("#467db8", "#f7f7f7", "#e1475e"),
              values = scales::rescale(c(-3, 0, 1)),
-             title = "screen fitness\n(log2 fold change)"),
+             title = "screen fitness\n(log2 fold change)",
+             short_title = "fitness (log2 FC)"),
   angstrom = list(limits = c(0, 60), ticks = c(0, 20, 40, 60),
                   tick_labels = c("0", "20", "40", "60"),
                   colours = scales::viridis_pal(option = "A")(9),
                   values = seq(0, 1, length.out = 9),
-                  title = "distance\n(\u00c5)"))
+                  title = "distance\n(\u00c5)", short_title = "distance (\u00c5)"))
 
 shown_value <- function(column, value) {
   ifelse(column %in% count_features, log10(value + 1),
@@ -608,13 +609,18 @@ dendrogram_segments <- function(tree) {
 # Column positions and margins of the heatmap, in cells, shared with the
 # layout code that sizes the panel in absolute units. The colour keys are
 # drawn under the grid, `keys_per_row` to a row, all on one row by default;
-# with `keys_right` they are stacked right of the row names instead.
+# with `keys_compact` they are smaller, sized in mm, and the strip key and the
+# note are their last column, so nothing is drawn under them.
 # `cell_mm` is the printed size of one cell, so text measured in millimetres
 # gets room in cells.
 # Without a dendrogram, as when the rows follow a given order, its columns are
 # left out.
+# Compact colour keys, in mm: the bar, the distance between two key columns,
+# the height of a key row and the width of the strip key.
+compact_key_mm <- c(bar = 20, column = 25, row = 7.5, strip_key = 26)
+
 heatmap_geometry <- function(features, keys_per_row = NULL, cell_mm = 2.6,
-                             dendrogram = TRUE, keys_right = FALSE) {
+                             dendrogram = TRUE, keys_compact = FALSE) {
   domains <- feature_domains(features)
   domains <- domains[order(match(domains$unit, names(unit_scales)),
                            seq_len(nrow(domains))), ]
@@ -633,19 +639,28 @@ heatmap_geometry <- function(features, keys_per_row = NULL, cell_mm = 2.6,
   n_units <- length(unique(domains$unit))
   keys_per_row <- keys_per_row %||% n_units
   key_rows <- ceiling(n_units / keys_per_row)
-  key_room <- if (keys_right) column_label_room + 0.6 else
+  # 6 pt names take 1.1 mm a character; the compact keys start right under them.
+  if (keys_compact) {
+    column_label_room <- 1.1 / cell_mm * max(nchar(c(domains$label, "consequence"))) + 0.6
+  }
+  key_room <- if (keys_compact) column_label_room + (3 + compact_key_mm[["row"]] * key_rows) / cell_mm else
     column_label_room + 5.9 + 4.4 * (key_rows - 1)
   left <- if (dendrogram) dendrogram_right - dendrogram_width - 0.2 else -2.1
   xlim <- c(left, max(domains$x) + 0.65)
-  # Right of the grid: the row names, then the stacked keys, 30 mm wide.
+  # Compact keys are sized in mm and may run right of the row names; the
+  # strip key is their last column.
   names_room <- 1.25 / cell_mm * max(nchar(features$edit)) + 1
-  key_cells <- if (keys_right) 30 / cell_mm else min(16, diff(xlim) / keys_per_row - 5)
+  key_cells <- if (keys_compact) compact_key_mm[["bar"]] / cell_mm else
+    min(16, diff(xlim) / keys_per_row - 5)
+  key_pitch <- if (keys_compact) compact_key_mm[["column"]] / cell_mm else key_cells + 5
+  keys_width <- keys_per_row * key_pitch + compact_key_mm[["strip_key"]] / cell_mm
   list(domains = domains, n = n,
        strip_x = c(category = -1.55, subgroup = -0.6),
        dendrogram_right = dendrogram_right, dendrogram_width = dendrogram_width,
-       keys_per_row = keys_per_row, key_cells = key_cells, keys_right = keys_right,
-       keys_x = xlim[2] + names_room, cell_mm = cell_mm,
-       right_room = if (keys_right) names_room + key_cells + 1 else 0,
+       keys_per_row = keys_per_row, key_cells = key_cells, key_pitch = key_pitch,
+       keys_compact = keys_compact, cell_mm = cell_mm,
+       right_room = if (keys_compact) max(names_room, keys_width - diff(xlim)) + 1 else 0,
+       keys_overhang = if (keys_compact) max(0, keys_width - diff(xlim) - names_room) else 0,
        column_label_room = column_label_room, key_room = key_room, xlim = xlim,
        ylim = c(0.5 - key_room, n + label_room))
 }
@@ -656,18 +671,16 @@ heatmap_geometry <- function(features, keys_per_row = NULL, cell_mm = 2.6,
 heatmap_keys <- function(geometry, steps = 40) {
   units <- unique(geometry$domains$unit)
   key_cells <- geometry$key_cells
-  if (geometry$keys_right) {
-    # A key every 13 mm from the top of the grid down: two title lines, the
-    # bar and the tick labels.
-    left <- rep(geometry$keys_x, length(units))
-    bar_top <- geometry$n - (5 + 13 * (seq_along(units) - 1)) / geometry$cell_mm
-  } else {
-    column <- (seq_along(units) - 1) %% geometry$keys_per_row
-    row <- (seq_along(units) - 1) %/% geometry$keys_per_row
-    left <- geometry$xlim[1] + 0.3 + column * (key_cells + 5)
-    bar_top <- -2.4 - geometry$column_label_room - 4.4 * row
-  }
-  bar_bottom <- bar_top - if (geometry$keys_right) 2 / geometry$cell_mm else 0.7
+  compact <- geometry$keys_compact
+  mm <- 1 / geometry$cell_mm
+  column <- (seq_along(units) - 1) %% geometry$keys_per_row
+  row <- (seq_along(units) - 1) %/% geometry$keys_per_row
+  left <- geometry$xlim[1] + 0.3 + column * geometry$key_pitch
+  # A compact row: one title line, the bar and the tick labels.
+  bar_top <- if (compact) -geometry$column_label_room - (3.5 + compact_key_mm[["row"]] * row) * mm else
+    -2.4 - geometry$column_label_room - 4.4 * row
+  bar_bottom <- bar_top - if (compact) 1.5 * mm else 0.7
+  gap <- if (compact) 0.5 * mm else 0.25
   tiles <- do.call(rbind, lapply(seq_along(units), function(i) {
     scale <- unit_scales[[units[i]]]
     edges <- seq(scale$limits[1], scale$limits[2], length.out = steps + 1)
@@ -679,19 +692,23 @@ heatmap_keys <- function(geometry, steps = 40) {
   ticks <- do.call(rbind, lapply(seq_along(units), function(i) {
     scale <- unit_scales[[units[i]]]
     data.frame(x = left[i] + key_cells * scales::rescale(scale$ticks, from = scale$limits),
-               y = bar_bottom[i] - 0.25, label = scale$tick_labels)
+               y = bar_bottom[i] - gap, label = scale$tick_labels)
   }))
-  titles <- data.frame(x = left, y = bar_top + 0.25,
-                       label = vapply(units, function(u) unit_scales[[u]]$title, ""))
-  list(tiles = tiles, ticks = ticks, titles = titles, note_y = min(bar_bottom) - 1.6)
+  title_of <- function(u) unit_scales[[u]][[if (compact) "short_title" else "title"]]
+  titles <- data.frame(x = left, y = bar_top + gap, label = vapply(units, title_of, ""))
+  list(tiles = tiles, ticks = ticks, titles = titles, note_y = min(bar_bottom) - 1.6,
+       strip_key_x = geometry$xlim[1] + 0.3 + geometry$keys_per_row * geometry$key_pitch,
+       top = max(bar_top) + gap)
 }
 
-# The width leaves out the row names unless the keys are on the right, where
-# it counts the names and the keys.
+# The width leaves out the row names unless the keys are compact, where it
+# counts the names or the keys, whichever reach further right; `overhang` is
+# what the keys run past the names.
 heatmap_extent_cells <- function(features, keys_per_row = NULL, cell_mm = 2.6,
-                                 dendrogram = TRUE, keys_right = FALSE) {
-  geometry <- heatmap_geometry(features, keys_per_row, cell_mm, dendrogram, keys_right)
-  c(width = diff(geometry$xlim) + geometry$right_room, height = diff(geometry$ylim))
+                                 dendrogram = TRUE, keys_compact = FALSE) {
+  geometry <- heatmap_geometry(features, keys_per_row, cell_mm, dendrogram, keys_compact)
+  c(width = diff(geometry$xlim) + geometry$right_room, height = diff(geometry$ylim),
+    overhang = geometry$keys_overhang)
 }
 
 # `tree`, when given, orders the rows and draws their dendrogram in place of the
@@ -700,10 +717,10 @@ heatmap_extent_cells <- function(features, keys_per_row = NULL, cell_mm = 2.6,
 panel_feature_heatmap <- function(features, subgroup = "splicing_profile", tree = NULL,
                                   strip_by = "category", strip_colours = category_colours,
                                   strip_title = "category", keys_per_row = NULL,
-                                  row_order = NULL, cell_mm = 2.6, keys_right = FALSE) {
+                                  row_order = NULL, cell_mm = 2.6, keys_compact = FALSE) {
   check_categories(features)
   geometry <- heatmap_geometry(features, keys_per_row, cell_mm, dendrogram = is.null(row_order),
-                               keys_right = keys_right)
+                               keys_compact = keys_compact)
   domains <- geometry$domains
   n <- geometry$n
   # The rows are ordered by clustering the column standardised table, so every
@@ -768,6 +785,27 @@ panel_feature_heatmap <- function(features, subgroup = "splicing_profile", tree 
                xmax = max(x) + 0.45, mid = mean(range(x)))
   }))
   keys <- heatmap_keys(geometry)
+  note <- paste("grey: no value;", order_note)
+  # Compact keys: the strip key is drawn as their last column, its levels
+  # under its title and the grey note under those; otherwise it is a legend.
+  strip_key <- if (keys_compact) {
+    line <- 2.6 / cell_mm
+    level_y <- keys$top - line * seq_along(strip_levels)
+    list(annotate("text", x = keys$strip_key_x, y = keys$top, label = strip_title,
+                  hjust = 0, vjust = 0, size = major_mm, family = font),
+         annotate("tile", x = keys$strip_key_x + 0.5 * line, y = level_y, width = 0.8 * line,
+                  height = 0.8 * line, fill = strip_colours[strip_levels]),
+         annotate("text", x = keys$strip_key_x + 1.3 * line, y = level_y, label = strip_levels,
+                  hjust = 0, size = minor_mm, family = font),
+         annotate("text", x = keys$strip_key_x, y = min(level_y) - 0.8 * line,
+                  label = "grey: no value", hjust = 0, vjust = 1, size = minor_mm,
+                  family = font, colour = "grey30"))
+  } else {
+    list(annotate("text", x = min(keys$titles$x), y = keys$note_y, label = note,
+                  hjust = 0, vjust = 1, size = minor_mm, family = font, colour = "grey30"),
+         square_key(key_data(strip_levels, domains$x[1], row_y[[1]]), "colour",
+                    strip_colours[strip_levels], strip_title, 2))
+  }
 
   ggplot() +
     geom_segment(data = tree_segments,
@@ -787,11 +825,7 @@ panel_feature_heatmap <- function(features, subgroup = "splicing_profile", tree 
              vjust = 1, size = minor_mm, family = font) +
     annotate("text", x = keys$titles$x, y = keys$titles$y, label = keys$titles$label,
              hjust = 0, vjust = 0, size = major_mm, family = font, lineheight = 0.9) +
-    annotate("text", x = min(keys$titles$x), y = keys$note_y,
-             label = paste("grey: no value;", order_note),
-             hjust = 0, vjust = 1, size = minor_mm, family = font, colour = "grey30") +
-    square_key(key_data(strip_levels, domains$x[1], row_y[[1]]), "colour",
-               strip_colours[strip_levels], strip_title, 2) +
+    strip_key +
     annotate("text", x = x_breaks, y = 0.3, label = x_labels, angle = 90, hjust = 1,
              size = minor_mm, family = font) +
     scale_fill_identity() +

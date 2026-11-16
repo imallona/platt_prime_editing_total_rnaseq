@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-11-16
+
+- Extended Data 6d, back on the page: day 19 fitness against each class's fraction of the edit's DSEs, one square scatter per class in three columns, Spearman rho and permutation p in the strip, G241ter, K700E, T358A and R739G named (`panel_class_share_fitness`, which takes `ncol`, then drawing its key in the empty last cell, and `label_edits`). It had left the page on 2026-11-11.
+- The edit features heatmap becomes Extended Data 6e, right of 6d. Its colour keys are compact and sit under it in two rows, with 20 mm bars and one-line titles, and the consequence key and the grey note are their last column (`keys_compact` of `panel_feature_heatmap`, which replaces `keys_right`). The cell is sized to the height left on the page.
+- Panel files: `panel_ed6d` is the scatter and `panel_ed6e` the heatmap.
+
 ## 2026-11-12
 
 - Agreed figure 3c, new estimator: the correlation of two edits takes one edit against chr10 and the other against chr6a, averaged over both assignments (`split_control_correlation` in `similarity.R`), over the genes DE in at least two edits, on mean log2 CPM shifts from the counts (`library_log_cpm`). Fold changes against the same 6 control libraries correlate at r 0.33 without any effect, so the pooled version sat between 0.2 and 0.65 for every pair and put K666R (3 DEGs) and P363P (0) mid tree. Thirteen alternatives were compared in `figure_3c_variants.html` (exploration, not a pipeline output); this is its variant D. No variant reproduces the K700E block of 3h: in expression the block is K700E with W658C, K741E with N626D, and G241ter with T358A.

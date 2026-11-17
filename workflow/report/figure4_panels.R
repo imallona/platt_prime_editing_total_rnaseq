@@ -332,7 +332,7 @@ panel_fitness_transcriptome <- function(features, subgroup = "splicing_profile",
       annotate("rect", xmin = -Inf, xmax = x_threshold, ymin = y_threshold, ymax = Inf,
                fill = shade) +
       annotate("text", x = -Inf, y = Inf, label = "transcriptome only", hjust = -0.05,
-               vjust = 1.4, size = minor_mm, family = font, colour = "grey30")
+               vjust = 1.4, size = minor_mm, family = font)
   }
   figure +
     geom_vline(xintercept = x_threshold, linetype = "dashed", linewidth = 0.25,
@@ -397,7 +397,7 @@ panel_fitness_against_de <- function(per_edit, controls, consequence_colours, da
     summarise(low = min(lfc_mean), high = max(lfc_mean), .groups = "drop") %>%
     mutate(variant_type = factor(variant_type, levels = names(control_fitness_colours))) %>%
     arrange(desc(variant_type))
-  readouts <- c(de_total = "DE genes", events_total = "splicing events")
+  readouts <- c(de_total = "DEGs", events_total = "DSEs")
   data <- per_edit %>%
     tidyr::pivot_longer(all_of(names(readouts)), names_to = "readout", values_to = "count") %>%
     mutate(readout = factor(readouts[readout], levels = readouts),
@@ -420,8 +420,7 @@ panel_fitness_against_de <- function(per_edit, controls, consequence_colours, da
     scale_colour_manual(values = consequence_colours, name = NULL,
                         guide = guide_legend(order = 2)) +
     scale_y_continuous(breaks = log10(count_ticks + 1), labels = scales::comma(count_ticks)) +
-    labs(x = sprintf("fitness screen, day %d\n(log2 fold change against day 2)", day),
-         y = "called in the bulk run\n(count, log10 scale)") +
+    labs(x = sprintf("fitness, day %d (log2 FC)", day), y = "count") +
     print_theme + square + bottom_legends + theme(panel.spacing = unit(4, "mm"))
 }
 
@@ -519,16 +518,17 @@ angstrom_features <- c("structure_branch_point_a", "structure_pre_mrna_a",
 # Columns stored in percent, shown as fractions beside the other fractions.
 percent_features <- c("editing_gdna_pct", "structure_burial_percentile")
 
-# The heatmap shows each column in its own unit, one colour scale per unit:
-# counts on a log10 scale, fractions and scores (editing, fitness, shares,
-# correlations) on one diverging scale through zero, cohort shares on the
-# blues of figure 3i since they stay under 0.3, and distances in Angstrom.
+# The heatmap shows each column in its own unit, one colour scale per unit,
+# from the manuscript scales of config/palette.tsv: counts on a log10 scale
+# and cohort shares (under 0.3) white to red, fractions and scores (editing,
+# fitness, shares, correlations) blue to red through zero, and distances in
+# Angstrom white to grey.
 # The value shown is the table's, apart from the counts, which are
 # log10(count + 1), and the percents, divided by 100.
 unit_scales <- list(
   count = list(limits = c(0, 4), ticks = log10(c(0, 10, 100, 1000) + 1),
                tick_labels = c("0", "10", "100", "1k"),
-               colours = scales::viridis_pal()(9), values = seq(0, 1, length.out = 9),
+               colours = c("#ffffff", "#e1475e"), values = c(0, 1),
                title = "count\n(log10 scale)", short_title = "count (log10)"),
   fraction = list(limits = c(-0.5, 1.25), ticks = c(-0.5, 0, 0.5, 1),
                   tick_labels = c("-0.5", "0", "0.5", "1"),
@@ -537,7 +537,7 @@ unit_scales <- list(
                   title = "fraction\nor score", short_title = "fraction or score"),
   share = list(limits = c(0, 0.3), ticks = c(0, 0.1, 0.2, 0.3),
                tick_labels = c("0", "10", "20", "30"),
-               colours = c("#c6dbe6", "#0b3c52"), values = c(0, 1),
+               colours = c("#ffffff", "#e1475e"), values = c(0, 1),
                title = "shared with\ncohort (%)", short_title = "cohort shared (%)"),
   lfc = list(limits = c(-3, 1), ticks = c(-3, -2, -1, 0, 1),
              tick_labels = c("-3", "-2", "-1", "0", "1"),
@@ -547,8 +547,7 @@ unit_scales <- list(
              short_title = "fitness (log2 FC)"),
   angstrom = list(limits = c(0, 60), ticks = c(0, 20, 40, 60),
                   tick_labels = c("0", "20", "40", "60"),
-                  colours = scales::viridis_pal(option = "A")(9),
-                  values = seq(0, 1, length.out = 9),
+                  colours = c("#ffffff", "#606163"), values = c(0, 1),
                   title = "distance\n(\u00c5)", short_title = "distance (\u00c5)"))
 
 shown_value <- function(column, value) {
@@ -799,10 +798,10 @@ panel_feature_heatmap <- function(features, subgroup = "splicing_profile", tree 
                   hjust = 0, size = minor_mm, family = font),
          annotate("text", x = keys$strip_key_x, y = min(level_y) - 0.8 * line,
                   label = "grey: no value", hjust = 0, vjust = 1, size = minor_mm,
-                  family = font, colour = "grey30"))
+                  family = font))
   } else {
     list(annotate("text", x = min(keys$titles$x), y = keys$note_y, label = note,
-                  hjust = 0, vjust = 1, size = minor_mm, family = font, colour = "grey30"),
+                  hjust = 0, vjust = 1, size = minor_mm, family = font),
          square_key(key_data(strip_levels, domains$x[1], row_y[[1]]), "colour",
                     strip_colours[strip_levels], strip_title, 2))
   }
@@ -814,7 +813,7 @@ panel_feature_heatmap <- function(features, subgroup = "splicing_profile", tree 
     annotate("tile", x = strip_x[["category"]], y = per_item$y, width = 0.9, height = 0.9,
              fill = strip_colours[per_item[[strip_by]]]) +
     subgroup_layers +
-    geom_tile(data = cells, aes(x, y, fill = fill), colour = "white", linewidth = 0.2) +
+    geom_tile(data = cells, aes(x, y, fill = fill), colour = "grey85", linewidth = 0.2) +
     annotate("segment", x = spans$xmin, xend = spans$xmax, y = n + 0.8, yend = n + 0.8,
              linewidth = 0.3, colour = "grey30") +
     annotate("text", x = spans$mid, y = n + 1.1, label = spans$domain, angle = 90,

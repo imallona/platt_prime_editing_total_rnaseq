@@ -189,7 +189,7 @@ def total_table(positions, rarefied_totals, pooled_totals, depth, q_cut):
     for edit, frame in positions.groupby("edit", sort=True):
         pooled = pooled_totals[edit]
         observed_total = float(frame["information_bits"].sum())
-        called = frame["q_value"] <= q_cut
+        called = frame["q_value"] < q_cut
         outside_ag = called & ~frame["position"].isin(AG_POSITIONS)
         totals = rarefied_totals[edit]
         rows.append({

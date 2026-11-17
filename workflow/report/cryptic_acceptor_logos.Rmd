@@ -391,7 +391,7 @@ totals %>%
 
 `corrected_bits` subtracts the Miller-Madow bias, a first order correction that is too small at 12 windows.
 
-`pooled_q` is for the whole window: the fraction of `r params$information_draws` draws of as many acceptors from the other edits reaching this edit's total, Benjamini-Hochberg adjusted across the `r nrow(totals)` edits. `r sum(information_totals$pooled_total_q <= params$information_q)` edits are at or below `r params$information_q`.
+`pooled_q` is for the whole window: the fraction of `r params$information_draws` draws of as many acceptors from the other edits reaching this edit's total, Benjamini-Hochberg adjusted across the `r nrow(totals)` edits. `r sum(information_totals$pooled_total_q < params$information_q)` edits are below `r params$information_q`.
 
 ### Positions above the null
 
@@ -409,18 +409,18 @@ information %>%
   ggplot(aes(position)) +
   geom_ribbon(aes(ymin = 0, ymax = null_q95_bits), fill = "grey85") +
   geom_line(aes(y = information_bits), linewidth = 0.4) +
-  geom_point(data = ~ filter(.x, q_value <= params$information_q),
+  geom_point(data = ~ filter(.x, q_value < params$information_q),
              aes(y = information_bits), size = 0.9, colour = "#c0392b") +
   facet_wrap(~ label, ncol = 2) +
   labs(x = "position from the first exonic base (nt)",
        y = "information (bits)",
        title = "Per position information against a composition-only null",
-       subtitle = "grey: the central 95 percent of the null. red: q <= 0.05")
+       subtitle = "grey: the central 95 percent of the null. red: q < 0.05")
 ```
 
 ```{r information-called}
 information %>%
-  filter(q_value <= params$information_q, !position %in% c(-2, -1)) %>%
+  filter(q_value < params$information_q, !position %in% c(-2, -1)) %>%
   group_by(edit) %>%
   summarise(n_windows = first(n_windows),
             positions = paste(sort(position), collapse = ", "),

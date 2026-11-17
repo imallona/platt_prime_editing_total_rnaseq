@@ -39,7 +39,7 @@ def count_grid(path, fdrs, deltas, min_reads, psi_floors, key_sets):
                 "n_tested": len(tested),
                 "n_supported": int((tested["informative"] >= floor).sum()),
                 "n_interpretable": len(kept),
-                "n_significant": int(((adjusted <= one_fdr)
+                "n_significant": int(((adjusted < one_fdr)
                                       & (delta >= one_delta)).sum()),
             })
     return rows

@@ -328,7 +328,7 @@ dge <- tibble(path = Sys.glob(paste0(params$differential, "_*.tsv"))) %>%
   mutate(condition_id = condition_of(sub(paste0("^", basename(params$differential), "_"),
                                          "", basename(path))),
          dge_genes = vapply(path, function(p)
-           sum(read_tsv(p, show_col_types = FALSE)$FDR <= params$fdr),
+           sum(read_tsv(p, show_col_types = FALSE)$FDR < params$fdr),
            numeric(1))) %>%
   select(condition_id, dge_genes)
 
@@ -493,14 +493,14 @@ Called against background A3SS events (ADR 0030). Tract: of the acceptor used in
 tract %>%
   filter(feature %in% names(feature_names), n_called >= 5) %>%
   mutate(feature = factor(feature_names[feature], levels = feature_names),
-         significant = ifelse(!is.na(q) & q <= 0.05, "q <= 0.05", "not")) %>%
+         significant = ifelse(!is.na(q) & q < 0.05, "q < 0.05", "not")) %>%
   ggplot(aes(rank_biserial, reorder(label, rank_biserial), colour = group)) +
   geom_vline(xintercept = 0, linewidth = 0.3, colour = "grey60") +
   geom_point(aes(shape = significant), size = 2.4) +
   facet_grid(background ~ feature, scales = "free_x",
              labeller = labeller(feature = label_wrap_gen(20))) +
   scale_colour_manual(values = c(group_colours, `no structure` = "grey50"), name = NULL) +
-  scale_shape_manual(values = c(`q <= 0.05` = 16, not = 1), name = NULL) +
+  scale_shape_manual(values = c(`q < 0.05` = 16, not = 1), name = NULL) +
   square +
   labs(x = "rank-biserial correlation, called against background",
        y = NULL,

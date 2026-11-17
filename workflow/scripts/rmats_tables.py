@@ -141,7 +141,7 @@ def called(table, fdr, min_delta_psi, min_reads, keys=None):
     """
     kept = interpretable(table, min_reads, keys)
     kept = kept.assign(refiltered_fdr=benjamini_hochberg(kept["PValue"]))
-    return kept[(kept["refiltered_fdr"] <= fdr)
+    return kept[(kept["refiltered_fdr"] < fdr)
                 & (kept["IncLevelDifference"].abs() >= min_delta_psi)]
 
 

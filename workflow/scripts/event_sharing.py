@@ -200,7 +200,7 @@ def main(argv=None):
         print(f"{event_class}: {len(usable)} edits, "
               f"jaccard {table['jaccard'].min():.3f} to "
               f"{table['jaccard'].max():.3f}, "
-              f"{int((table['q_value'] <= 0.05).sum())} of {len(table)} pairs "
+              f"{int((table['q_value'] < 0.05).sum())} of {len(table)} pairs "
               "over the null")
 
     if not pairs:

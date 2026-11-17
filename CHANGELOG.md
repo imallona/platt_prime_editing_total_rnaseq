@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-11-17
+
+- Significance is strictly under the threshold everywhere (FDR < 0.05, q < 0.05, p < alpha), in the reports and in `edit_features.py`, `rmats_tables.py`, `collect_rmats.py`, `rmats_calibration.py`, `event_sharing.py`, `logo_information.py` and `screen_clusterability.py`. 18 edgeR FDRs sit at exactly 0.05 (BH ties): K700E loses 8 DEGs, G241ter 3, A1076V and W658C 2, and K741E, L747W and T358A one each. No rMATS FDR or p value is at 0.05.
+- Agreed figures as panel files: the four page layouts are gone. Every panel is written at its printed size under `figures/agreed_panels/`, and `agreed_figure_3` and the others are those files in one column, each under its letter, for arranging by hand. The square scatters (3a, 3b, Extended Data 5d, 5g, the power plot of 5i, now its own file `panel_ed5i_power`, 4d, 4e and Extended Data 6d) print every facet at 40 mm square (`scatter_mm`, `with_panel_size`). 3f takes square count cells and bars 36 mm tall; Extended Data 5e is 80 mm wide.
+- The manuscript colour scales (`config/palette.tsv`, ramps `similarity_*`, `enrichment_*`, `covariate_*`, scope `structure`): effect blue (down) to red (up), now also for the DEGs up and down of 3c and for Extended Data 6b and 6c; similarity purple to green; counts and shares from zero white to red, in place of viridis (3f counts, Extended Data 5f, the count columns of 6e) and of the blues of 4a; editing and distances white to grey (Extended Data 5c, distances of 6e). HEAT 4-8 is the lab purple in 3g, not the missense yellow.
+- Text: all black; axis titles in the paper's terms (DEGs, DSEs, gDNA and RNA editing, concordance with scPE-seq, # for counts, misspliced, class); statistics in a panel corner, not in titles or strips (3b, Extended Data 5d, 5g, 6d); the 4c fold change axis without the FDR, titled only on the first gene, with at least three ticks (`at_least_three_breaks`); asterisks at 10 pt. Keys for the consequence colours under 3a, 3b, 4d, Extended Data 5d and 5g.
+- SVG text carries no `textLength` (svglite `fix_text_size = FALSE`), so Inkscape keeps the glyphs when a label is edited.
+
 ## 2026-11-16
 
 - Extended Data 6d, back on the page: day 19 fitness against each class's fraction of the edit's DSEs, one square scatter per class in three columns, Spearman rho and permutation p in the strip, G241ter, K700E, T358A and R739G named (`panel_class_share_fitness`, which takes `ncol`, then drawing its key in the empty last cell, and `label_edits`). It had left the page on 2026-11-11.

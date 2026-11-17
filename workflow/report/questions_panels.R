@@ -259,7 +259,7 @@ panel_class_fitness <- function(by_class) {
 expression_gene_table <- function(dge_edits, spliced_genes, fdr, bins = 10) {
   dge_edits %>%
     group_by(condition_id, gene_name) %>%
-    summarise(log_cpm = max(logCPM), de = any(FDR <= fdr), .groups = "drop") %>%
+    summarise(log_cpm = max(logCPM), de = any(FDR < fdr), .groups = "drop") %>%
     left_join(spliced_genes %>% transmute(condition_id, gene_name = gene, spliced = TRUE),
               by = c("condition_id", "gene_name")) %>%
     mutate(spliced = !is.na(spliced)) %>%

@@ -288,7 +288,7 @@ def sigclust_splits(profiles, names, tree, simulations, alpha, min_node, rng):
             null[i] = cluster_index(sample, kmeans_labels(sample, 2, rng))
         p = (1 + (null <= observed).sum()) / (simulations + 1)
         alpha_node = alpha * len(members) / root.get_count()
-        rejected = parent_rejected and p <= alpha_node
+        rejected = parent_rejected and p < alpha_node
         rows.append({"node": node.get_id(), "depth": depth, "n": len(members),
                      "n_left": len(left), "n_right": len(members) - len(left),
                      "left": ", ".join(names[i] for i in sorted(left)),

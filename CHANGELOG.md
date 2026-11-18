@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-11-18
+
+- The manuscript pages of figures 3 and 4 and Extended Data 5 and 6 are arranged by hand in Inkscape from the Euler render of 3d520c5 (job 21362699), published at `reports/sf3b1/for_assembly/` on bs-platt03: the one-column figures, `panels/` and an index. The pipeline makes the panels; the page layout lives in the hand-arranged SVGs, not in `agreed_figures.Rmd`. A panel change means a new render and the changed panel replaced in the page by hand.
+- Rendered without reaching the purged alignments: `make euler FULL=1 TARGETS="agreed_figures assembled_figures" ALLOWED="edit_features expression_splicing agreed_figures assembled_figures" FORCE=edit_features`, four jobs. The other reports still show the counts under FDR <= 0.05 until they are rendered again.
+
 ## 2026-11-17
 
 - Significance is strictly under the threshold everywhere (FDR < 0.05, q < 0.05, p < alpha), in the reports and in `edit_features.py`, `rmats_tables.py`, `collect_rmats.py`, `rmats_calibration.py`, `event_sharing.py`, `logo_information.py` and `screen_clusterability.py`. 18 edgeR FDRs sit at exactly 0.05 (BH ties): K700E loses 8 DEGs, G241ter 3, A1076V and W658C 2, and K741E, L747W and T358A one each. No rMATS FDR or p value is at 0.05.

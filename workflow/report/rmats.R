@@ -67,7 +67,7 @@ rmats_call_table <- function(table, fdr, min_delta_psi, min_reads,
   if (any(keep)) refiltered[keep] <- stats::p.adjust(pvalue[keep], method = "BH")
   data.frame(
     refiltered_fdr = refiltered,
-    significant = !is.na(refiltered) & refiltered <= fdr &
+    significant = !is.na(refiltered) & refiltered < fdr &
                   abs(delta) >= min_delta_psi)
 }
 

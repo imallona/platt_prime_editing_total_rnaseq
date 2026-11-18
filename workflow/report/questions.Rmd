@@ -114,7 +114,7 @@ dge <- bind_rows(lapply(dge_files, read_dge))
 
 per_condition_dge <- dge %>%
   group_by(contrast) %>%
-  summarise(tested = n(), dge_genes = sum(FDR <= params$fdr),
+  summarise(tested = n(), dge_genes = sum(FDR < params$fdr),
             .groups = "drop") %>%
   mutate(condition_id = condition_of(contrast))
 
@@ -251,7 +251,7 @@ if (!file.exists(reference_path)) {
 } else {
   reference <- read_tsv(reference_path, show_col_types = FALSE)
   reference_genes <- reference %>%
-    filter(FDR <= params$fdr, abs(logFC) > 0.3) %>%
+    filter(FDR < params$fdr, abs(logFC) > 0.3) %>%
     pull(gene_id)
 
   concordance <- dge %>%
@@ -425,7 +425,7 @@ both_readouts <- gene_calls %>%
                mutate(condition_id = condition_of(contrast)) %>%
                select(condition_id, gene = gene_name, logFC, dge_fdr = FDR),
              by = c("condition_id", "gene")) %>%
-  filter(dge_fdr <= params$fdr)
+  filter(dge_fdr < params$fdr)
 
 overlap_edits <- both_readouts %>%
   count(condition_id, name = "genes") %>%
@@ -875,8 +875,8 @@ square_from_pairs <- function(pairs, value, labels) {
   out
 }
 splicing_jaccard <- square_from_pairs(sharing %>% filter(event == "all"), "jaccard", edit_ids)
-de_sets <- split(dge_edits$gene_id[dge_edits$FDR <= params$fdr],
-                 dge_edits$condition_id[dge_edits$FDR <= params$fdr])
+de_sets <- split(dge_edits$gene_id[dge_edits$FDR < params$fdr],
+                 dge_edits$condition_id[dge_edits$FDR < params$fdr])
 de_jaccard <- outer(edit_ids, edit_ids, Vectorize(function(a, b) {
   union_size <- length(union(de_sets[[a]], de_sets[[b]]))
   if (union_size == 0) NA_real_ else length(intersect(de_sets[[a]], de_sets[[b]])) / union_size
@@ -960,12 +960,12 @@ set_results <- bind_rows(lapply(edit_ids, function(edit_name) {
 
 set_results %>%
   group_by(edit) %>%
-  summarise(sets = n(), splicing_sets = sum(fdr <= params$fdr),
-            expression_sets = sum(camera_fdr <= params$fdr),
-            both = sum(fdr <= params$fdr & camera_fdr <= params$fdr),
+  summarise(sets = n(), splicing_sets = sum(fdr < params$fdr),
+            expression_sets = sum(camera_fdr < params$fdr),
+            both = sum(fdr < params$fdr & camera_fdr < params$fdr),
             expected_both = splicing_sets * expression_sets / sets,
-            overlap_p = fisher.test(table(factor(fdr <= params$fdr, c(TRUE, FALSE)),
-                                          factor(camera_fdr <= params$fdr, c(TRUE, FALSE))),
+            overlap_p = fisher.test(table(factor(fdr < params$fdr, c(TRUE, FALSE)),
+                                          factor(camera_fdr < params$fdr, c(TRUE, FALSE))),
                                     alternative = "greater")$p.value,
             .groups = "drop") %>%
   knitr::kable(digits = 3, col.names = c("edit", "sets", "splicing sets", "expression sets",
@@ -1441,7 +1441,7 @@ neighbours <- bind_rows(lapply(pairs[1:3], function(pair) {
          share = test$share, expected = test$expected, p = test$p_value)
 }))
 
-de_genes <- unique(dge$gene_id[dge$FDR <= params$fdr])
+de_genes <- unique(dge$gene_id[dge$FDR < params$fdr])
 split_rows <- function(psi_replicates, cpm_replicates, label) {
   x <- dpsi_profiles(library_psi, kept, called_keys, psi_replicates)
   y <- logcpm_profiles(library_logcpm, kept, de_genes, cpm_replicates)

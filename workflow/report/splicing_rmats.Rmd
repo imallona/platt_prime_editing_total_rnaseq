@@ -325,7 +325,7 @@ ggplot(counts_by_class, aes(event, fct_rev(condition), fill = n_significant)) +
   facet_wrap(~ read_set, labeller = labeller(read_set = read_set_labels)) +
   event_fill +
   labs(x = NULL, y = NULL,
-       title = sprintf("Significant events by class and edit, FDR <= %s and |deltaPSI| >= %s",
+       title = sprintf("Significant events by class and edit, FDR < %s and |deltaPSI| >= %s",
                        params$fdr, params$min_delta_psi))
 ```
 

@@ -463,13 +463,13 @@ sharing_pairs %>%
   group_by(event) %>%
   summarise(edits = n_distinct(c(edit_a, edit_b)),
             pairs = n(),
-            over_null = sum(q_value <= params$sharing_q),
+            over_null = sum(q_value < params$sharing_q),
             max_jaccard = round(max(jaccard), 3),
             max_overlap = round(max(overlap_coefficient), 3),
             .groups = "drop")
 ```
 
-`r sum(pooled$q_value <= params$sharing_q)` of the `r nrow(pooled)` pooled pairs share more events than two random lists of their sizes would. The pairs at the top are the HEAT 4-8 residues. By the overlap coefficient, the smaller lists of those pairs are contained in the larger ones.
+`r sum(pooled$q_value < params$sharing_q)` of the `r nrow(pooled)` pooled pairs share more events than two random lists of their sizes would. The pairs at the top are the HEAT 4-8 residues. By the overlap coefficient, the smaller lists of those pairs are contained in the larger ones.
 
 ```{r sharing-set-sizes}
 sharing_sets %>%

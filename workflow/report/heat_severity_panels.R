@@ -121,7 +121,7 @@ panel_hd_a3ss_share <- function(features, window, point_colour) {
 # shifts of 10-30 nt, one row per edit along the protein, the HEAT 4-8 edits
 # on a shaded band; a line per group at its median.
 panel_hd_acceptors <- function(features, direction, window, order, point_colour,
-                               min_window_events = 5) {
+                               min_window_events = 5, outside_colour = "grey45") {
   measures <- c(a3ss_share = "A3SS events of all\nthe edit's events",
                 window_upstream_share = "upstream gains of the\nA3SS shifts of 10-30 nt")
   fraction <- function(data, column) {
@@ -140,7 +140,7 @@ panel_hd_acceptors <- function(features, direction, window, order, point_colour,
   medians <- data %>%
     group_by(measure, group) %>%
     summarise(value = median(value), .groups = "drop")
-  colours <- c(`HEAT 4-8` = point_colour, `outside HEAT 4-8` = "grey45")
+  colours <- c(`HEAT 4-8` = point_colour, `outside HEAT 4-8` = outside_colour)
   ggplot(data, aes(value, edit)) +
     geom_rect(data = band, aes(xmin = -Inf, xmax = Inf, ymin = y - 0.5, ymax = y + 0.5),
               inherit.aes = FALSE, fill = "grey93") +
@@ -211,8 +211,8 @@ panel_events_against_de <- function(features, consequence_colours, controls = NU
   ggplot(data, aes(events_total, de_total)) +
     geom_point(aes(colour = consequence), size = 1.4) +
     ggrepel::geom_text_repel(aes(label = edit), size = minor_mm, family = font,
-                             # Names may sit above and right of the panel.
-                             xlim = c(NA, Inf), ylim = c(NA, Inf),
+                             # Names may sit above the panel; right of it is the key.
+                             ylim = c(NA, Inf),
                              min.segment.length = 0, segment.size = 0.2,
                              segment.colour = "grey60", box.padding = 0.4,
                              point.padding = 0.5, force = 6, max.overlaps = Inf,
@@ -223,12 +223,9 @@ panel_events_against_de <- function(features, consequence_colours, controls = NU
     scale_y_continuous(trans = pseudo_log, breaks = count_breaks, labels = scales::comma,
                        expand = expansion(mult = c(0.08, 0.2))) +
     scale_colour_manual(values = consequence_colours, name = NULL) +
-    labs(x = "splicing events called\n(count, pseudo-log)",
-         y = "DE genes called\n(count, pseudo-log)") +
+    labs(x = "DSEs (count)", y = "DEGs (count)") +
     coord_cartesian(clip = "off") +
-    print_theme + square +
-    # Colours as in the other panels; the controls point is named.
-    theme(legend.position = "none")
+    print_theme + square + scatter_key
 }
 
 # The raw Spearman of splicing events against DE genes, and the partial

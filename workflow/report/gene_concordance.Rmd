@@ -142,7 +142,7 @@ dge_counts <- tibble::tibble(
                             sub(paste0("^", basename(params$differential), "_"),
                                 "", basename(path))),
          dge_genes = vapply(path, function(p)
-           sum(read_tsv(p, show_col_types = FALSE)$FDR <= params$fdr),
+           sum(read_tsv(p, show_col_types = FALSE)$FDR < params$fdr),
            numeric(1))) %>%
   select(condition_id, dge_genes)
 

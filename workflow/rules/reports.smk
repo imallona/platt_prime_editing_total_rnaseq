@@ -15,7 +15,8 @@ AGREED_PANEL_NAMES = (
     ["panel_3" + letter for letter in "abcdefgh"]
     + ["panel_4ab", "panel_4c", "panel_4d", "panel_4e"]
     + ["panel_ed5" + letter for letter in "abcdefghi"]
-    + ["panel_ed6" + letter for letter in "abcd"]
+    + ["panel_ed5i_power"]
+    + ["panel_ed6" + letter for letter in "abcde"]
 )
 
 

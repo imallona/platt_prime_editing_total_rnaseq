@@ -30,7 +30,7 @@ def count_events(path, fdr, min_delta_psi, min_reads, keys):
 
     # What selecting on the rMATS FDR before filtering would have called. Kept
     # as the size of the ordering fault, not as a result. ADR 0008.
-    rmats_order = tested[(tested["FDR"] <= fdr)
+    rmats_order = tested[(tested["FDR"] < fdr)
                          & (tested["IncLevelDifference"].abs() >= min_delta_psi)]
     return {
         "n_events": len(table),

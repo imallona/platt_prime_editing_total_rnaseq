@@ -253,8 +253,8 @@ per_edit <- event_counts %>%
   summarise(events = sum(n_significant), .groups = "drop") %>%
   left_join(dge %>%
               group_by(condition_id) %>%
-              summarise(dge_up = sum(FDR <= params$expression_fdr & logFC > 0),
-                        dge_down = sum(FDR <= params$expression_fdr & logFC < 0),
+              summarise(dge_up = sum(FDR < params$expression_fdr & logFC > 0),
+                        dge_down = sum(FDR < params$expression_fdr & logFC < 0),
                         .groups = "drop"),
             by = "condition_id") %>%
   left_join(editing, by = "condition_id") %>%
@@ -278,10 +278,10 @@ check_calls_against_summary(grid_counts, calls, c(edit_levels, "controls"), edit
                             event_levels)
 controls_point <- c(
   events_total = sum(event_counts$n_significant[event_counts$contrast %in% control_contrast]),
-  de_total = sum(dge$FDR[dge$contrast %in% control_contrast] <= params$expression_fdr))
+  de_total = sum(dge$FDR[dge$contrast %in% control_contrast] < params$expression_fdr))
 
 heat_window <- if (is.null(protein)) NULL else heat_region_window(protein$repeats)
-missense_colour <- consequence_colours[["missense"]]
+structure_colours <- palette_scope(palette_table, "structure")
 heat_ready <- !is.null(features) && !is.null(heat_window)
 a3ss_text <- if (heat_ready)
   hd_group_text(hd_group_test(a3ss_share_features(features), "a3ss_share", heat_window)) else ""
@@ -306,7 +306,7 @@ figure_3_panels <- function(order) {
     e = if (!heat_ready) placeholder_panel("feature table or\nHEAT repeats not available") else
       try_panel("HEAT 4-8 acceptors",
                 panel_hd_acceptors(features, direction, heat_window, order,
-                                   missense_colour)),
+                                   structure_colours[["HEAT 4-8"]])),
     f = if (is.null(features)) placeholder_panel("feature table\nnot available") else
       try_panel("splicing against DE genes",
                 panel_events_against_de(features, consequence_colours, controls_point)),
@@ -370,7 +370,7 @@ calibration <- read_tsv(params$calibration, show_col_types = FALSE) %>%
 summary_both <- read_tsv(params$summary, show_col_types = FALSE)
 joint <- gene_calls %>%
   inner_join(dge %>%
-               filter(FDR <= params$expression_fdr) %>%
+               filter(FDR < params$expression_fdr) %>%
                select(condition_id, gene = gene_name, logFC),
              by = c("condition_id", "gene"))
 signs <- read_optional(params$concordance_signs)
@@ -612,14 +612,14 @@ heatmap_extent_mm <- function(table) {
 row_cell_mm <- 2.6
 
 feature_heatmap <- function(order, heatmap_table, cell_mm = heatmap_cell_mm(heatmap_table),
-                            keys_right = FALSE) {
+                            keys_compact = FALSE, keys_per_row = 3) {
   try_panel("feature heatmap", panel_feature_heatmap(
     heatmap_table, subgroup = NULL, tree = edit_tree,
     row_order = order, strip_by = "consequence",
     strip_colours = consequence_colours[intersect(names(consequence_colours),
                                                   heatmap_table$consequence)],
-    strip_title = "consequence", keys_per_row = 3, cell_mm = cell_mm,
-    keys_right = keys_right))
+    strip_title = "consequence", keys_per_row = keys_per_row, cell_mm = cell_mm,
+    keys_compact = keys_compact))
 }
 
 # `fitness_repel` passes name placement settings to panel_fitness_against_de.

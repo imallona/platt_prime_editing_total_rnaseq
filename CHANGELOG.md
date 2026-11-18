@@ -1,5 +1,24 @@
 # Changelog
 
+## 2026-11-18
+
+- The manuscript pages of figures 3 and 4 and Extended Data 5 and 6 are arranged by hand in Inkscape from the Euler render of 3d520c5 (job 21362699), published at `reports/sf3b1/for_assembly/` on bs-platt03: the one-column figures, `panels/` and an index. The pipeline makes the panels; the page layout lives in the hand-arranged SVGs, not in `agreed_figures.Rmd`. A panel change means a new render and the changed panel replaced in the page by hand.
+- Rendered without reaching the purged alignments: `make euler FULL=1 TARGETS="agreed_figures assembled_figures" ALLOWED="edit_features expression_splicing agreed_figures assembled_figures" FORCE=edit_features`, four jobs. The other reports still show the counts under FDR <= 0.05 until they are rendered again.
+
+## 2026-11-17
+
+- Significance is strictly under the threshold everywhere (FDR < 0.05, q < 0.05, p < alpha), in the reports and in `edit_features.py`, `rmats_tables.py`, `collect_rmats.py`, `rmats_calibration.py`, `event_sharing.py`, `logo_information.py` and `screen_clusterability.py`. 18 edgeR FDRs sit at exactly 0.05 (BH ties): K700E loses 8 DEGs, G241ter 3, A1076V and W658C 2, and K741E, L747W and T358A one each. No rMATS FDR or p value is at 0.05.
+- Agreed figures as panel files: the four page layouts are gone. Every panel is written at its printed size under `figures/agreed_panels/`, and `agreed_figure_3` and the others are those files in one column, each under its letter, for arranging by hand. The square scatters (3a, 3b, Extended Data 5d, 5g, the power plot of 5i, now its own file `panel_ed5i_power`, 4d, 4e and Extended Data 6d) print every facet at 40 mm square (`scatter_mm`, `with_panel_size`). 3f takes square count cells and bars 36 mm tall; Extended Data 5e is 80 mm wide.
+- The manuscript colour scales (`config/palette.tsv`, ramps `similarity_*`, `enrichment_*`, `covariate_*`, scope `structure`): effect blue (down) to red (up), now also for the DEGs up and down of 3c and for Extended Data 6b and 6c; similarity purple to green; counts and shares from zero white to red, in place of viridis (3f counts, Extended Data 5f, the count columns of 6e) and of the blues of 4a; editing and distances white to grey (Extended Data 5c, distances of 6e). HEAT 4-8 is the lab purple in 3g, not the missense yellow.
+- Text: all black; axis titles in the paper's terms (DEGs, DSEs, gDNA and RNA editing, concordance with scPE-seq, # for counts, misspliced, class); statistics in a panel corner, not in titles or strips (3b, Extended Data 5d, 5g, 6d); the 4c fold change axis without the FDR, titled only on the first gene, with at least three ticks (`at_least_three_breaks`); asterisks at 10 pt. Keys for the consequence colours under 3a, 3b, 4d, Extended Data 5d and 5g.
+- SVG text carries no `textLength` (svglite `fix_text_size = FALSE`), so Inkscape keeps the glyphs when a label is edited.
+
+## 2026-11-16
+
+- Extended Data 6d, back on the page: day 19 fitness against each class's fraction of the edit's DSEs, one square scatter per class in three columns, Spearman rho and permutation p in the strip, G241ter, K700E, T358A and R739G named (`panel_class_share_fitness`, which takes `ncol`, then drawing its key in the empty last cell, and `label_edits`). It had left the page on 2026-11-11.
+- The edit features heatmap becomes Extended Data 6e, right of 6d. Its colour keys are compact and sit under it in two rows, with 20 mm bars and one-line titles, and the consequence key and the grey note are their last column (`keys_compact` of `panel_feature_heatmap`, which replaces `keys_right`). The cell is sized to the height left on the page.
+- Panel files: `panel_ed6d` is the scatter and `panel_ed6e` the heatmap.
+
 ## 2026-11-12
 
 - Agreed figure 3c, new estimator: the correlation of two edits takes one edit against chr10 and the other against chr6a, averaged over both assignments (`split_control_correlation` in `similarity.R`), over the genes DE in at least two edits, on mean log2 CPM shifts from the counts (`library_log_cpm`). Fold changes against the same 6 control libraries correlate at r 0.33 without any effect, so the pooled version sat between 0.2 and 0.65 for every pair and put K666R (3 DEGs) and P363P (0) mid tree. Thirteen alternatives were compared in `figure_3c_variants.html` (exploration, not a pipeline output); this is its variant D. No variant reproduces the K700E block of 3h: in expression the block is K700E with W658C, K741E with N626D, and G241ter with T358A.

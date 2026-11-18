@@ -86,6 +86,22 @@ ramp	editing_high	#238b45
 ramp	dpsi_low	#467db8
 ramp	dpsi_mid	#ffffff
 ramp	dpsi_high	#e1475e
+# The manuscript scales, one per kind of quantity. Effect against control runs
+# blue to red through white (the dpsi ramp above). Similarity, such as a
+# correlation between profiles, runs purple to green. Enrichment, any count or
+# share from zero up, runs white to red. A covariate such as editing or depth
+# runs white to grey.
+ramp	similarity_low	#882d77
+ramp	similarity_mid	#f7f7f7
+ramp	similarity_high	#019e73
+ramp	enrichment_low	#ffffff
+ramp	enrichment_high	#e1475e
+ramp	covariate_low	#ffffff
+ramp	covariate_high	#606163
+# Where an edit sits on the protein. HEAT 4-8 takes the lab purple, which no
+# consequence uses.
+structure	HEAT 4-8	#882d77
+structure	other	#a8a9aa
 # Two neutral accents, for a scale whose levels are not one of the named
 # categories: a muted one and the lab blue.
 accent	muted	#999999

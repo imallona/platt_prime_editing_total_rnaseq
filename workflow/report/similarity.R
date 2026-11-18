@@ -72,7 +72,7 @@ logcpm_profiles <- function(library_logcpm, samples, genes, replicates = NULL) {
 # edgeR log fold change per edit over the genes called in any contrast.
 logfc_profiles <- function(dge, fdr) {
   dge$edit <- sub("_vs_.*$", "", dge$contrast)
-  called <- unique(dge$gene_id[dge$FDR <= fdr])
+  called <- unique(dge$gene_id[dge$FDR < fdr])
   wide <- tidyr::pivot_wider(dge[dge$gene_id %in% called, c("edit", "gene_id", "logFC")],
                              names_from = gene_id, values_from = logFC)
   values <- as.matrix(wide[, -1])

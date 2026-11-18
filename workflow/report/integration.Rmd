@@ -178,9 +178,9 @@ literature_genes <- unique(literature$gencode_symbol)
 
 per_contrast <- dge %>%
   group_by(contrast) %>%
-  summarise(dge_genes = sum(FDR <= params$fdr),
-            dge_up = sum(FDR <= params$fdr & logFC > 0),
-            dge_down = sum(FDR <= params$fdr & logFC < 0),
+  summarise(dge_genes = sum(FDR < params$fdr),
+            dge_up = sum(FDR < params$fdr & logFC > 0),
+            dge_down = sum(FDR < params$fdr & logFC < 0),
             .groups = "drop") %>%
   full_join(splicing %>%
               group_by(contrast) %>%
@@ -216,7 +216,7 @@ splicing_gene <- splicing %>%
   select(contrast, gene_name, event, delta_psi, splicing_fdr = fdr)
 
 joint <- dge %>%
-  filter(FDR <= params$fdr) %>%
+  filter(FDR < params$fdr) %>%
   select(contrast, gene_name, logFC, dge_fdr = FDR) %>%
   inner_join(splicing_gene, by = c("contrast", "gene_name")) %>%
   mutate(condition_id = condition_of(contrast))
@@ -241,7 +241,7 @@ universe <- dge %>%
 enrichment <- universe %>%
   group_by(contrast) %>%
   summarise(tested = n_distinct(gene_name), .groups = "drop") %>%
-  left_join(dge %>% filter(FDR <= params$fdr) %>%
+  left_join(dge %>% filter(FDR < params$fdr) %>%
               group_by(contrast) %>%
               summarise(dge_genes = n_distinct(gene_name), .groups = "drop"),
             by = "contrast") %>%
@@ -374,8 +374,8 @@ cells <- dge %>%
   full_join(splicing_all, by = c("contrast", "gene_name")) %>%
   filter(condition_of(contrast) %in% edited) %>%
   mutate(condition_id = condition_of(contrast),
-         dge_hit = !is.na(dge_fdr) & dge_fdr <= params$fdr,
-         splicing_hit = !is.na(splicing_fdr) & splicing_fdr <= params$fdr &
+         dge_hit = !is.na(dge_fdr) & dge_fdr < params$fdr,
+         splicing_hit = !is.na(splicing_fdr) & splicing_fdr < params$fdr &
                         abs(delta_psi) >= params$min_delta_psi,
          both_hit = dge_hit & splicing_hit)
 
@@ -506,7 +506,7 @@ if (nrow(own) == 0) {
     geom_col(aes(fill = dge_hit)) +
     scale_fill_manual(values = c(`TRUE` = unname(ramp["events_high"]),
                                  `FALSE` = "grey80"),
-                      name = sprintf("FDR <= %s", params$fdr)) +
+                      name = sprintf("FDR < %s", params$fdr)) +
     labs(x = NULL, y = "log2 fold change", title = "expression") +
     theme(axis.text.x = element_text(angle = 45, hjust = 1),
           legend.position = "bottom")
@@ -516,7 +516,7 @@ if (nrow(own) == 0) {
     geom_col(aes(fill = splicing_hit)) +
     scale_fill_manual(values = c(`TRUE` = unname(ramp["events_high"]),
                                  `FALSE` = "grey80"),
-                      name = sprintf("FDR <= %s and |dPSI| >= %s",
+                      name = sprintf("FDR < %s and |dPSI| >= %s",
                                      params$fdr, params$min_delta_psi)) +
     labs(x = NULL, y = "dPSI of its strongest event (PSI points)", title = "splicing") +
     theme(axis.text.x = element_text(angle = 45, hjust = 1),
@@ -551,7 +551,7 @@ literature_splicing <- splicing_gene %>%
   summarise(literature_splicing = n_distinct(gene_name), .groups = "drop")
 
 literature_expression <- dge %>%
-  filter(FDR <= params$fdr, gene_name %in% literature_genes) %>%
+  filter(FDR < params$fdr, gene_name %in% literature_genes) %>%
   group_by(contrast) %>%
   summarise(literature_expression = n_distinct(gene_name), .groups = "drop")
 
@@ -703,7 +703,7 @@ enrichment %>%
 overlap <- enrichment %>%
   mutate(condition_id = factor(condition_of(contrast), levels = order_by),
          ratio = ifelse(expected > 0, both / expected, NA_real_),
-         call = ifelse(p_value <= params$fdr, "significant", "not significant")) %>%
+         call = ifelse(p_value < params$fdr, "significant", "not significant")) %>%
   filter(!is.na(condition_id))
 
 ggplot(overlap, aes(condition_id, ratio, fill = call)) +

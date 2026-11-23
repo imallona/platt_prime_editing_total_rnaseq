@@ -1,0 +1,9 @@
+panel	x_mm	y_mm	letter	letter_x_mm	letter_y_mm
+panel_3a	3.3	3.0	a	0.6	0.0
+panel_3b	54.8	3.0	b	52.5	0.0
+panel_3c	106.1	3.0	c	103.6	0.0
+panel_3d	3.3	59.1	d	0.6	55.9
+panel_3e	70.2	59.1	e	67.6	55.9
+panel_3g	115.7	61.1	g	112.7	55.9
+panel_3f	3.3	102.8	f	0.6	99.0
+panel_3h	106.1	115.0	h	103.6	111.8

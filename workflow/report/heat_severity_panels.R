@@ -121,7 +121,8 @@ panel_hd_a3ss_share <- function(features, window, point_colour) {
 # shifts of 10-30 nt, one row per edit along the protein, the HEAT 4-8 edits
 # on a shaded band; a line per group at its median.
 panel_hd_acceptors <- function(features, direction, window, order, point_colour,
-                               min_window_events = 5, outside_colour = "grey45") {
+                               min_window_events = 5, outside_colour = "grey45",
+                               key_groups = c("HEAT 4-8", "outside HEAT 4-8")) {
   measures <- c(a3ss_share = "A3SS events of all\nthe edit's events",
                 window_upstream_share = "upstream gains of the\nA3SS shifts of 10-30 nt")
   fraction <- function(data, column) {
@@ -148,8 +149,9 @@ panel_hd_acceptors <- function(features, direction, window, order, point_colour,
                linewidth = 0.35, linetype = "dashed", show.legend = FALSE) +
     geom_point(aes(colour = group), size = 1.4) +
     facet_wrap(~ measure, nrow = 1) +
-    scale_colour_manual(values = colours, name = NULL,
-                        labels = c(`HEAT 4-8` = "HEAT 4-8", `outside HEAT 4-8` = "elsewhere")) +
+    scale_colour_manual(values = colours, name = NULL, breaks = key_groups,
+                        labels = c(`HEAT 4-8` = "HEAT 4-8",
+                                   `outside HEAT 4-8` = "elsewhere")[key_groups]) +
     scale_x_continuous(limits = c(0, 100), breaks = c(0, 50, 100)) +
     scale_y_discrete(limits = rows) +
     labs(x = "edit's calls (%)", y = NULL) +

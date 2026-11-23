@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-11-23
+
+- Figure 3 follows the assembler's page (180 x 172.5 mm). Panel sizes in `agreed_figures.Rmd`: cells of 3c and 3h at 2.83 mm with the colour key beside the rotated column names, 3f columns 4.37 mm by rows 3.53 mm under bars 31.7 mm tall with "edited (%)" on the right of its row, 3d 64 x 41 mm, 3e 42 x 39 mm, 3g 60 x 51 mm with one key entry under the panel. The consequence key is under 3a only and serves 3b.
+- `workflow/scripts/assemble_page.py` crops each panel to its drawn content and places it at the coordinates of `config/figure_3_layout.tsv` (mm from the top left of the page), writing the page as PDF, SVG and PNG. It needs `pdflatex`, `pdfcrop` and `pdftoppm` and is run by hand: `python workflow/scripts/assemble_page.py --layout config/figure_3_layout.tsv --panels <figures>/agreed_panels --page-mm 180 172.5 --out <prefix>`. It is not a Snakemake rule yet.
+
 ## 2026-11-18
 
 - The manuscript pages of figures 3 and 4 and Extended Data 5 and 6 are arranged by hand in Inkscape from the Euler render of 3d520c5 (job 21362699), published at `reports/sf3b1/for_assembly/` on bs-platt03: the one-column figures, `panels/` and an index. The pipeline makes the panels; the page layout lives in the hand-arranged SVGs, not in `agreed_figures.Rmd`. A panel change means a new render and the changed panel replaced in the page by hand.

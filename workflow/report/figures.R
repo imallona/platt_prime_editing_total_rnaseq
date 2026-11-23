@@ -474,8 +474,11 @@ no_row_labels <- theme(axis.text.y = element_blank(), axis.ticks.y = element_bla
 panel_event_counts <- function(counts, columns, class_levels, editing = NULL,
                                legend_title = "splicing events (count, log1p)",
                                editing_row = "gDNA edited (%)",
-                               count_colours = c("#ffffff", "#e1475e")) {
+                               count_colours = c("#ffffff", "#e1475e"),
+                               editing_label_right = FALSE) {
   rows <- rev(c(if (!is.null(editing)) editing_row, "Total", class_levels))
+  # The name of the editing row, on the right of the row and not among the classes.
+  name_on_right <- editing_label_right && !is.null(editing)
   data <- with_total_column(counts, class_levels) %>%
     mutate(event = factor(event, levels = rows))
   data$label_colour <- tile_label_colour(data$n, colours = count_colours)
@@ -497,12 +500,17 @@ panel_event_counts <- function(counts, columns, class_levels, editing = NULL,
                         name = legend_title) +
     scale_colour_identity() +
     scale_x_discrete(limits = columns, expand = c(0, 0)) +
-    scale_y_discrete(limits = rows, expand = c(0, 0)) +
+    scale_y_discrete(limits = rows, expand = c(0, 0),
+                     labels = function(row) if (name_on_right) ifelse(row == editing_row, "", row) else row) +
     labs(x = NULL, y = "class") +
     guides(fill = guide_colourbar(barheight = unit(2, "mm"), barwidth = unit(20, "mm"),
                                   title.position = "top", direction = "horizontal")) +
     print_theme + tile_axes + rotated_x +
-    theme(legend.position = "bottom", legend.box.spacing = unit(1, "pt"))
+    theme(legend.position = "bottom", legend.box.spacing = unit(1, "pt")) +
+    if (name_on_right) list(
+      annotate("text", x = length(columns) + 0.7, y = editing_row, label = editing_row,
+               hjust = 0, size = minor_mm, family = font),
+      coord_cartesian(clip = "off"))
 }
 
 # Class fraction of each edit's called splicing events, one bar per edit in
@@ -566,7 +574,7 @@ correlation_fill <- function(cells, colours, legend_title) {
 clustered_matrix_frame <- function(order, cell_mm) {
   n <- length(order)
   name_right <- 0.5 - 1 / cell_mm
-  leaf_x <- name_right - (1.25 * max(nchar(order)) + 3) / cell_mm
+  leaf_x <- name_right - (1.1 * max(nchar(order)) + 1) / cell_mm
   dendrogram_room <- 3
   list(name_right = name_right, leaf_x = leaf_x, dendrogram_room = dendrogram_room,
        value_columns = n + c(1.45, 3.05), value_column_width = 1.5,
@@ -582,7 +590,7 @@ panel_dpsi_similarity <- function(similarity, tree, editing,
                                   legend_title = "delta PSI correlation (r)",
                                   cell_mm = 4, column_labels = TRUE,
                                   colours = c("#467db8", "#f7f7f7", "#e1475e"),
-                                  full = FALSE) {
+                                  full = FALSE, editing_label = "gDNA edited (%)") {
   order <- tree$labels[tree$order]
   n <- length(order)
   cells <- expand_grid(row = seq_len(n), column = seq_len(n)) %>%
@@ -610,7 +618,7 @@ panel_dpsi_similarity <- function(similarity, tree, editing,
                  linewidth = 0.25, colour = "grey30") +
     correlation_fill(cells, colours, legend_title) +
     scale_x_continuous(breaks = c(if (column_labels) seq_len(n), editing_x),
-                       labels = c(if (column_labels) order, "gDNA edited (%)")) +
+                       labels = c(if (column_labels) order, editing_label)) +
     coord_fixed(xlim = frame$xlim, ylim = c(0.5, n + 0.5), expand = FALSE, clip = "off") +
     labs(x = NULL, y = NULL) +
     guides(fill = guide_colourbar(barheight = unit(2, "mm"), barwidth = unit(14, "mm"),

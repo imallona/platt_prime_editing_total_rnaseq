@@ -17,23 +17,36 @@ from PIL import Image, ImageOps
 RENDER_DPI = 600
 MM_PER_PT = 25.4 / 72
 LETTER_PT = 8
+# Kept around the drawn content of each panel.
+MARGIN_PT = 0.5
+
+
+def pdf_size_pt(pdf_path):
+    info = subprocess.run(["pdfinfo", str(pdf_path)], check=True, capture_output=True, text=True).stdout
+    width, height = re.search(r"Page size:\s+([\d.]+) x ([\d.]+) pts", info).groups()
+    return float(width), float(height)
 
 
 def drawn_box_pt(pdf_path, width_pt):
     with tempfile.TemporaryDirectory() as tmp:
-        subprocess.run(["pdftoppm", "-r", str(RENDER_DPI), "-png", "-singlefile", str(pdf_path),
-                        f"{tmp}/page"], check=True)
+        # Ghostscript draws the standard Helvetica the panels name at its own
+        # widths, as pdflatex embeds it; poppler substitutes a narrower font.
+        subprocess.run(["gs", "-q", "-dNOPAUSE", "-dBATCH", "-sDEVICE=pnggray", f"-r{RENDER_DPI}",
+                        f"-sOutputFile={tmp}/page.png", str(pdf_path)], check=True)
         page = Image.open(f"{tmp}/page.png").convert("L")
+        page.load()
     pt_per_px = width_pt / page.width
-    return [edge * pt_per_px for edge in ImageOps.invert(page).getbbox()]
+    x0, y0, x1, y1 = [edge * pt_per_px for edge in ImageOps.invert(page).getbbox()]
+    return [x0 - MARGIN_PT, y0 - MARGIN_PT, x1 + MARGIN_PT, y1 + MARGIN_PT]
 
 
 def read_panel(panel_dir, name):
     svg = (panel_dir / f"{name}.svg").read_text()
     root = re.search(r"<svg [^>]*>", svg).group(0)
-    width_pt = float(re.search(r"width='([\d.]+)pt'", root).group(1))
-    height_pt = float(re.search(r"height='([\d.]+)pt'", root).group(1))
     body = svg[svg.index(root) + len(root):svg.rindex("</svg>")]
+    # The PDF device rounds the page down to whole points, so the box is
+    # measured on the PDF's own size, not the SVG's.
+    width_pt, height_pt = pdf_size_pt(panel_dir / f"{name}.pdf")
     return {"name": name, "body": body, "height_pt": height_pt,
             "box": drawn_box_pt(panel_dir / f"{name}.pdf", width_pt)}
 

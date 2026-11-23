@@ -1,0 +1,11 @@
+panel	x_mm	y_mm	letter	letter_x_mm	letter_y_mm
+panel_ed5a	4.5	4.0	a	1.7	0.7
+panel_ed5b	67.5	4.0	b	65.1	0.7
+panel_ed5c	135.2	4.0	c	132.7	0.7
+panel_ed5d	4.5	72.5	d	1.7	69.1
+panel_ed5e	63.6	72.5	e	61.1	69.1
+panel_ed5g	146.2	72.5	g	143.7	69.1
+panel_ed5f	4.5	138.3	f	1.7	134.8
+panel_ed5h	113.0	138.3	h	110.4	134.8
+panel_ed5i	4.5	178.0	i	1.7	174.5
+panel_ed5i_power	135.0	178.0			

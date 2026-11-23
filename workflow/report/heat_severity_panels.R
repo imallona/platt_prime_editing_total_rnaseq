@@ -203,7 +203,10 @@ window_upstream_text <- function(features, direction, min_window_events = 5,
 # Splicing events called against DE genes called, one point per edit, named,
 # with `controls` (events_total, de_total) as one more point, so the edits
 # with no calls sit at zero beside them.
-panel_events_against_de <- function(features, consequence_colours, controls = NULL) {
+# `box_padding`, `force` and `min_segment` tune the name placement; a name
+# closer to its point than `min_segment` lines has no connector.
+panel_events_against_de <- function(features, consequence_colours, controls = NULL,
+                                    box_padding = 0.4, force = 6, min_segment = 0) {
   data <- features[, c("edit", "consequence", "events_total", "de_total")]
   if (!is.null(controls)) {
     data <- rbind(data, data.frame(edit = "controls", consequence = "intergenic",
@@ -215,9 +218,9 @@ panel_events_against_de <- function(features, consequence_colours, controls = NU
     ggrepel::geom_text_repel(aes(label = edit), size = minor_mm, family = font,
                              # Names may sit above the panel; right of it is the key.
                              ylim = c(NA, Inf),
-                             min.segment.length = 0, segment.size = 0.2,
-                             segment.colour = "grey60", box.padding = 0.4,
-                             point.padding = 0.5, force = 6, max.overlaps = Inf,
+                             min.segment.length = min_segment, segment.size = 0.2,
+                             segment.colour = "grey60", box.padding = box_padding,
+                             point.padding = 0.5, force = force, max.overlaps = Inf,
                              max.iter = 1e5, max.time = 5, seed = 1) +
     # Room right of the largest edit and above it for its name.
     scale_x_continuous(trans = pseudo_log, breaks = count_breaks, labels = scales::comma,

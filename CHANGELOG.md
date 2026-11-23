@@ -4,6 +4,14 @@
 
 - Figure 3 follows the assembler's page (180 x 172.5 mm). Panel sizes in `agreed_figures.Rmd`: cells of 3c and 3h at 2.83 mm with the colour key beside the rotated column names, 3f columns 4.37 mm by rows 3.53 mm under bars 31.7 mm tall with "edited (%)" on the right of its row, 3d 64 x 41 mm, 3e 42 x 39 mm, 3g 60 x 51 mm with one key entry under the panel. The consequence key is under 3a only and serves 3b.
 - `workflow/scripts/assemble_page.py` crops each panel to its drawn content and places it at the coordinates of `config/figure_3_layout.tsv` (mm from the top left of the page), writing the page as PDF, SVG and PNG. It needs `pdflatex`, `pdfcrop` and `pdftoppm` and is run by hand: `python workflow/scripts/assemble_page.py --layout config/figure_3_layout.tsv --panels <figures>/agreed_panels --page-mm 180 172.5 --out <prefix>`. It is not a Snakemake rule yet.
+- Second round from the assembler, with layouts for the other three pages: `config/figure_4_layout.tsv` (180 x 211 mm), `config/extended_data_5_layout.tsv` (210 x 250 mm) and `config/extended_data_6_layout.tsv` (210 x 297 mm). The Extended Data widths follow the assembler's pages, which are 210 mm wide.
+- Intergenic controls are the palette's intergenic blue wherever they are drawn: the points of 3b, the control bars of 4c and Extended Data 6a, and, in a light tone, the intergenic band of 4e. The key under 3a has four consequences in two rows.
+- 3c: the count columns are named "up" and "down" over one "DEGs", which keeps them clear of 3g.
+- 4a: carriers in brackets after each cohort's name, the DSE numbers right over the grid, the class names in boxes level with the title of 4b's bars, more room between the classes, and the keys on two lines. 4b: "# variants" centred over the genes, the class key under the axis title, and the bars of known targets on the rows of the other panels (they were spread over 16 rows instead of 17).
+- 4d and 4e share the key right of 4e; its band key is titled "day 19 LFC range". A name next to its point has no connector.
+- Extended Data 5: 5c at 2.6 mm cells with its key on the right, as tall as 5b; 5h with the edits along x, as tall as 5f; the keys of 5d and 5g under the scatters.
+- Extended Data 6: 6d in one column at 28 mm facets, right of 6b and 6c. 6e: the keys in one line in the order of the columns, the consequence key first; "consequence" over its column; fractions white to the lab purple from 0 to 1; the cNMF usage shift on its own blue to red scale (-0.1 to 0.1); distances white to the lab green. `unit_scales` in `figure4_panels.R` has the scales; signed scores keep the former blue to red scale under the unit `score`.
+- `assemble_page.py` measures each panel with Ghostscript on the PDF's own page size and keeps 0.5 pt around the drawn content. The former measure cut 0.3 mm off the lowest label of some panels. It now also needs `gs` and `pdfinfo`.
 
 ## 2026-11-18
 

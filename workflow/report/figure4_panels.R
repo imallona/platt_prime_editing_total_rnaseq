@@ -572,6 +572,10 @@ unit_scales <- list(
                   colours = c("#ffffff", "#019e73"), values = c(0, 1),
                   title = "distance\n(\u00c5)", short_title = "distance (\u00c5)"))
 
+# Units drawn in one group of columns: the scores and the cNMF shift stay
+# among the fractions, in the order of feature_domains.
+unit_group <- c(count = 1, fraction = 2, shift = 2, score = 2, share = 3, lfc = 4, angstrom = 5)
+
 shown_value <- function(column, value) {
   ifelse(column %in% count_features, log10(value + 1),
          ifelse(column %in% percent_features, value / 100, value))
@@ -639,17 +643,23 @@ dendrogram_segments <- function(tree) {
 # left out.
 # Compact colour keys, in mm: the bar, the distance between two key columns,
 # the height of a key row and the width of the strip key.
-compact_key_mm <- c(bar = 18, column = 23, row = 7.5, strip_key = 22, strip_rows = 12)
+# `key_label_chars` is the length of column name the compact keys leave room
+# for, the longest by default; a shorter one puts the keys higher, for a table
+# whose longer names end between two keys. `strip_note` is whether the strip
+# key ends with the note on grey cells.
+compact_key_mm <- c(bar = 18, column = 23, row = 7.5, strip_key = 22, strip_rows = 8.5,
+                    note = 3.5)
 
 heatmap_geometry <- function(features, keys_per_row = NULL, cell_mm = 2.6,
-                             dendrogram = TRUE, keys_compact = FALSE) {
+                             dendrogram = TRUE, keys_compact = FALSE,
+                             key_label_chars = NULL, strip_note = TRUE) {
   domains <- feature_domains(features)
-  domains <- domains[order(match(domains$unit, names(unit_scales)),
-                           seq_len(nrow(domains))), ]
-  # A block per unit, a narrower gap between the domains inside it.
+  group <- unit_group[domains$unit]
+  domains <- domains[order(group, seq_len(nrow(domains))), ]
+  # A block per group of units, a narrower gap between the domains inside it.
   block <- paste(domains$unit, domains$domain)
   block_index <- match(block, unique(block))
-  unit_index <- match(domains$unit, unique(domains$unit))
+  unit_index <- match(unit_group[domains$unit], unique(unit_group[domains$unit]))
   domains$x <- seq_len(nrow(domains)) + 0.5 * (block_index - 1) + 0.6 * (unit_index - 1)
   dendrogram_right <- -2.3
   dendrogram_width <- 4
@@ -663,10 +673,12 @@ heatmap_geometry <- function(features, keys_per_row = NULL, cell_mm = 2.6,
   key_rows <- ceiling(n_units / keys_per_row)
   # 6 pt names take 1.1 mm a character; the compact keys start right under them.
   if (keys_compact) {
-    column_label_room <- 1.1 / cell_mm * max(nchar(c(domains$label, "consequence"))) + 0.6
+    label_chars <- key_label_chars %||% max(nchar(c(domains$label, "consequence")))
+    column_label_room <- 1.1 / cell_mm * label_chars + 0.6
   }
+  strip_key_mm <- compact_key_mm[["strip_rows"]] + if (strip_note) compact_key_mm[["note"]] else 0
   key_room <- if (keys_compact) column_label_room +
-    (3 + max(compact_key_mm[["row"]] * key_rows, compact_key_mm[["strip_rows"]])) / cell_mm else
+    (3 + max(compact_key_mm[["row"]] * key_rows, strip_key_mm)) / cell_mm else
     column_label_room + 5.9 + 4.4 * (key_rows - 1)
   left <- if (dendrogram) dendrogram_right - dendrogram_width - 0.2 else -2.1
   xlim <- c(left, max(domains$x) + 0.65)
@@ -745,10 +757,12 @@ panel_feature_heatmap <- function(features, subgroup = "splicing_profile", tree 
                                   strip_by = "category", strip_colours = category_colours,
                                   strip_title = "category", keys_per_row = NULL,
                                   row_order = NULL, cell_mm = 2.6, keys_compact = FALSE,
-                                  strip_title_top = FALSE) {
+                                  strip_title_top = FALSE, key_label_chars = NULL,
+                                  strip_note = TRUE) {
   check_categories(features)
   geometry <- heatmap_geometry(features, keys_per_row, cell_mm, dendrogram = is.null(row_order),
-                               keys_compact = keys_compact)
+                               keys_compact = keys_compact, key_label_chars = key_label_chars,
+                               strip_note = strip_note)
   domains <- geometry$domains
   n <- geometry$n
   # The rows are ordered by clustering the column standardised table, so every
@@ -830,8 +844,8 @@ panel_feature_heatmap <- function(features, subgroup = "splicing_profile", tree 
          annotate("text", x = keys$strip_key_x + 1.3 * line, y = level_y, label = strip_levels,
                   hjust = 0, size = minor_mm, family = font),
          annotate("text", x = keys$strip_key_x, y = min(level_y) - 0.8 * line,
-                  label = "grey: no value", hjust = 0, vjust = 1, size = minor_mm,
-                  family = font))
+                  label = if (strip_note) "grey: no value" else "", hjust = 0, vjust = 1,
+                  size = minor_mm, family = font))
   } else {
     list(annotate("text", x = min(keys$titles$x), y = keys$note_y, label = note,
                   hjust = 0, vjust = 1, size = minor_mm, family = font),

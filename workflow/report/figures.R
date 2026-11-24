@@ -571,6 +571,21 @@ correlation_fill <- function(cells, colours, legend_title) {
 # their x range from here, so at one cell size they are equally wide and
 # their matrices line up. `cell_mm`, the expected cell size, sets the room
 # for the names.
+# The r of the cells between two different edits at or above `label_from`,
+# written as 100 r, since two digits at minor_pt fit a cell of 2.8 mm and
+# ".62" does not; white on the darkest cells.
+correlation_labels <- function(cells, label_from) {
+  if (is.null(label_from)) return(NULL)
+  off_diagonal <- cells %>% filter(row != column)
+  shown <- off_diagonal %>%
+    filter(value >= label_from) %>%
+    mutate(label = round(100 * value),
+           text = ifelse(value >= 0.8 * max(off_diagonal$value, na.rm = TRUE), "white", "black"))
+  if (nrow(shown) == 0) return(NULL)
+  annotate("text", x = shown$x, y = shown$y, label = shown$label, colour = shown$text,
+           size = minor_mm, family = font)
+}
+
 clustered_matrix_frame <- function(order, cell_mm) {
   n <- length(order)
   name_right <- 0.5 - 1 / cell_mm
@@ -590,7 +605,8 @@ panel_dpsi_similarity <- function(similarity, tree, editing,
                                   legend_title = "delta PSI correlation (r)",
                                   cell_mm = 4, column_labels = TRUE,
                                   colours = c("#467db8", "#f7f7f7", "#e1475e"),
-                                  full = FALSE, editing_label = "gDNA edited (%)") {
+                                  full = FALSE, editing_label = "gDNA edited (%)",
+                                  label_from = NULL) {
   order <- tree$labels[tree$order]
   n <- length(order)
   cells <- expand_grid(row = seq_len(n), column = seq_len(n)) %>%
@@ -607,6 +623,7 @@ panel_dpsi_similarity <- function(similarity, tree, editing,
   to_y <- function(position) n + 1 - position
   ggplot() +
     geom_tile(data = cells, aes(x, y, fill = value), colour = "white", linewidth = 0.15) +
+    correlation_labels(cells, label_from) +
     annotate("tile", x = editing_x, y = strip$y, width = frame$value_column_width,
              height = 0.9, fill = strip$fill) +
     annotate("text", x = editing_x, y = strip$y, label = round(strip$editing),
@@ -1006,7 +1023,7 @@ dge_similarity <- function(dge, edits, fdr, counts, samples, min_edits = 2) {
 panel_dge_similarity <- function(overlap, direction_colours, cell_mm = 4,
                                  colours = c("#882D77", "#f7f7f7", "#019E73"),
                                  legend_title = "expression shift\ncorrelation (r)",
-                                 count_title = NULL) {
+                                 count_title = NULL, label_from = NULL) {
   tree <- overlap$tree
   order <- tree$labels[tree$order]
   n <- length(order)
@@ -1036,6 +1053,7 @@ panel_dge_similarity <- function(overlap, direction_colours, cell_mm = 4,
              label = count_title, vjust = 1, size = minor_mm, family = font)
   ggplot() +
     geom_tile(data = cells, aes(x, y, fill = value), colour = "white", linewidth = 0.15) +
+    correlation_labels(cells, label_from) +
     annotate("tile", x = margin$x, y = margin$y, width = frame$value_column_width,
              height = 0.9, fill = margin$fill) +
     annotate("text", x = margin$x, y = margin$y, label = compact_count(margin$count),

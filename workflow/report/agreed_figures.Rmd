@@ -84,7 +84,7 @@ The panel selection agreed with the assembler on the drafts of 2026-10-30 09:34 
 | Agreed | Panels of the agreed figures of 2026-11-10 | Paragraph of first citation, panel by panel |
 |---|---|---|
 | Figure 3 | 3a to 3h | P65, P65, P67, P70, P72, P72, P74, P74 |
-| Supplementary figure 3 (Extended Data 5) | S3a, S3b, S3c, S3d, S3g, S3i, S3e, S3h, S4b | P65, P65, P65, P67, P70, P72, P72, P76, P76 |
+| Supplementary figure 3 (Extended Data 5) | S3a, S3b, S3c, S3d, S3g, S3i, S3e, S3h | P65, P65, P65, P67, P70, P72, P72, P76 |
 | Figure 4 | 4a, 4b, S6c (four genes), 4d, 4e | P87, P87, P89, P91, P95 |
 | Supplementary figure 4 (Extended Data 6) | S6c (the genes not in figure 4c, and TMEM14C), S6a, S6b, S4c, S5a | P89, P92, P92, P95, P95 |
 
@@ -211,7 +211,7 @@ save_figure_panels <- function(specs, figure_name) {
 }
 ```
 
-Every panel is its own file under `figures/agreed_panels/` (PDF, SVG, PNG), at the size it prints, with text at 6 and 7 pt kept as editable text. The square scatters (3a, 3b, Extended Data 5d, 5g and 5i right, 4d, 4e) print every facet at `r scatter_mm` mm by `r scatter_mm` mm, and Extended Data 6d at 33 mm by 29.1 mm; the square-cell heatmaps print one cell at `r heat_cell_mm` mm. Each figure below is those files in one column, each under its letter, for arranging by hand.
+Every panel is its own file under `figures/agreed_panels/` (PDF, SVG, PNG), at the size it prints, with text at 6 and 7 pt kept as editable text. The square scatters (3a, 3b, Extended Data 5d, 5g, 4d, 4e) print every facet at `r scatter_mm` mm by `r scatter_mm` mm, and Extended Data 6d at 33 mm by 29.1 mm; the square-cell heatmaps print one cell at `r heat_cell_mm` mm. Each figure below is those files in one column, each under its letter, for arranging by hand.
 
 # Figure 3
 
@@ -320,17 +320,20 @@ Figure 3. (a) RNA against gDNA editing. (b) SF3B1 expression. (c) Expression shi
 ```{r agreed-s3, results = "asis"}
 # In the order the text cites it: S3a with the wet lab steps, the indel rates,
 # the editing at every edit's site, DEGs against gDNA editing, S3g, S3i,
-# DSEs against gDNA editing, S3h and S4b.
+# DSEs against gDNA editing and S3h.
 # Every library at every edit's site, the own site included.
 site_alleles <- read_tsv(params$allele_fraction, show_col_types = FALSE)
 intergenic <- conditions$condition_id[conditions$group != "edited"]
 off_site <- site_alleles %>% filter(!own_site, sample_condition %in% edited)
 off_site_controls <- site_alleles %>% filter(sample_condition %in% intergenic)
 draft_4s <- supplementary_4_panels(edit_levels)
-logo_parts <- if (is.null(cryptic_windows)) NULL else
-  tryCatch(panel_acceptor_logos(cryptic_windows, function(x) factor(x, levels = rev(edit_levels)),
-                                parts = TRUE),
-           error = function(condition) NULL)
+# The acceptor logos, A at -15 and its power plot are left out of the page.
+# To bring them back, uncomment this and the two panels after 5h, list both
+# files in AGREED_PANEL_NAMES and place them in the layout table.
+# logo_parts <- if (is.null(cryptic_windows)) NULL else
+#   tryCatch(panel_acceptor_logos(cryptic_windows, function(x) factor(x, levels = rev(edit_levels)),
+#                                 parts = TRUE),
+#            error = function(condition) NULL)
 
 # Sizes of Extended Data 5 as the assembler laid it out
 # (config/extended_data_5_layout.tsv): c as tall as b, h as tall as f.
@@ -382,19 +385,20 @@ save_figure_panels(list(
                labs(x = sprintf("A3SS DSEs shifted\n%d to %d nt (count)",
                                 params$min_shift_nt, params$max_shift_nt)) +
                right_key + guides(fill = guide_legend(ncol = 1, title.position = "top")),
-             size_mm = shifts_mm),
-  panel_spec("panel_ed5i", "i", "gained acceptor motif and A at -15",
-             if (is.null(logo_parts)) placeholder_panel("acceptor windows\nnot available") else
-               wrap_plots(logo_parts$logos, logo_parts$points, nrow = 1, widths = c(2.4, 1)),
-             size_mm = c(125, 72)),
-  panel_spec("panel_ed5i_power", "", "power by gained acceptors",
-             if (is.null(logo_parts)) placeholder_panel("acceptor windows\nnot available") else
-               logo_parts$power,
-             scatter = !is.null(logo_parts))),
+             size_mm = shifts_mm)
+  # , panel_spec("panel_ed5i", "i", "gained acceptor motif and A at -15",
+  #              if (is.null(logo_parts)) placeholder_panel("acceptor windows\nnot available") else
+  #                wrap_plots(logo_parts$logos, logo_parts$points, nrow = 1, widths = c(2.4, 1)),
+  #              size_mm = c(125, 72)),
+  # panel_spec("panel_ed5i_power", "", "power by gained acceptors",
+  #            if (is.null(logo_parts)) placeholder_panel("acceptor windows\nnot available") else
+  #              logo_parts$power,
+  #            scatter = !is.null(logo_parts))
+  ),
   "agreed_supplementary_figure_3")
 ```
 
-Supplementary figure 3. (a) Experiment and analysis steps. (b) Correct edits and indels in the day 6 gDNA amplicons. (c) RNA reads with each edit at every edit's site. (d) DEGs against gDNA editing. (e) Shared DEGs, the same edit in the screen against the other edits. (f) Control calls by threshold. (g) DSEs against gDNA editing. (h) A3SS acceptor shifts. (i) Gained acceptors: A at -15, T downstream; power by count.
+Supplementary figure 3. (a) Experiment and analysis steps. (b) Correct edits and indels in the day 6 gDNA amplicons. (c) RNA reads with each edit at every edit's site. (d) DEGs against gDNA editing. (e) Shared DEGs, the same edit in the screen against the other edits. (f) Control calls by threshold. (g) DSEs against gDNA editing. (h) A3SS acceptor shifts.
 
 <details><summary>Tests</summary>
 
@@ -405,7 +409,6 @@ Supplementary figure 3. (a) Experiment and analysis steps. (b) Correct edits and
 - e: genes called DE both in the bulk run and in the screen; dot, the edit's own screen result; grey range and tick, every other edit's screen result against this edit's bulk result; right, the percentage of those genes with a fold change of the same sign on both platforms, for the same edit and the median of the other edits
 - f: control calls over edit calls; boxed, the threshold used
 - h: annotated, the gained acceptor is in GENCODE; novel, it is not
-- i: left, edits with at least 50 gained acceptors; letter height, base frequency minus the background's (percentage points); asterisk, P < 0.05 (chi-square against the background, Bonferroni over the 35 positions); middle, edits with at least 10 gained acceptors, Wilson 95% interval, filled where A at -15 has P < 0.05 (binomial against the background, Bonferroni); dashed, background; right, power of that test at the frequency of the edit with most gained acceptors
 
 </details>
 

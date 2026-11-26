@@ -33,7 +33,7 @@ params:
   cohort_sets: "resources/literature/cohort_sharing_sets.tsv"
   placement: "results/structure/sf3b1_placement_9K1R.tsv"
   background: "results/structure/sf3b1_background_9K1R.tsv"
-  heat_repeats: "results/structure/sf3b1_heat_repeats_9K1R.tsv"
+  heat_repeats: "config/sf3b1_heat_repeats_cretu2016.tsv"
   calibration: "results/splicing/rmats/rmats_calibration.tsv"
   sashimi_dir: "results/splicing/sashimi"
   sashimi_events: "results/splicing/sashimi/tracks/events.tsv"
@@ -61,7 +61,7 @@ params:
   sharing_q: 0.05
   min_shift_nt: 10
   max_shift_nt: 30
-  heat_4_8: "643-840"
+  heat_4_7: "606-758"
   permutations: 10000
   commit: "unknown"
 ---
@@ -84,7 +84,7 @@ The panel selection agreed with the assembler on the drafts of 2026-10-30 09:34 
 | Agreed | Panels of the agreed figures of 2026-11-10 | Paragraph of first citation, panel by panel |
 |---|---|---|
 | Figure 3 | 3a to 3h | P65, P65, P67, P70, P72, P72, P74, P74 |
-| Supplementary figure 3 (Extended Data 5) | S3a, S3b, S3c, S3d, S3g, S3i, S3e, S3h, S4b | P65, P65, P65, P67, P70, P72, P72, P76, P76 |
+| Supplementary figure 3 (Extended Data 5) | S3a, S3b, S3c, S3d, S3g, S3i, S3e, S3h | P65, P65, P65, P67, P70, P72, P72, P76 |
 | Figure 4 | 4a, 4b, S6c (four genes), 4d, 4e | P87, P87, P89, P91, P95 |
 | Supplementary figure 4 (Extended Data 6) | S6c (the genes not in figure 4c, and TMEM14C), S6a, S6b, S4c, S5a | P89, P92, P92, P95, P95 |
 
@@ -143,16 +143,18 @@ as_grob <- function(figure) {
 # single scatter file has one size; `cell_mm`, one axis unit per cell; `fixed`, a patchwork
 # whose own units fix every size; `size_mm`, the file's width and height.
 # `letter` is its tag in the figure, empty for a file that continues the
-# previous panel or carries its own tags.
+# previous panel or carries its own tags. `facet_mm` is the facet side of a
+# scatter that is not at scatter_mm, or its width and height.
 panel_spec <- function(name, letter, content, plot, size_mm = c(90, 90), cell_mm = NULL,
-                       scatter = FALSE, fixed = FALSE) {
+                       scatter = FALSE, fixed = FALSE, facet_mm = scatter_mm) {
   list(name = name, letter = letter, content = content, plot = plot, size_mm = size_mm,
-       cell_mm = cell_mm, scatter = scatter, fixed = fixed)
+       cell_mm = cell_mm, scatter = scatter, fixed = fixed, facet_mm = facet_mm)
 }
 
 render_panel <- function(spec) {
   figure <- tryCatch({
-    if (spec$scatter) pad_panels(with_panel_size(spec$plot, scatter_mm), scatter_margins_mm)
+    if (spec$scatter) pad_panels(with_panel_size(spec$plot, spec$facet_mm[1], rev(spec$facet_mm)[1]),
+                                 scatter_margins_mm)
     else if (!is.null(spec$cell_mm)) with_cells(spec$plot, spec$cell_mm)
     else if (spec$fixed) as_grob(spec$plot)
     else spec$plot
@@ -209,7 +211,7 @@ save_figure_panels <- function(specs, figure_name) {
 }
 ```
 
-Every panel is its own file under `figures/agreed_panels/` (PDF, SVG, PNG), at the size it prints, with text at 6 and 7 pt kept as editable text. The square scatters (3a, 3b, Extended Data 5d, 5g and 5i right, 4d, 4e, Extended Data 6d) print every facet at `r scatter_mm` mm by `r scatter_mm` mm; the square-cell heatmaps print one cell at `r heat_cell_mm` mm. Each figure below is those files in one column, each under its letter, for arranging by hand.
+Every panel is its own file under `figures/agreed_panels/` (PDF, SVG, PNG), at the size it prints, with text at 6 and 7 pt kept as editable text. The square scatters (3a, 3b, Extended Data 5d, 5g, 4d, 4e) print every facet at `r scatter_mm` mm by `r scatter_mm` mm, and Extended Data 6d at 33 mm by 29.1 mm; the square-cell heatmaps print one cell at `r heat_cell_mm` mm. Each figure below is those files in one column, each under its letter, for arranging by hand.
 
 # Figure 3
 
@@ -219,31 +221,44 @@ dge_overlap <- dge_similarity(dge, edit_levels, params$expression_fdr,
 draft_3 <- figure_3_panels(edit_levels)
 draft_s3 <- supplementary_3_panels(edit_levels)
 right_key <- theme(legend.position = "right", legend.direction = "vertical")
+bottom_key <- theme(legend.position = "bottom", legend.direction = "horizontal")
+# The key of a clustered matrix, under the matrix and beside the rotated names
+# of the value columns, so it adds no height.
+matrix_key <- theme(legend.position = "inside", legend.position.inside = c(0.5, 0),
+                    legend.justification = c(0.5, 1), legend.margin = margin(1.5, 0, 0, 0, "mm"))
 
-# 3f: the class fractions over their counts, on the same columns. The count
-# cells are square; the bars take 70% of the height they had on the page.
-shares_mm <- 36
+# Sizes of Figure 3 as the assembler laid it out (config/figure_3_layout.tsv):
+# the cells of the two clustered heatmaps, the columns and rows of 3f, the rows of 3g.
+matrix_cell_mm <- 2.83
+# Cells of 3c and 3h with r at or above this print it.
+label_r_from <- 0.5
+# The key under 3a is also that of 3b, which has the intergenic controls.
+key_consequences <- c("missense", "nonsense", "synonymous", "intergenic")
+count_cell_mm <- c(4.37, 3.53)
+shares_mm <- 31.7
+
+# 3f: the type fractions over their counts, on the same columns.
 share_columns <- c(edit_levels, "controls")
 share_rows <- length(event_levels) + 2
 shares_over_counts <- wrap_plots(
   draft_3$d + right_key + guides(fill = guide_legend(ncol = 1, title.position = "top")) +
     theme(plot.margin = margin(1, 1, 0.5, 1, "mm")),
   panel_event_counts(grid_counts, share_columns, event_levels, editing = editing_of,
-                     editing_row = "edited (%)", count_colours = enrichment_colours) +
+                     editing_row = "edited (%)", count_colours = enrichment_colours,
+                     editing_label_right = TRUE) +
     right_key +
     guides(fill = guide_colourbar(title = "# DSEs", barheight = unit(14, "mm"),
                                   barwidth = unit(2, "mm"), title.position = "top")) +
-    theme(plot.margin = margin(0.5, 1, 1, 1, "mm")),
-  ncol = 1, widths = unit(length(share_columns) * heat_cell_mm, "mm"),
-  heights = unit(c(shares_mm, share_rows * heat_cell_mm), "mm"))
+    theme(plot.margin = margin(0.5, 1, 1, 1, "mm"), legend.justification = "bottom"),
+  ncol = 1, widths = unit(length(share_columns) * count_cell_mm[1], "mm"),
+  heights = unit(c(shares_mm, share_rows * count_cell_mm[2]), "mm"))
 
 # The two measures of the HEAT panel name their x axes, under the axes.
-heat_axes <- c(`A3SS events of all\nthe edit's events` = "A3SS events\n(%)",
+heat_axes <- c(`A3SS events of all\nthe edit's events` = "A3SS events\n(% total)",
                `upstream gains of the\nA3SS shifts of 10-30 nt` = "upstream gains\n(% of A3SS)")
 heat_panel <- if (!heat_ready) placeholder_panel("feature table or\nHEAT repeats not available") else
   panel_hd_acceptors(features, direction, heat_window, edit_levels,
-                     structure_colours[["HEAT 4-8"]]) +
-  right_key +
+                     structure_colours[["HEAT 4-7"]], key_groups = "HEAT 4-7") +
   facet_wrap(~ measure, nrow = 1, strip.position = "bottom", labeller = as_labeller(heat_axes)) +
   labs(x = NULL) +
   theme(strip.placement = "outside", strip.text = element_text(size = major_pt))
@@ -253,44 +268,50 @@ concordance_genes <- if (is.null(concordance)) NA else
 
 save_figure_panels(list(
   panel_spec("panel_3a", "a", "RNA against gDNA editing",
-             panel_allele_agreement(alleles, consequence_colours, box_padding = 0.1, force = 15),
+             panel_allele_agreement(alleles, consequence_colours, box_padding = 0.1, force = 15,
+                                    key_levels = key_consequences) +
+               bottom_key + guides(colour = guide_legend(nrow = 2)),
              scatter = TRUE),
-  panel_spec("panel_3b", "b", "SF3B1 expression", draft_s3$b + coord_cartesian(clip = "off"),
+  panel_spec("panel_3b", "b", "SF3B1 expression; key shared with a",
+             draft_s3$b + coord_cartesian(clip = "off") + theme(legend.position = "none"),
              scatter = TRUE),
   panel_spec("panel_3c", "c", "expression shift correlation",
-             panel_dge_similarity(dge_overlap, direction_colours, cell_mm = heat_cell_mm,
-                                  colours = similarity_colours),
-             cell_mm = heat_cell_mm),
+             panel_dge_similarity(dge_overlap, direction_colours, cell_mm = matrix_cell_mm,
+                                  colours = similarity_colours, count_title = "DEGs",
+                                  label_from = label_r_from) + matrix_key,
+             cell_mm = matrix_cell_mm),
   panel_spec("panel_3d", "d", "concordance with scPE-seq",
              if (is.null(concordance)) placeholder_panel("single cell screen\nnot available") else
                panel_concordance(concordance, consequence_of = consequence_of,
                                  consequence_colours = consequence_colours) +
                coord_cartesian(clip = "off"),
-             size_mm = c(65, 48)),
-  panel_spec("panel_3e", "e", "rMATS event classes", draft_3$c, size_mm = c(45, 45)),
-  panel_spec("panel_3f", "f", "event classes per edit, fractions over counts",
+             size_mm = c(64, 41)),
+  panel_spec("panel_3e", "e", "rMATS event types", draft_3$c, size_mm = c(42, 39)),
+  panel_spec("panel_3f", "f", "event types per edit, fractions over counts",
              shares_over_counts, fixed = TRUE),
-  panel_spec("panel_3g", "g", "A3SS fraction and upstream gains, HEAT 4-8 against the rest",
-             heat_panel, size_mm = c(78, 50)),
+  panel_spec("panel_3g", "g", "A3SS fraction and upstream gains, HEAT 4-7 against the rest",
+             heat_panel, size_mm = c(60, 51)),
   panel_spec("panel_3h", "h", "delta PSI profile correlation",
-             panel_dpsi_similarity(dpsi_similarity, edit_tree, editing_of, cell_mm = heat_cell_mm,
+             panel_dpsi_similarity(dpsi_similarity, edit_tree, editing_of, cell_mm = matrix_cell_mm,
                                    column_labels = FALSE, full = TRUE,
-                                   colours = similarity_colours,
-                                   legend_title = "delta PSI\ncorrelation (r)"),
-             cell_mm = heat_cell_mm)),
+                                   colours = similarity_colours, editing_label = "edited (%)",
+                                   label_from = label_r_from,
+                                   legend_title = "delta PSI\ncorrelation (r)") + matrix_key,
+             cell_mm = matrix_cell_mm)),
   "agreed_figure_3")
 ```
 
-Figure 3. (a) RNA against gDNA editing. (b) SF3B1 expression. (c) Expression shift correlation between edits over the recurrent DEGs, clustered; right, each edit's DEGs up and down. (d) Concordance with scPE-seq, coloured by consequence. (e) rMATS event classes. (f) Event classes per edit. (g) Edits in HEAT 4-8, shaded, against the others: left, A3SS fraction of all called events; right, fraction of A3SS shifts of 10-30 nt that gain the upstream acceptor. (h) Delta PSI profile correlation.
+Figure 3. (a) RNA against gDNA editing. (b) SF3B1 expression. (c) Expression shift correlation between edits over the recurrent DEGs, clustered; right, each edit's DEGs up and down. (d) Concordance with scPE-seq, coloured by consequence. (e) rMATS event types. (f) Event types per edit. (g) Edits in HEAT 4-7, shaded, against the others: left, A3SS fraction of all called events; right, fraction of A3SS shifts of 10-30 nt that gain the upstream acceptor. (h) Delta PSI profile correlation.
 
 <details><summary>Tests</summary>
 
 - b: asterisk, edgeR FDR < `r params$expression_fdr` against the controls
 - c: Pearson r of the expression shifts (mean log2 CPM, edit minus control) over the `r dge_overlap$genes` genes DE (edgeR FDR < `r params$expression_fdr`) in at least two edits; the two edits of a pair are taken against different control conditions (one against chr10, the other against chr6a, averaged over both assignments), since shifts against the same control libraries correlate without any effect (expected r 0.33); average linkage on one minus r; colours span the r between two different edits, rounded out to 0.1, white at the lowest r when no pair is negative and at 0 otherwise, the diagonal at the top colour; right, DEGs up (red) and down (blue) per edit
 - d: Spearman over the `r concordance_genes` responsive genes of the screen; grey bar, mismatched edits; filled and asterisk, matched edit above every mismatched one
-- f: bottom, DSEs per class (FDR < `r params$fdr`); top row, gDNA edited (%)
+- f: bottom, DSEs per type (FDR < `r params$fdr`); top row, gDNA edited (%)
 - g: dashed, group median; left, A3SS fraction of all calls, `r a3ss_text`; right, upstream acceptor gained among A3SS shifts of 10-30 nt, `r window_text`; `r window_note`
 - h: Pearson over every called event, average linkage; columns in the order of the rows; colours as c; right, gDNA edited (%)
+- c, h: a cell with r >= `r label_r_from` between two different edits prints 100 r
 
 </details>
 
@@ -299,17 +320,25 @@ Figure 3. (a) RNA against gDNA editing. (b) SF3B1 expression. (c) Expression shi
 ```{r agreed-s3, results = "asis"}
 # In the order the text cites it: S3a with the wet lab steps, the indel rates,
 # the editing at every edit's site, DEGs against gDNA editing, S3g, S3i,
-# DSEs against gDNA editing, S3h and S4b.
+# DSEs against gDNA editing and S3h.
 # Every library at every edit's site, the own site included.
 site_alleles <- read_tsv(params$allele_fraction, show_col_types = FALSE)
 intergenic <- conditions$condition_id[conditions$group != "edited"]
 off_site <- site_alleles %>% filter(!own_site, sample_condition %in% edited)
 off_site_controls <- site_alleles %>% filter(sample_condition %in% intergenic)
 draft_4s <- supplementary_4_panels(edit_levels)
-logo_parts <- if (is.null(cryptic_windows)) NULL else
-  tryCatch(panel_acceptor_logos(cryptic_windows, function(x) factor(x, levels = rev(edit_levels)),
-                                parts = TRUE),
-           error = function(condition) NULL)
+# The acceptor logos, A at -15 and its power plot are left out of the page.
+# To bring them back, uncomment this and the two panels after 5h, list both
+# files in AGREED_PANEL_NAMES and place them in the layout table.
+# logo_parts <- if (is.null(cryptic_windows)) NULL else
+#   tryCatch(panel_acceptor_logos(cryptic_windows, function(x) factor(x, levels = rev(edit_levels)),
+#                                 parts = TRUE),
+#            error = function(condition) NULL)
+
+# Sizes of Extended Data 5 as the assembler laid it out
+# (config/extended_data_5_layout.tsv): c as tall as b, h as tall as f.
+site_cell_mm <- 2.97
+shifts_mm <- c(90.5, 34)
 
 save_figure_panels(list(
   panel_spec("panel_ed5a", "a", "experiment and analysis steps",
@@ -321,14 +350,24 @@ save_figure_panels(list(
              size_mm = c(64, 62)),
   panel_spec("panel_ed5c", "c", "RNA reads with each edit at every site",
              panel_site_editing(site_alleles, edit_levels, intergenic, covariate_colours[1],
-                                covariate_colours[2]),
-             cell_mm = heat_cell_mm),
+                                covariate_colours[2]) +
+               right_key +
+               # The key's title along the bar and the row names next to the
+               # grid, as on the assembler's page.
+               guides(fill = guide_colourbar(title.position = "right")) +
+               theme(legend.key.height = unit(5, "mm"), legend.key.width = unit(2, "mm"),
+                     legend.title = element_text(angle = 90, hjust = 0.5),
+                     axis.ticks.length.y = unit(0, "pt"),
+                     axis.text.y = element_text(margin = margin(r = 0.2, unit = "mm"))),
+             cell_mm = site_cell_mm),
   panel_spec("panel_ed5d", "d", "DEGs against gDNA editing",
              panel_against_editing(per_edit %>% mutate(de_total = dge_up + dge_down), "de_total",
-                                   "DEGs (count)", consequence_colours),
+                                   "DEGs (count)", consequence_colours) + bottom_key,
              scatter = TRUE),
-  panel_spec("panel_ed5e", "e", "shared DEGs, matched against mismatched", draft_s3$e,
-             size_mm = c(80, 72)),
+  panel_spec("panel_ed5e", "e", "shared DEGs, matched against mismatched",
+             draft_s3$e + guides(colour = guide_legend(nrow = 1, title = NULL)) +
+               theme(legend.box.margin = margin(r = 11, unit = "mm")),
+             size_mm = c(80, 63.7)),
   # The key is taller than the five rows, so it hangs from the top of the grid.
   panel_spec("panel_ed5f", "f", "control calls by threshold",
              panel_false_rate(calibration, control_contrast, edit_levels, consequence_of,
@@ -337,28 +376,29 @@ save_figure_panels(list(
                theme(legend.justification = "top"),
              cell_mm = heat_cell_mm),
   panel_spec("panel_ed5g", "g", "DSEs against gDNA editing",
-             panel_against_editing(per_edit, "events", "DSEs (count)", consequence_colours),
+             panel_against_editing(per_edit, "events", "DSEs (count)", consequence_colours) + bottom_key,
              scatter = TRUE),
   panel_spec("panel_ed5h", "h", "A3SS acceptor shifts",
-             draft_4s$c +
-               scale_x_continuous(expand = expansion(mult = c(0.02, 0.2))) +
+             # Edits along x, as f beside it.
+             panel_shift_direction(direction, function(x) factor(x, levels = edit_levels), ramp,
+                                   params$min_shift_nt, params$max_shift_nt, flipped = TRUE) +
                labs(x = sprintf("A3SS DSEs shifted\n%d to %d nt (count)",
                                 params$min_shift_nt, params$max_shift_nt)) +
-               theme(legend.position = "bottom") +
-               guides(fill = guide_legend(ncol = 2, title.position = "top")),
-             size_mm = c(62, 70)),
-  panel_spec("panel_ed5i", "i", "gained acceptor motif and A at -15",
-             if (is.null(logo_parts)) placeholder_panel("acceptor windows\nnot available") else
-               wrap_plots(logo_parts$logos, logo_parts$points, nrow = 1, widths = c(2.4, 1)),
-             size_mm = c(125, 72)),
-  panel_spec("panel_ed5i_power", "", "power by gained acceptors",
-             if (is.null(logo_parts)) placeholder_panel("acceptor windows\nnot available") else
-               logo_parts$power,
-             scatter = !is.null(logo_parts))),
+               right_key + guides(fill = guide_legend(ncol = 1, title.position = "top")),
+             size_mm = shifts_mm)
+  # , panel_spec("panel_ed5i", "i", "gained acceptor motif and A at -15",
+  #              if (is.null(logo_parts)) placeholder_panel("acceptor windows\nnot available") else
+  #                wrap_plots(logo_parts$logos, logo_parts$points, nrow = 1, widths = c(2.4, 1)),
+  #              size_mm = c(125, 72)),
+  # panel_spec("panel_ed5i_power", "", "power by gained acceptors",
+  #            if (is.null(logo_parts)) placeholder_panel("acceptor windows\nnot available") else
+  #              logo_parts$power,
+  #            scatter = !is.null(logo_parts))
+  ),
   "agreed_supplementary_figure_3")
 ```
 
-Supplementary figure 3. (a) Experiment and analysis steps. (b) Correct edits and indels in the day 6 gDNA amplicons. (c) RNA reads with each edit at every edit's site. (d) DEGs against gDNA editing. (e) Shared DEGs, the same edit in the screen against the other edits. (f) Control calls by threshold. (g) DSEs against gDNA editing. (h) A3SS acceptor shifts. (i) Gained acceptors: A at -15, T downstream; power by count.
+Supplementary figure 3. (a) Experiment and analysis steps. (b) Correct edits and indels in the day 6 gDNA amplicons. (c) RNA reads with each edit at every edit's site. (d) DEGs against gDNA editing. (e) Shared DEGs, the same edit in the screen against the other edits. (f) Control calls by threshold. (g) DSEs against gDNA editing. (h) A3SS acceptor shifts.
 
 <details><summary>Tests</summary>
 
@@ -369,7 +409,6 @@ Supplementary figure 3. (a) Experiment and analysis steps. (b) Correct edits and
 - e: genes called DE both in the bulk run and in the screen; dot, the edit's own screen result; grey range and tick, every other edit's screen result against this edit's bulk result; right, the percentage of those genes with a fold change of the same sign on both platforms, for the same edit and the median of the other edits
 - f: control calls over edit calls; boxed, the threshold used
 - h: annotated, the gained acceptor is in GENCODE; novel, it is not
-- i: left, edits with at least 50 gained acceptors; letter height, base frequency minus the background's (percentage points); asterisk, P < 0.05 (chi-square against the background, Bonferroni over the 35 positions); middle, edits with at least 10 gained acceptors, Wilson 95% interval, filled where A at -15 has P < 0.05 (binomial against the background, Bonferroni); dashed, background; right, power of that test at the frequency of the edit with most gained acceptors
 
 </details>
 
@@ -423,19 +462,28 @@ agreed_4_rows <- function(order) {
         show_rows = i == 1, legend_title = "cohort DSEs shared\nwith edit (%)",
         exclude = setdiff(names(tested), cohort_columns[[klass]]),
         cohort_order = names(agreed_cohorts), cohort_labels = agreed_cohorts,
-        strip_names = c("DSEs", "carriers"), strip_gap = 2.4,
-        size_title = "# shared DSEs", fill_colours = enrichment_colours) +
-          annotate("text", x = (length(cohort_columns[[klass]]) + 1) / 2,
-                   y = length(rows) + 5.6, label = klass, size = major_mm, family = font))
-      panel <- if (i > 1) panel + guides(fill = "none", size = "none", colour = "none") else panel +
-        guides(fill = guide_colourbar(barheight = unit(2, "mm"), barwidth = unit(20, "mm"),
-                                      title.position = "left", direction = "horizontal",
-                                      order = 1),
-               size = guide_legend(title.position = "left", nrow = 1, order = 2,
-                                   override.aes = list(fill = "grey45", colour = NA))) +
-        theme(legend.justification = c(0, 1), legend.box = "vertical",
-              legend.box.just = "left",
-              legend.title = element_text(margin = margin(r = 2, unit = "mm")))
+        strip_names = "DSEs", size_title = "# shared DSEs", fill_colours = enrichment_colours,
+        carriers_in_labels = TRUE, class_box = title_rise + c(-0.8, 0.8),
+        ring_label = sprintf("overlap FDR < %s", params$sharing_q)))
+      # Two lines of keys, placed as on the assembler's page: the colour bar
+      # from under the row names, the sizes over the ring from under the
+      # second class.
+      size_class <- min(2, length(cohort_columns))
+      keys <- theme(legend.justification = c(0, 1), legend.box = "vertical",
+                    legend.box.just = "left",
+                    legend.box.margin = margin(l = if (i == 1) -11.4 else 23.75, unit = "mm"),
+                    legend.title = element_text(margin = margin(r = 2, unit = "mm")))
+      if (i == 1) keys <- keys +
+        theme(axis.text.y = element_text(margin = margin(r = row_name_gap_mm[["a"]], unit = "mm")))
+      panel <- panel + guides(
+        fill = if (i != 1) "none" else
+          guide_colourbar(barheight = unit(2, "mm"), barwidth = unit(20, "mm"),
+                          title.position = "left", direction = "horizontal"),
+        size = if (i != size_class) "none" else
+          guide_legend(title.position = "left", nrow = 1, order = 1,
+                       override.aes = list(fill = "grey45", colour = NA)),
+        colour = if (i != size_class) "none" else
+          guide_legend(order = 2, override.aes = list(size = 2.4))) + keys
       panel
     })
   }
@@ -443,8 +491,13 @@ agreed_4_rows <- function(order) {
        b = panel_literature_classes(calls, literature_symbols, rows, edit_levels,
                                     event_colours, event_levels,
                                     count_title = "# variants", class_key = TRUE,
-                                    count_title_mm = major_mm) +
-         theme(plot.margin = margin(1, 1, 1, 1, "mm"), legend.position = "bottom"),
+                                    count_title_mm = major_mm, count_title_rise = title_rise) +
+         # Row names left of b too, and the class key on the line of a's keys,
+         # as on the assembler's page.
+         theme(plot.margin = margin(1, 1, 1, 1, "mm"), legend.position = "bottom",
+               legend.justification = c(0, 1), legend.box.margin = margin(l = 9.75, unit = "mm"),
+               axis.text.y = element_text(size = minor_pt, colour = "black", family = font,
+                                          margin = margin(r = row_name_gap_mm[["b"]], unit = "mm"))),
        b_counts = panel_literature_counts(literature_counts, rows,
                                           title = "# misspliced\nknown targets",
                                           title_pt = major_pt) +
@@ -452,36 +505,56 @@ agreed_4_rows <- function(order) {
 }
 # Rows of 4a and 4b at the cell size that spans the page width.
 row_cell_mm <- 2.9
+# The class names of 4a and the title of 4b's bars, in cells above the top row.
+title_rise <- 3.3
+# Between the row names of 4a and 4b and their grids.
+row_name_gap_mm <- c(a = 1.75, b = 1)
+# Names closer to their point than this many lines have no connector in 4d and 4e.
+name_segment <- 0.4
 ```
 
 ```{r agreed-4, results = "asis"}
-draft_4 <- figure_4_panels(edit_levels, fitness_repel = list(box_padding = 0.25, force = 15))
+draft_4 <- figure_4_panels(edit_levels, fitness_repel = list(
+  box_padding = 0.25, force = 10, min_segment = name_segment,
+  key_levels = names(consequence_colours),
+  band_title = sprintf("day %d LFC range", fitness_day)))
 
 save_figure_panels(list(
   panel_spec("panel_4ab", "", "4a and 4b on shared rows: cohort overlap, events in known targets",
-             figure_4_row_1(agreed_4_rows(edit_levels), tag_x = c(a = -5.5, b = -0.5),
-                            tag_rise = 7.5, top_mm = 18),
-             size_mm = c(180, length(all_rows) * row_cell_mm + 62)),
+             figure_4_row_1(agreed_4_rows(edit_levels), tag_x = c(a = -4.15, b = -2.45),
+                            tag_rise = 4.6, top_mm = 12, class_gap_mm = 2.2, left_mm = 12.65,
+                            b_gap_mm = 8.35, counts_gap_mm = 1.6),
+             size_mm = c(190, length(all_rows) * row_cell_mm + 62)),
   panel_spec("panel_4c", "c", "known target events and the gene's expression",
              panel_known_targets(figure_4c_events), size_mm = c(180, 62)),
-  panel_spec("panel_4d", "d", "DSEs against DEGs", draft_3$f, scatter = TRUE),
+  # One key for d and e, right of e.
+  panel_spec("panel_4d", "d", "DSEs against DEGs; key shared with e",
+             if (is.null(features)) placeholder_panel("feature table\nnot available") else
+               panel_events_against_de(features, consequence_colours, controls_point,
+                                       box_padding = 0.3, force = 6,
+                                       min_segment = name_segment) +
+               theme(legend.position = "none"),
+             scatter = TRUE),
   panel_spec("panel_4e", "e", "fitness against DEGs and DSEs",
              draft_4$e + scatter_key + theme(legend.box = "vertical") +
-               guides(fill = guide_legend(ncol = 1, title.position = "top", order = 1),
-                      colour = guide_legend(ncol = 1, order = 2)),
+               guides(colour = guide_legend(ncol = 1, order = 1,
+                                            override.aes = list(fill = NA)),
+                      fill = guide_legend(ncol = 1, title.position = "top", order = 2,
+                                          override.aes = list(shape = NA))),
              scatter = TRUE)),
   "agreed_figure_4")
 ```
 
-Figure 4. (a) Published cohort overlap per class; asterisk, cohorts of Alsafadi et al., the others from TCGA. (b) Events in known targets. (c) Known target events and the gene's expression in the edits calling them. (d) DSEs against DEGs. (e) Fitness screen against DEGs and DSEs; bands, day `r fitness_day` range of the intergenic and synonymous screen elements.
+Figure 4. (a) Published cohort overlap per event type; in brackets, carriers; asterisk, cohorts of Alsafadi et al., the others from TCGA. (b) Events in known targets. (c) Known target events and the gene's expression in the edits calling them. (d) DSEs against DEGs. (e) Fitness screen against DEGs and DSEs; bands, day `r fitness_day` range of the intergenic and synonymous screen elements.
 
 <details><summary>Tests</summary>
 
-- a: cohorts with at least `r min_cohort_events` events of the class; black ring, overlap FDR < `r params$sharing_q` (hypergeometric)
+- a: cohorts with at least `r min_cohort_events` events of the type; black ring, overlap FDR < `r params$sharing_q` (hypergeometric)
 - b: known missplicing targets called in at least four edits; bars, known targets misspliced per edit
-- c: TTI1 and PHGDH, the known targets DSE and DE in most edits, and SUGP1 and MAP3K7, two of the most cited known targets with an edit DSE and DE; per gene its event called in most edits; PSI per library from rMATS for the controls and the edits calling the event, bar at the mean; log2 fold change of the gene in those edits, asterisk at edgeR FDR < `r params$expression_fdr`; the schematic shows the event class, not the gene structure
+- c: TTI1 and PHGDH, the known targets DSE and DE in most edits, and SUGP1 and MAP3K7, two of the most cited known targets with an edit DSE and DE; per gene its event called in most edits; PSI per library from rMATS for the controls and the edits calling the event, bar at the mean; log2 fold change of the gene in those edits, asterisk at edgeR FDR < `r params$expression_fdr`; the schematic shows the event type, not the gene structure
 - d: non-synonymous edits, `r de_text`
 - e: day `r fitness_day`, mean log2 fold change against day 2 over three replicates
+- d, e: a name next to its point has no connector
 
 </details>
 
@@ -516,16 +589,18 @@ dse_only_toward <- toward_of(dse_only_events)
 agreed_fitness <- if (is.null(fitness)) NULL else fitness_per_edit(fitness, fitness_day)
 agreed_share_tests <- if (is.null(agreed_fitness) || is.null(features)) NULL else
   class_share_fitness_tests(features, agreed_fitness, params$permutations, seed = 20261110)
-
-# The edits named in d: the nonsense edit, the hotspot, and the edits with the
-# largest RI and A3SS fractions.
-agreed_s4_named <- c("G241ter", "K700E", "T358A", "R739G")
 ```
 
 ```{r agreed-s4, results = "asis"}
+# As the assembler laid it out (config/extended_data_6_layout.tsv): a over
+# the page width, d in one column right of b, c and e, starting level with b
+# and ending level with e, so its facets are narrower than tall. a is sized so
+# that the y axis of its last gene is over the y axes of d. No point of d is named.
+share_facet_mm <- c(33, 29.1)
+
 save_figure_panels(list(
   panel_spec("panel_ed6a", "a", "further known target events and expression",
-             panel_known_targets(extended_6a_events), size_mm = c(180, 62)),
+             panel_known_targets(extended_6a_events), size_mm = c(206.9, 62)),
   panel_spec("panel_ed6b", "b", "DSE genes also DE, observed over expected",
              panel_dse_de_enrichment(dse_de, edit_levels,
                                      c(low = ramp[["dpsi_low"]], high = ramp[["dpsi_high"]])),
@@ -535,27 +610,30 @@ save_figure_panels(list(
                agreed_dse_de_genes, edit_levels, direction_colours, event_colours[event_levels],
                drop_empty_edits = TRUE)),
              size_mm = c(85, 96)),
-  panel_spec("panel_ed6d", "d", "fitness against DSE class fractions",
+  panel_spec("panel_ed6d", "d", "fitness against DSE type fractions",
              if (is.null(agreed_share_tests)) placeholder_panel("fitness screen\nnot available") else
                try_panel("class shares", panel_class_share_fitness(
-                 agreed_share_tests, consequence_colours, fitness_day, ncol = 3,
-                 label_edits = agreed_s4_named)),
-             scatter = !is.null(agreed_share_tests)),
+                 agreed_share_tests, consequence_colours, fitness_day, ncol = 1) +
+                 theme(legend.position = "bottom", legend.direction = "vertical")),
+             scatter = !is.null(agreed_share_tests), facet_mm = share_facet_mm),
   panel_spec("panel_ed6e", "e", "edit features",
-             feature_heatmap(edit_levels, heatmap_trimmed, cell_mm = heat_cell_mm),
+             feature_heatmap(edit_levels, heatmap_trimmed, cell_mm = heat_cell_mm,
+                             keys_compact = TRUE, keys_per_row = 5, strip_title_top = TRUE,
+                             # The two longer column names end between two keys.
+                             key_label_chars = 15, strip_note = FALSE),
              cell_mm = heat_cell_mm)),
   "agreed_supplementary_figure_4")
 ```
 
-Supplementary figure 4. (a) Further known target events and the gene's expression in the edits calling them. (b) Genes with a DSE that are also DE, observed over expected by chance, per edit and event class. (c) Genes with a DSE that are also DE. (d) Fitness against DSE class fractions. (e) Edit features.
+Supplementary figure 4. (a) Further known target events and the gene's expression in the edits calling them. (b) Genes with a DSE that are also DE, observed over expected by chance, per edit and event type. (c) Genes with a DSE that are also DE. (d) Fitness against DSE type fractions. (e) Edit features, each column on the scale of its unit; grey, no value.
 
 <details><summary>Tests</summary>
 
 - a: as figure 4c, for DLST and TMEM14C and for the other most cited known targets with an edit DSE and DE
-- b: genes measured by both edgeR and rMATS in the edit; DSE, a called rMATS event of the class; DE, edgeR FDR < `r params$expression_fdr`; expected, summed over strata of logCPM deciles by tested events per gene (1 to 5 or more), since splicing calls rise with both; Mantel-Haenszel test over the same strata, asterisk at BH q < 0.05 over the edits of a class; all edits, the edits pooled with the edit as a stratum, `r with(dse_de %>% filter(edit == "all edits", class == "all"), sprintf("%d observed against %.0f expected, odds ratio %.2f, p %s", observed, expected, odds_ratio, format.pval(p, digits = 2)))` over all classes; grey, no DSE or no DE gene
-- c: genes measured by both edgeR and rMATS with a called event and DE (edgeR FDR < `r params$expression_fdr`) in the same edit; known missplicing targets with any such edit (`r n_distinct(agreed_dse_de_genes$gene[agreed_dse_de_genes$known_target])`), other genes with at least 3; edits without a gene shown are left out; right, the classes of the gene's called events, in the class colours of figure 3e; `r sprintf('%.0f', dse_de_up)`% of the gene and edit pairs up; `r sprintf('%.0f', dse_de_toward)`% of their events with a known direction shift toward the nonproductive form, against `r sprintf('%.0f', dse_only_toward)`% for the genes with a DSE not DE; every event of every such gene in `agreed_dse_de_genes.tsv` (`r nrow(agreed_dse_de_genes)` events, `r n_distinct(paste(agreed_dse_de_genes$edit, agreed_dse_de_genes$gene))` gene and edit pairs)
+- b: genes measured by both edgeR and rMATS in the edit; DSE, a called rMATS event of the type; DE, edgeR FDR < `r params$expression_fdr`; expected, summed over strata of logCPM deciles by tested events per gene (1 to 5 or more), since splicing calls rise with both; Mantel-Haenszel test over the same strata, asterisk at BH q < 0.05 over the edits of a type; all edits, the edits pooled with the edit as a stratum, `r with(dse_de %>% filter(edit == "all edits", class == "all"), sprintf("%d observed against %.0f expected, odds ratio %.2f, p %s", observed, expected, odds_ratio, format.pval(p, digits = 2)))` over all types; grey, no DSE or no DE gene
+- c: genes measured by both edgeR and rMATS with a called event and DE (edgeR FDR < `r params$expression_fdr`) in the same edit; known missplicing targets with any such edit (`r n_distinct(agreed_dse_de_genes$gene[agreed_dse_de_genes$known_target])`), other genes with at least 3; edits without a gene shown are left out; right, the types of the gene's called events, in the type colours of figure 3e; `r sprintf('%.0f', dse_de_up)`% of the gene and edit pairs up; `r sprintf('%.0f', dse_de_toward)`% of their events with a known direction shift toward the nonproductive form, against `r sprintf('%.0f', dse_only_toward)`% for the genes with a DSE not DE; every event of every such gene in `agreed_dse_de_genes.tsv` (`r nrow(agreed_dse_de_genes)` events, `r n_distinct(paste(agreed_dse_de_genes$edit, agreed_dse_de_genes$gene))` gene and edit pairs)
 
-- d: each class's fraction of the edit's DSEs against fitness, over the edits with called events; Spearman rho and permutation p over `r params$permutations` draws in the corner; fitness, day `r fitness_day` mean log2 fold change against day 2 over the screen elements of the edit, as figure 4e
+- d: each type's fraction of the edit's DSEs against fitness, over the edits with called events; Spearman rho and permutation p over `r params$permutations` draws in the corner; fitness, day `r fitness_day` mean log2 fold change against day 2 over the screen elements of the edit, as figure 4e
 
 </details>
 
@@ -565,8 +643,8 @@ Supplementary figure 4. (a) Further known target events and the gene's expressio
 Report only, out of the manuscript figures.
 
 ```{r agreed-edit-classes, fig.width = 180 / 25.4, fig.height = 84 / 25.4, out.width = "100%"}
-class_strip_colours <- c(`HEAT 4-8` = structure_group_colours[["HEAT 4-8"]],
-                         `outside HEAT 4-8` = structure_group_colours[["other"]],
+class_strip_colours <- c(`HEAT 4-7` = structure_group_colours[["HEAT 4-7"]],
+                         `outside HEAT 4-7` = structure_group_colours[["other"]],
                          `A3SS upstream` = "#cc6677", SE = "#88ccee", `no events` = "grey85")
 if (is.null(agreed_fitness) || is.null(heat_window)) {
   placeholder_panel("fitness screen\nnot available")
@@ -576,16 +654,16 @@ if (is.null(agreed_fitness) || is.null(heat_window)) {
 }
 ```
 
-Rows by day `r fitness_day` fitness, most depleted first; HEAT 4-8 from the repeats of PDB 9K1R; profile, the dominant class of the edit's events, A3SS upstream when its A3SS shifts mostly gain the upstream acceptor; A3SS up, that upstream share (%)
+Rows by day `r fitness_day` fitness, most depleted first; HEAT 4-7, residues 606 to 758 (Cretu et al. 2016); profile, the dominant type of the edit's events, A3SS upstream when its A3SS shifts mostly gain the upstream acceptor; A3SS up, that upstream share (%)
 
 ```{r agreed-share-tests}
 if (!is.null(agreed_share_tests)) {
   agreed_share_tests$tests %>%
-    knitr::kable(digits = 3, caption = "DSE class shares against fitness.")
+    knitr::kable(digits = 3, caption = "DSE type shares against fitness.")
 }
 ```
 
-Supplementary table: Spearman rho of each class's share of the edit's DSEs against fitness, over the edits with called events; permutation p over `r params$permutations` draws; fitness, day `r fitness_day` mean over the screen elements of the edit, as figure 4e
+Supplementary table: Spearman rho of each type's share of the edit's DSEs against fitness, over the edits with called events; permutation p over `r params$permutations` draws; fitness, day `r fitness_day` mean over the screen elements of the edit, as figure 4e
 
 # Session
 

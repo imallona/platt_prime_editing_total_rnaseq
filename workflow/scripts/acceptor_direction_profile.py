@@ -87,7 +87,7 @@ def counted(source, group, kind, cohort, upstream, total):
             "ci_low": low, "ci_high": high}
 
 
-def edit_rows(direction, conditions, heat_4_8):
+def edit_rows(direction, conditions, heat_4_7):
     """This project's edits, from the called events inside the shift window."""
     residue = conditions.set_index("condition_id")["protein_change"].to_dict()
     for row in direction.itertuples():
@@ -98,9 +98,9 @@ def edit_rows(direction, conditions, heat_4_8):
         window = row.window_upstream + row.window_downstream
         if window == 0:
             continue
-        inside = heat_4_8[0] <= int(position) <= heat_4_8[1]
+        inside = heat_4_7[0] <= int(position) <= heat_4_7[1]
         yield counted("prime editing", residue[condition],
-                      "HEAT 4-8 edit" if inside else "other edit",
+                      "HEAT 4-7 edit" if inside else "other edit",
                       "HAP1", row.window_upstream, window)
 
 
@@ -183,7 +183,7 @@ def tests(profile):
     cohorts = [row for _, row in profile.iterrows() if row["kind"] == "cohort"]
     background = next((row for _, row in profile.iterrows()
                        if row["kind"] == "background"), None)
-    groups = [("HEAT 4-8 edits", pooled(profile, "HEAT 4-8 edit")),
+    groups = [("HEAT 4-7 edits", pooled(profile, "HEAT 4-7 edit")),
               ("other edits", pooled(profile, "other edit"))]
 
     if background is not None:
@@ -222,7 +222,7 @@ def parse_args(argv=None):
     parser.add_argument("--dpsi-column", default="short_read_dpsi")
     parser.add_argument("--min-delta-psi", type=float, default=0.1,
                         help="uveal minor acceptor gain that counts")
-    parser.add_argument("--heat-4-8", type=int, nargs=2, required=True)
+    parser.add_argument("--heat-4-7", type=int, nargs=2, required=True)
     parser.add_argument("--profile-output", required=True)
     parser.add_argument("--tests-output", required=True)
     return parser.parse_args(argv)
@@ -231,7 +231,7 @@ def parse_args(argv=None):
 def main(argv=None):
     args = parse_args(argv)
     rows = list(edit_rows(pd.read_table(args.direction),
-                          pd.read_table(args.conditions), args.heat_4_8))
+                          pd.read_table(args.conditions), args.heat_4_7))
     rows += list(uveal_rows(pd.read_table(args.uveal_pairs),
                             pd.read_table(args.uveal_usage),
                             pd.read_table(args.uveal_sdrf, dtype=str),

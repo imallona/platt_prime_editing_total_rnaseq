@@ -147,7 +147,7 @@ Positions are in transcript direction; the minus strand is the same after revers
 - `IncLevelDifference`: the long form's fraction in the edit minus that in the controls. Above 0 is a shift upstream, below 0 a shift downstream.
 - Gained acceptor: the one with higher usage in the edit. The other is lost.
 - Cryptic: a gained acceptor 10 to 30 nt from the lost one and absent from the annotation. A shift onto a second annotated acceptor is alternative splicing between known sites.
-- HEAT 4-8, K700E: gained AG 10 to 30 nt upstream of the lost AG, novel.
+- HEAT 4-7, K700E: gained AG 10 to 30 nt upstream of the lost AG, novel.
 - HEAT 9-12, E902K: gained AG 10 to 30 nt downstream of the lost AG.
 
 The logos use upstream gains only. The table counts both directions per edit, over all shifts and inside the `r params$min_shift_nt` to `r params$max_shift_nt` nt window, with the gained and the lost acceptor each checked against the annotation.
@@ -199,7 +199,7 @@ ggplot(direction_long, aes(events, factor(condition_id, levels = order_by_window
   theme(legend.position = "bottom")
 ```
 
-The HEAT 4-8 edits gain the upstream acceptor in most window events, and most of those gains are onto novel sites. G915R and A1076V have few window events, those are downstream, and all but one per edit are onto annotated acceptors. At 10 and 3 events, whether this is the HEAT 9-12 pattern or the background direction of a weak edit cannot be decided.
+The HEAT 4-7 edits gain the upstream acceptor in most window events, and most of those gains are onto novel sites. G915R and A1076V have few window events, those are downstream, and all but one per edit are onto annotated acceptors. At 10 and 3 events, whether this is the HEAT 9-12 pattern or the background direction of a weak edit cannot be decided.
 
 ```{r direction-events}
 direction_events %>%

@@ -232,7 +232,7 @@ def facts(tmp_path_factory):
     repeats = directory / "heat.tsv"
     pd.DataFrame([
         {"entry": "TOY", "repeat": 1, "start": 491, "end": 523, "region": None},
-        {"entry": "TOY", "repeat": 4, "start": 605, "end": 638, "region": "HEAT 4-8"},
+        {"entry": "TOY", "repeat": 4, "start": 605, "end": 638, "region": "HEAT 4-7"},
         {"entry": "TOY", "repeat": 9, "start": 802, "end": 845, "region": "HEAT 9-12"},
     ]).to_csv(repeats, sep="\t", index=False)
     script = directory / "probe.R"
@@ -298,8 +298,8 @@ def test_the_protein_reader_keeps_length_and_heat_repeats(facts):
 
 def test_the_repeats_table_replaces_the_uniprot_repeats(facts):
     assert facts["literature_names"] == ["H1", "H4", "H9"]
-    assert facts["literature_regions"] == ["", "HEAT 4-8", "HEAT 9-12"]
-    assert "H4 to H8 purple" in facts["literature_label"]
+    assert facts["literature_regions"] == ["", "HEAT 4-7", "HEAT 9-12"]
+    assert "H4 to H7 purple" in facts["literature_label"]
     assert "purple" not in facts["uniprot_label"]
 
 

@@ -8,10 +8,10 @@ report reads the table beside this run's splicing readouts. ADR 0029.
 STRUCTURE = config.get("structure", {})
 STRUCTURE_DIR = op.join(RESOURCES, "structure")
 STRUCTURE_OUT = results("structure")
-# The HEAT repeats are read off the entry the figures draw from; the residue
-# numbering is UniProt's in every entry, so one table serves all of them.
-HEAT_REPEATS = op.join(STRUCTURE_OUT,
-                       "sf3b1_heat_repeats_{}.tsv".format(STRUCTURE.get("bound", ["9K1R"])[0]))
+# The HEAT repeats of Cretu et al. 2016, Supplemental Data S1, as a tracked
+# table; the residue numbering is UniProt's in every entry, so one table serves
+# all of them. ADR 0051.
+HEAT_REPEATS = STRUCTURE.get("heat_repeats", "config/sf3b1_heat_repeats_cretu2016.tsv")
 
 
 def structure_enabled():
@@ -57,6 +57,7 @@ rule sf3b1_placement:
     input:
         conditions=config["conditions"],
         uniprot=STRUCTURE["uniprot"],
+        heat_repeats=HEAT_REPEATS,
         apo=op.join(STRUCTURE_DIR, STRUCTURE["apo"] + ".cif"),
         bound=op.join(STRUCTURE_DIR, "{bound}.cif"),
         script="workflow/scripts/sf3b1_structure.py",
@@ -68,7 +69,7 @@ rule sf3b1_placement:
         meta=op.join(STRUCTURE_OUT, "sf3b1_meta_{bound}.tsv"),
     params:
         apo=STRUCTURE["apo"],
-        heat_4_8=lambda w: "{} {}".format(*config["sf3b1"]["windows"]["heat_4_8"]),
+        heat_4_7=lambda w: "{} {}".format(*config["sf3b1"]["windows"]["heat_4_7"]),
     wildcard_constraints:
         bound="|".join(STRUCTURE.get("bound", ["none"])),
     threads: 1
@@ -87,7 +88,8 @@ rule sf3b1_placement:
             --uniprot {input.uniprot} \
             --apo {input.apo} --apo-entry {params.apo} \
             --bound {input.bound} --bound-entry {wildcards.bound} \
-            --heat-4-8 {params.heat_4_8} \
+            --heat-4-7 {params.heat_4_7} \
+            --heat-repeats {input.heat_repeats} \
             --output {output.placement} \
             --background-output {output.background} \
             --pairs-output {output.pairs} \
@@ -96,11 +98,12 @@ rule sf3b1_placement:
 
 
 rule sf3b1_heat_repeats:
-    """The 20 HEAT repeats of the literature, paired from one entry's helices.
+    """Deprecated as the source of the repeats, which is HEAT_REPEATS (ADR 0051).
 
-    An entry with a helix missing from its records fails the antiparallel
-    check (5IFE lacks residues 1093 to 1107), so only the first bound entry is
-    requested.
+    Pairs one entry's helices into 20 repeats, as a check of the published
+    ranges against a structure. No rule reads the output, so it runs only when
+    asked for by name. An entry with a helix missing from its records fails
+    the antiparallel check (5IFE lacks residues 1093 to 1107).
     """
     input:
         cif=op.join(STRUCTURE_DIR, "{entry}.cif"),
@@ -178,7 +181,7 @@ rule sf3b1_pymol:
     output:
         pml=op.join(STRUCTURE_OUT, "sf3b1_edits_{bound}.pml"),
     params:
-        heat_4_8=lambda w: "{} {}".format(*config["sf3b1"]["windows"]["heat_4_8"]),
+        heat_4_7=lambda w: "{} {}".format(*config["sf3b1"]["windows"]["heat_4_7"]),
     threads: 1
     resources:
         runtime=10,
@@ -193,7 +196,7 @@ rule sf3b1_pymol:
             --placement {input.placement} \
             --meta {input.meta} \
             --heat-repeats {input.heat_repeats} \
-            --heat-4-8 {params.heat_4_8} \
+            --heat-4-7 {params.heat_4_7} \
             --output {output.pml}
         """
 
@@ -232,7 +235,7 @@ rule sf3b1_structure_report:
         pymol=lambda w, input: ",".join(input.pymol),
         read_set=RMATS["sharing_read_set"],
         fdr=EXPRESSION["fdr"],
-        heat_4_8=lambda w: "{}-{}".format(*config["sf3b1"]["windows"]["heat_4_8"]),
+        heat_4_7=lambda w: "{}-{}".format(*config["sf3b1"]["windows"]["heat_4_7"]),
         differential_prefix=op.join(EXPRESSION_DIR, "edger_dge_results"),
         commit=report_version("workflow/report/sf3b1_structure.Rmd"),
     threads: 1
@@ -266,7 +269,7 @@ rule sf3b1_structure_report:
                 palette = '{input.palette}',
                 read_set = '{params.read_set}',
                 fdr = {params.fdr},
-                heat_4_8 = '{params.heat_4_8}',
+                heat_4_7 = '{params.heat_4_7}',
                 figure = '{output.figure}',
                 commit = '{params.commit}'))"
         """
@@ -280,6 +283,7 @@ rule sf3b1_mutant_shift:
     input:
         conditions=config["conditions"],
         uniprot=STRUCTURE["uniprot"],
+        heat_repeats=HEAT_REPEATS,
         wild_type=op.join(STRUCTURE_DIR, STRUCTURE.get("wild_type", "none") + ".cif"),
         mutant=op.join(STRUCTURE_DIR, "{mutant}.cif"),
     output:
@@ -291,7 +295,7 @@ rule sf3b1_mutant_shift:
         wild_type=STRUCTURE.get("wild_type", "none"),
         substitution=lambda w: MUTANTS[w.mutant],
         rmsd_ceiling=STRUCTURE.get("rmsd_ceiling_A", 2.0),
-        heat_4_8=lambda w: "{} {}".format(*config["sf3b1"]["windows"]["heat_4_8"]),
+        heat_4_7=lambda w: "{} {}".format(*config["sf3b1"]["windows"]["heat_4_7"]),
     wildcard_constraints:
         mutant="|".join(MUTANTS or ["none"]),
     threads: 1
@@ -312,7 +316,8 @@ rule sf3b1_mutant_shift:
             --mutant {input.mutant} --mutant-entry {wildcards.mutant} \
             --substitution {params.substitution} \
             --rmsd-ceiling {params.rmsd_ceiling} \
-            --heat-4-8 {params.heat_4_8} \
+            --heat-4-7 {params.heat_4_7} \
+            --heat-repeats {input.heat_repeats} \
             --residues-output {output.residues} \
             --nucleotides-output {output.nucleotides} \
             --edits-output {output.edits} \
@@ -341,7 +346,7 @@ rule sf3b1_mutant_structures_report:
         nucleotides=lambda w, input: ",".join(input.nucleotides),
         edits=lambda w, input: ",".join(input.edits),
         meta=lambda w, input: ",".join(input.meta),
-        heat_4_8=lambda w: "{}-{}".format(*config["sf3b1"]["windows"]["heat_4_8"]),
+        heat_4_7=lambda w: "{}-{}".format(*config["sf3b1"]["windows"]["heat_4_7"]),
         commit=report_version("workflow/report/sf3b1_mutant_structures.Rmd"),
     threads: 1
     resources:
@@ -365,7 +370,7 @@ rule sf3b1_mutant_structures_report:
                 edits = '{params.edits}',
                 meta = '{params.meta}',
                 palette = '{input.palette}',
-                heat_4_8 = '{params.heat_4_8}',
+                heat_4_7 = '{params.heat_4_7}',
                 commit = '{params.commit}'))"
         """
 

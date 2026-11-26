@@ -14,8 +14,7 @@ AGREED_FIGURE_NAMES = ["agreed_figure_3", "agreed_figure_4", "agreed_supplementa
 AGREED_PANEL_NAMES = (
     ["panel_3" + letter for letter in "abcdefgh"]
     + ["panel_4ab", "panel_4c", "panel_4d", "panel_4e"]
-    + ["panel_ed5" + letter for letter in "abcdefghi"]
-    + ["panel_ed5i_power"]
+    + ["panel_ed5" + letter for letter in "abcdefgh"]
     + ["panel_ed6" + letter for letter in "abcde"]
 )
 
@@ -141,7 +140,7 @@ FIGURE_PARAMS = dict(
     sharing_q=SHARING["q_value"],
     min_shift=CRYPTIC["min_shift_nt"],
     max_shift=CRYPTIC["max_shift_nt"],
-    heat_4_8="{}-{}".format(*config["sf3b1"]["windows"]["heat_4_8"]),
+    heat_4_7="{}-{}".format(*config["sf3b1"]["windows"]["heat_4_7"]),
     background_contrast=FEATURES["background_contrast"],
     amplicon_day=AMPLICONS["day"],
     min_amplicon_reads=AMPLICONS["min_aligned_reads"],
@@ -205,7 +204,7 @@ FIGURE_RENDER = """
                 sharing_q = {params.sharing_q},
                 min_shift_nt = {params.min_shift},
                 max_shift_nt = {params.max_shift},
-                heat_4_8 = '{params.heat_4_8}',
+                heat_4_7 = '{params.heat_4_7}',
                 background_contrast = '{params.background_contrast}',
                 commit = '{params.commit}'))"
         """

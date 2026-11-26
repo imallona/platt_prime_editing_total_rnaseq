@@ -33,7 +33,7 @@ params:
   cohort_sets: "resources/literature/cohort_sharing_sets.tsv"
   placement: "results/structure/sf3b1_placement_9K1R.tsv"
   background: "results/structure/sf3b1_background_9K1R.tsv"
-  heat_repeats: "results/structure/sf3b1_heat_repeats_9K1R.tsv"
+  heat_repeats: "config/sf3b1_heat_repeats_cretu2016.tsv"
   calibration: "results/splicing/rmats/rmats_calibration.tsv"
   sashimi_dir: "results/splicing/sashimi"
   sashimi_events: "results/splicing/sashimi/tracks/events.tsv"
@@ -61,7 +61,7 @@ params:
   sharing_q: 0.05
   min_shift_nt: 10
   max_shift_nt: 30
-  heat_4_8: "643-840"
+  heat_4_7: "606-758"
   permutations: 10000
   commit: "unknown"
 ---
@@ -111,7 +111,7 @@ Story:
 5. Screen confirms bulk DE genes per edit (S3d, S3e)
 6. Splicing class mix differs between edits (3c, 3d)
 7. Calls hold across thresholds and read lengths (S3f, S3g)
-8. HEAT 4-8 edits favour A3SS, upstream acceptors (3e)
+8. HEAT 4-7 edits favour A3SS, upstream acceptors (3e)
 9. Splicing events and DE genes scale together (3f)
 10. Few misspliced genes are also DE (S4a)
 11. K700E-like edits share splicing profiles (3g, S4b)
@@ -304,9 +304,9 @@ figure_3_panels <- function(order) {
       panel_event_shares(columns, event_colours),
     d_counts = panel_event_counts(grid_counts, columns, event_levels, editing = editing_of),
     e = if (!heat_ready) placeholder_panel("feature table or\nHEAT repeats not available") else
-      try_panel("HEAT 4-8 acceptors",
+      try_panel("HEAT 4-7 acceptors",
                 panel_hd_acceptors(features, direction, heat_window, order,
-                                   structure_colours[["HEAT 4-8"]])),
+                                   structure_colours[["HEAT 4-7"]])),
     f = if (is.null(features)) placeholder_panel("feature table\nnot available") else
       try_panel("splicing against DE genes",
                 panel_events_against_de(features, consequence_colours, controls_point)),
@@ -349,7 +349,7 @@ figure_3_png <- save_guarded(figure_3_layout(figure_3_panels(edit_levels)), "fig
 knitr::include_graphics(figure_3_png, rel_path = FALSE)
 ```
 
-Figure 3. (a) RNA against gDNA editing. (b) DE genes shared per edit pair: up below the diagonal, down above, each edit's own right of the grid. (c) rMATS event classes. (d) Event classes per edit. (e) Edits in HEAT 4-8, shaded, against the others: left, A3SS fraction of all called events; right, fraction of A3SS shifts of 10-30 nt that gain the upstream acceptor. (f) Splicing events against DE genes. (g) Delta PSI profile correlation.
+Figure 3. (a) RNA against gDNA editing. (b) DE genes shared per edit pair: up below the diagonal, down above, each edit's own right of the grid. (c) rMATS event classes. (d) Event classes per edit. (e) Edits in HEAT 4-7, shaded, against the others: left, A3SS fraction of all called events; right, fraction of A3SS shifts of 10-30 nt that gain the upstream acceptor. (f) Splicing events against DE genes. (g) Delta PSI profile correlation.
 
 <details><summary>Tests</summary>
 
@@ -612,14 +612,14 @@ heatmap_extent_mm <- function(table) {
 row_cell_mm <- 2.6
 
 feature_heatmap <- function(order, heatmap_table, cell_mm = heatmap_cell_mm(heatmap_table),
-                            keys_compact = FALSE, keys_per_row = 3) {
+                            keys_compact = FALSE, keys_per_row = 3, ...) {
   try_panel("feature heatmap", panel_feature_heatmap(
     heatmap_table, subgroup = NULL, tree = edit_tree,
     row_order = order, strip_by = "consequence",
     strip_colours = consequence_colours[intersect(names(consequence_colours),
                                                   heatmap_table$consequence)],
     strip_title = "consequence", keys_per_row = keys_per_row, cell_mm = cell_mm,
-    keys_compact = keys_compact))
+    keys_compact = keys_compact, ...))
 }
 
 # `fitness_repel` passes name placement settings to panel_fitness_against_de.
@@ -701,12 +701,19 @@ row_e_mm <- 52
 figure_4_height_mm <- fit_page(length(all_rows) * row_cell_mm + row_2_mm + row_e_mm + 88)
 # `tag_x` places the tags of a and b in cells from the first column, `tag_rise`
 # above the top row; `top_mm` is the room above the rows.
-figure_4_row_1 <- function(panels, tag_x = c(a = -2.5, b = 0), tag_rise = 6, top_mm = 22) {
+# `left_mm` is the room left of the first class panel, for the row names;
+# `class_gap_mm` the room left of each later class panel of a; `b_gap_mm`
+# and `counts_gap_mm` the room left of b and of its bars.
+figure_4_row_1 <- function(panels, tag_x = c(a = -2.5, b = 0), tag_rise = 6, top_mm = 22,
+                           class_gap_mm = 1.5, left_mm = 18, b_gap_mm = class_gap_mm,
+                           counts_gap_mm = 1.5) {
   cohort_widths <- if (length(cohort_columns)) lengths(cohort_columns) * row_cell_mm else 30
   row_1_plots <- c(panels$a, list(panels$b, panels$b_counts))
-  row_1_plots[[1]] <- row_1_plots[[1]] + theme(plot.margin = margin(top_mm, 1, 1, 18, "mm"))
+  row_1_plots[[1]] <- row_1_plots[[1]] + theme(plot.margin = margin(top_mm, 1, 1, left_mm, "mm"))
   for (i in seq_along(row_1_plots)[-1]) {
-    row_1_plots[[i]] <- row_1_plots[[i]] + theme(plot.margin = margin(top_mm, 1, 1, 1.5, "mm"))
+    gap_mm <- if (i <= length(panels$a)) class_gap_mm else
+      if (i == length(panels$a) + 1) b_gap_mm else counts_gap_mm
+    row_1_plots[[i]] <- row_1_plots[[i]] + theme(plot.margin = margin(top_mm, 1, 1, gap_mm, "mm"))
   }
   # The tags of a and b are drawn above the strips, where a patchwork tag
   # would sit on the strip names.

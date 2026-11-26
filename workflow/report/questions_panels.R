@@ -153,8 +153,8 @@ panel_share_groups <- function(missense, p_value) {
     scale_y_continuous(limits = c(0, NA), expand = expansion(mult = c(0, 0.08))) +
     labs(title = "A3SS share by region",
          subtitle = stat_subtitle("Wilcoxon %s, n = %d and %d", format_p_value(p_value),
-                                  sum(data$group == "HEAT 4-8"),
-                                  sum(data$group != "HEAT 4-8")),
+                                  sum(data$group == "HEAT 4-7"),
+                                  sum(data$group != "HEAT 4-7")),
          x = NULL, y = "A3SS share of called events (%)") +
     question_theme
 }
@@ -167,7 +167,7 @@ panel_window_direction <- function(missense, heat_window, min_events) {
   ggplot(data, aes(residue, share)) +
     annotate("rect", xmin = heat_window[1], xmax = heat_window[2], ymin = -Inf,
              ymax = Inf, fill = "grey93") +
-    annotate("text", x = mean(heat_window), y = 40, label = "HEAT 4-8",
+    annotate("text", x = mean(heat_window), y = 40, label = "HEAT 4-7",
              size = minor_mm, family = font, colour = "grey40") +
     geom_hline(yintercept = 50, linetype = "dashed", linewidth = 0.25, colour = "grey50") +
     geom_point(aes(size = window_total, shape = enough)) +
@@ -212,7 +212,7 @@ panel_distance_events <- function(heat_edits, helix_start, low_editing, partial)
                         name = NULL) +
     scale_shape_manual(values = c(`editing above` = 16, `low editing` = 1), name = NULL) +
     labs(title = "Distance to the pre-mRNA",
-         subtitle = stat_subtitle("HEAT 4-8 edits, partial rho = %s with editing fixed, %s, n = %d",
+         subtitle = stat_subtitle("HEAT 4-7 edits, partial rho = %s with editing fixed, %s, n = %d",
                                   format_rho_value(partial$partial_rho),
                                   format_p_value(partial$permutation_p), partial$n),
          x = "nearest pre-mRNA atom (A)", y = "splicing events (count)") +

@@ -580,10 +580,11 @@ sf3b1:
   # own expression and splicing, since SF3B1 autoregulates through a poison exon.
   symbol: SF3B1
   # Residue windows the event class breakdown is compared inside and outside of.
-  # Both are read from the literature and both are provisional; the report tests
-  # each and says whether the answer depends on the choice.
+  # heat_4_7 is HEAT repeats 4 to 7 of Cretu et al. 2016 (Supplemental Data S1),
+  # the first and last residue of those rows in structure.heat_repeats; until
+  # 2026-11-26 it was heat_4_8 with the UniProt window 643 to 840. ADR 0051.
   windows:
-    heat_4_8: [643, 840]
+    heat_4_7: [606, 758]
     cancer_hotspot: [625, 742]
 
 # The single cell prime editing screen, analysed elsewhere and read here. Nothing
@@ -710,12 +711,16 @@ single_cell:
 structure:
   enabled: true
   uniprot: config/sf3b1_uniprot_O75533.json
+  # The 20 HEAT repeats of SF3B1 with the residue ranges printed in Cretu et
+  # al. 2016, Supplemental Data S1 (doi:10.1016/j.molcel.2016.08.036). Every
+  # report and script reads the repeats from this table. ADR 0051.
+  heat_repeats: config/sf3b1_heat_repeats_cretu2016.tsv
   # The RNA-free core: the human SF3b core, 3.1 A crystal. Cretu et al. 2016.
   apo: 5IFE
   # RNA-bound entries, each placed against the same core. The first is the one
   # the report draws from. 9K1R is the SF3b core with the intron and U2 snRNA
   # at 3.8 A (Zhang et al. 2025, Nucleic Acids Res), and models the intron the
-  # HEAT 4-8 hotspots bind. 6FF7 is the Bact spliceosome at 4.5 A (Haselbach
+  # HEAT 4-7 hotspots bind. 6FF7 is the Bact spliceosome at 4.5 A (Haselbach
   # et al. 2018), with 48 nucleotides around the branch point.
   bound:
     - 9K1R

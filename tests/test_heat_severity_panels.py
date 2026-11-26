@@ -1,4 +1,4 @@
-"""Figure 3 panels on the HEAT 4-8 hotspot and on severity, on synthetic tables."""
+"""Figure 3 panels on the HEAT 4-7 hotspot and on severity, on synthetic tables."""
 
 import json
 import os
@@ -24,7 +24,7 @@ def report_rscript():
 RSCRIPT = report_rscript()
 pytestmark = pytest.mark.skipif(RSCRIPT is None, reason="needs the sf3b1-qc-report Rscript")
 
-# The toy HEAT 4-8 window is 600-800. W1 to W5 sit inside, SYN_IN is a
+# The toy HEAT 4-7 window is 600-800. W1 to W5 sit inside, SYN_IN is a
 # synonymous edit inside, O1, G915R and O3 are missense outside, NON is nonsense.
 EDITS = [
     # edit, residue, consequence, category, events_a3ss, events_total, editing_pct,
@@ -61,8 +61,8 @@ def feature_table():
 
 def repeats_table():
     return pd.DataFrame([
-        {"repeat": 4, "start": 600, "end": 700, "region": "HEAT 4-8"},
-        {"repeat": 5, "start": 701, "end": 800, "region": "HEAT 4-8"},
+        {"repeat": 4, "start": 600, "end": 700, "region": "HEAT 4-7"},
+        {"repeat": 5, "start": 701, "end": 800, "region": "HEAT 4-7"},
         {"repeat": 9, "start": 900, "end": 950, "region": "HEAT 9-12"},
     ])
 
@@ -158,7 +158,7 @@ def test_the_group_split_excludes_nonsense_and_synonymous(facts):
 
 def test_the_group_split_follows_the_heat_window_not_the_edit_name(facts):
     inside = {edit for edit, group in zip(facts["a3ss_edits"], facts["a3ss_groups"], strict=True)
-              if group == "HEAT 4-8"}
+              if group == "HEAT 4-7"}
     assert inside == {"W1", "W2", "W3", "W4", "W5"}
     assert "n = 5 and 3" in facts["a3ss_text"]
 

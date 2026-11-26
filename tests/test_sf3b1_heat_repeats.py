@@ -99,7 +99,7 @@ def test_twenty_repeats_with_h4_at_the_anchor_and_the_split_helices_joined(toy):
 
 def test_regions_follow_the_hotspot_papers(toy):
     table, _, _ = hr.repeats_of(toy)
-    assert set(table.loc[table["repeat"].between(4, 8), "region"]) == {"HEAT 4-8"}
+    assert set(table.loc[table["repeat"].between(4, 7), "region"]) == {"HEAT 4-7"}
     assert set(table.loc[table["repeat"].between(9, 12), "region"]) == {"HEAT 9-12"}
     assert set(table.loc[~table["repeat"].between(4, 12), "region"]) == {""}
 

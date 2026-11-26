@@ -17,7 +17,7 @@ params:
   star_metrics: "results/qc/star_metrics.wide.tsv"
   allele_fraction: "results/qc/allele_fraction.tsv"
   placement: "results/structure/sf3b1_placement_9K1R.tsv"
-  heat_repeats: "results/structure/sf3b1_heat_repeats_9K1R.tsv"
+  heat_repeats: "config/sf3b1_heat_repeats_cretu2016.tsv"
   gene_sets: "results/expression/camera_gsa.rds"
   cnmf_usage: "results/single_cell/cnmf_usage_by_variant.tsv"
   cnmf_labels: "results/single_cell/cnmf_program_labels.tsv"

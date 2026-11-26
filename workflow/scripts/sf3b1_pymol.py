@@ -1,12 +1,11 @@
 """A PyMOL script that colours the edits on the two SF3B1 entries.
 
 The report draws 2D projections and cannot render a molecule. This writes the
-same colouring as text for PyMOL: HEAT 4-8 edits in purple and the rest of the
-edits in gold, as Seiler et al. 2018 drew the two hotspots, the branch point
-adenosine in red, the RNA in grey, and each edited residue as spheres with a
-label. The cartoon carries the 20 HEAT repeats of sf3b1_heat_repeats.py, each
-labelled at its first helix, with H4 to H8 in a purple tint and H9 to H12 in
-a gold tint. Residues absent from an entry are skipped with a comment, since
+same colouring as text for PyMOL: HEAT 4-7 edits in purple and the rest of the
+edits in gold, the hues of Seiler et al. 2018, the branch point adenosine in
+red, the RNA in grey, and each edited residue as spheres with a label. The
+cartoon has the 20 HEAT repeats of Cretu et al. 2016, each labelled at its
+first residue, with H4 to H7 in a purple tint and H9 to H12 in a gold tint. Residues absent from an entry are skipped with a comment, since
 PyMOL would silently select nothing.
 """
 
@@ -16,7 +15,7 @@ import pandas as pd
 
 PURPLE = "0x6f42a3"
 GOLD = "0xb5700a"
-REGION_TINTS = {"HEAT 4-8": "0xd9cbe9", "HEAT 9-12": "0xead6b3"}
+REGION_TINTS = {"HEAT 4-7": "0xd9cbe9", "HEAT 9-12": "0xead6b3"}
 
 
 def repeat_lines(repeats, chain_apo, chain_bound):
@@ -28,17 +27,17 @@ def repeat_lines(repeats, chain_apo, chain_bound):
         tint = REGION_TINTS.get(row.region if isinstance(row.region, str) else "")
         if tint:
             lines += [f"color {tint}, {selection}" for selection in selections]
-        lines += [f"label {selection} and resi {row.helix_a_start} and name CA, "
+        lines += [f"label {selection} and resi {row.start} and name CA, "
                   f"'H{row.repeat}'" for selection in selections]
     return lines
 
 
-def script(placement, apo, bound, heat_4_8, chain_apo, chain_bound, rna_bound,
+def script(placement, apo, bound, heat_4_7, chain_apo, chain_bound, rna_bound,
            branch_chain, branch_resnum, repeats=None):
     """The PyMOL commands, one entry per line."""
     lines = [
         f"# SF3B1 edits on the RNA-free core {apo} and the RNA-bound entry {bound}.",
-        f"# HEAT {heat_4_8[0]}-{heat_4_8[1]} in purple, other edits in gold.",
+        f"# HEAT {heat_4_7[0]}-{heat_4_7[1]} in purple, other edits in gold.",
         f"fetch {apo}, apo, async=0",
         f"fetch {bound}, bound, async=0",
         "hide everything",
@@ -57,7 +56,7 @@ def script(placement, apo, bound, heat_4_8, chain_apo, chain_bound, rna_bound,
         "'branch point A'",
     ]
     for row in placement.itertuples():
-        colour = PURPLE if row.heat_4_8 else GOLD
+        colour = PURPLE if row.heat_4_7 else GOLD
         for entry, chain, modelled in (("apo", chain_apo, row.modelled_apo),
                                        ("bound", chain_bound, row.modelled_bound)):
             if not modelled:
@@ -77,9 +76,9 @@ def parse_args(argv=None):
     parser.add_argument("--placement", required=True)
     parser.add_argument("--meta", required=True,
                         help="the entry, chain and branch point table sf3b1_structure.py writes")
-    parser.add_argument("--heat-4-8", type=int, nargs=2, required=True)
+    parser.add_argument("--heat-4-7", type=int, nargs=2, required=True)
     parser.add_argument("--heat-repeats",
-                        help="the repeat table sf3b1_heat_repeats.py writes")
+                        help="the HEAT repeat table, config/sf3b1_heat_repeats_cretu2016.tsv")
     parser.add_argument("--output", required=True)
     return parser.parse_args(argv)
 
@@ -91,7 +90,7 @@ def main(argv=None):
     repeats = pd.read_table(args.heat_repeats) if args.heat_repeats else None
     with open(args.output, "w") as handle:
         handle.write(script(placement, meta["apo_entry"], meta["bound_entry"],
-                            args.heat_4_8, meta["sf3b1_chain_apo"],
+                            args.heat_4_7, meta["sf3b1_chain_apo"],
                             meta["sf3b1_chain_bound"],
                             str(meta["rna_chains"]).split(","),
                             meta["branch_chain"], int(meta["branch_resnum"]),

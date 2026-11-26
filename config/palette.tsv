@@ -90,7 +90,8 @@ ramp	dpsi_high	#e1475e
 # blue to red through white (the dpsi ramp above). Similarity, such as a
 # correlation between profiles, runs purple to green. Enrichment, any count or
 # share from zero up, runs white to red. A covariate such as editing or depth
-# runs white to grey.
+# runs white to grey. The edit features heatmap (Extended Data 6e) has its own
+# scales, unit_scales in workflow/report/figure4_panels.R.
 ramp	similarity_low	#882d77
 ramp	similarity_mid	#f7f7f7
 ramp	similarity_high	#019e73
@@ -98,9 +99,9 @@ ramp	enrichment_low	#ffffff
 ramp	enrichment_high	#e1475e
 ramp	covariate_low	#ffffff
 ramp	covariate_high	#606163
-# Where an edit sits on the protein. HEAT 4-8 takes the lab purple, which no
+# Where an edit sits on the protein. HEAT 4-7 takes the lab purple, which no
 # consequence uses.
-structure	HEAT 4-8	#882d77
+structure	HEAT 4-7	#882d77
 structure	other	#a8a9aa
 # Two neutral accents, for a scale whose levels are not one of the named
 # categories: a muted one and the lab blue.

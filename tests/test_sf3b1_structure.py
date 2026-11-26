@@ -105,17 +105,29 @@ def make_conditions(path, changes=("K1071E", "A1076V", "A1067V", "M241ter")):
     return path
 
 
-def run(tmp_path, apo=None, bound=None):
+def run(tmp_path, apo=None, bound=None, heat_repeats=None):
     apo = apo or make_cif(tmp_path / "apo.cif", with_rna=False, sf3b1_chain="B")
     bound = bound or make_cif(tmp_path / "bound.cif", with_rna=True)
     out, bg, pairs = tmp_path / "out.tsv", tmp_path / "bg.tsv", tmp_path / "pairs.tsv"
     ss.main(["--conditions", str(make_conditions(tmp_path / "c.tsv")),
              "--uniprot", str(make_uniprot(tmp_path / "u.json")),
-             "--apo", str(apo), "--bound", str(bound), "--heat-4-8", "643", "840",
+             "--apo", str(apo), "--bound", str(bound), "--heat-4-7", "606", "758",
              "--apo-entry", "APO", "--bound-entry", "BOUND",
              "--output", str(out), "--background-output", str(bg),
-             "--pairs-output", str(pairs), "--meta-output", str(tmp_path / "m.tsv")])
+             "--pairs-output", str(pairs), "--meta-output", str(tmp_path / "m.tsv")]
+            + (["--heat-repeats", str(heat_repeats)] if heat_repeats else []))
     return pd.read_table(out), pd.read_table(bg)
+
+
+def test_the_repeat_table_names_the_repeat_of_each_edit(tmp_path):
+    repeats = tmp_path / "heat.tsv"
+    pd.DataFrame([{"repeat": 14, "start": 1013, "end": 1051, "region": ""},
+                  {"repeat": 15, "start": 1052, "end": 1089, "region": ""}]
+                 ).to_csv(repeats, sep="\t", index=False)
+    table, _ = run(tmp_path, heat_repeats=repeats)
+    by = table.set_index("condition_id")
+    assert by.loc["A1067V", "region"] == "H15"
+    assert by.loc["M241ter", "region"] == "disordered"
 
 
 def test_the_edits_are_parsed_from_their_names(tmp_path):
@@ -147,7 +159,7 @@ def test_placement_on_planted_coordinates(tmp_path):
     assert not by.loc["M241ter", "modelled_bound"]
     assert np.isnan(by.loc["M241ter", "branch_point_A"])
     assert by.loc["M241ter", "rna_class"] == "not modelled"
-    assert not bool(by.loc["K1071E", "heat_4_8"])
+    assert not bool(by.loc["K1071E", "heat_4_7"])
     assert len(background) == 14
     assert by.loc["K1071E", "branch_point_percentile"] < by.loc["A1076V", "branch_point_percentile"]
 

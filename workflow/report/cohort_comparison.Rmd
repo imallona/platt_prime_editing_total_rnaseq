@@ -769,7 +769,7 @@ mutations <- read_tsv(params$pancan_mutations, show_col_types = FALSE) %>%
 conditions_table <- read_tsv(params$conditions, show_col_types = FALSE) %>%
   filter(group == "edited") %>%
   mutate(residue = as.integer(gsub("\\D", "", protein_change)),
-         heat_4_8 = residue >= 643 & residue <= 840)
+         heat_4_7 = residue >= 606 & residue <= 758)
 panel <- conditions_table %>%
   transmute(protein_change,
             residue = as.integer(gsub("\\D", "", protein_change)),
@@ -822,9 +822,9 @@ ordered <- profile %>%
   mutate(label = ifelse(source == "prime editing", group,
                         paste0(group, ", ", cohort)),
          label = factor(label, levels = rev(unique(label[order(source, -fraction_upstream)]))),
-         kind = factor(kind, levels = c("HEAT 4-8 edit", "other edit", "cohort",
+         kind = factor(kind, levels = c("HEAT 4-7 edit", "other edit", "cohort",
                                         "background")))
-kind_colours <- c(`HEAT 4-8 edit` = "#6f42a3", `other edit` = "#b5700a",
+kind_colours <- c(`HEAT 4-7 edit` = "#6f42a3", `other edit` = "#b5700a",
                   cohort = "#1f6f8b", background = "grey35")
 ggplot(ordered, aes(fraction_upstream, label, colour = kind)) +
   geom_vline(xintercept = 0.5, linetype = "dashed", linewidth = 0.3,
@@ -851,13 +851,13 @@ direction_tests %>%
 ```
 
 ```{r direction-outcome, include = FALSE}
-heat <- profile %>% filter(kind == "HEAT 4-8 edit")
+heat <- profile %>% filter(kind == "HEAT 4-7 edit")
 countable <- heat %>% filter(n_total >= 10)
 pooled_heat <- sum(heat$n_upstream) / sum(heat$n_total)
 percent <- function(x) sprintf("%.0f", 100 * x)
 ```
 
-Outcome: the HEAT 4-8 hotspots gain acceptors upstream in every source that has them: `r percent(pooled_heat)` percent of `r sum(heat$n_total)` pairs pooled over the prime editing edits, `r percent(min(countable$fraction_upstream))` to `r percent(max(countable$fraction_upstream))` percent across the `r nrow(countable)` edits with at least ten pairs, `r percent(profile$fraction_upstream[profile$group == "R625"])` percent in uveal melanoma and `r percent(profile$fraction_upstream[profile$source == "CLL"])` percent in CLL. E902K, the HEAT 9-12 hotspot, is opposite at `r percent(profile$fraction_upstream[grepl("E902K", profile$group)])` percent. The other splicing factors of the same pipeline are at `r percent(profile$fraction_upstream[profile$kind == "background"])` percent, so the direction depends on the mutation with the caller unchanged.
+Outcome: the HEAT 4-7 hotspots gain acceptors upstream in every source that has them: `r percent(pooled_heat)` percent of `r sum(heat$n_total)` pairs pooled over the prime editing edits, `r percent(min(countable$fraction_upstream))` to `r percent(max(countable$fraction_upstream))` percent across the `r nrow(countable)` edits with at least ten pairs, `r percent(profile$fraction_upstream[profile$group == "R625"])` percent in uveal melanoma and `r percent(profile$fraction_upstream[profile$source == "CLL"])` percent in CLL. E902K, the HEAT 9-12 hotspot, is opposite at `r percent(profile$fraction_upstream[grepl("E902K", profile$group)])` percent. The other splicing factors of the same pipeline are at `r percent(profile$fraction_upstream[profile$kind == "background"])` percent, so the direction depends on the mutation with the caller unchanged.
 
 ## Shared splicing events
 
@@ -878,13 +878,13 @@ sharing_members <- read_tsv(params$sharing_members, show_col_types = FALSE)
 ```
 
 ```{r sharing-figures}
-kind_colours <- c(`HEAT 4-8 edit` = "#6f42a3", `other edit` = "#b5700a",
+kind_colours <- c(`HEAT 4-7 edit` = "#6f42a3", `other edit` = "#b5700a",
                   `published cohort` = "#1f6f8b", `TCGA mutation` = "#2c8c7f")
-heat_edits <- conditions_table$protein_change[conditions_table$heat_4_8]
+heat_edits <- conditions_table$protein_change[conditions_table$heat_4_7]
 kind_of <- function(name) {
   case_when(grepl("\\(", name) ~ "published cohort",
             grepl(",", name) ~ "TCGA mutation",
-            name %in% heat_edits ~ "HEAT 4-8 edit",
+            name %in% heat_edits ~ "HEAT 4-7 edit",
             TRUE ~ "other edit")
 }
 
@@ -1123,7 +1123,7 @@ residue_colours <- c(K700 = "#c0392b", R625 = "#1f6f8b", K666 = "#2c8c7f", E902 
 yes_no_colours <- c(yes = "#c0392b", no = "grey92")
 heat_residues <- function(residue) {
   number <- suppressWarnings(as.integer(gsub("\\D", "", residue)))
-  !is.na(number) & number >= 643 & number <= 840
+  !is.na(number) & number >= 606 & number <= 758
 }
 
 plot_embedding <- function(klass, fit, label_size = 2.6) {
@@ -1357,7 +1357,7 @@ separated <- distance_tests %>% filter(p < 0.05)
 brca <- distance_tests %>% filter(cohort == "BRCA")
 ```
 
-Outcome: carriers are closer than wild type to the K700E edit mean in `r nrow(separated)` of the `r nrow(distance_tests)` cohorts at p below 0.05: `r paste(separated$cohort, collapse = ", ")`. BRCA, with ten K700E tumours: carrier median `r sprintf("%.2f", brca$carrier_median)`, wild type `r sprintf("%.2f", brca$wild_type_median)`. Second table: carrier median minus wild type median for every edit with at least ten called events in the space; equal shifts across the HEAT 4-8 edits mean a shared hotspot direction.
+Outcome: carriers are closer than wild type to the K700E edit mean in `r nrow(separated)` of the `r nrow(distance_tests)` cohorts at p below 0.05: `r paste(separated$cohort, collapse = ", ")`. BRCA, with ten K700E tumours: carrier median `r sprintf("%.2f", brca$carrier_median)`, wild type `r sprintf("%.2f", brca$wild_type_median)`. Second table: carrier median minus wild type median for every edit with at least ten called events in the space; equal shifts across the HEAT 4-7 edits mean a shared hotspot direction.
 
 ## Deviations on the acceptor events
 
@@ -1459,22 +1459,22 @@ score_points <- emb_scores %>%
   inner_join(emb_samples, by = "sample_id") %>%
   filter(cohort != "prime editing", !is.na(score)) %>%
   mutate(group = case_when(status == "carrier" & residue == "K700" ~ "K700E carrier",
-                           status == "carrier" & heat_residues(residue) ~ "other HEAT 4-8 carrier",
-                           status == "carrier" ~ "carrier outside HEAT 4-8",
+                           status == "carrier" & heat_residues(residue) ~ "other HEAT 4-7 carrier",
+                           status == "carrier" ~ "carrier outside HEAT 4-7",
                            TRUE ~ status),
-         group = factor(group, levels = c("wild type", "other SF3B1", "carrier outside HEAT 4-8",
-                                          "other HEAT 4-8 carrier", "K700E carrier")))
+         group = factor(group, levels = c("wild type", "other SF3B1", "carrier outside HEAT 4-7",
+                                          "other HEAT 4-7 carrier", "K700E carrier")))
 ggplot() +
   geom_violin(data = score_points %>% filter(group == "wild type"),
               aes(cohort, score), fill = "grey90", colour = "grey60", width = 0.9) +
   geom_jitter(data = score_points %>% filter(group != "wild type"),
               aes(cohort, score, colour = group, shape = group), width = 0.15, height = 0,
               size = 2, alpha = 0.85) +
-  scale_colour_manual(values = c(`other SF3B1` = "grey30", `carrier outside HEAT 4-8` = "#b5700a",
-                                 `other HEAT 4-8 carrier` = "#1f6f8b", `K700E carrier` = "#c0392b"),
+  scale_colour_manual(values = c(`other SF3B1` = "grey30", `carrier outside HEAT 4-7` = "#b5700a",
+                                 `other HEAT 4-7 carrier` = "#1f6f8b", `K700E carrier` = "#c0392b"),
                       name = NULL) +
-  scale_shape_manual(values = c(`other SF3B1` = 4, `carrier outside HEAT 4-8` = 17,
-                                `other HEAT 4-8 carrier` = 16, `K700E carrier` = 16), name = NULL) +
+  scale_shape_manual(values = c(`other SF3B1` = 4, `carrier outside HEAT 4-7` = 17,
+                                `other HEAT 4-7 carrier` = 16, `K700E carrier` = 16), name = NULL) +
   labs(x = "cohort", y = "rank correlation to the prime editing K700E (all classes)",
        title = "Score distributions of the AUC tests, K700E edit",
        subtitle = "violin: wild type tumours of the cohort; points: every other sample") +
@@ -1485,10 +1485,10 @@ ggplot() +
 wt_scores <- score_points %>% filter(group == "wild type")
 wt_ceiling <- wt_scores %>% group_by(cohort) %>% summarise(q99 = quantile(score, 0.99), top = max(score), .groups = "drop")
 k700e_scores <- score_points %>% filter(group == "K700E carrier")
-outside <- score_points %>% filter(group == "carrier outside HEAT 4-8")
+outside <- score_points %>% filter(group == "carrier outside HEAT 4-7")
 ```
 
-Calibration: the AUCs saturate because the hotspot carriers are beyond the whole wild type distribution. Wild type rank correlation to K700E: 99th percentile `r sprintf("%.2f", min(wt_ceiling$q99))` to `r sprintf("%.2f", max(wt_ceiling$q99))` across the TCGA cohorts, maximum `r sprintf("%.2f", max(wt_ceiling$top))`. K700E carriers (`r nrow(k700e_scores)`): `r sprintf("%.2f", min(k700e_scores$score))` to `r sprintf("%.2f", max(k700e_scores$score))`. Missense carriers outside HEAT 4-8 (`r nrow(outside)`): median `r sprintf("%.2f", median(outside$score))`, inside the wild type range, as are the truncations and double mutants. The minimum label permutation p, 0.001 for 1000 draws, is in every saturated cell.
+Calibration: the AUCs saturate because the hotspot carriers are beyond the whole wild type distribution. Wild type rank correlation to K700E: 99th percentile `r sprintf("%.2f", min(wt_ceiling$q99))` to `r sprintf("%.2f", max(wt_ceiling$q99))` across the TCGA cohorts, maximum `r sprintf("%.2f", max(wt_ceiling$top))`. K700E carriers (`r nrow(k700e_scores)`): `r sprintf("%.2f", min(k700e_scores$score))` to `r sprintf("%.2f", max(k700e_scores$score))`. Missense carriers outside HEAT 4-7 (`r nrow(outside)`): median `r sprintf("%.2f", median(outside$score))`, inside the wild type range, as are the truncations and double mutants. The minimum label permutation p, 0.001 for 1000 draws, is in every saturated cell.
 
 ```{r embedding-auc-joint, fig.height = 8, fig.width = 13}
 auc_panel(joint_class, headline)
@@ -1542,7 +1542,7 @@ cleared_groups <- emb_tests %>%
 report_auc <- function(rows) if (nrow(rows)) sprintf("%.2f", rows$auc[1]) else "not tested"
 ```
 
-Outcome: the breast K700E carriers score `r report_auc(k700e_self)` against the prime editing K700E (rank correlation, every class), ranking that edit `r if (is.na(k700e_rank)) "untested" else paste0(k700e_rank, " of ", nrow(k700e_brca))` for that group. `r nrow(cleared_groups)` group tests pass both nulls at p below 0.05. Tables: the edit with the highest AUC per tumour group, and the tumour group with the highest AUC per edit. A margin near zero: the HEAT 4-8 edits, calling many of the same events, are not distinguished.
+Outcome: the breast K700E carriers score `r report_auc(k700e_self)` against the prime editing K700E (rank correlation, every class), ranking that edit `r if (is.na(k700e_rank)) "untested" else paste0(k700e_rank, " of ", nrow(k700e_brca))` for that group. `r nrow(cleared_groups)` group tests pass both nulls at p below 0.05. Tables: the edit with the highest AUC per tumour group, and the tumour group with the highest AUC per edit. A margin near zero: the HEAT 4-7 edits, calling many of the same events, are not distinguished.
 
 ## Recovery of a planted pattern
 
@@ -1590,7 +1590,7 @@ specificity <- power_curves %>% filter(strength == 0)
 recovered <- power_curves %>% filter(strength == max(strength), size == max(size))
 ```
 
-Outcome: at strength 0 the AUC is `r sprintf("%.2f", min(specificity$auc_mean))` to `r sprintf("%.2f", max(specificity$auc_mean))`. At strength `r max(power_curves$strength)` with `r max(emb_power$size)` tumours the mean AUC is `r sprintf("%.2f", min(recovered$auc_mean))` to `r sprintf("%.2f", max(recovered$auc_mean))` across cohorts, planted edits and statistics. In the cross panel a pattern planted from one HEAT 4-8 edit is also detected by the others, the shared biology of those edits, and the HEAT 9-12 edits are near 0.5.
+Outcome: at strength 0 the AUC is `r sprintf("%.2f", min(specificity$auc_mean))` to `r sprintf("%.2f", max(specificity$auc_mean))`. At strength `r max(power_curves$strength)` with `r max(emb_power$size)` tumours the mean AUC is `r sprintf("%.2f", min(recovered$auc_mean))` to `r sprintf("%.2f", max(recovered$auc_mean))` across cohorts, planted edits and statistics. In the cross panel a pattern planted from one HEAT 4-7 edit is also detected by the others, the shared biology of those edits, and the HEAT 9-12 edits are near 0.5.
 
 
 # Accessory

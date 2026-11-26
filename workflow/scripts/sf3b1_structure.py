@@ -27,7 +27,7 @@ SF3B1 K1071 are within reach of it (Cretu et al. 2016).
 
 How much intron an entry models decides what "away from RNA" means. 6FF7
 carries 48 nucleotides around the branch point and none of the intron the
-HEAT 4-8 hotspots bind; 9K1R carries that intron. The report reads them side
+HEAT 4-7 hotspots bind; 9K1R carries that intron. The report reads them side
 by side.
 
 Burial is a neighbour count, the number of C-alpha atoms within 10 A of the
@@ -162,6 +162,12 @@ def branch_point(atoms, chains):
     return rna[rna["resnum"] == resnum], resnum, distance
 
 
+def heat_repeats(path):
+    """The repeats of a table with repeat, start and end, named H1 to H20."""
+    table = pd.read_table(path)
+    return [(f"H{row.repeat}", int(row.start), int(row.end)) for row in table.itertuples()]
+
+
 def region_of(position, repeats, disordered):
     for description, start, end in repeats:
         if start <= position <= end:
@@ -207,7 +213,7 @@ def percentile_rank(values, value):
 # `apo` columns come from the RNA-free core, `bound` columns from the RNA-bound
 # entry named in the same row, so one table per bound entry reads alone.
 COLUMNS = ["condition_id", "protein_change", "consequence", "position",
-           "wild_type", "mutant", "region", "heat_4_8", "apo_entry",
+           "wild_type", "mutant", "region", "heat_4_7", "apo_entry",
            "bound_entry", "modelled_apo", "modelled_bound", "burial_bound",
            "burial_percentile", "branch_point_A", "branch_point_percentile",
            "pre_mrna_A", "pre_mrna_nucleotide", "pre_mrna_b_factor",
@@ -246,7 +252,7 @@ def classify(distance):
 
 
 def build(edits, sequence, repeats, disordered, apo, apo_chains, bound,
-          bound_chains, heat_4_8, apo_entry, bound_entry):
+          bound_chains, heat_4_7, apo_entry, bound_entry):
     sf3b1_apo, sf3b1_bound = chain_of(apo_chains, "SF3B1"), chain_of(bound_chains, "SF3B1")
     bp_atoms, bp_resnum, _ = branch_point(bound, bound_chains)
     # The background for the percentiles: every modelled SF3B1 residue.
@@ -285,7 +291,7 @@ def build(edits, sequence, repeats, disordered, apo, apo_chains, bound,
             "wild_type": edit.wild_type,
             "mutant": edit.mutant,
             "region": region_of(edit.position, repeats, disordered),
-            "heat_4_8": heat_4_8[0] <= edit.position <= heat_4_8[1],
+            "heat_4_7": heat_4_7[0] <= edit.position <= heat_4_7[1],
             "apo_entry": apo_entry,
             "bound_entry": bound_entry,
             "modelled_apo": not apo_res.empty,
@@ -371,8 +377,11 @@ def parse_args(argv=None):
     parser.add_argument("--bound", required=True, help="mmCIF of an RNA-bound entry")
     parser.add_argument("--apo-entry", default="apo", help="its PDB id, for the table")
     parser.add_argument("--bound-entry", default="bound")
-    parser.add_argument("--heat-4-8", type=int, nargs=2, required=True,
+    parser.add_argument("--heat-4-7", type=int, nargs=2, required=True,
                         help="the hotspot window in config, start end")
+    parser.add_argument("--heat-repeats",
+                        help="HEAT repeat table of Cretu et al. 2016; names the repeat of "
+                             "each residue in place of the 11 repeats of UniProt")
     parser.add_argument("--output", required=True)
     parser.add_argument("--background-output", required=True)
     parser.add_argument("--pairs-output", required=True)
@@ -384,6 +393,8 @@ def parse_args(argv=None):
 def main(argv=None):
     args = parse_args(argv)
     sequence, repeats, disordered = uniprot(args.uniprot)
+    if args.heat_repeats:
+        repeats = heat_repeats(args.heat_repeats)
     conditions = pd.read_table(args.conditions, dtype=str)
     edits = parse_edits(conditions)
     check_wild_types(edits, sequence)
@@ -395,7 +406,7 @@ def main(argv=None):
 
     table, background, bp_resnum = build(edits, sequence, repeats, disordered,
                                          apo, apo_chains, bound, bound_chains,
-                                         args.heat_4_8, args.apo_entry, args.bound_entry)
+                                         args.heat_4_7, args.apo_entry, args.bound_entry)
     bp_atoms, _, _ = branch_point(bound, bound_chains)
     check_pocket(bound, bound_chains, bp_atoms)
 

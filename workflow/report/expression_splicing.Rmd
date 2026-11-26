@@ -80,13 +80,13 @@ within_summary <- read_table("within_summary.tsv")
 
 significant_axes <- main$axis[seq_len(min(which(c(main$permutation_p, 1) >= 0.05)) - 1)]
 edit_order <- scores$edit[order(scores$expression_1)]
-region <- ifelse(features$residue >= 605 & features$residue <= 797, "HEAT 4-8",
-                 ifelse(features$residue >= 802 & features$residue <= 965, "HEAT 9-12",
+region <- ifelse(features$residue >= 606 & features$residue <= 758, "HEAT 4-7",
+                 ifelse(features$residue >= 803 & features$residue <= 967, "HEAT 9-12",
                         "elsewhere"))
 edit_group <- setNames(ifelse(features$consequence == "synonymous", "synonymous",
                               ifelse(features$consequence == "nonsense", "nonsense", region)),
                        features$edit)
-group_colours <- c(`HEAT 4-8` = "#b8336a", `HEAT 9-12` = "#d89a1a", elsewhere = "#2f6fc0",
+group_colours <- c(`HEAT 4-7` = "#b8336a", `HEAT 9-12` = "#d89a1a", elsewhere = "#2f6fc0",
                    nonsense = "#5c5c5c", synonymous = "#00a08a")
 ```
 
@@ -108,7 +108,7 @@ axis2_regulators <- enrichment %>% filter(edit == "axis 2", grepl("^axis genes",
 g241_regulators <- enrichment %>% filter(edit == "G241ter", flagged_set == "spliced genes")
 ```
 
-- Two shared axes (permutation p `r paste(p_text(main$permutation_p[significant_axes]), collapse = ", ")`): axis 1, `r sprintf("%.0f%%", 100 * main$share[1])` of the cross-covariance, HEAT 4-8 edits; axis 2, `r sprintf("%.0f%%", 100 * main$share[2])`, G241ter and T358A.
+- Two shared axes (permutation p `r paste(p_text(main$permutation_p[significant_axes]), collapse = ", ")`): axis 1, `r sprintf("%.0f%%", 100 * main$share[1])` of the cross-covariance, HEAT 4-7 edits; axis 2, `r sprintf("%.0f%%", 100 * main$share[2])`, G241ter and T358A.
 - `r direct_axes$events[1]` direct SF3B1 events alone give axis 1 (agreement `r sprintf("%.3f", direct_agreement$gene_salience_r[1])`, p `r p_text(direct_axes$permutation_p[1])`). Axis 2 p `r p_text(direct_axes$permutation_p[2])`.
 - Splicing regulators enriched on axis 2 (odds ratio `r sprintf("%.1f", axis2_regulators$odds_ratio)`, BH `r p_text(axis2_regulators$fdr)`) and among G241ter's spliced genes (`r sprintf("%.2f", g241_regulators$odds_ratio)`, BH `r p_text(g241_regulators$fdr)`). None on axis 1.
 - No same-gene decay signature: toward a premature stop `r sprintf("%+.3f", toward$difference)` log2 fold change against in frame (p `r p_text(toward$p)`), away `r sprintf("%+.3f", away$difference)` (p `r p_text(away$p)`).
@@ -500,7 +500,7 @@ cnmf_r %>% filter(bh < 0.1) %>% arrange(axis, desc(abs(rho))) %>%
 - Axis 1 is splicing-led: the direct, sequence-placed events alone define it; indirect events vary with it.
 - Axis 1 splicing acts on expression in trans: at most `r sprintf("%.0f%%", 100 * max(cis_share$share, na.rm = TRUE))` of an edit's down-regulated genes have an event toward a premature stop.
 - Axis 2 direction is toward splicing: indirect events only, correlated with DE count, regulators enriched. Consistent with splicing machinery or cell state changing splicing, or with feedback.
-- Candidate loop: in HEAT 4-8 edits SUGP1, the SF3B1 branch site partner whose loss gives the hotspot cryptic acceptors, is spliced away from its retained intron and frameshift forms and rises. Observed only.
+- Candidate loop: in HEAT 4-7 edits SUGP1, the SF3B1 branch site partner whose loss gives the hotspot cryptic acceptors, is spliced away from its retained intron and frameshift forms and rises. Observed only.
 - Links are per edit; 3 libraries per edit do not resolve gene pairs.
 
 # Methods

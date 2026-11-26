@@ -2,6 +2,7 @@
 
 Status: accepted
 Date: 2026-09-28
+HEAT repeats and the hotspot region superseded by ADR 0051 (2026-11-26).
 
 Supersedes ADR 0038.
 

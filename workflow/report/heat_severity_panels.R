@@ -1,12 +1,12 @@
-# Figure 3 panels on the HEAT 4-8 hotspot and on splicing against expression
+# Figure 3 panels on the HEAT 4-7 hotspot and on splicing against expression
 # severity, with the statistics the captions report. Sourced after theme.R,
 # correlations.R, figures.R and figure4_panels.R for print_theme, font,
 # minor_mm, pseudo_log, count_breaks, spearman_or_na, partial_spearman and
 # partial_spearman_permutation_p.
 
-# The residue span of one region ("HEAT 4-8" or "HEAT 9-12") from the repeat
-# table sf3b1_heat_repeats.py writes.
-heat_region_window <- function(repeats, region = "HEAT 4-8") {
+# The residue span of one region ("HEAT 4-7" or "HEAT 9-12") from the repeat
+# table of Cretu et al. 2016, config/sf3b1_heat_repeats_cretu2016.tsv.
+heat_region_window <- function(repeats, region = "HEAT 4-7") {
   inside <- repeats[repeats$region == region, ]
   if (!nrow(inside)) stop("no repeat carries region ", region, call. = FALSE)
   c(start = min(inside$start), end = max(inside$end))
@@ -14,7 +14,7 @@ heat_region_window <- function(repeats, region = "HEAT 4-8") {
 
 hd_group <- function(residue, window) {
   ifelse(residue >= window[["start"]] & residue <= window[["end"]],
-         "HEAT 4-8", "outside HEAT 4-8")
+         "HEAT 4-7", "outside HEAT 4-7")
 }
 
 # A ratio column that stays NA rather than dividing by zero.
@@ -37,7 +37,7 @@ p_label <- function(p) {
 
 format_rho <- function(rho) if (is.na(rho)) "NA" else sprintf("%.2f", rho)
 
-# One point per edit, split by HEAT 4-8 membership, a Wilcoxon rank-sum test
+# One point per edit, split by HEAT 4-7 membership, a Wilcoxon rank-sum test
 # between the two groups. Nonsense and synonymous edits are left out: a
 # nonsense edit truncates the protein rather than acting at one position, and a
 # synonymous edit calls too few events for a share to mean anything.
@@ -46,7 +46,7 @@ hd_group_test <- function(features, column, window,
   data <- features[!features$consequence %in% exclude_consequence &
                      !is.na(features[[column]]), ]
   data$group <- factor(hd_group(data$residue, window),
-                       levels = c("HEAT 4-8", "outside HEAT 4-8"))
+                       levels = c("HEAT 4-7", "outside HEAT 4-7"))
   test <- if (nlevels(droplevels(data$group)) == 2) {
     suppressWarnings(wilcox.test(data[[column]] ~ data$group))
   } else {
@@ -57,8 +57,8 @@ hd_group_test <- function(features, column, window,
 
 # "Wilcoxon rank-sum, n = 8 and 5, p = 0.019", for a caption.
 hd_group_text <- function(result) {
-  sprintf("Wilcoxon rank-sum, n = %d and %d, %s", result$n[["HEAT 4-8"]],
-          result$n[["outside HEAT 4-8"]], p_label(result$p_value))
+  sprintf("Wilcoxon rank-sum, n = %d and %d, %s", result$n[["HEAT 4-7"]],
+          result$n[["outside HEAT 4-7"]], p_label(result$p_value))
 }
 
 # Neighbouring values in a group alternate left, centre and right, so close
@@ -92,7 +92,7 @@ hd_group_panel <- function(features, column, window, label, point_colour, percen
                              segment.colour = "grey60", min.segment.length = 0,
                              max.overlaps = Inf, seed = 1)
   }
-  inside <- data$group == "HEAT 4-8"
+  inside <- data$group == "HEAT 4-7"
   ggplot(data, aes(x, value)) +
     geom_boxplot(aes(x = centre, group = group), outlier.shape = NA,
                  width = 0.45, colour = "grey45", fill = NA, linewidth = 0.3) +
@@ -101,11 +101,11 @@ hd_group_panel <- function(features, column, window, label, point_colour, percen
     name_column(!inside, 1) +
     scale_x_continuous(breaks = c(1, 2.5), labels = c("inside", "outside"),
                        limits = c(-0.9, 4.4), expand = c(0, 0)) +
-    labs(x = "HEAT 4-8", y = label) +
+    labs(x = "HEAT 4-7", y = label) +
     print_theme + square
 }
 
-# HEAT 4-8 residues call proportionally more A3SS events than the rest of the
+# HEAT 4-7 residues call proportionally more A3SS events than the rest of the
 # protein (excluding G241ter and the synonymous edits, see hd_group_test).
 a3ss_share_features <- function(features) {
   features$a3ss_share <- share_column(features, "events_a3ss", "events_total")
@@ -118,10 +118,11 @@ panel_hd_a3ss_share <- function(features, window, point_colour) {
 }
 
 # The A3SS fraction of each edit's calls and the upstream gains among its A3SS
-# shifts of 10-30 nt, one row per edit along the protein, the HEAT 4-8 edits
+# shifts of 10-30 nt, one row per edit along the protein, the HEAT 4-7 edits
 # on a shaded band; a line per group at its median.
 panel_hd_acceptors <- function(features, direction, window, order, point_colour,
-                               min_window_events = 5, outside_colour = "grey45") {
+                               min_window_events = 5, outside_colour = "grey45",
+                               key_groups = c("HEAT 4-7", "outside HEAT 4-7")) {
   measures <- c(a3ss_share = "A3SS events of all\nthe edit's events",
                 window_upstream_share = "upstream gains of the\nA3SS shifts of 10-30 nt")
   fraction <- function(data, column) {
@@ -135,12 +136,12 @@ panel_hd_acceptors <- function(features, direction, window, order, point_colour,
              "window_upstream_share"))
   rows <- rev(intersect(order, data$edit))
   data$edit <- factor(data$edit, levels = rows)
-  inside <- unique(as.character(data$edit[data$group == "HEAT 4-8"]))
+  inside <- unique(as.character(data$edit[data$group == "HEAT 4-7"]))
   band <- tibble(y = match(inside, rows))
   medians <- data %>%
     group_by(measure, group) %>%
     summarise(value = median(value), .groups = "drop")
-  colours <- c(`HEAT 4-8` = point_colour, `outside HEAT 4-8` = outside_colour)
+  colours <- c(`HEAT 4-7` = point_colour, `outside HEAT 4-7` = outside_colour)
   ggplot(data, aes(value, edit)) +
     geom_rect(data = band, aes(xmin = -Inf, xmax = Inf, ymin = y - 0.5, ymax = y + 0.5),
               inherit.aes = FALSE, fill = "grey93") +
@@ -148,8 +149,9 @@ panel_hd_acceptors <- function(features, direction, window, order, point_colour,
                linewidth = 0.35, linetype = "dashed", show.legend = FALSE) +
     geom_point(aes(colour = group), size = 1.4) +
     facet_wrap(~ measure, nrow = 1) +
-    scale_colour_manual(values = colours, name = NULL,
-                        labels = c(`HEAT 4-8` = "HEAT 4-8", `outside HEAT 4-8` = "elsewhere")) +
+    scale_colour_manual(values = colours, name = NULL, breaks = key_groups,
+                        labels = c(`HEAT 4-7` = "HEAT 4-7",
+                                   `outside HEAT 4-7` = "elsewhere")[key_groups]) +
     scale_x_continuous(limits = c(0, 100), breaks = c(0, 50, 100)) +
     scale_y_discrete(limits = rows) +
     labs(x = "edit's calls (%)", y = NULL) +
@@ -201,7 +203,10 @@ window_upstream_text <- function(features, direction, min_window_events = 5,
 # Splicing events called against DE genes called, one point per edit, named,
 # with `controls` (events_total, de_total) as one more point, so the edits
 # with no calls sit at zero beside them.
-panel_events_against_de <- function(features, consequence_colours, controls = NULL) {
+# `box_padding`, `force` and `min_segment` tune the name placement; a name
+# closer to its point than `min_segment` lines has no connector.
+panel_events_against_de <- function(features, consequence_colours, controls = NULL,
+                                    box_padding = 0.4, force = 6, min_segment = 0) {
   data <- features[, c("edit", "consequence", "events_total", "de_total")]
   if (!is.null(controls)) {
     data <- rbind(data, data.frame(edit = "controls", consequence = "intergenic",
@@ -213,9 +218,9 @@ panel_events_against_de <- function(features, consequence_colours, controls = NU
     ggrepel::geom_text_repel(aes(label = edit), size = minor_mm, family = font,
                              # Names may sit above the panel; right of it is the key.
                              ylim = c(NA, Inf),
-                             min.segment.length = 0, segment.size = 0.2,
-                             segment.colour = "grey60", box.padding = 0.4,
-                             point.padding = 0.5, force = 6, max.overlaps = Inf,
+                             min.segment.length = min_segment, segment.size = 0.2,
+                             segment.colour = "grey60", box.padding = box_padding,
+                             point.padding = 0.5, force = force, max.overlaps = Inf,
                              max.iter = 1e5, max.time = 5, seed = 1) +
     # Room right of the largest edit and above it for its name.
     scale_x_continuous(trans = pseudo_log, breaks = count_breaks, labels = scales::comma,

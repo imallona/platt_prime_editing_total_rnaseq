@@ -264,7 +264,7 @@ for (side in names(trees)) {
 
 Bulk tree; both heatmaps in its order. Cophenetic correlation: pairwise distances against tree distances.
 
-Closest pairs on both platforms: the HEAT 4-8 residues. The other edits form no group.
+Closest pairs on both platforms: the HEAT 4-7 residues. The other edits form no group.
 
 # Sign agreement
 

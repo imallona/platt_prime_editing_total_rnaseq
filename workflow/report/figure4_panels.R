@@ -119,10 +119,10 @@ key_data <- function(levels, x, y) {
   data.frame(key_x = x, key_y = y, key_level = factor(levels, levels = levels))
 }
 
-# Length from UniProt and the HEAT repeats from the table sf3b1_heat_repeats.py
-# writes, the 20 of the literature with the two hotspot regions; without the
+# Length from UniProt and the HEAT repeats from the table of Cretu et al.
+# 2016, the 20 repeats with the regions H4 to H7 and H9 to H12; without the
 # table, the 11 repeats UniProt annotates.
-region_colours <- c(`HEAT 4-8` = "#6f42a3", `HEAT 9-12` = "#b5700a")
+region_colours <- c(`HEAT 4-7` = "#6f42a3", `HEAT 9-12` = "#b5700a")
 
 read_protein_track <- function(path, repeats_path = NULL) {
   entry <- jsonlite::fromJSON(path, simplifyVector = FALSE)
@@ -156,7 +156,7 @@ repeat_fill <- function(region) {
 
 protein_track_label <- function(repeats) {
   if (any(repeats$region != "")) {
-    "SF3B1 (residue), boxes:\nHEAT repeats, H4 to H8 purple,\nH9 to H12 gold"
+    "SF3B1 (residue), boxes:\nHEAT repeats, H4 to H7 purple,\nH9 to H12 gold"
   } else {
     "SF3B1 (residue),\nboxes: HEAT repeats"
   }
@@ -381,16 +381,22 @@ fitness_columns <- function(fitness, edits) {
     rename(edit = condition_id)
 }
 
-control_fitness_colours <- c(intergenic = "grey65", synonymous = "#cfe8e2")
+# Light tones of the intergenic and synonymous colours of config/palette.tsv.
+control_fitness_colours <- c(intergenic = "#9db9da", synonymous = "#cfe8e2")
 
 # Screen fitness on day 19 against DE genes and against splicing events in the
 # bulk run, one facet each, one point per edit. The bands are the day 19 range
 # of the screen's intergenic and synonymous elements, which have no amino acid
 # change, so an edit inside them drops no more than a control does. No edit is
 # classed by a fitness call.
-# `box_padding` and `force` tune the name placement for smaller panels.
+# `box_padding`, `force` and `min_segment` tune the name placement for smaller
+# panels; a name closer to its point than `min_segment` lines has no connector.
+# `key_levels` are the consequences of the colour key, for a key shared with
+# a panel that has more of them.
 panel_fitness_against_de <- function(per_edit, controls, consequence_colours, day = 19,
-                                     box_padding = 0.3, force = 3) {
+                                     box_padding = 0.3, force = 3, min_segment = 0.2,
+                                     key_levels = NULL,
+                                     band_title = sprintf("controls,\nday %d range", day)) {
   # The wider synonymous band first, so the intergenic band stays visible on it.
   bands <- controls %>%
     group_by(variant_type) %>%
@@ -407,18 +413,19 @@ panel_fitness_against_de <- function(per_edit, controls, consequence_colours, da
     geom_rect(data = bands, aes(xmin = low, xmax = high, ymin = -Inf, ymax = Inf,
                                 fill = variant_type), inherit.aes = FALSE, alpha = 0.7) +
     geom_vline(xintercept = 0, linewidth = 0.25, colour = "grey50") +
-    geom_point(aes(colour = consequence), size = 1.5) +
+    geom_point(aes(colour = consequence), size = 1.5, show.legend = TRUE) +
     ggrepel::geom_text_repel(aes(label = condition_id), size = minor_mm, family = font,
-                             min.segment.length = 0.2, segment.colour = "grey60",
-                             segment.size = 0.25, box.padding = box_padding, point.size = 2,
-                             force = force, max.iter = 1e5, max.time = 2,
+                             min.segment.length = min_segment, segment.colour = "grey60",
+                             segment.size = 0.25, box.padding = box_padding, point.size = 3,
+                             force = force, max.iter = 1e5, max.time = 5,
                              max.overlaps = Inf, seed = 1) +
     facet_wrap(~ readout, nrow = 1) +
     scale_fill_manual(values = control_fitness_colours, drop = FALSE,
-                      name = sprintf("controls,\nday %d range", day),
-                      guide = guide_legend(order = 1)) +
+                      name = band_title,
+                      guide = guide_legend(order = 1, override.aes = list(shape = NA))) +
     scale_colour_manual(values = consequence_colours, name = NULL,
-                        guide = guide_legend(order = 2)) +
+                        limits = key_levels %||% waiver(),
+                        guide = guide_legend(order = 2, override.aes = list(fill = NA))) +
     scale_y_continuous(breaks = log10(count_ticks + 1), labels = scales::comma(count_ticks)) +
     labs(x = sprintf("fitness, day %d (log2 FC)", day), y = "count") +
     print_theme + square + bottom_legends + theme(panel.spacing = unit(4, "mm"))
@@ -509,20 +516,27 @@ feature_domains <- function(features) {
                        ifelse(table$column %in% angstrom_features, "angstrom",
                               ifelse(table$domain == "shared with cohort", "share",
                                      ifelse(startsWith(table$column, "fitness_lfc_"), "lfc",
-                                            "fraction"))))
+                                            ifelse(table$column %in% shift_features, "shift",
+                                                   ifelse(table$column %in% score_features, "score",
+                                                          "fraction"))))))
   table[table$column %in% names(features), ]
 }
 
 angstrom_features <- c("structure_branch_point_a", "structure_pre_mrna_a",
                        "structure_u2_snrna_a")
+shift_features <- "cnmf_shift"
+# Signed scores, which a scale from zero would cut.
+score_features <- c(paste0("fitness_score_d", c(4, 6, 9, 12, 16, 19)), "fitness_slope",
+                    "screen_rho")
 # Columns stored in percent, shown as fractions beside the other fractions.
 percent_features <- c("editing_gdna_pct", "structure_burial_percentile")
 
-# The heatmap shows each column in its own unit, one colour scale per unit,
-# from the manuscript scales of config/palette.tsv: counts on a log10 scale
-# and cohort shares (under 0.3) white to red, fractions and scores (editing,
-# fitness, shares, correlations) blue to red through zero, and distances in
-# Angstrom white to grey.
+# The heatmap shows each column in its own unit, one colour scale per unit:
+# counts on a log10 scale and cohort shares (under 0.3) white to red,
+# fractions from 0 to 1 (editing, acceptors, burial) white to the lab purple,
+# the cNMF usage shift and the screen fold changes blue to red through zero,
+# each over its own range, signed scores (function scores, correlations) blue
+# to red through zero, and distances in Angstrom white to the lab green.
 # The value shown is the table's, apart from the counts, which are
 # log10(count + 1), and the percents, divided by 100.
 unit_scales <- list(
@@ -530,11 +544,19 @@ unit_scales <- list(
                tick_labels = c("0", "10", "100", "1k"),
                colours = c("#ffffff", "#e1475e"), values = c(0, 1),
                title = "count\n(log10 scale)", short_title = "count (log10)"),
-  fraction = list(limits = c(-0.5, 1.25), ticks = c(-0.5, 0, 0.5, 1),
-                  tick_labels = c("-0.5", "0", "0.5", "1"),
-                  colours = c("#467db8", "#f7f7f7", "#e1475e"),
-                  values = scales::rescale(c(-0.5, 0, 1.25)),
-                  title = "fraction\nor score", short_title = "fraction or score"),
+  fraction = list(limits = c(0, 1), ticks = c(0, 0.5, 1),
+                  tick_labels = c("0", "0.5", "1"),
+                  colours = c("#ffffff", "#882d77"), values = c(0, 1),
+                  title = "fraction", short_title = "fraction"),
+  shift = list(limits = c(-0.1, 0.1), ticks = c(-0.1, 0, 0.1),
+               tick_labels = c("-0.1", "0", "0.1"),
+               colours = c("#467db8", "#f7f7f7", "#e1475e"), values = c(0, 0.5, 1),
+               title = "cNMF usage\nshift", short_title = "cNMF shift"),
+  score = list(limits = c(-0.5, 1.25), ticks = c(-0.5, 0, 0.5, 1),
+               tick_labels = c("-0.5", "0", "0.5", "1"),
+               colours = c("#467db8", "#f7f7f7", "#e1475e"),
+               values = scales::rescale(c(-0.5, 0, 1.25)),
+               title = "score", short_title = "score"),
   share = list(limits = c(0, 0.3), ticks = c(0, 0.1, 0.2, 0.3),
                tick_labels = c("0", "10", "20", "30"),
                colours = c("#ffffff", "#e1475e"), values = c(0, 1),
@@ -547,8 +569,12 @@ unit_scales <- list(
              short_title = "fitness (log2 FC)"),
   angstrom = list(limits = c(0, 60), ticks = c(0, 20, 40, 60),
                   tick_labels = c("0", "20", "40", "60"),
-                  colours = c("#ffffff", "#606163"), values = c(0, 1),
+                  colours = c("#ffffff", "#019e73"), values = c(0, 1),
                   title = "distance\n(\u00c5)", short_title = "distance (\u00c5)"))
+
+# Units drawn in one group of columns: the scores and the cNMF shift stay
+# among the fractions, in the order of feature_domains.
+unit_group <- c(count = 1, fraction = 2, shift = 2, score = 2, share = 3, lfc = 4, angstrom = 5)
 
 shown_value <- function(column, value) {
   ifelse(column %in% count_features, log10(value + 1),
@@ -608,41 +634,51 @@ dendrogram_segments <- function(tree) {
 # Column positions and margins of the heatmap, in cells, shared with the
 # layout code that sizes the panel in absolute units. The colour keys are
 # drawn under the grid, `keys_per_row` to a row, all on one row by default;
-# with `keys_compact` they are smaller, sized in mm, and the strip key and the
-# note are their last column, so nothing is drawn under them.
+# with `keys_compact` they are smaller, sized in mm, in the order of their
+# columns, and the strip key and the note come first, under the strip, so
+# nothing is drawn under them.
 # `cell_mm` is the printed size of one cell, so text measured in millimetres
 # gets room in cells.
 # Without a dendrogram, as when the rows follow a given order, its columns are
 # left out.
 # Compact colour keys, in mm: the bar, the distance between two key columns,
 # the height of a key row and the width of the strip key.
-compact_key_mm <- c(bar = 20, column = 25, row = 7.5, strip_key = 26)
+# `key_label_chars` is the length of column name the compact keys leave room
+# for, the longest by default; a shorter one puts the keys higher, for a table
+# whose longer names end between two keys. `strip_note` is whether the strip
+# key ends with the note on grey cells.
+compact_key_mm <- c(bar = 18, column = 23, row = 7.5, strip_key = 22, strip_rows = 8.5,
+                    note = 3.5)
 
 heatmap_geometry <- function(features, keys_per_row = NULL, cell_mm = 2.6,
-                             dendrogram = TRUE, keys_compact = FALSE) {
+                             dendrogram = TRUE, keys_compact = FALSE,
+                             key_label_chars = NULL, strip_note = TRUE) {
   domains <- feature_domains(features)
-  domains <- domains[order(match(domains$unit, names(unit_scales)),
-                           seq_len(nrow(domains))), ]
-  # A block per unit, a narrower gap between the domains inside it.
+  group <- unit_group[domains$unit]
+  domains <- domains[order(group, seq_len(nrow(domains))), ]
+  # A block per group of units, a narrower gap between the domains inside it.
   block <- paste(domains$unit, domains$domain)
   block_index <- match(block, unique(block))
-  unit_index <- match(domains$unit, unique(domains$unit))
+  unit_index <- match(unit_group[domains$unit], unique(unit_group[domains$unit]))
   domains$x <- seq_len(nrow(domains)) + 0.5 * (block_index - 1) + 0.6 * (unit_index - 1)
   dendrogram_right <- -2.3
   dendrogram_width <- 4
   n <- nrow(features)
   # Room for the rotated domain names above the grid, for the rotated column
   # names under it, and for the colour keys under those.
-  label_room <- 1.25 / cell_mm * max(nchar(domains$domain)) + 1.2
+  label_room <- 1.25 / cell_mm * max(nchar(c(domains$domain, "consequence"))) + 1.2
   column_label_room <- 1.25 / cell_mm * max(nchar(c(domains$label, "consequence"))) + 0.6
   n_units <- length(unique(domains$unit))
   keys_per_row <- keys_per_row %||% n_units
   key_rows <- ceiling(n_units / keys_per_row)
   # 6 pt names take 1.1 mm a character; the compact keys start right under them.
   if (keys_compact) {
-    column_label_room <- 1.1 / cell_mm * max(nchar(c(domains$label, "consequence"))) + 0.6
+    label_chars <- key_label_chars %||% max(nchar(c(domains$label, "consequence")))
+    column_label_room <- 1.1 / cell_mm * label_chars + 0.6
   }
-  key_room <- if (keys_compact) column_label_room + (3 + compact_key_mm[["row"]] * key_rows) / cell_mm else
+  strip_key_mm <- compact_key_mm[["strip_rows"]] + if (strip_note) compact_key_mm[["note"]] else 0
+  key_room <- if (keys_compact) column_label_room +
+    (3 + max(compact_key_mm[["row"]] * key_rows, strip_key_mm)) / cell_mm else
     column_label_room + 5.9 + 4.4 * (key_rows - 1)
   left <- if (dendrogram) dendrogram_right - dendrogram_width - 0.2 else -2.1
   xlim <- c(left, max(domains$x) + 0.65)
@@ -652,7 +688,8 @@ heatmap_geometry <- function(features, keys_per_row = NULL, cell_mm = 2.6,
   key_cells <- if (keys_compact) compact_key_mm[["bar"]] / cell_mm else
     min(16, diff(xlim) / keys_per_row - 5)
   key_pitch <- if (keys_compact) compact_key_mm[["column"]] / cell_mm else key_cells + 5
-  keys_width <- keys_per_row * key_pitch + compact_key_mm[["strip_key"]] / cell_mm
+  # 3 mm for the last tick label, which ends past its bar.
+  keys_width <- keys_per_row * key_pitch + (compact_key_mm[["strip_key"]] + 3) / cell_mm
   list(domains = domains, n = n,
        strip_x = c(category = -1.55, subgroup = -0.6),
        dendrogram_right = dendrogram_right, dendrogram_width = dendrogram_width,
@@ -674,7 +711,8 @@ heatmap_keys <- function(geometry, steps = 40) {
   mm <- 1 / geometry$cell_mm
   column <- (seq_along(units) - 1) %% geometry$keys_per_row
   row <- (seq_along(units) - 1) %/% geometry$keys_per_row
-  left <- geometry$xlim[1] + 0.3 + column * geometry$key_pitch
+  strip_key_cells <- if (compact) compact_key_mm[["strip_key"]] * mm else 0
+  left <- geometry$xlim[1] + 0.3 + strip_key_cells + column * geometry$key_pitch
   # A compact row: one title line, the bar and the tick labels.
   bar_top <- if (compact) -geometry$column_label_room - (3.5 + compact_key_mm[["row"]] * row) * mm else
     -2.4 - geometry$column_label_room - 4.4 * row
@@ -696,7 +734,7 @@ heatmap_keys <- function(geometry, steps = 40) {
   title_of <- function(u) unit_scales[[u]][[if (compact) "short_title" else "title"]]
   titles <- data.frame(x = left, y = bar_top + gap, label = vapply(units, title_of, ""))
   list(tiles = tiles, ticks = ticks, titles = titles, note_y = min(bar_bottom) - 1.6,
-       strip_key_x = geometry$xlim[1] + 0.3 + geometry$keys_per_row * geometry$key_pitch,
+       strip_key_x = geometry$xlim[1] + 0.3,
        top = max(bar_top) + gap)
 }
 
@@ -713,13 +751,18 @@ heatmap_extent_cells <- function(features, keys_per_row = NULL, cell_mm = 2.6,
 # `tree`, when given, orders the rows and draws their dendrogram in place of the
 # clustering of the table. The strip left of the grid colours each row by the
 # `strip_by` column, and a second strip by `subgroup` unless it is NULL.
+# `strip_title_top` writes the strip's title over it, with the domain names,
+# and leaves it out of a compact strip key.
 panel_feature_heatmap <- function(features, subgroup = "splicing_profile", tree = NULL,
                                   strip_by = "category", strip_colours = category_colours,
                                   strip_title = "category", keys_per_row = NULL,
-                                  row_order = NULL, cell_mm = 2.6, keys_compact = FALSE) {
+                                  row_order = NULL, cell_mm = 2.6, keys_compact = FALSE,
+                                  strip_title_top = FALSE, key_label_chars = NULL,
+                                  strip_note = TRUE) {
   check_categories(features)
   geometry <- heatmap_geometry(features, keys_per_row, cell_mm, dendrogram = is.null(row_order),
-                               keys_compact = keys_compact)
+                               keys_compact = keys_compact, key_label_chars = key_label_chars,
+                               strip_note = strip_note)
   domains <- geometry$domains
   n <- geometry$n
   # The rows are ordered by clustering the column standardised table, so every
@@ -756,7 +799,10 @@ panel_feature_heatmap <- function(features, subgroup = "splicing_profile", tree 
   strip_levels <- intersect(names(strip_colours), per_item[[strip_by]])
   subgroup_layers <- list()
   x_breaks <- c(strip_x[["category"]], domains$x)
-  x_labels <- c(strip_title, domains$label)
+  x_labels <- c(if (strip_title_top) "" else strip_title, domains$label)
+  top_title <- if (!strip_title_top) NULL else
+    annotate("text", x = strip_x[["category"]], y = n + 1.1, label = strip_title, angle = 90,
+             hjust = 0, size = major_mm, family = font)
   if (!is.null(subgroup)) {
     per_item$subgroup_value <- subgroup_of(per_item, subgroup)
     groups <- levels(per_item$subgroup_value)
@@ -789,16 +835,17 @@ panel_feature_heatmap <- function(features, subgroup = "splicing_profile", tree 
   # under its title and the grey note under those; otherwise it is a legend.
   strip_key <- if (keys_compact) {
     line <- 2.6 / cell_mm
-    level_y <- keys$top - line * seq_along(strip_levels)
-    list(annotate("text", x = keys$strip_key_x, y = keys$top, label = strip_title,
+    level_y <- keys$top - line * (seq_along(strip_levels) - if (strip_title_top) 0.5 else 0)
+    list(annotate("text", x = keys$strip_key_x, y = keys$top,
+                  label = if (strip_title_top) "" else strip_title,
                   hjust = 0, vjust = 0, size = major_mm, family = font),
          annotate("tile", x = keys$strip_key_x + 0.5 * line, y = level_y, width = 0.8 * line,
                   height = 0.8 * line, fill = strip_colours[strip_levels]),
          annotate("text", x = keys$strip_key_x + 1.3 * line, y = level_y, label = strip_levels,
                   hjust = 0, size = minor_mm, family = font),
          annotate("text", x = keys$strip_key_x, y = min(level_y) - 0.8 * line,
-                  label = "grey: no value", hjust = 0, vjust = 1, size = minor_mm,
-                  family = font))
+                  label = if (strip_note) "grey: no value" else "", hjust = 0, vjust = 1,
+                  size = minor_mm, family = font))
   } else {
     list(annotate("text", x = min(keys$titles$x), y = keys$note_y, label = note,
                   hjust = 0, vjust = 1, size = minor_mm, family = font),
@@ -825,6 +872,7 @@ panel_feature_heatmap <- function(features, subgroup = "splicing_profile", tree 
     annotate("text", x = keys$titles$x, y = keys$titles$y, label = keys$titles$label,
              hjust = 0, vjust = 0, size = major_mm, family = font, lineheight = 0.9) +
     strip_key +
+    top_title +
     annotate("text", x = x_breaks, y = 0.3, label = x_labels, angle = 90, hjust = 1,
              size = minor_mm, family = font) +
     scale_fill_identity() +
@@ -833,7 +881,9 @@ panel_feature_heatmap <- function(features, subgroup = "splicing_profile", tree 
     coord_fixed(xlim = geometry$xlim, ylim = geometry$ylim, expand = FALSE, clip = "off") +
     labs(x = NULL, y = NULL) +
     fig4_theme + tile_axes + rotated_x + bottom_legends +
-    theme(legend.box = "horizontal")
+    # Compact keys may end right of the row names.
+    theme(legend.box = "horizontal",
+          plot.margin = margin(1, 1 + geometry$keys_overhang * cell_mm, 1, 1, "mm"))
 }
 
 panel_biplot <- function(features, subgroup = "splicing_profile", n_loadings = 10) {

@@ -577,7 +577,7 @@ rule acceptor_direction_profile:
         profile=op.join(LIT_DIR, "acceptor_direction_profile.tsv"),
         tests=op.join(LIT_DIR, "acceptor_direction_tests.tsv"),
     params:
-        heat_4_8=lambda w: "{} {}".format(*config["sf3b1"]["windows"]["heat_4_8"]),
+        heat_4_7=lambda w: "{} {}".format(*config["sf3b1"]["windows"]["heat_4_7"]),
         min_delta=lambda w: LITERATURE.get("min_delta_psi", 0.1),
         dpsi_column=lambda w: LITERATURE.get("dpsi_column", "short_read_dpsi"),
     threads: 1
@@ -601,7 +601,7 @@ rule acceptor_direction_profile:
             --pancan-pairs {input.pancan_pairs} \
             --min-delta-psi {params.min_delta} \
             --dpsi-column {params.dpsi_column} \
-            --heat-4-8 {params.heat_4_8} \
+            --heat-4-7 {params.heat_4_7} \
             --profile-output {output.profile} \
             --tests-output {output.tests}
         """

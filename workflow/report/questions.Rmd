@@ -1,6 +1,6 @@
 ---
 title: "Questions of 2026-08-19, 2026-09-11 and 2026-10-14"
-subtitle: "SF3B1 prime editing, HAP1 day 6: outliers, K666R, the A3SS fraction by residue, mixscape, HEAT 4-8, similarity and severity, screen clusters and what the screen adds"
+subtitle: "SF3B1 prime editing, HAP1 day 6: outliers, K666R, the A3SS fraction by residue, mixscape, HEAT 4-7, similarity and severity, screen clusters and what the screen adds"
 author: "Izaskun Mallona"
 date: "`r paste(format(Sys.time(), '%Y-%m-%d %H:%M %Z'), '| report commit', params$commit)`"
 output:
@@ -20,7 +20,7 @@ params:
   palette: "config/palette.tsv"
   read_set: "all_reads"
   fdr: 0.05
-  windows: "heat_4_8=643-840;cancer_hotspot=625-742"
+  windows: "heat_4_7=606-758;cancer_hotspot=625-742"
   reference_condition: "K700E"
   protein_length: 1304
   rmats_dir: "results/splicing/rmats"
@@ -38,7 +38,7 @@ params:
   direction: "results/splicing/rmats/cryptic/configured/acceptor_direction_summary.tsv"
   sharing_pairs: "results/splicing/rmats/event_sharing_pairs.tsv"
   camera: "results/expression/camera_gsa.rds"
-  heat_repeats: "results/structure/sf3b1_heat_repeats_9K1R.tsv"
+  heat_repeats: "config/sf3b1_heat_repeats_cretu2016.tsv"
   mixscape: ""
   mixscape_day: 6
   mixscape_null: ""
@@ -372,7 +372,7 @@ joined %>%
 
 Written to `summary_figure.pdf` beside this page, A4 wide and three quarters of A4 tall.
 
-- A: edits at their residue along SF3B1; y the significant events, size the editing efficiency, HEAT 4-8 shaded.
+- A: edits at their residue along SF3B1; y the significant events, size the editing efficiency, HEAT 4-7 shaded.
 - B: event class composition per edit, N terminus first.
 - C: literature misspliced genes against edits; fill the signed deltaPSI of the strongest called event, blank where nothing was called.
 - D: DE genes against splicing events, size the editing efficiency.
@@ -454,7 +454,7 @@ drawn <- joined %>%
 edit_levels <- drawn$condition_id[order(drawn$residue)]
 
 # The band is a fill scale so that it has a legend key.
-heat_label <- sprintf("HEAT 4-8 (%d-%d)", heat$from, heat$to)
+heat_label <- sprintf("HEAT 4-7 (%d-%d)", heat$from, heat$to)
 
 panel_a <- ggplot(drawn, aes(residue, events)) +
   geom_rect(data = tibble(xmin = heat$from, xmax = heat$to),
@@ -648,13 +648,13 @@ repeats <- read_optional(params$heat_repeats)
 has_features <- !is.null(features)
 has_direction <- has_features && !is.null(direction)
 
-# HEAT 4-8 of Cretu 2016 on the 9K1R helices; adds N626D and I641I to the
-# UniProt window of section 3.
+# HEAT 4-7 of Cretu et al. 2016 (606 to 758); adds N626D and I641I to the
+# UniProt window (643 to 840) the question of section 3 was asked with.
 if (!is.null(repeats)) {
-  heat_rows <- repeats %>% filter(region == "HEAT 4-8")
+  heat_rows <- repeats %>% filter(region == "HEAT 4-7")
   heat_window <- c(min(heat_rows$start), max(heat_rows$end))
 } else {
-  heat_window <- as.integer(strsplit(sub(".*heat_4_8=([0-9-]+).*", "\\1", params$windows),
+  heat_window <- as.integer(strsplit(sub(".*heat_4_7=([0-9-]+).*", "\\1", params$windows),
                                      "-", fixed = TRUE)[[1]])
 }
 
@@ -662,7 +662,7 @@ if (has_features) {
   edits <- features %>%
     filter(consequence != "synonymous") %>%
     mutate(group = ifelse(residue >= heat_window[1] & residue <= heat_window[2],
-                          "HEAT 4-8", "outside HEAT 4-8"),
+                          "HEAT 4-7", "outside HEAT 4-7"),
            a3ss_share = events_a3ss / events_total)
   if (has_direction) {
     edits <- edits %>%
@@ -695,7 +695,7 @@ panel_row <- function(panels) {
 }
 ```
 
-HEAT 4-8 is residues `r heat_window[1]` to `r heat_window[2]`.
+HEAT 4-7 is residues `r heat_window[1]` to `r heat_window[2]`.
 
 ## Mixscape KO fraction and editing
 
@@ -804,7 +804,7 @@ tibble(
         suppressWarnings(wilcox.test(events_a3ss ~ group, missense)$p.value),
         wilcox.test(I(events_a3ss / editing_gdna_pct) ~ group, missense)$p.value,
         wilcox.test(a3ss_share ~ group, without_low)$p.value,
-        summary(share_model)$coefficients["groupoutside HEAT 4-8", 4])) %>%
+        summary(share_model)$coefficients["groupoutside HEAT 4-7", 4])) %>%
   knitr::kable(digits = 3)
 ```
 
@@ -821,17 +821,17 @@ Gains 10 to 30 nt from the lost acceptor (ADR 0028). G915R is the only HEAT 9-12
 
 ```{r q6-direction, eval = has_direction}
 enough <- missense %>% filter(window_total >= params$min_window_events)
-heat_pooled <- missense %>% filter(group == "HEAT 4-8")
+heat_pooled <- missense %>% filter(group == "HEAT 4-7")
 g915r <- missense %>% filter(edit == "G915R")
 tibble(
   test = c(sprintf("window upstream fraction, Wilcoxon, edits with %d or more window events",
                    params$min_window_events),
            "G915R window downstream against one half, binomial",
-           "G915R window against pooled HEAT 4-8 window, Fisher"),
-  counts = c(sprintf("%d and %d edits", sum(enough$group == "HEAT 4-8"),
-                     sum(enough$group != "HEAT 4-8")),
+           "G915R window against pooled HEAT 4-7 window, Fisher"),
+  counts = c(sprintf("%d and %d edits", sum(enough$group == "HEAT 4-7"),
+                     sum(enough$group != "HEAT 4-7")),
              sprintf("%d of %d downstream", g915r$window_downstream, g915r$window_total),
-             sprintf("HEAT 4-8 %d up, %d down", sum(heat_pooled$window_upstream),
+             sprintf("HEAT 4-7 %d up, %d down", sum(heat_pooled$window_upstream),
                      sum(heat_pooled$window_downstream))),
   p = c(if (length(unique(enough$group)) == 2)
           wilcox.test(window_upstream_share ~ group, enough)$p.value else NA_real_,
@@ -981,7 +981,7 @@ set_results %>%
   knitr::kable(digits = 3, caption = "Six splicing sets with the lowest p per edit, three edits")
 ```
 
-## HEAT 4-8 edits and structure
+## HEAT 4-7 edits and structure
 
 > W658, K700 and K741 start the second helix of HEAT 5, 6 and 7, facing the
 > pre-mRNA; N626 and K666 are close but buried, with low editing; A708, R739 and
@@ -990,14 +990,14 @@ set_results %>%
 Nearest pre-mRNA atom in 9K1R (ADR 0029). Eight edits; N626D and K666R under `r params$low_editing_pct`% editing.
 
 ```{r q8-structure, eval = has_features}
-heat_edits <- missense %>% filter(group == "HEAT 4-8", !is.na(structure_pre_mrna_a))
+heat_edits <- missense %>% filter(group == "HEAT 4-7", !is.na(structure_pre_mrna_a))
 helix_start <- c("W658C", "K700E", "K741E")
 modelled <- missense %>% filter(!is.na(structure_pre_mrna_a))
 structure_rows <- bind_rows(
   lapply(c("events_total", "events_a3ss", "cryptic_window_upstream", "de_total",
            "fitness_score_d19"), function(column)
     partial_row(heat_edits, "structure_pre_mrna_a", column, "editing_gdna_pct",
-                paste("HEAT 4-8:", column))),
+                paste("HEAT 4-7:", column))),
   lapply(c("events_a3ss", "cryptic_window_upstream"), function(column)
     partial_row(modelled, "structure_pre_mrna_a", column, "editing_gdna_pct",
                 paste("all modelled missense:", column))))
@@ -1015,7 +1015,7 @@ if (!is.null(sharing)) {
     group_by(event, pair) %>%
     summarise(pairs = n(), median_overlap_coefficient = median(overlap_coefficient),
               median_jaccard = median(jaccard), .groups = "drop") %>%
-    knitr::kable(digits = 3, caption = "Event sharing among HEAT 4-8 pairs, by helix start membership")
+    knitr::kable(digits = 3, caption = "Event sharing among HEAT 4-7 pairs, by helix start membership")
 }
 ```
 

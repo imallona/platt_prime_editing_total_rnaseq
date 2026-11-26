@@ -122,7 +122,7 @@ effects$pertperm_z_per_edited <- effects$pertperm_z / (effects$editing / 100)
 effects$screen_de_per_edited <- effects$screen_de_genes / (effects$editing / 100)
 features <- tibble(edit = ko$variant, de_total = c(4642, 391, 192, 3), events_total = c(947, 66, 207, 126))
 missense <- tibble(edit = c("K700E", "A708V", "G915R", "L544P"), residue = c(700, 708, 915, 544),
-                   group = c("HEAT 4-8", "HEAT 4-8", "outside HEAT 4-8", "outside HEAT 4-8"),
+                   group = c("HEAT 4-7", "HEAT 4-7", "outside HEAT 4-7", "outside HEAT 4-7"),
                    a3ss_share = c(0.38, 0.17, 0.22, 0.31), window_total = c(166, 1, 10, 2),
                    window_upstream_share = c(0.84, 0, 0.1, 1),
                    events_total = c(947, 66, 207, 36), de_total = c(4642, 391, 192, 51),
@@ -137,7 +137,7 @@ panels <- list(
   panel_ko_editing(ko), panel_threshold_shift(settings),
   panel_effect_editing(effects, "pertperm_z"), panel_effect_editing(effects, "screen_de_per_edited"),
   panel_effect_bulk(effects, features, "pertperm_z_per_edited", "events_total"),
-  panel_share_groups(missense, 0.02), panel_window_direction(missense, c(605, 797), 5),
+  panel_share_groups(missense, 0.02), panel_window_direction(missense, c(606, 758), 5),
   panel_pair_similarity(similarity, similarity, ko$variant, "Pair similarity", "x (unit)", "y (unit)",
                         list(rho = 0.3, p_value = 0.2, n_pairs = 6)),
   panel_distance_events(missense[1:2, ], "K700E", character(), partial),
@@ -154,7 +154,7 @@ cat(length(panels), all(vapply(panels, inherits, TRUE, "ggplot")),
 
 def test_a_subtitle_never_breaks_inside_a_statistic(tmp_path):
     out = run_r(tmp_path, r"""
-text <- stat_subtitle("HEAT 4-8 edits, partial rho = %s with editing fixed, %s, n = %d",
+text <- stat_subtitle("HEAT 4-7 edits, partial rho = %s with editing fixed, %s, n = %d",
                       "-0.60", format_p_value(0.1538), 8L)
 lines <- strsplit(text, "\n")[[1]]
 cat(length(lines) > 1, any(grepl("rho = -0.60", lines)), any(grepl("p = 0.154", lines)),

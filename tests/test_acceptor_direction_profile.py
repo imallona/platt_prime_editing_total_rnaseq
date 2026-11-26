@@ -71,10 +71,10 @@ def test_the_edits_are_split_by_the_heat_window():
         {"condition_id": "G915R", "protein_change": "G915R"},
         {"condition_id": "P363P", "protein_change": "P363P"},
     ])
-    rows = list(adp.edit_rows(direction, conditions, (643, 840)))
+    rows = list(adp.edit_rows(direction, conditions, (606, 758)))
     assert [row["group"] for row in rows] == ["K700E", "G915R"], \
         "an edit with no window events is left out"
-    assert rows[0]["kind"] == "HEAT 4-8 edit"
+    assert rows[0]["kind"] == "HEAT 4-7 edit"
     assert rows[1]["kind"] == "other edit"
     assert rows[0]["fraction_upstream"] == pytest.approx(0.8)
 
@@ -163,7 +163,7 @@ def test_only_the_called_pairs_count_and_the_gene_is_not_its_own_background():
 
 def test_the_named_contrasts_are_all_tested():
     profile = pd.DataFrame([
-        adp.counted("this project", "K700E", "HEAT 4-8 edit", "HAP1", 8, 10),
+        adp.counted("this project", "K700E", "HEAT 4-7 edit", "HAP1", 8, 10),
         adp.counted("this project", "G915R", "other edit", "HAP1", 1, 10),
         adp.counted("pan-cancer", "E902K mut", "cohort", "BLCA", 16, 49),
         adp.counted("pan-cancer", adp.BACKGROUND, "background", "U2AF1", 753, 1492),
@@ -171,17 +171,17 @@ def test_the_named_contrasts_are_all_tested():
     table = adp.tests(profile)
     contrasts = set(table["contrast"])
     assert "E902K mut against the pan-cancer background" in contrasts
-    assert "HEAT 4-8 edits against the pan-cancer background" in contrasts
-    assert "HEAT 4-8 edits against other edits" in contrasts
-    assert "HEAT 4-8 edits against E902K mut" in contrasts
+    assert "HEAT 4-7 edits against the pan-cancer background" in contrasts
+    assert "HEAT 4-7 edits against other edits" in contrasts
+    assert "HEAT 4-7 edits against E902K mut" in contrasts
     assert list(table.columns) == adp.TEST_COLUMNS
     assert (table["p_value"] <= 1).all()
 
 
 def test_a_profile_with_no_background_still_tests_the_edits():
     profile = pd.DataFrame([
-        adp.counted("this project", "K700E", "HEAT 4-8 edit", "HAP1", 8, 10),
+        adp.counted("this project", "K700E", "HEAT 4-7 edit", "HAP1", 8, 10),
         adp.counted("this project", "G915R", "other edit", "HAP1", 1, 10),
     ])
     contrasts = set(adp.tests(profile)["contrast"])
-    assert contrasts == {"HEAT 4-8 edits against other edits"}
+    assert contrasts == {"HEAT 4-7 edits against other edits"}

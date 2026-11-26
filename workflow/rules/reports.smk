@@ -140,7 +140,7 @@ FIGURE_PARAMS = dict(
     sharing_q=SHARING["q_value"],
     min_shift=CRYPTIC["min_shift_nt"],
     max_shift=CRYPTIC["max_shift_nt"],
-    heat_4_8="{}-{}".format(*config["sf3b1"]["windows"]["heat_4_8"]),
+    heat_4_7="{}-{}".format(*config["sf3b1"]["windows"]["heat_4_7"]),
     background_contrast=FEATURES["background_contrast"],
     amplicon_day=AMPLICONS["day"],
     min_amplicon_reads=AMPLICONS["min_aligned_reads"],
@@ -204,7 +204,7 @@ FIGURE_RENDER = """
                 sharing_q = {params.sharing_q},
                 min_shift_nt = {params.min_shift},
                 max_shift_nt = {params.max_shift},
-                heat_4_8 = '{params.heat_4_8}',
+                heat_4_7 = '{params.heat_4_7}',
                 background_contrast = '{params.background_contrast}',
                 commit = '{params.commit}'))"
         """

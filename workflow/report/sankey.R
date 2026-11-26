@@ -8,7 +8,7 @@
 # extent as the sankey_mm attribute for the absolute patchwork slot. Sourced
 # after theme.R for font, minor_pt and minor_mm.
 
-SANKEY_REGIONS <- c("N-terminal", "HEAT 1-3", "HEAT 4-8", "HEAT 9-12", "HEAT 13-20")
+SANKEY_REGIONS <- c("N-terminal", "HEAT 1-3", "HEAT 4-7", "HEAT 9-12", "HEAT 13-20")
 SANKEY_EVENT_CLASSES <- c("A3SS upstream", "A3SS downstream", "SE", "MXE", "RI", "A5SS")
 SANKEY_NO_EVENTS <- "no events"
 SANKEY_NO_PROGRAM <- "no program beyond controls"
@@ -16,9 +16,9 @@ SANKEY_NOT_DEPLETED <- "not depleted"
 SANKEY_NODE_FILL <- "#dcdcdc"
 SANKEY_STAGES <- c("region", "edit", "consequence", "target")
 
-# Region of a residue on the 20 HEAT repeats of sf3b1_heat_repeats.py; hotspot
-# regions H4 to H8 and H9 to H12 after Seiler et al. 2018. A linker residue
-# goes with the repeat before it.
+# Region of a residue on the 20 HEAT repeats of Cretu et al. 2016; regions H4
+# to H7 (Cretu et al. 2016) and H9 to H12 (Seiler et al. 2018). A residue
+# between two repeats goes with the repeat before it.
 sankey_region <- function(residue, repeats) {
   number <- vapply(residue, function(position) {
     if (position < min(repeats$start)) return(0L)

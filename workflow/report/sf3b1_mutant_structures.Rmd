@@ -16,7 +16,7 @@ params:
   edits: "results/structure/sf3b1_shift_edits_9K1W.tsv,results/structure/sf3b1_shift_edits_9K1Y.tsv"
   meta: "results/structure/sf3b1_shift_meta_9K1W.tsv,results/structure/sf3b1_shift_meta_9K1Y.tsv"
   palette: "config/palette.tsv"
-  heat_4_8: "643-840"
+  heat_4_7: "606-758"
   commit: "unknown"
 ---
 
@@ -35,9 +35,9 @@ source("workflow/report/theme.R")
 theme_set(markdown_theme)
 
 # The same hues as sf3b1_structure.Rmd, after Seiler et al. 2018.
-group_colours <- c(`HEAT 4-8` = "#6f42a3", `other HEAT` = "#b5700a")
+group_colours <- c(`HEAT 4-7` = "#6f42a3", `other HEAT` = "#b5700a")
 entry_colours <- c(`wild type` = "grey35", mutant = "#c0392b")
-heat_window <- as.integer(strsplit(params$heat_4_8, "-")[[1]])
+heat_window <- as.integer(strsplit(params$heat_4_7, "-")[[1]])
 contact_A <- 4.5
 near_A <- 8
 ```
@@ -55,7 +55,7 @@ with_label <- function(table) {
 residues <- with_label(read_all(params$residues))
 nucleotides <- with_label(read_all(params$nucleotides))
 edits <- with_label(read_all(params$edits)) %>%
-  mutate(group = ifelse(heat_4_8, "HEAT 4-8", "other HEAT"))
+  mutate(group = ifelse(heat_4_7, "HEAT 4-7", "other HEAT"))
 wild_type <- meta$wild_type_entry[1]
 sf3b1 <- residues %>% filter(protein == "SF3B1")
 ```
@@ -79,7 +79,7 @@ meta %>%
   transmute(mutant = mutant_label[mutant_entry], `wild type entry` = wild_type_entry,
             `SF3B1 residues (wild, mutant)` = sprintf("%d, %d", sf3b1_residues_wild, sf3b1_residues_mutant),
             `shared C-alpha` = shared_ca, `RMSD (A)` = rmsd_A,
-            `RMSD, HEAT 4-8 (A)` = rmsd_heat_4_8_A,
+            `RMSD, HEAT 4-7 (A)` = rmsd_heat_4_7_A,
             `branch point` = branch_point, `tract nucleotides` = tract_nucleotides,
             `exit angle (degrees)` = exit_angle_deg)
 ```
@@ -106,7 +106,7 @@ fmt <- function(x, digits = 1) sprintf(paste0("%.", digits, "f"), x)
 
 - One construct, tract sequence and conformation per entry: a new tract path is not shown to be a binding mode.
 - The tract end is the least ordered part of every entry (section 6). A few angstrom there are at the limit of the maps; its per-residue distances are the least reliable numbers.
-- SUGP1, whose binding the HEAT 4-8 hotspots weaken, is in none of the entries.
+- SUGP1, whose binding the HEAT 4-7 hotspots weaken, is in none of the entries.
 - Superposition on SF3B1 alone: a partner moved as a rigid body would appear displaced. The paper reports none.
 - R625H is not an edit of this experiment.
 
@@ -114,12 +114,12 @@ fmt <- function(x, digits = 1) sprintf(paste0("%.", digits, "f"), x)
 
 ## 1. Protein displacement
 
-Question. How far does each C-alpha move, and does the HEAT 4-8 window move?
+Question. How far does each C-alpha move, and does the HEAT 4-7 window move?
 
 ```{r protein-figure, fig.height = 5.5}
 ggplot(sf3b1, aes(position, ca_shift_A)) +
   annotate("rect", xmin = heat_window[1], xmax = heat_window[2],
-           ymin = -Inf, ymax = Inf, fill = group_colours[["HEAT 4-8"]], alpha = 0.08) +
+           ymin = -Inf, ymax = Inf, fill = group_colours[["HEAT 4-7"]], alpha = 0.08) +
   geom_line(colour = "grey40", linewidth = 0.4) +
   geom_point(data = edits %>% filter(modelled), aes(colour = group), size = 2.6) +
   geom_text_repel(data = edits %>% filter(modelled), aes(label = protein_change),
@@ -129,8 +129,8 @@ ggplot(sf3b1, aes(position, ca_shift_A)) +
   scale_x_continuous(breaks = seq(500, 1300, 100)) +
   labs(x = "SF3B1 residue (UniProt numbering)", y = "C-alpha displacement (A)",
        title = "C-alpha displacement per SF3B1 residue",
-       subtitle = sprintf("superposed on %s. shaded: the HEAT 4-8 window, residues %s",
-                          wild_type, params$heat_4_8)) +
+       subtitle = sprintf("superposed on %s. shaded: the HEAT 4-7 window, residues %s",
+                          wild_type, params$heat_4_7)) +
   theme(legend.position = "bottom")
 ```
 
@@ -142,7 +142,7 @@ residues %>%
             `over 2 A (count)` = sum(ca_shift_A > 2), .groups = "drop")
 ```
 
-Answer. Nothing moves beyond the noise of two maps at 3 to 4 A. Over 2 A: the N-terminus and a few loops. The HEAT 4-8 window and the partners move no more than the rest; the fold is unchanged, as the paper reports.
+Answer. Nothing moves beyond the noise of two maps at 3 to 4 A. Over 2 A: the N-terminus and a few loops. The HEAT 4-7 window and the partners move no more than the rest; the fold is unchanged, as the paper reports.
 
 ## 2. Branch point and duplex displacement
 
@@ -182,7 +182,7 @@ lining <- sf3b1 %>%
            tract_wild_A - tract_mutant_A >= 2 ~ "closer",
            TRUE ~ "same"))
 lining %>%
-  transmute(mutant, position, resname, region, `HEAT 4-8` = heat_4_8, edit,
+  transmute(mutant, position, resname, region, `HEAT 4-7` = heat_4_7, edit,
             `tract, wild (A)` = round(tract_wild_A, 1),
             `tract, mutant (A)` = round(tract_mutant_A, 1), change) %>%
   arrange(mutant, position)
@@ -196,7 +196,7 @@ lining_long <- lining %>%
          label = paste0(resname, position))
 ggplot(lining_long, aes(position, A, colour = entry)) +
   annotate("rect", xmin = heat_window[1], xmax = heat_window[2],
-           ymin = -Inf, ymax = Inf, fill = group_colours[["HEAT 4-8"]], alpha = 0.08) +
+           ymin = -Inf, ymax = Inf, fill = group_colours[["HEAT 4-7"]], alpha = 0.08) +
   geom_hline(yintercept = c(contact_A, near_A), linetype = "dashed", linewidth = 0.3) +
   geom_line(aes(group = position), colour = "grey70", linewidth = 0.4) +
   geom_point(size = 2.4) +
@@ -225,7 +225,7 @@ Question. How far is each edit from the intron in the wild type and in the mutan
 ```{r edits-table}
 edits %>%
   filter(modelled) %>%
-  transmute(mutant, edit = protein_change, region, `HEAT 4-8` = heat_4_8,
+  transmute(mutant, edit = protein_change, region, `HEAT 4-7` = heat_4_7,
             `intron, wild (A)` = round(intron_wild_A, 1),
             `intron, mutant (A)` = round(intron_mutant_A, 1),
             `nearest, wild` = nucleotide_wild, `nearest, mutant` = nucleotide_mutant,
@@ -257,7 +257,7 @@ ggplot(edits_long, aes(A, protein_change, colour = entry)) +
 
 Answer.
 
-- K700E: four HEAT 4-8 edits are farther from the intron (K700, from contact to `r fmt(edit_700$intron_mutant_A[edit_700$mutant_entry == k700e$mutant_entry])` A, N626, K666 and W658). K741 keeps its contact: the displaced tract still passes the K741 loop before HEAT 7. The pocket edits and G915R, L544P and I641I do not change.
+- K700E: four HEAT 4-7 edits are farther from the intron (K700, from contact to `r fmt(edit_700$intron_mutant_A[edit_700$mutant_entry == k700e$mutant_entry])` A, N626, K666 and W658). K741 keeps its contact: the displaced tract still passes the K741 loop before HEAT 7. The pocket edits and G915R, L544P and I641I do not change.
 - R625H: K666 gains a contact, A708 becomes near, K700 and K741 change from contact to near.
 
 ## 5. K700E against R625H

@@ -24,8 +24,8 @@ params:
   palette: "config/palette.tsv"
   read_set: "all_reads"
   fdr: 0.05
-  heat_4_8: "643-840"
-  heat_repeats: "results/structure/sf3b1_heat_repeats_9K1R.tsv"
+  heat_4_7: "606-758"
+  heat_repeats: "config/sf3b1_heat_repeats_cretu2016.tsv"
   figure: "results/reports/sf3b1_structure_figure.pdf"
   commit: "unknown"
 ---
@@ -47,15 +47,15 @@ source("workflow/report/conditions.R")
 source("workflow/report/correlations.R")
 theme_set(markdown_theme)
 
-# HEAT 4-8 purple and HEAT 9-12 gold, as in Seiler et al. 2018. Edits outside
+# HEAT 4-7 purple and HEAT 9-12 gold, the hues of Seiler et al. 2018. Edits outside
 # every model are not drawn and have no colour. Both hues pass the colour
 # vision and contrast checks on a light surface.
-group_colours <- c(`HEAT 4-8` = "#6f42a3", `other HEAT` = "#b5700a")
-heat_window <- as.integer(strsplit(params$heat_4_8, "-")[[1]])
+group_colours <- c(`HEAT 4-7` = "#6f42a3", `other HEAT` = "#b5700a")
+heat_window <- as.integer(strsplit(params$heat_4_7, "-")[[1]])
 
-# Bands for the 20 HEAT repeats of sf3b1_heat_repeats.py: H4 to H8 purple, H9 to
+# Bands for the 20 HEAT repeats of Cretu et al. 2016: H4 to H7 purple, H9 to
 # H12 gold, the rest alternating grey, each labelled on top.
-region_fills <- c(`HEAT 4-8` = "#6f42a3", `HEAT 9-12` = "#b5700a")
+region_fills <- c(`HEAT 4-7` = "#6f42a3", `HEAT 9-12` = "#b5700a")
 repeat_bands <- function(repeats, label_size = 2.4) {
   fill <- ifelse(repeats$region %in% names(region_fills), region_fills[repeats$region],
                  ifelse(repeats[["repeat"]] %% 2 == 1, "grey45", "grey75"))
@@ -77,7 +77,7 @@ read_all <- function(paths) {
   bind_rows(lapply(split_list(paths), read_tsv, show_col_types = FALSE))
 }
 placements <- read_all(params$placements) %>%
-  mutate(group = ifelse(heat_4_8, "HEAT 4-8", "other HEAT"),
+  mutate(group = ifelse(heat_4_7, "HEAT 4-7", "other HEAT"),
          group = factor(group, levels = names(group_colours)),
          label = protein_change)
 backgrounds <- read_all(params$backgrounds)
@@ -101,7 +101,7 @@ Cretu C, Agrawal AA, Cook A, et al. Structural basis of splicing modulation by a
 
 Darman RB, Seiler M, Agrawal AA, et al. Cancer-associated SF3B1 hotspot mutations induce cryptic 3' splice site selection through use of a different branch point. Cell Rep 13:1033-1045 (2015), <https://doi.org/10.1016/j.celrep.2015.09.053>.
 
-Zhang J, Huang J, Xu K, et al. Characterization of the SF3B1-SUGP1 interface reveals how numerous cancer mutations cause mRNA missplicing. Genes Dev 37:968-983 (2023), <https://doi.org/10.1101/gad.351154.123>. The HEAT 4-8 hotspots weaken SUGP1 binding.
+Zhang J, Huang J, Xu K, et al. Characterization of the SF3B1-SUGP1 interface reveals how numerous cancer mutations cause mRNA missplicing. Genes Dev 37:968-983 (2023), <https://doi.org/10.1101/gad.351154.123>. The HEAT 4-7 hotspots weaken SUGP1 binding.
 
 Seiler M, Peng S, Agrawal AA, et al. Somatic mutational landscape of splicing factor genes and their functional consequences across 33 cancer types. Cell Rep 23:282-296 (2018), <https://doi.org/10.1016/j.celrep.2018.01.088>. The second hotspot in HEAT 9-12.
 
@@ -116,7 +116,7 @@ UniProt O75533, entry version 227, committed under `config/`.
 
 # Findings
 
-- HEAT 4-8: in 9K1R the tract lies along this face, within 5 A of K700, K741, K666 and N626 and 8 A of W658 (Cretu et al. 2016, Zhang et al. 2023). The hotspot mutations weaken the interaction (Zhang et al. 2025).
+- HEAT 4-7: in 9K1R the tract lies along this face, within 5 A of K700, K741, K666 and N626 and 8 A of W658 (Cretu et al. 2016, Zhang et al. 2023). The hotspot mutations weaken the interaction (Zhang et al. 2025).
 - Pocket: A1076V (7.0 A) and A1190E (7.4 A) are near the adenosine; both have small transcriptome effects.
 - G915R: 19 A from the intron, 32 A from the adenosine, no RNA or partner contact in either entry.
 - G241ter, T358A and P363P: disordered N-terminus, unmodelled.
@@ -124,9 +124,9 @@ UniProt O75533, entry version 227, committed under `config/`.
 # Limits
 
 - Positions only; pocket or fold distortion is not predicted.
-- Tract distances have much weaker support than pocket distances. RNA B factors: around 40 at the branch point (42 at the adenosine), 120 to 170 along the tract. The HEAT 4-8 contacts are all to U47 or U48, the last two modelled nucleotides (near 122), and give the tract position without its binding mode.
+- Tract distances have much weaker support than pocket distances. RNA B factors: around 40 at the branch point (42 at the adenosine), 120 to 170 along the tract. The HEAT 4-7 contacts are all to U47 or U48, the last two modelled nucleotides (near 122), and give the tract position without its binding mode.
 - SUGP1 is in neither entry.
-- 6FF7 has no RNA along the HEAT 4-8 face; RNA distances for those edits are from 9K1R.
+- 6FF7 has no RNA along the HEAT 4-7 face; RNA distances for those edits are from 9K1R.
 
 Checks (ADR 0029): modelled residues (829 in 5IFE, 814 in 9K1R, 881 in 6FF7) and every edit's wild type match UniProt. The adenosine is the pre-mRNA base closest to the pocket residues, an adenine with PHF5A Y36 and SF3B1 K1071 within 8 A (Cretu 2016).
 
@@ -134,25 +134,24 @@ Checks (ADR 0029): modelled residues (829 in 5IFE, 814 in 9K1R, 881 in 6FF7) and
 
 ## 1. Position in the protein
 
-Question. Structured or disordered, which HEAT repeat, inside the HEAT 4-8 window?
+Question. Structured or disordered, which HEAT repeat, inside HEAT 4-7?
 
 ```{r region-table}
 placement %>%
   transmute(edit = protein_change, consequence, position, region,
-            `HEAT 4-8` = heat_4_8, `modelled 5IFE` = modelled_apo,
+            `HEAT 4-7` = heat_4_7, `modelled 5IFE` = modelled_apo,
             `modelled 9K1R` = modelled_bound) %>%
   arrange(position)
 ```
 
-Answer. Thirteen edits are in every entry, seven in the HEAT 4-8 window. The other three precede the first HEAT repeat (529), in the region UniProt annotates as disordered.
+Answer. Thirteen edits are in every entry, nine in HEAT 4-7 (residues 606 to 758). The other three precede the first HEAT repeat (491), in the region UniProt annotates as disordered.
 
-HEAT repeats: the 20 of the structure papers (Cretu et al. 2016; 11 in UniProt), paired from the helices of `r primary`. H4 to H7 are at 606 to 756 (Zhang et al. 2023); L833, E902 and R957 are in HD9, HD11 and HD12 (Seiler et al. 2018). Edit groups: the UniProt `heat_4_8` window.
+HEAT repeats: the 20 of Cretu et al. 2016 with the residue ranges of their Supplemental Data S1 (11 in UniProt). H4 to H7 are residues 606 to 758; L833, E902 and R957 are in H9, H11 and H12 (Seiler et al. 2018). Edit groups: H4 to H7 against the other repeats.
 
 ```{r heat-repeats-table}
 heat_repeats %>%
   transmute(HEAT = paste0("H", .data[["repeat"]]), residues = paste(start, end, sep = "-"),
-            `helix A` = paste(helix_a_start, helix_a_end, sep = "-"),
-            `helix B` = paste(helix_b_start, helix_b_end, sep = "-"), region,
+            region,
             edits = vapply(seq_len(n()), function(i) {
               paste(placement$label[placement$position >= start[i] &
                                       placement$position <= end[i]], collapse = ", ")
@@ -182,11 +181,11 @@ ggplot() +
   labs(x = "SF3B1 residue (UniProt numbering)",
        y = "distance to the branch point adenosine (A)",
        title = "Distance to the branch point adenosine along SF3B1",
-       subtitle = sprintf("%s. bands: its 20 HEAT repeats, H4 to H8 purple, H9 to H12 gold. edit groups: the %s window", primary, params$heat_4_8)) +
+       subtitle = sprintf("%s. bands: the 20 HEAT repeats of Cretu et al. 2016, H4 to H7 purple, H9 to H12 gold. edit groups: H4 to H7, %s", primary, params$heat_4_7)) +
   theme(legend.position = "bottom")
 ```
 
-Answer. A1076V and A1190E are closer to the adenosine than 98 percent of residues. The HEAT 4-8 edits are 44 to 60 A away, on the other face.
+Answer. A1076V and A1190E are closer to the adenosine than 98 percent of residues. The HEAT 4-7 edits are 41 to 60 A away, on the other face.
 
 ## 3. Distances
 
@@ -215,7 +214,7 @@ placement %>%
   arrange(`branch point A (A)`)
 ```
 
-Answer. Two groups, at different sites: the HEAT 4-8 edits at the tract, A1076V and A1190E at the adenosine. In the `nucleotide` column all seven are to U47 or U48. No edit is within 10 A of SF3B3.
+Answer. Two groups, at different sites: the HEAT 4-7 edits at the tract, A1076V and A1190E at the adenosine. In the `nucleotide` column all nine are to U47 or U48. No edit is within 10 A of SF3B3.
 
 ```{r distance-figure, fig.width = 10, fig.height = 8}
 long <- placement %>%
@@ -307,7 +306,7 @@ ggplot(pairs, aes(apo, bound, colour = group)) +
   theme(legend.position = "bottom")
 ```
 
-Answer. The HEAT 4-8 edits, on the face that closes on the RNA, move most. The pocket edits and G915R barely move.
+Answer. The HEAT 4-7 edits, on the face that closes on the RNA, move most. The pocket edits and G915R barely move.
 
 ## 6. Placement against the readout
 
@@ -339,7 +338,7 @@ readout <- placement %>%
   filter(modelled_bound)
 ```
 
-Limits. Close to circular: the edits near the intron are the seven HEAT 4-8 hotspots, known to have the largest effects. Within the hotspot the relation is inconsistent: R739G, 10.9 A, 65 events; K666R, 4.6 A, 126 events, 3 DE genes. Thirteen points, one run.
+Limits. Close to circular: the edits near the intron are the HEAT 4-7 edits, which include the hotspots with the largest effects. Within the hotspot the relation is inconsistent: R739G, 10.9 A, 65 events; K666R, 4.6 A, 126 events, 3 DE genes. Thirteen points, one run.
 
 ```{r readout-figure, fig.width = 10, fig.height = 9}
 readout_long <- readout %>%
@@ -399,7 +398,7 @@ for (from in names(distance_names)) {
 bind_rows(rows)
 ```
 
-Answer. No for the adenosine: on all three readouts the counts increase with distance from it, the HEAT 4-8 edits being far and the strongest. For the intron the correlation is negative; the edits in contact include the two largest, K700E and K741E. A1076V and A1190E are intermediate on every readout. Their nearest pre-mRNA atom is the adenosine, so both columns show the same points.
+Answer. No for the adenosine: on all three readouts the counts increase with distance from it, the HEAT 4-7 edits being far and the strongest. For the intron the correlation is negative; the edits in contact include the two largest, K700E and K741E. A1076V and A1190E are intermediate on every readout. Their nearest pre-mRNA atom is the adenosine, so both columns show the same points.
 
 ## 7. Charge and size of the substitution
 
@@ -451,7 +450,7 @@ placements %>%
   theme(legend.position = "bottom")
 ```
 
-Answer. Yes for the HEAT 4-8 edits: 3 to 11 A from the pre-mRNA in 9K1R, 34 to 47 A in 6FF7, whose RNA ends at the branch point. The adenosine distances agree within 3 A. Section 3 uses 9K1R.
+Answer. Yes for the HEAT 4-7 edits: 3 to 18 A from the pre-mRNA in 9K1R, 32 to 47 A in 6FF7, whose RNA ends at the branch point. The adenosine distances agree within 3 A. Section 3 uses 9K1R.
 
 ## 9. Pairs of edits
 
@@ -471,7 +470,7 @@ Answer. Only A1076V and A1190E, both lining the pocket, have RNA between them (3
 
 ## 10. Tract strength of the moved acceptors
 
-Question. The hotspot mutations displace the tract from the HEAT 4-8 face (Zhang et al. 2025). Do introns with a moved acceptor then have weaker tracts than unchanged introns of the same contrast?
+Question. The hotspot mutations displace the tract from the HEAT 4-7 face (Zhang et al. 2025). Do introns with a moved acceptor then have weaker tracts than unchanged introns of the same contrast?
 
 ```{r tract-load}
 tract <- read_tsv(params$tract, show_col_types = FALSE) %>%
@@ -516,7 +515,7 @@ tract %>%
 ```{r tract-table}
 tract %>%
   filter(feature == "pyrimidine_fraction_far", background == "all", n_called >= 5) %>%
-  transmute(edit = label, `HEAT 4-8` = group == "HEAT 4-8", `called events` = n_called,
+  transmute(edit = label, `HEAT 4-7` = group == "HEAT 4-7", `called events` = n_called,
             `median called` = round(median_called, 3),
             `median background` = round(median_background, 3),
             `rank biserial` = round(rank_biserial, 3),

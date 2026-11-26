@@ -419,6 +419,8 @@ Snakemake does not reach back past the tables. `snakemake -n --rerun-triggers mt
 
 ### Structure arm
 
+Since 2026-11-26 the HEAT repeats are those of Cretu et al. 2016, Supplemental Data S1, and the hotspot region is H4 to H7, residues 606 to 758 (ADR 0051). The readings below were written with the earlier HEAT 4-8 groups.
+
 `sf3b1_structure.html`, ADR 0029. Each edit placed in the RNA-free core 5IFE and in each RNA-bound entry, 9K1R and 6FF7, against the branch point adenosine, the RNA and the SF3b partners, with the numbering checked against UniProt at every modelled residue and the adenosine found from the pocket geometry. A1076V and A1190E line the pocket and are middling on every readout; in 9K1R the HEAT 4-8 edits are 3 to 11 A from the intron, and distance to the intron ranks the edits by effect while distance to the adenosine ranks them the other way. SUGP1 is in neither entry.
 
 - [ ] A pairwise table exists, and no deposited entry with RNA puts anything between G915 and A1076 (12 entries scanned by hand, closest midpoint 13.2 A in 8I0R). That scan is not in the workflow; decide whether it should be

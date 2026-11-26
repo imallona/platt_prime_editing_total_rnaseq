@@ -270,7 +270,7 @@ rule questions_report:
     It links to the other reports rather than redrawing their figures, so what
     is here is only the part they do not carry: editing efficiency beside the
     two counts, the attenuated expression response, the event class share
-    along the protein, the mixscape challenge, and the HEAT 4-8, similarity and
+    along the protein, the mixscape challenge, and the HEAT 4-7, similarity and
     severity questions. The screen, structure and feature tables are read
     through functions because their modules are included after this one.
     """

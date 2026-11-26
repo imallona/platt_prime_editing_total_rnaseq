@@ -99,9 +99,9 @@ ramp	enrichment_low	#ffffff
 ramp	enrichment_high	#e1475e
 ramp	covariate_low	#ffffff
 ramp	covariate_high	#606163
-# Where an edit sits on the protein. HEAT 4-8 takes the lab purple, which no
+# Where an edit sits on the protein. HEAT 4-7 takes the lab purple, which no
 # consequence uses.
-structure	HEAT 4-8	#882d77
+structure	HEAT 4-7	#882d77
 structure	other	#a8a9aa
 # Two neutral accents, for a scale whose levels are not one of the named
 # categories: a muted one and the lab blue.

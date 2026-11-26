@@ -17,8 +17,8 @@ params:
   figure_dir: "results/reports/figures"
   fitness: ""
   fitness_day: 19
-  heat_4_8: "643-840"
-  heat_9_12: "802-965"
+  heat_4_7: "606-758"
+  heat_9_12: "803-967"
   dge_tables: ""
   dge_suffix: "_vs_intergenic"
   permutations: 1000
@@ -97,16 +97,16 @@ conditions <- read_tsv(params$conditions, show_col_types = FALSE)
 
 consequence_of <- setNames(conditions$consequence, conditions$condition_id)
 window_bounds <- function(text) as.numeric(strsplit(text, "-", fixed = TRUE)[[1]])
-heat_4_8 <- window_bounds(params$heat_4_8)
+heat_4_7 <- window_bounds(params$heat_4_7)
 heat_9_12 <- window_bounds(params$heat_9_12)
 
 region_of <- function(residue) {
   ifelse(is.na(residue), "unknown",
-         ifelse(residue >= heat_4_8[1] & residue <= heat_4_8[2], "HEAT 4-8",
+         ifelse(residue >= heat_4_7[1] & residue <= heat_4_7[2], "HEAT 4-7",
                 ifelse(residue >= heat_9_12[1] & residue <= heat_9_12[2], "HEAT 9-12",
                        "elsewhere")))
 }
-region_shapes <- c(`HEAT 4-8` = 21, `HEAT 9-12` = 24, elsewhere = 22, unknown = 23)
+region_shapes <- c(`HEAT 4-7` = 21, `HEAT 9-12` = 24, elsewhere = 22, unknown = 23)
 region_levels <- names(region_shapes)
 
 # Fitness is the dropout screen's log2 fold change against day 2 on the day the

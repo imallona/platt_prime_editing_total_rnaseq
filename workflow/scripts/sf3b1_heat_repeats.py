@@ -1,10 +1,15 @@
 """The 20 HEAT repeats of SF3B1 read off one PDB entry's helices.
 
-UniProt annotates 11 HEAT repeats; the structure papers count 20 (Cretu et
-al. 2016) and place the mutation hotspots in H4 to H8 and H9 to H12 (Seiler
-et al. 2018). Each repeat is two antiparallel helices, so the helices of the
-SF3B1 chain are paired along the sequence, anchored at H4, which Zhang et al.
-2023 place at residue 606. Helix fragments the entry splits at a kink are
+Deprecated as the source of the repeats since 2026-11-26: reports and scripts
+read the ranges of Cretu et al. 2016, Supplemental Data S1, from
+config/sf3b1_heat_repeats_cretu2016.tsv (ADR 0051). This script stays as a
+check that the helices of a structure pair into the same repeats.
+
+UniProt annotates 11 HEAT repeats; Cretu et al. 2016 count 20 and place most
+cancer residues in H4 to H7; Seiler et al. 2018 describe a second group in H9
+to H12. Each repeat is two antiparallel helices, so the helices of the SF3B1
+chain are paired along the sequence, anchored at H4, which starts at residue
+606 (Cretu et al. 2016; Zhang et al. 2023). Helix fragments the entry splits at a kink are
 joined first. Three checks fail the run: 20 repeats, both helices of a repeat
 antiparallel, and Seiler's L833, E902 and R957 in H9, H11 and H12.
 """
@@ -22,7 +27,7 @@ REPEATS = 20
 H4_START = 606
 # Seiler et al. 2018 Cell Rep, figure 2: residue to HEAT repeat.
 ANCHORS = {833: 9, 902: 11, 957: 12}
-REGIONS = {"HEAT 4-8": (4, 8), "HEAT 9-12": (9, 12)}
+REGIONS = {"HEAT 4-7": (4, 7), "HEAT 9-12": (9, 12)}
 # A fragment shorter than this is a kink and joins its nearest neighbour; a
 # longer one joins the previous helix only when the two run the same way.
 SHORT = 7

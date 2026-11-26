@@ -99,20 +99,20 @@ def test_repeat_boundaries_map_to_their_region():
     # H9 starts at 811, H12 ends at 961, H13 starts at 971.
     out = passes('cat(sankey_region(c(491, 601, 611, 801, 811, 961, 971, 1275), repeats),'
                  ' sep = "|")')
-    assert values(out) == ["HEAT 1-3", "HEAT 1-3", "HEAT 4-8", "HEAT 4-8",
+    assert values(out) == ["HEAT 1-3", "HEAT 1-3", "HEAT 4-7", "HEAT 4-7",
                            "HEAT 9-12", "HEAT 9-12", "HEAT 13-20", "HEAT 13-20"]
 
 
 def test_a_linker_residue_goes_with_the_repeat_before_it():
     # 605 lies between H3 (ends 601) and H4 (starts 611).
     out = passes('cat(sankey_region(c(605, 805), repeats), sep = "|")')
-    assert values(out) == ["HEAT 1-3", "HEAT 4-8"]
+    assert values(out) == ["HEAT 1-3", "HEAT 4-7"]
 
 
 def test_the_edit_table_carries_region_and_fitness():
     out = passes('cat(edits$region, sep = "|"); cat("\\n"); cat(edits$fitness, sep = "|")')
     regions, fitness = out.strip().split("\n")
-    assert regions.split("|") == ["HEAT 4-8", "N-terminal", "HEAT 1-3", "N-terminal"]
+    assert regions.split("|") == ["HEAT 4-7", "N-terminal", "HEAT 1-3", "N-terminal"]
     assert fitness.split("|") == ["depleted from day 12", "depleted from day 9",
                                   "not depleted", "depleted from day 12"]
 
@@ -258,7 +258,7 @@ def test_node_heights_are_lanes_times_the_lane_width():
                  'nodes <- placed$nodes;'
                  'regions <- nodes[nodes$stage == 1, ];'
                  'cat(regions$level, round(regions$ymax - regions$ymin, 6), sep = "|")')
-    assert values(out) == ["N-terminal", "HEAT 1-3", "HEAT 4-8", "6", "3", "3"]
+    assert values(out) == ["N-terminal", "HEAT 1-3", "HEAT 4-7", "6", "3", "3"]
 
 
 def test_region_sorted_edits_do_not_cross_in_the_first_gap():
@@ -270,7 +270,7 @@ def test_region_sorted_edits_do_not_cross_in_the_first_gap():
 
 
 def test_crossings_count_a_swapped_pair():
-    out = passes('orders <- list(region = c("N-terminal", "HEAT 1-3", "HEAT 4-8"),'
+    out = passes('orders <- list(region = c("N-terminal", "HEAT 1-3", "HEAT 4-7"),'
                  ' edit = c("L544P", "K700E", "G241ter", "T358A"),'
                  ' consequence = c("missense", "nonsense"),'
                  ' target = sankey_target_start(edits, programs));'
@@ -349,7 +349,7 @@ def test_the_svg_has_one_group_per_edit_with_its_tooltip():
                  ' splicing = splicing)), edits$edit);'
                  'svg <- as.character(sankey_svg(panel, hover));'
                  'cat(lengths(regmatches(svg, gregexpr("<g class=\\"edit\\">", svg))));'
-                 'cat("|", grepl("<title>K700E, residue 700, HEAT 4-8", svg, fixed = TRUE))')
+                 'cat("|", grepl("<title>K700E, residue 700, HEAT 4-7", svg, fixed = TRUE))')
     groups, titled = values(out)
     assert groups.strip() == "4"
     assert titled.strip() == "TRUE"
@@ -368,6 +368,6 @@ def test_the_svg_escapes_markup():
 def test_the_tooltip_lists_both_readouts():
     out = passes('hover <- sankey_tooltips(edits, list(programs = programs, splicing = splicing));'
                  'cat(hover[1])')
-    assert out.startswith("K700E, residue 700, HEAT 4-8, missense, depleted from day 12.")
+    assert out.startswith("K700E, residue 700, HEAT 4-7, missense, depleted from day 12.")
     assert "programs: 1 stress" in out
     assert "splicing: A3SS upstream 75 of 200" in out

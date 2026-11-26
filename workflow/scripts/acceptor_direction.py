@@ -3,7 +3,7 @@
 An A3SS event is two acceptors sharing a donor. The sign of rMATS's difference
 says which one the edit moved usage onto: positive is the long form, whose
 acceptor is upstream in transcript order, into the intron; negative is the
-short form, downstream, into the exon. The HEAT 4-8 mutants shift upstream. The
+short form, downstream, into the exon. The HEAT 4-7 mutants shift upstream. The
 HEAT 9-12 mutants are reported to shift downstream, which rmats_summary.tsv
 cannot show because it counts both directions together, and which
 cryptic_acceptors.py leaves out because it keeps the upstream gain alone.

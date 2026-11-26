@@ -24,12 +24,12 @@ import mmcif
 import sf3b1_structure as placement
 
 RESIDUE_COLUMNS = ["mutant_entry", "protein", "position", "resname", "region",
-                   "heat_4_8", "ca_shift_A", "intron_wild_A", "intron_mutant_A",
+                   "heat_4_7", "ca_shift_A", "intron_wild_A", "intron_mutant_A",
                    "tract_wild_A", "tract_mutant_A"]
 NUCLEOTIDE_COLUMNS = ["mutant_entry", "rna", "position", "base", "branch_point",
                       "tract", "shift_A", "b_factor_wild", "b_factor_mutant"]
 EDIT_COLUMNS = ["mutant_entry", "condition_id", "protein_change", "position",
-                "region", "heat_4_8", "modelled", "ca_shift_A",
+                "region", "heat_4_7", "modelled", "ca_shift_A",
                 "intron_wild_A", "intron_mutant_A", "nucleotide_wild",
                 "nucleotide_mutant", "tract_wild_A", "tract_mutant_A",
                 "class_wild", "class_mutant"]
@@ -146,7 +146,7 @@ def exit_angle(wild, wild_chains, mutant, mutant_chains, tract, window):
 
 
 def residue_table(wild, wild_chains, mutant, mutant_chains, sequence, repeats,
-                  disordered, heat_4_8, tract, mutant_entry):
+                  disordered, heat_4_7, tract, mutant_entry):
     """Every protein residue modelled in both entries: its C-alpha displacement,
     and for SF3B1 its distance to the intron and to the tract in each."""
     intron_wild = wild[wild["chain"] == placement.chain_of(wild_chains, "pre-mRNA")]
@@ -173,7 +173,7 @@ def residue_table(wild, wild_chains, mutant, mutant_chains, sequence, repeats,
                 mutant_residue = placement.residue_atoms(mutant, mutant_chain, position)
                 row.update({
                     "region": placement.region_of(position, repeats, disordered),
-                    "heat_4_8": heat_4_8[0] <= position <= heat_4_8[1],
+                    "heat_4_7": heat_4_7[0] <= position <= heat_4_7[1],
                     "intron_wild_A": distance_to(wild_residue, intron_wild),
                     "intron_mutant_A": distance_to(mutant_residue, intron_mutant),
                     "tract_wild_A": distance_to(wild_residue, tract_wild),
@@ -221,7 +221,7 @@ def edit_table(edits, residues, wild, wild_chains, mutant, mutant_chains,
             mutant_residue = placement.residue_atoms(
                 mutant, placement.chain_of(mutant_chains, "SF3B1"), edit.position)
             row.update({
-                "region": placed["region"], "heat_4_8": placed["heat_4_8"],
+                "region": placed["region"], "heat_4_7": placed["heat_4_7"],
                 "ca_shift_A": placed["ca_shift_A"],
                 "intron_wild_A": placed["intron_wild_A"],
                 "intron_mutant_A": placed["intron_mutant_A"],
@@ -247,8 +247,11 @@ def parse_args(argv=None):
     parser.add_argument("--rmsd-ceiling", type=float, required=True, help="in angstrom")
     parser.add_argument("--exit-window", type=int, default=3,
                         help="tract steps the exit direction is taken over")
-    parser.add_argument("--heat-4-8", type=int, nargs=2, required=True,
+    parser.add_argument("--heat-4-7", type=int, nargs=2, required=True,
                         help="the hotspot window in config, start end")
+    parser.add_argument("--heat-repeats",
+                        help="HEAT repeat table of Cretu et al. 2016; names the repeat of "
+                             "each residue in place of the 11 repeats of UniProt")
     parser.add_argument("--residues-output", required=True)
     parser.add_argument("--nucleotides-output", required=True)
     parser.add_argument("--edits-output", required=True)
@@ -259,6 +262,8 @@ def parse_args(argv=None):
 def main(argv=None):
     args = parse_args(argv)
     sequence, repeats, disordered = placement.uniprot(args.uniprot)
+    if args.heat_repeats:
+        repeats = placement.heat_repeats(args.heat_repeats)
     edits = placement.parse_edits(pd.read_table(args.conditions, dtype=str))
     placement.check_wild_types(edits, sequence)
     substitution = parse_substitution(args.substitution)
@@ -288,14 +293,14 @@ def main(argv=None):
 
     tract = tract_nucleotides(wild, wild_chains, bp_resnum)
     residues = residue_table(wild, wild_chains, mutant, mutant_chains, sequence,
-                             repeats, disordered, args.heat_4_8, tract,
+                             repeats, disordered, args.heat_4_7, tract,
                              args.mutant_entry)
     nucleotides = nucleotide_table(wild, wild_chains, mutant, mutant_chains,
                                    bp_resnum, tract, args.mutant_entry)
     table = edit_table(edits, residues, wild, wild_chains, mutant, mutant_chains,
                        args.mutant_entry)
     angle = exit_angle(wild, wild_chains, mutant, mutant_chains, tract, args.exit_window)
-    window = residues[(residues["protein"] == "SF3B1") & residues["heat_4_8"]]
+    window = residues[(residues["protein"] == "SF3B1") & residues["heat_4_7"]]
 
     residues.to_csv(args.residues_output, sep="\t", index=False, float_format="%.2f")
     nucleotides.to_csv(args.nucleotides_output, sep="\t", index=False, float_format="%.2f")
@@ -305,7 +310,7 @@ def main(argv=None):
         "substitution": args.substitution,
         "sf3b1_residues_wild": n_wild, "sf3b1_residues_mutant": n_mutant,
         "shared_ca": len(positions), "rmsd_A": round(rmsd, 3),
-        "rmsd_heat_4_8_A": round(float(np.sqrt((window["ca_shift_A"] ** 2).mean())), 3),
+        "rmsd_heat_4_7_A": round(float(np.sqrt((window["ca_shift_A"] ** 2).mean())), 3),
         "branch_point": f"A{bp_resnum}",
         "tract_nucleotides": f"{tract[0]}-{tract[-1]}",
         "exit_window": args.exit_window,

@@ -119,10 +119,10 @@ key_data <- function(levels, x, y) {
   data.frame(key_x = x, key_y = y, key_level = factor(levels, levels = levels))
 }
 
-# Length from UniProt and the HEAT repeats from the table sf3b1_heat_repeats.py
-# writes, the 20 of the literature with the two hotspot regions; without the
+# Length from UniProt and the HEAT repeats from the table of Cretu et al.
+# 2016, the 20 repeats with the regions H4 to H7 and H9 to H12; without the
 # table, the 11 repeats UniProt annotates.
-region_colours <- c(`HEAT 4-8` = "#6f42a3", `HEAT 9-12` = "#b5700a")
+region_colours <- c(`HEAT 4-7` = "#6f42a3", `HEAT 9-12` = "#b5700a")
 
 read_protein_track <- function(path, repeats_path = NULL) {
   entry <- jsonlite::fromJSON(path, simplifyVector = FALSE)
@@ -156,7 +156,7 @@ repeat_fill <- function(region) {
 
 protein_track_label <- function(repeats) {
   if (any(repeats$region != "")) {
-    "SF3B1 (residue), boxes:\nHEAT repeats, H4 to H8 purple,\nH9 to H12 gold"
+    "SF3B1 (residue), boxes:\nHEAT repeats, H4 to H7 purple,\nH9 to H12 gold"
   } else {
     "SF3B1 (residue),\nboxes: HEAT repeats"
   }

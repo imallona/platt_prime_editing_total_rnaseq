@@ -502,7 +502,7 @@ panel_event_counts <- function(counts, columns, class_levels, editing = NULL,
     scale_x_discrete(limits = columns, expand = c(0, 0)) +
     scale_y_discrete(limits = rows, expand = c(0, 0),
                      labels = function(row) if (name_on_right) ifelse(row == editing_row, "", row) else row) +
-    labs(x = NULL, y = "class") +
+    labs(x = NULL, y = "type") +
     guides(fill = guide_colourbar(barheight = unit(2, "mm"), barwidth = unit(20, "mm"),
                                   title.position = "top", direction = "horizontal")) +
     print_theme + tile_axes + rotated_x +
@@ -515,7 +515,7 @@ panel_event_counts <- function(counts, columns, class_levels, editing = NULL,
 
 # Class fraction of each edit's called splicing events, one bar per edit in
 # `columns`, drawn above panel_event_counts with the same columns.
-panel_event_shares <- function(counts, columns, event_colours, legend_title = "class") {
+panel_event_shares <- function(counts, columns, event_colours, legend_title = "type") {
   data <- counts %>%
     group_by(condition_id) %>%
     mutate(total = sum(n_significant)) %>%
@@ -535,7 +535,7 @@ panel_event_shares <- function(counts, columns, event_colours, legend_title = "c
     scale_x_discrete(limits = columns) +
     # The tile range of panel_event_counts, so the bars sit over its columns.
     coord_cartesian(xlim = c(0.5, length(columns) + 0.5), expand = FALSE) +
-    labs(x = NULL, y = "class fraction (%)") +
+    labs(x = NULL, y = "type fraction (%)") +
     guides(fill = guide_legend(nrow = 1, title.position = "left")) +
     print_theme +
     theme(axis.text.x = element_blank(), axis.ticks.x = element_blank(),
@@ -775,7 +775,7 @@ panel_literature_classes <- function(calls, literature_symbols, rows, edits,
      else
        annotate("text", x = (length(gene_order) + 1) / 2, y = length(rows) + 0.5 + count_title_rise,
                 label = count_title, size = count_title_mm, family = font)) +
-    scale_fill_manual(values = event_colours, drop = FALSE, name = "class",
+    scale_fill_manual(values = event_colours, drop = FALSE, name = "type",
                       guide = if (class_key) guide_legend(nrow = 1, title.position = "left")
                               else "none") +
     scale_x_continuous(breaks = seq_along(gene_order), labels = gene_order) +
@@ -1360,7 +1360,7 @@ panel_class_share_fitness <- function(share_tests, consequence_colours, fitness_
     # Room above the points for the statistics.
     scale_y_continuous(breaks = scales::breaks_pretty(4),
                        expand = expansion(mult = c(0.05, 0.3))) +
-    labs(x = "DSEs of the class (%)",
+    labs(x = "DSEs of the type (%)",
          y = sprintf("fitness, day %d (log2 FC)", fitness_day)) +
     print_theme + square +
     if (is.null(ncol)) theme(legend.position = "bottom") else
@@ -1372,14 +1372,14 @@ panel_class_share_fitness <- function(share_tests, consequence_colours, fitness_
 }
 
 # Edits ordered by fitness, most depleted first, with the values behind the
-# variant classes of the text: HEAT 4-8 membership and splicing profile as
+# variant classes of the text: HEAT 4-7 membership and splicing profile as
 # strips, then editing, DEG and DSE counts and the class shares of the DSEs.
 # Every cell prints its value, so the shading carries no legend.
 panel_edit_classes <- function(features, fitness, heat_window, ramp, strip_colours) {
   data <- features %>%
     left_join(fitness, by = "edit") %>%
     mutate(region = ifelse(residue >= heat_window[["start"]] & residue <= heat_window[["end"]],
-                           "HEAT 4-8", "outside HEAT 4-8"),
+                           "HEAT 4-7", "outside HEAT 4-7"),
            profile = case_when(is.na(splicing_profile) ~ "no events",
                                splicing_profile == "A3SS upstream" ~ "A3SS upstream",
                                TRUE ~ "SE"))
@@ -1399,14 +1399,14 @@ panel_edit_classes <- function(features, fitness, heat_window, ramp, strip_colou
                        value = log10(events_total + 1), label = compact_count(events_total)),
     data %>%
       pivot_longer(all_of(names(shares)), names_to = "key", values_to = "n") %>%
-      transmute(edit, group = "DSE classes (%)", column = shares[key],
+      transmute(edit, group = "DSE types (%)", column = shares[key],
                 value = ifelse(events_total > 0, 100 * n / events_total, NA_real_),
                 label = percent(value)),
-    data %>% transmute(edit, group = "DSE classes (%)", column = "A3SS up",
+    data %>% transmute(edit, group = "DSE types (%)", column = "A3SS up",
                        value = 100 * a3ss_upstream_share, label = percent(value))) %>%
     mutate(edit = factor(edit, levels = rev(order)),
            group = factor(group, levels = c("fitness", "editing", "magnitude",
-                                            "DSE classes (%)")),
+                                            "DSE types (%)")),
            column = factor(column, levels = column_levels))
   tiles <- function(group_name, scale, names = FALSE) {
     ggplot(filter(long, group == group_name), aes(column, edit)) +
@@ -1420,9 +1420,9 @@ panel_edit_classes <- function(features, fitness, heat_window, ramp, strip_colou
             axis.text.y = if (names) element_text(size = minor_pt) else element_blank())
   }
   strips <- data %>%
-    transmute(edit = factor(edit, levels = rev(order)), `HEAT 4-8` = region, profile) %>%
+    transmute(edit = factor(edit, levels = rev(order)), `HEAT 4-7` = region, profile) %>%
     pivot_longer(-edit, names_to = "strip", values_to = "class") %>%
-    mutate(strip = factor(strip, levels = c("HEAT 4-8", "profile")))
+    mutate(strip = factor(strip, levels = c("HEAT 4-7", "profile")))
   strip_panel <- ggplot(strips, aes(strip, edit, fill = class)) +
     geom_tile(colour = "white", linewidth = 0.3) +
     scale_fill_manual(values = strip_colours, name = NULL) +
@@ -1439,7 +1439,7 @@ panel_edit_classes <- function(features, fitness, heat_window, ramp, strip_colou
     tiles("editing", scale_fill_gradient(low = "white", high = ramp[["editing_high"]],
                                          limits = c(0, 100))),
     tiles("magnitude", scale_fill_gradient(low = "white", high = "grey45")),
-    tiles("DSE classes (%)", scale_fill_gradient(low = "white", high = ramp[["viridis_25"]],
+    tiles("DSE types (%)", scale_fill_gradient(low = "white", high = ramp[["viridis_25"]],
                                                  limits = c(0, 100), na.value = "grey95")),
     nrow = 1, widths = c(1, 2, 1, 2, 6))
 }
@@ -1753,7 +1753,7 @@ panel_shift_direction <- function(direction, order_down, ramp, min_shift, max_sh
 }
 
 # As the structure scope of config/palette.tsv.
-structure_group_colours <- c(`HEAT 4-8` = "#882d77", `other` = "#a8a9aa")
+structure_group_colours <- c(`HEAT 4-7` = "#882d77", `other` = "#a8a9aa")
 
 # Each modelled edit against the RNA and the SF3b partners.
 panel_structure_distances <- function(placement, order_down) {
@@ -1761,7 +1761,7 @@ panel_structure_distances <- function(placement, order_down) {
                u2_snrna_A = "U2 snRNA", phf5a_bound = "PHF5A")
   data <- placement %>%
     filter(as.logical(modelled_bound), condition_id %in% levels(order_down(condition_id))) %>%
-    transmute(condition_id, heat = ifelse(as.logical(heat_4_8), "HEAT 4-8", "other"),
+    transmute(condition_id, heat = ifelse(as.logical(heat_4_7), "HEAT 4-7", "other"),
               across(all_of(names(targets)), as.numeric)) %>%
     pivot_longer(all_of(names(targets)), names_to = "target", values_to = "distance") %>%
     mutate(target = factor(targets[target], levels = targets),

@@ -469,7 +469,7 @@ sharing_pairs %>%
             .groups = "drop")
 ```
 
-`r sum(pooled$q_value < params$sharing_q)` of the `r nrow(pooled)` pooled pairs share more events than two random lists of their sizes would. The pairs at the top are the HEAT 4-8 residues. By the overlap coefficient, the smaller lists of those pairs are contained in the larger ones.
+`r sum(pooled$q_value < params$sharing_q)` of the `r nrow(pooled)` pooled pairs share more events than two random lists of their sizes would. The pairs at the top are the HEAT 4-7 residues. By the overlap coefficient, the smaller lists of those pairs are contained in the larger ones.
 
 ```{r sharing-set-sizes}
 sharing_sets %>%

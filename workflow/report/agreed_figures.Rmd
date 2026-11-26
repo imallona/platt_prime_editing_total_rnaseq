@@ -33,7 +33,7 @@ params:
   cohort_sets: "resources/literature/cohort_sharing_sets.tsv"
   placement: "results/structure/sf3b1_placement_9K1R.tsv"
   background: "results/structure/sf3b1_background_9K1R.tsv"
-  heat_repeats: "results/structure/sf3b1_heat_repeats_9K1R.tsv"
+  heat_repeats: "config/sf3b1_heat_repeats_cretu2016.tsv"
   calibration: "results/splicing/rmats/rmats_calibration.tsv"
   sashimi_dir: "results/splicing/sashimi"
   sashimi_events: "results/splicing/sashimi/tracks/events.tsv"
@@ -61,7 +61,7 @@ params:
   sharing_q: 0.05
   min_shift_nt: 10
   max_shift_nt: 30
-  heat_4_8: "643-840"
+  heat_4_7: "606-758"
   permutations: 10000
   commit: "unknown"
 ---
@@ -237,7 +237,7 @@ key_consequences <- c("missense", "nonsense", "synonymous", "intergenic")
 count_cell_mm <- c(4.37, 3.53)
 shares_mm <- 31.7
 
-# 3f: the class fractions over their counts, on the same columns.
+# 3f: the type fractions over their counts, on the same columns.
 share_columns <- c(edit_levels, "controls")
 share_rows <- length(event_levels) + 2
 shares_over_counts <- wrap_plots(
@@ -258,7 +258,7 @@ heat_axes <- c(`A3SS events of all\nthe edit's events` = "A3SS events\n(% total)
                `upstream gains of the\nA3SS shifts of 10-30 nt` = "upstream gains\n(% of A3SS)")
 heat_panel <- if (!heat_ready) placeholder_panel("feature table or\nHEAT repeats not available") else
   panel_hd_acceptors(features, direction, heat_window, edit_levels,
-                     structure_colours[["HEAT 4-8"]], key_groups = "HEAT 4-8") +
+                     structure_colours[["HEAT 4-7"]], key_groups = "HEAT 4-7") +
   facet_wrap(~ measure, nrow = 1, strip.position = "bottom", labeller = as_labeller(heat_axes)) +
   labs(x = NULL) +
   theme(strip.placement = "outside", strip.text = element_text(size = major_pt))
@@ -286,10 +286,10 @@ save_figure_panels(list(
                                  consequence_colours = consequence_colours) +
                coord_cartesian(clip = "off"),
              size_mm = c(64, 41)),
-  panel_spec("panel_3e", "e", "rMATS event classes", draft_3$c, size_mm = c(42, 39)),
-  panel_spec("panel_3f", "f", "event classes per edit, fractions over counts",
+  panel_spec("panel_3e", "e", "rMATS event types", draft_3$c, size_mm = c(42, 39)),
+  panel_spec("panel_3f", "f", "event types per edit, fractions over counts",
              shares_over_counts, fixed = TRUE),
-  panel_spec("panel_3g", "g", "A3SS fraction and upstream gains, HEAT 4-8 against the rest",
+  panel_spec("panel_3g", "g", "A3SS fraction and upstream gains, HEAT 4-7 against the rest",
              heat_panel, size_mm = c(60, 51)),
   panel_spec("panel_3h", "h", "delta PSI profile correlation",
              panel_dpsi_similarity(dpsi_similarity, edit_tree, editing_of, cell_mm = matrix_cell_mm,
@@ -301,14 +301,14 @@ save_figure_panels(list(
   "agreed_figure_3")
 ```
 
-Figure 3. (a) RNA against gDNA editing. (b) SF3B1 expression. (c) Expression shift correlation between edits over the recurrent DEGs, clustered; right, each edit's DEGs up and down. (d) Concordance with scPE-seq, coloured by consequence. (e) rMATS event classes. (f) Event classes per edit. (g) Edits in HEAT 4-8, shaded, against the others: left, A3SS fraction of all called events; right, fraction of A3SS shifts of 10-30 nt that gain the upstream acceptor. (h) Delta PSI profile correlation.
+Figure 3. (a) RNA against gDNA editing. (b) SF3B1 expression. (c) Expression shift correlation between edits over the recurrent DEGs, clustered; right, each edit's DEGs up and down. (d) Concordance with scPE-seq, coloured by consequence. (e) rMATS event types. (f) Event types per edit. (g) Edits in HEAT 4-7, shaded, against the others: left, A3SS fraction of all called events; right, fraction of A3SS shifts of 10-30 nt that gain the upstream acceptor. (h) Delta PSI profile correlation.
 
 <details><summary>Tests</summary>
 
 - b: asterisk, edgeR FDR < `r params$expression_fdr` against the controls
 - c: Pearson r of the expression shifts (mean log2 CPM, edit minus control) over the `r dge_overlap$genes` genes DE (edgeR FDR < `r params$expression_fdr`) in at least two edits; the two edits of a pair are taken against different control conditions (one against chr10, the other against chr6a, averaged over both assignments), since shifts against the same control libraries correlate without any effect (expected r 0.33); average linkage on one minus r; colours span the r between two different edits, rounded out to 0.1, white at the lowest r when no pair is negative and at 0 otherwise, the diagonal at the top colour; right, DEGs up (red) and down (blue) per edit
 - d: Spearman over the `r concordance_genes` responsive genes of the screen; grey bar, mismatched edits; filled and asterisk, matched edit above every mismatched one
-- f: bottom, DSEs per class (FDR < `r params$fdr`); top row, gDNA edited (%)
+- f: bottom, DSEs per type (FDR < `r params$fdr`); top row, gDNA edited (%)
 - g: dashed, group median; left, A3SS fraction of all calls, `r a3ss_text`; right, upstream acceptor gained among A3SS shifts of 10-30 nt, `r window_text`; `r window_note`
 - h: Pearson over every called event, average linkage; columns in the order of the rows; colours as c; right, gDNA edited (%)
 - c, h: a cell with r >= `r label_r_from` between two different edits prints 100 r
@@ -545,13 +545,13 @@ save_figure_panels(list(
   "agreed_figure_4")
 ```
 
-Figure 4. (a) Published cohort overlap per class; in brackets, carriers; asterisk, cohorts of Alsafadi et al., the others from TCGA. (b) Events in known targets. (c) Known target events and the gene's expression in the edits calling them. (d) DSEs against DEGs. (e) Fitness screen against DEGs and DSEs; bands, day `r fitness_day` range of the intergenic and synonymous screen elements.
+Figure 4. (a) Published cohort overlap per event type; in brackets, carriers; asterisk, cohorts of Alsafadi et al., the others from TCGA. (b) Events in known targets. (c) Known target events and the gene's expression in the edits calling them. (d) DSEs against DEGs. (e) Fitness screen against DEGs and DSEs; bands, day `r fitness_day` range of the intergenic and synonymous screen elements.
 
 <details><summary>Tests</summary>
 
-- a: cohorts with at least `r min_cohort_events` events of the class; black ring, overlap FDR < `r params$sharing_q` (hypergeometric)
+- a: cohorts with at least `r min_cohort_events` events of the type; black ring, overlap FDR < `r params$sharing_q` (hypergeometric)
 - b: known missplicing targets called in at least four edits; bars, known targets misspliced per edit
-- c: TTI1 and PHGDH, the known targets DSE and DE in most edits, and SUGP1 and MAP3K7, two of the most cited known targets with an edit DSE and DE; per gene its event called in most edits; PSI per library from rMATS for the controls and the edits calling the event, bar at the mean; log2 fold change of the gene in those edits, asterisk at edgeR FDR < `r params$expression_fdr`; the schematic shows the event class, not the gene structure
+- c: TTI1 and PHGDH, the known targets DSE and DE in most edits, and SUGP1 and MAP3K7, two of the most cited known targets with an edit DSE and DE; per gene its event called in most edits; PSI per library from rMATS for the controls and the edits calling the event, bar at the mean; log2 fold change of the gene in those edits, asterisk at edgeR FDR < `r params$expression_fdr`; the schematic shows the event type, not the gene structure
 - d: non-synonymous edits, `r de_text`
 - e: day `r fitness_day`, mean log2 fold change against day 2 over three replicates
 - d, e: a name next to its point has no connector
@@ -610,7 +610,7 @@ save_figure_panels(list(
                agreed_dse_de_genes, edit_levels, direction_colours, event_colours[event_levels],
                drop_empty_edits = TRUE)),
              size_mm = c(85, 96)),
-  panel_spec("panel_ed6d", "d", "fitness against DSE class fractions",
+  panel_spec("panel_ed6d", "d", "fitness against DSE type fractions",
              if (is.null(agreed_share_tests)) placeholder_panel("fitness screen\nnot available") else
                try_panel("class shares", panel_class_share_fitness(
                  agreed_share_tests, consequence_colours, fitness_day, ncol = 1) +
@@ -625,15 +625,15 @@ save_figure_panels(list(
   "agreed_supplementary_figure_4")
 ```
 
-Supplementary figure 4. (a) Further known target events and the gene's expression in the edits calling them. (b) Genes with a DSE that are also DE, observed over expected by chance, per edit and event class. (c) Genes with a DSE that are also DE. (d) Fitness against DSE class fractions. (e) Edit features, each column on the scale of its unit; grey, no value.
+Supplementary figure 4. (a) Further known target events and the gene's expression in the edits calling them. (b) Genes with a DSE that are also DE, observed over expected by chance, per edit and event type. (c) Genes with a DSE that are also DE. (d) Fitness against DSE type fractions. (e) Edit features, each column on the scale of its unit; grey, no value.
 
 <details><summary>Tests</summary>
 
 - a: as figure 4c, for DLST and TMEM14C and for the other most cited known targets with an edit DSE and DE
-- b: genes measured by both edgeR and rMATS in the edit; DSE, a called rMATS event of the class; DE, edgeR FDR < `r params$expression_fdr`; expected, summed over strata of logCPM deciles by tested events per gene (1 to 5 or more), since splicing calls rise with both; Mantel-Haenszel test over the same strata, asterisk at BH q < 0.05 over the edits of a class; all edits, the edits pooled with the edit as a stratum, `r with(dse_de %>% filter(edit == "all edits", class == "all"), sprintf("%d observed against %.0f expected, odds ratio %.2f, p %s", observed, expected, odds_ratio, format.pval(p, digits = 2)))` over all classes; grey, no DSE or no DE gene
-- c: genes measured by both edgeR and rMATS with a called event and DE (edgeR FDR < `r params$expression_fdr`) in the same edit; known missplicing targets with any such edit (`r n_distinct(agreed_dse_de_genes$gene[agreed_dse_de_genes$known_target])`), other genes with at least 3; edits without a gene shown are left out; right, the classes of the gene's called events, in the class colours of figure 3e; `r sprintf('%.0f', dse_de_up)`% of the gene and edit pairs up; `r sprintf('%.0f', dse_de_toward)`% of their events with a known direction shift toward the nonproductive form, against `r sprintf('%.0f', dse_only_toward)`% for the genes with a DSE not DE; every event of every such gene in `agreed_dse_de_genes.tsv` (`r nrow(agreed_dse_de_genes)` events, `r n_distinct(paste(agreed_dse_de_genes$edit, agreed_dse_de_genes$gene))` gene and edit pairs)
+- b: genes measured by both edgeR and rMATS in the edit; DSE, a called rMATS event of the type; DE, edgeR FDR < `r params$expression_fdr`; expected, summed over strata of logCPM deciles by tested events per gene (1 to 5 or more), since splicing calls rise with both; Mantel-Haenszel test over the same strata, asterisk at BH q < 0.05 over the edits of a type; all edits, the edits pooled with the edit as a stratum, `r with(dse_de %>% filter(edit == "all edits", class == "all"), sprintf("%d observed against %.0f expected, odds ratio %.2f, p %s", observed, expected, odds_ratio, format.pval(p, digits = 2)))` over all types; grey, no DSE or no DE gene
+- c: genes measured by both edgeR and rMATS with a called event and DE (edgeR FDR < `r params$expression_fdr`) in the same edit; known missplicing targets with any such edit (`r n_distinct(agreed_dse_de_genes$gene[agreed_dse_de_genes$known_target])`), other genes with at least 3; edits without a gene shown are left out; right, the types of the gene's called events, in the type colours of figure 3e; `r sprintf('%.0f', dse_de_up)`% of the gene and edit pairs up; `r sprintf('%.0f', dse_de_toward)`% of their events with a known direction shift toward the nonproductive form, against `r sprintf('%.0f', dse_only_toward)`% for the genes with a DSE not DE; every event of every such gene in `agreed_dse_de_genes.tsv` (`r nrow(agreed_dse_de_genes)` events, `r n_distinct(paste(agreed_dse_de_genes$edit, agreed_dse_de_genes$gene))` gene and edit pairs)
 
-- d: each class's fraction of the edit's DSEs against fitness, over the edits with called events; Spearman rho and permutation p over `r params$permutations` draws in the corner; fitness, day `r fitness_day` mean log2 fold change against day 2 over the screen elements of the edit, as figure 4e
+- d: each type's fraction of the edit's DSEs against fitness, over the edits with called events; Spearman rho and permutation p over `r params$permutations` draws in the corner; fitness, day `r fitness_day` mean log2 fold change against day 2 over the screen elements of the edit, as figure 4e
 
 </details>
 
@@ -643,8 +643,8 @@ Supplementary figure 4. (a) Further known target events and the gene's expressio
 Report only, out of the manuscript figures.
 
 ```{r agreed-edit-classes, fig.width = 180 / 25.4, fig.height = 84 / 25.4, out.width = "100%"}
-class_strip_colours <- c(`HEAT 4-8` = structure_group_colours[["HEAT 4-8"]],
-                         `outside HEAT 4-8` = structure_group_colours[["other"]],
+class_strip_colours <- c(`HEAT 4-7` = structure_group_colours[["HEAT 4-7"]],
+                         `outside HEAT 4-7` = structure_group_colours[["other"]],
                          `A3SS upstream` = "#cc6677", SE = "#88ccee", `no events` = "grey85")
 if (is.null(agreed_fitness) || is.null(heat_window)) {
   placeholder_panel("fitness screen\nnot available")
@@ -654,16 +654,16 @@ if (is.null(agreed_fitness) || is.null(heat_window)) {
 }
 ```
 
-Rows by day `r fitness_day` fitness, most depleted first; HEAT 4-8 from the repeats of PDB 9K1R; profile, the dominant class of the edit's events, A3SS upstream when its A3SS shifts mostly gain the upstream acceptor; A3SS up, that upstream share (%)
+Rows by day `r fitness_day` fitness, most depleted first; HEAT 4-7, residues 606 to 758 (Cretu et al. 2016); profile, the dominant type of the edit's events, A3SS upstream when its A3SS shifts mostly gain the upstream acceptor; A3SS up, that upstream share (%)
 
 ```{r agreed-share-tests}
 if (!is.null(agreed_share_tests)) {
   agreed_share_tests$tests %>%
-    knitr::kable(digits = 3, caption = "DSE class shares against fitness.")
+    knitr::kable(digits = 3, caption = "DSE type shares against fitness.")
 }
 ```
 
-Supplementary table: Spearman rho of each class's share of the edit's DSEs against fitness, over the edits with called events; permutation p over `r params$permutations` draws; fitness, day `r fitness_day` mean over the screen elements of the edit, as figure 4e
+Supplementary table: Spearman rho of each type's share of the edit's DSEs against fitness, over the edits with called events; permutation p over `r params$permutations` draws; fitness, day `r fitness_day` mean over the screen elements of the edit, as figure 4e
 
 # Session
 

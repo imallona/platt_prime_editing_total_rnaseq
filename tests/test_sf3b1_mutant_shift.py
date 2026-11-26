@@ -81,7 +81,7 @@ def run(tmp_path, mutant_rows, substitution="K1071E", ceiling=2.0):
                 "--wild-type", str(wild), "--wild-type-entry", "WILD",
                 "--mutant", str(mutant), "--mutant-entry", "MUTANT",
                 "--substitution", substitution, "--rmsd-ceiling", str(ceiling),
-                "--exit-window", "1", "--heat-4-8", "643", "840",
+                "--exit-window", "1", "--heat-4-7", "606", "758",
                 "--residues-output", str(outputs["residues"]),
                 "--nucleotides-output", str(outputs["nucleotides"]),
                 "--edits-output", str(outputs["edits"]),

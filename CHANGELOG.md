@@ -1,5 +1,20 @@
 # Changelog
 
+## 2026-11-26
+
+### HEAT repeats from Cretu et al. 2016, hotspot region H4 to H7 (ADR 0051)
+
+- The 20 HEAT repeats of SF3B1 are read from `config/sf3b1_heat_repeats_cretu2016.tsv`, the residue ranges printed in Cretu et al. 2016, Supplemental Data S1 (doi:10.1016/j.molcel.2016.08.036): H4 606-640, H5 641-681, H6 682-720, H7 721-758, H8 759-802, H9 803-845, H12 922-967, H20 1243-1276. `structure.heat_repeats` in the config names the table
+- The hotspot region is H4 to H7, residues 606 to 758, labelled "HEAT 4-7" in figures, captions, keys and the palette. It was "HEAT 4-8": 605 to 797 from the helices of PDB 9K1R in Figure 3g and Figure 4, and the UniProt window 643 to 840 in the structure tables. "HEAT 9-12" is residues 803 to 967
+- Figure 3g and the Figure 4 strip keep the same nine edits (N626D, I641I, W658C, K666R, K700E, A708V, R739G, K741E, L747W); the label and the shaded window change. I641I is in H5; it was in the linker between H4 and H5
+- `sf3b1.windows.heat_4_8: [643, 840]` is now `heat_4_7: [606, 758]`; the script arguments `--heat-4-8` are `--heat-4-7`; the columns `heat_4_8` and `rmsd_heat_4_8_A` of the structure tables are `heat_4_7` and `rmsd_heat_4_7_A`. With 643 to 840 the group had seven edits; N626D and I641I join it in the structure reports, `cohort_comparison` and `figure_candidates`. `expression_splicing` had 605 to 797 and 802 to 965 written as numbers, now 606 to 758 and 803 to 967, with the same edits
+- `sf3b1_structure.py` and `sf3b1_mutant_shift.py` take `--heat-repeats` and name the repeat of each residue H1 to H20 in `region`, which had the 11 repeats of UniProt
+- `sf3b1_heat_repeats.py` and the rule `sf3b1_heat_repeats` are deprecated as the source of the repeats and kept as a check; no rule reads their output. Against Cretu's ranges the 9K1R pairing has 90% of residues 491 to 1242 in the same repeat, starts within 3 residues and ends within 8
+- `sf3b1_pymol.py` labels each repeat at its first residue
+- The counts and distance ranges in the answers of `sf3b1_structure.Rmd` are rewritten for nine edits; its other written answers and those of the cohort report date from the earlier group
+- `tests/test_heat_repeats_table.py` checks the table against the printed ranges and the config window against the H4 to H7 rows
+- On Euler the structure rules and the reports have to be rerun together, since older tables have the old column names: a forced run of those rules, which does not reach the alignments or rMATS
+
 ## 2026-11-23
 
 - Figure 3 follows the assembler's page (180 x 172.5 mm). Panel sizes in `agreed_figures.Rmd`: cells of 3c and 3h at 2.83 mm with the colour key beside the rotated column names, 3f columns 4.37 mm by rows 3.53 mm under bars 31.7 mm tall with "edited (%)" on the right of its row, 3d 64 x 41 mm, 3e 42 x 39 mm, 3g 60 x 51 mm with one key entry under the panel. The consequence key is under 3a only and serves 3b.
@@ -9,6 +24,7 @@
 - 3c: the count columns are named "up" and "down" over one "DEGs", which keeps them clear of 3g. The cells of 3c and 3h with r >= 0.5 between two different edits print 100 r at 6 pt (".62" at 6 pt is wider than a cell).
 - 4a: carriers in brackets after each cohort's name, the DSE numbers right over the grid, the class names in boxes level with the title of 4b's bars, more room between the classes, and the keys on two lines from under the row names. 4b has its own row names. 4b: "# variants" centred over the genes, the class key on the line of the keys of 4a, and the bars of known targets on the rows of the other panels (they were spread over 16 rows instead of 17).
 - 4d and 4e share the key right of 4e; its band key is titled "day 19 LFC range". A name next to its point has no connector.
+- The rMATS events (SE, A3SS, A5SS, MXE, RI) are called types, as rMATS does, in the axis and key titles of 3f, 4b, Extended Data 6d and the edit features figure, and in the captions of `agreed_figures.Rmd`. Table columns and code keep `class`.
 - Extended Data 5: the acceptor logos, A at -15 and its power plot (5i, `panel_ed5i`, `panel_ed5i_power`) are left out, as on the assembler's page, so the page ends at 5h; their code is commented out in `agreed_figures.Rmd`, and they stay in `assembled_figures.Rmd` and `cryptic_acceptor_logos.html`. 5c at 2.97 mm cells with its key on the right, as tall as 5b; 5h with the edits along x, as tall as 5f; the keys of 5d and 5g under the scatters; the key of 5e on one line without a title.
 - Extended Data 6: 6a over the page width; 6d in one column right of 6b, 6c and 6e, starting level with 6b and ending level with 6e, at facets 33 mm wide and 29.1 mm tall, with no point named; the y axis of the last gene of 6a is over the y axes of 6d. 6e: the keys in one line in the order of the columns, the consequence key first; "consequence" over its column; fractions white to the lab purple from 0 to 1; the cNMF usage shift on its own blue to red scale (-0.1 to 0.1), its column still between editing and acceptors; the keys start under the names of 15 characters, the two longer names ending between two keys; the note on grey cells is in the caption only; distances white to the lab green. `unit_scales` in `figure4_panels.R` has the scales; signed scores keep the former blue to red scale under the unit `score`.
 - `assemble_page.py` measures each panel with Ghostscript on the PDF's own page size and keeps 0.5 pt around the drawn content. The former measure cut 0.3 mm off the lowest label of some panels. It now also needs `gs` and `pdfinfo`.

@@ -237,7 +237,7 @@ def competing_acceptors(rows_by_library, min_reads, shift_window):
     is annotated. What separates mutant from control is the ratio, so that is
     what this measures.
 
-    Both directions are kept. The HEAT 4-8 mutants shift to an acceptor upstream
+    Both directions are kept. The HEAT 4-7 mutants shift to an acceptor upstream
     of the major one; the HEAT 9-12 mutants are reported to shift downstream, so
     a table holding only the upstream window cannot show the difference.
     """

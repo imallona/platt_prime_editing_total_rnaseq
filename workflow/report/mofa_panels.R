@@ -641,7 +641,7 @@ panel_along_sf3b1 <- function(context, edit_scores, repeats, hotspot, factor_nam
     geom_hline(yintercept = 0, linewidth = 0.25, colour = "grey60") +
     geom_segment(aes(xend = residue, y = 0, yend = score), linewidth = 0.25, colour = "grey45") +
     geom_point(aes(colour = consequence), size = 1.4) +
-    ggrepel::geom_text_repel(aes(label = edit), size = minor_mm, family = font,
+    ggrepel::geom_text_repel(aes(label = display_edit(edit)), size = minor_mm, family = font,
                              min.segment.length = 0, segment.size = 0.2, box.padding = 0.2,
                              max.overlaps = Inf, seed = 1) +
     scale_colour_manual(values = consequence_colours, name = NULL) +
@@ -661,7 +661,7 @@ panel_score_against <- function(data, x, y, x_label, y_label, colour, colours,
   p <- ggplot(keep, mapping) +
     geom_hline(yintercept = 0, linewidth = 0.25, colour = "grey75") +
     geom_point(alpha = 0.9) +
-    ggrepel::geom_text_repel(aes(label = edit), size = minor_mm, family = font,
+    ggrepel::geom_text_repel(aes(label = display_edit(edit)), size = minor_mm, family = font,
                              colour = "black", min.segment.length = 0, segment.size = 0.2,
                              box.padding = 0.2, max.overlaps = Inf, seed = 1,
                              show.legend = FALSE) +
@@ -939,7 +939,7 @@ panel_direction_control <- function(by_kind, min_genes = 10) {
                    colour = "grey55") +
     geom_linerange(aes(ymin = low_stop, ymax = high_stop), linewidth = 0.2, colour = "grey55") +
     geom_point(size = 1.2) +
-    ggrepel::geom_text_repel(aes(label = edit), size = minor_mm, family = font,
+    ggrepel::geom_text_repel(aes(label = display_edit(edit)), size = minor_mm, family = font,
                              min.segment.length = 0, segment.size = 0.2, box.padding = 0.2,
                              max.overlaps = Inf, seed = 1) +
     scale_x_continuous(limits = c(0, 100)) + scale_y_continuous(limits = c(0, 100)) +
@@ -982,7 +982,7 @@ panel_program_scatter <- function(pairs, rise, edit_scores, cells) {
   ggplot(data, aes(score, usage)) +
     geom_hline(yintercept = 0, linewidth = 0.25, colour = "grey75") +
     geom_point(aes(size = cells), alpha = 0.8) +
-    ggrepel::geom_text_repel(aes(label = edit), size = minor_mm, family = font,
+    ggrepel::geom_text_repel(aes(label = display_edit(edit)), size = minor_mm, family = font,
                              min.segment.length = 0, segment.size = 0.2, box.padding = 0.15,
                              max.overlaps = Inf, seed = 1) +
     scale_size_continuous(range = c(0.4, 2.4), name = "cells of the variant (count)") +

@@ -84,7 +84,7 @@ hd_group_panel <- function(features, column, window, label, point_colour, percen
   data$x <- data$centre + spread_offsets(data$group, data$value)
   # side -1 puts the names left of the first box, +1 right of the second.
   name_column <- function(rows, side) {
-    ggrepel::geom_text_repel(data = data[rows, ], aes(label = edit),
+    ggrepel::geom_text_repel(data = data[rows, ], aes(label = display_edit(edit)),
                              size = minor_mm, family = font, direction = "y",
                              nudge_x = side * 0.35, hjust = if (side < 0) 1 else 0,
                              xlim = if (side < 0) c(-0.9, 0.75) else c(2.75, 4.4),
@@ -119,12 +119,14 @@ panel_hd_a3ss_share <- function(features, window, point_colour) {
 
 # The A3SS fraction of each edit's calls and the upstream gains among its A3SS
 # shifts of 10-30 nt, one row per edit along the protein, the HEAT 4-7 edits
-# on a shaded band; a line per group at its median.
+# on a shaded band; a line per group at its median. An edit with too few events
+# for a measure is written NA in that facet instead of leaving the row empty.
 panel_hd_acceptors <- function(features, direction, window, order, point_colour,
                                min_window_events = 5, outside_colour = "grey45",
-                               key_groups = c("HEAT 4-7", "outside HEAT 4-7")) {
+                               key_groups = c("HEAT 4-7", "outside HEAT 4-7"),
+                               missing_colour = "grey45") {
   measures <- c(a3ss_share = "A3SS events of all\nthe edit's events",
-                window_upstream_share = "upstream gains of the\nA3SS shifts of 10-30 nt")
+                window_upstream_share = "Upstream gains of the\nA3SS shifts of 10-30 nt")
   fraction <- function(data, column) {
     tested <- hd_group_test(data, column, window)$data
     tibble(edit = tested$edit, group = tested$group, value = 100 * tested[[column]],
@@ -136,6 +138,10 @@ panel_hd_acceptors <- function(features, direction, window, order, point_colour,
              "window_upstream_share"))
   rows <- rev(intersect(order, data$edit))
   data$edit <- factor(data$edit, levels = rows)
+  absent <- tidyr::expand_grid(edit = factor(rows, levels = rows),
+                               measure = factor(measures, levels = measures)) %>%
+    dplyr::anti_join(data, by = c("edit", "measure")) %>%
+    mutate(value = 50)
   inside <- unique(as.character(data$edit[data$group == "HEAT 4-7"]))
   band <- tibble(y = match(inside, rows))
   medians <- data %>%
@@ -148,13 +154,15 @@ panel_hd_acceptors <- function(features, direction, window, order, point_colour,
     geom_vline(data = medians, aes(xintercept = value, colour = group),
                linewidth = 0.35, linetype = "dashed", show.legend = FALSE) +
     geom_point(aes(colour = group), size = 1.4) +
+    geom_text(data = absent, aes(value, edit), inherit.aes = FALSE, label = "NA",
+              size = minor_mm, family = font, colour = missing_colour) +
     facet_wrap(~ measure, nrow = 1) +
     scale_colour_manual(values = colours, name = NULL, breaks = key_groups,
-                        labels = c(`HEAT 4-7` = "HEAT 4-7",
-                                   `outside HEAT 4-7` = "elsewhere")[key_groups]) +
+                        labels = display_level(c(`HEAT 4-7` = "HEAT 4-7",
+                                                 `outside HEAT 4-7` = "elsewhere")[key_groups])) +
     scale_x_continuous(limits = c(0, 100), breaks = c(0, 50, 100)) +
-    scale_y_discrete(limits = rows) +
-    labs(x = "edit's calls (%)", y = NULL) +
+    scale_y_discrete(limits = rows, labels = display_edit) +
+    labs(x = "Edit's calls (%)", y = NULL) +
     print_theme +
     theme(panel.spacing = unit(3, "mm"), legend.position = "bottom",
           legend.box.spacing = unit(1, "pt"))
@@ -215,7 +223,7 @@ panel_events_against_de <- function(features, consequence_colours, controls = NU
   }
   ggplot(data, aes(events_total, de_total)) +
     geom_point(aes(colour = consequence), size = 1.4) +
-    ggrepel::geom_text_repel(aes(label = edit), size = minor_mm, family = font,
+    ggrepel::geom_text_repel(aes(label = display_edit(edit)), size = minor_mm, family = font,
                              # Names may sit above the panel; right of it is the key.
                              ylim = c(NA, Inf),
                              min.segment.length = min_segment, segment.size = 0.2,
@@ -227,7 +235,7 @@ panel_events_against_de <- function(features, consequence_colours, controls = NU
                        expand = expansion(mult = c(0.06, 0.25))) +
     scale_y_continuous(trans = pseudo_log, breaks = count_breaks, labels = scales::comma,
                        expand = expansion(mult = c(0.08, 0.2))) +
-    scale_colour_manual(values = consequence_colours, name = NULL) +
+    scale_colour_manual(values = consequence_colours, labels = display_level, name = NULL) +
     labs(x = "DSEs (count)", y = "DEGs (count)") +
     coord_cartesian(clip = "off") +
     print_theme + square + scatter_key

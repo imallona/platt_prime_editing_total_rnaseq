@@ -2,10 +2,10 @@
 # workflow/report/palette.R and by workflow/scripts/build_track_hub.py, which
 # converts hex to the R,G,B triple UCSC takes.
 #
-# The consequence, fitness and pathogenicity scopes are the lab scheme, shared
-# with the rest of the SF3B1 figures so a colour means the same thing in a report
-# and in a manuscript panel. The other categorical scopes are Paul Tol's
-# colour-blind safe sets. The condition scope
+# The consequence, event, fitness and pathogenicity scopes are the lab scheme,
+# shared with the rest of the SF3B1 figures so a colour means the same thing in a
+# report and in a manuscript panel. The remaining categorical scopes are Paul
+# Tol's colour-blind safe sets. The condition scope
 # holds all 18, hue tracking consequence, but more than about eight drawn at
 # once stop being distinguishable; colour by consequence instead when a figure
 # holds the full set.
@@ -17,7 +17,7 @@ scope	key	hex
 group	edited	#332288
 group	control	#88ccee
 consequence	missense	#f5b452
-consequence	nonsense	#e1475e
+consequence	nonsense	#882d77
 consequence	synonymous	#019e73
 consequence	intergenic	#467db8
 # The lab scheme names these depleted and enriched. A detrimental variant is the
@@ -29,11 +29,14 @@ pathogenicity	pathogenic	#e1475e
 pathogenicity	ambiguous	#882d77
 pathogenicity	benign	#019e73
 pathogenicity	unknown	#999999
-event	SE	#4477aa
-event	A5SS	#66ccee
-event	A3SS	#cc6677
-event	MXE	#ccbb44
-event	RI	#228833
+# The five DSE types in the order the legends list them, the scheme agreed with
+# the lab on 2026-11-30. MXE shares the purple of the nonsense consequence; the
+# two scopes are never a single key in one panel.
+event	SE	#f5b452
+event	A5SS	#467db8
+event	A3SS	#019e73
+event	MXE	#882d77
+event	RI	#cb78a7
 read_set	all_reads	#4477aa
 read_set	reads_125nt	#ccbb44
 read_length	125 nt	#eeeeee

@@ -28,6 +28,10 @@ def report_rscript():
 RSCRIPT = report_rscript()
 pytestmark = pytest.mark.skipif(RSCRIPT is None, reason="needs the sf3b1-qc-report Rscript")
 
+def shown(edit):
+    return edit[:-3] + "*" if edit.endswith("ter") else edit
+
+
 ITEMS = [
     # edit, residue, consequence, category, splicing_profile, cnmf_program_label
     ("G241ter", 241, "nonsense", "fitness and transcriptome", "A3SS upstream", "3, splicing"),
@@ -115,7 +119,7 @@ labels_along_x <- function(p) {
   built <- ggplot_build(p)
   for (i in text_layers(p)) {
     d <- built$data[[i]]
-    if (nrow(d) == nrow(features) && all(d$label %in% features$edit)) {
+    if (nrow(d) == nrow(features) && all(d$label %in% display_edit(features$edit))) {
       return(as.character(d$label[order(d$x)]))
     }
   }
@@ -251,7 +255,7 @@ def test_every_panel_returns_a_plot(facts):
 
 
 def test_rows_with_missing_values_survive(facts):
-    edits = {item[0] for item in ITEMS}
+    edits = {shown(item[0]) for item in ITEMS}
     assert set(facts["map_order"]) == edits
     assert set(facts["heatmap_rows"]) == edits
     assert len(facts["biplot_points"]) == len(ITEMS)
@@ -267,13 +271,13 @@ def test_columns_follow_category_then_subgroup_then_residue(facts):
         named = sorted({item[4] for item in ITEMS if item[4] not in (None, "none")})
         return len(named) if value in (None, "none") else named.index(value)
 
-    expected = [item[0] for item in sorted(
+    expected = [shown(item[0]) for item in sorted(
         ITEMS, key=lambda item: (CATEGORY_ORDER.index(item[3]), subgroup_rank(item[4]), item[1]))]
     assert facts["map_order"] == expected
 
 
 def test_heatmap_rows_follow_the_clustering(facts):
-    assert facts["heatmap_rows"] == facts["hclust_rows"]
+    assert facts["heatmap_rows"] == [shown(row) for row in facts["hclust_rows"]]
     assert facts["de_up_logged"] is True
 
 
@@ -306,7 +310,7 @@ def test_the_repeats_table_replaces_the_uniprot_repeats(facts):
 def test_the_trajectories_name_every_edit_at_its_last_scored_day(facts):
     # The labels are nudged 1.2 days to the right of the last point.
     labels = dict(zip(facts["trajectory_labels"], facts["trajectory_last_days"], strict=True))
-    assert set(labels) == {item[0] for item in ITEMS}
+    assert set(labels) == {shown(item[0]) for item in ITEMS}
     assert labels["P363P"] == pytest.approx(16 + 1.2)
     assert all(day == pytest.approx(19 + 1.2) for edit, day in labels.items() if edit != "P363P")
 

@@ -121,3 +121,15 @@ panel_height <- function(n, each = 2.4, ncol = 1, minimum = 3) {
 row_height <- function(n, each = 0.32, extra = 1.8, minimum = 3.5) {
   max(minimum, max(n, 1) * each + extra)
 }
+
+# The manuscript writes a nonsense edit with an asterisk, G241ter as G241*. The
+# tables key it with "ter", which a file name and a Snakemake wildcard can
+# carry, so the asterisk is applied where the name is drawn and nowhere else.
+display_edit <- function(condition) sub("ter$", "*", condition)
+
+# A drawn key or strip starts with a capital. A name whose first word carries an
+# upper case letter of its own keeps it: cNMF, gDNA, dPSI, scPE-seq.
+display_level <- function(level) {
+  plain <- grepl("^[a-z]+([^[:alnum:]]|$)", level)
+  ifelse(plain, sub("^([a-z])", "\\U\\1", level, perl = TRUE), level)
+}

@@ -1,5 +1,23 @@
 # Changelog
 
+## 2026-11-30
+
+### Figure colours and labels, second review round (ADR 0052)
+
+- The five DSE types take the lab's agreed colours in the order the legends list them: SE #f5b452, A5SS #467db8, A3SS #019e73, MXE #882d77, RI #cb78a7. They were Paul Tol's bright set
+- The nonsense consequence is #882d77, which was #e1475e. It is the colour MXE also takes; no panel keys a consequence and a DSE type at once. The ramps keep the lab red: enrichment, the signed PSI scale, the readout colours and the significance marks are neither
+- Figure 3g draws the HEAT 4-7 edits in black against grey for the edits elsewhere, since the structure purple is now a DSE type; the shaded band still marks the rows. Its right facet writes NA where a variant has fewer than 5 A3SS shifts in the 10 to 30 nt window (A708V, L544P, T358A, A1076V, A1190E), which was an empty row
+- Every figure writes the nonsense edit as G241*. `display_edit` in `workflow/report/theme.R` applies the asterisk where a name is drawn, in the axis labels, the matrix row and column names and the point labels; no data column, file name or wildcard changes
+- "Event type" is "DSE type" in the keys of 3f and 4b, the written legends and the axis titles of the Extended Data panels
+- deltaPSI and delta PSI are dPSI, the spelling the labels already used in places. R's pdf device draws the standard Helvetica, whose encoding has no Greek, so a drawn delta comes out as a dot; logFC, log2FC and log2 fold change are LFC
+- Axis titles, legend titles, facet strips and the values in a key start with a capital, through `display_level` in `workflow/report/theme.R`: Missense, Nonsense, Synonymous, Intergenic, Up, Down, Elsewhere, Detected, Overlap FDR < 0.05, Grey: no value. A term whose first word carries its own capital keeps it, so cNMF, gDNA, dPSI and scPE-seq are untouched.
+- "gDNA editing (%)" is "Editing in gDNA (%)" and "gDNA amplicon reads (%)" is "Amplicon reads in gDNA (%)", which keeps gDNA lower case
+- Figure 4b draws every pie at one radius. It grew with the events in the cell against no key, so the pies show which types a cell holds and not how many events
+- Figures 4a and 4b inset their row gridlines a quarter cell, clear of the row names and the strip above. The key titles of 4a and 4b are 6 pt, the size of the ring label beside them
+- Panel letters sit clear of their panels: a line drawn out of the bottom right corner of a letter, horizontal or vertical, misses the panel it names. The tags of 4a and 4b rise to 5.4 cells and 4b's moves into the gap between a's last column and b's row names, which makes the top block 2.3 mm taller, so figure 4 is 180 by 214 mm; eight letters of the Extended Data pages move in `config/extended_data_5_layout.tsv` and `config/extended_data_6_layout.tsv`. Figure 3 already passed
+- `workflow/scripts/dpsi_similarity_query.R` prints the median and range of the figure 3h correlations for any set of edits, for a number quoted in the text (ADR 0049)
+- Figure 4c and the row under it move 4 mm down the page (`config/figure_4_layout.tsv`), which opens the gap over c, and 4c names its bars LFC. The reference lines of 4c and 4e are black
+
 ## 2026-11-26
 
 ### HEAT repeats from Cretu et al. 2016, hotspot region H4 to H7 (ADR 0051)

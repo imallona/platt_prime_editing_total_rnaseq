@@ -105,9 +105,11 @@ square_key <- function(data, aesthetic, values, title, order) {
   keys <- guide_legend(order = order, override.aes = list(alpha = 1, shape = 15, size = 2.6,
                                                          colour = unname(values)))
   scale <- if (aesthetic == "colour") {
-    scale_colour_manual(values = values, limits = names(values), name = title, guide = keys)
+    scale_colour_manual(values = values, limits = names(values), labels = display_level,
+                        name = title, guide = keys)
   } else {
     scale_shape_manual(values = rep(15, length(values)), limits = names(values),
+                       labels = display_level,
                        name = title, guide = keys)
   }
   list(geom_point(data = data, mapping = mapping, alpha = 0, size = 0.1,
@@ -252,7 +254,7 @@ panel_detection_map <- function(features, protein, subgroup = "splicing_profile"
              vjust = 0, size = minor_mm, family = font) +
     geom_path(data = leaders, aes(x, y, group = edit, alpha = fade), colour = "grey45",
               linewidth = 0.25) +
-    geom_text(data = data, aes(x, rows[["label"]], label = edit, alpha = fade),
+    geom_text(data = data, aes(x, rows[["label"]], label = display_edit(edit), alpha = fade),
               size = minor_mm, family = font) +
     annotate("rect", xmin = data$x - 0.45, xmax = data$x + 0.45,
              ymin = rows[["category"]] - 0.2, ymax = rows[["category"]] + 0.2,
@@ -275,13 +277,15 @@ panel_detection_map <- function(features, protein, subgroup = "splicing_profile"
     square_key(key_data(categories, 1, rows[["label"]]), "colour",
                category_colours[categories], "category", 1) +
     scale_fill_manual(values = subgroup_colours(levels(data$subgroup_value)),
+                      labels = display_level,
                       name = subgroup_title(subgroup), drop = FALSE,
                       guide = subgroup_legend(levels(data$subgroup_value), 2)) +
-    scale_shape_manual(values = detection_marks, drop = FALSE, name = "call",
+    scale_shape_manual(values = detection_marks, drop = FALSE, labels = display_level,
+                       name = "Call",
                        guide = guide_legend(order = 3, override.aes = list(size = 2))) +
     scale_size_area(max_size = 3.2, limits = c(0, log10(max(count_ticks) + 1)),
                     breaks = log10(count_ticks + 1), labels = scales::comma(count_ticks),
-                    oob = scales::squish, name = "count",
+                    oob = scales::squish, name = "Count",
                     guide = guide_legend(order = 4, override.aes = list(shape = 16))) +
     scale_alpha_identity() +
     scale_y_continuous(
@@ -294,7 +298,7 @@ panel_detection_map <- function(features, protein, subgroup = "splicing_profile"
     coord_cartesian(xlim = c(0.5, n + 0.5), ylim = c(bottom, top), expand = FALSE,
                     clip = "off") +
     labs(x = NULL, y = NULL,
-         subtitle = "dot area: count, one scale for DE genes, splicing events and cryptic acceptors") +
+         subtitle = "Dot area: count, one scale for DE genes, splicing events and cryptic acceptors") +
     fig4_theme + bottom_legends +
     theme(axis.line = element_blank(), axis.ticks = element_blank(),
           axis.text.x = element_blank())
@@ -340,24 +344,26 @@ panel_fitness_transcriptome <- function(features, subgroup = "splicing_profile",
     geom_hline(yintercept = y_threshold, linetype = "dashed", linewidth = 0.25,
                colour = "grey50", na.rm = TRUE) +
     geom_point(aes(colour = category, shape = subgroup_value), size = 1.5, stroke = 0.5) +
-    ggrepel::geom_text_repel(aes(label = edit), size = minor_mm, family = font,
+    ggrepel::geom_text_repel(aes(label = display_edit(edit)), size = minor_mm, family = font,
                              min.segment.length = 0.2, segment.colour = "grey60",
                              segment.size = 0.25, box.padding = 0.4, point.size = 2.5,
                              force = 3, max.iter = 1e5, max.time = 2, max.overlaps = Inf,
                              seed = 1) +
     scale_colour_manual(values = category_colours[categories], limits = categories,
-                        name = "category",
+                        labels = display_level,
+                        name = "Category",
                         guide = guide_legend(order = 1,
                                              override.aes = list(shape = 15, size = 2.6))) +
     scale_shape_manual(values = subgroup_shapes(levels(data$subgroup_value)),
+                       labels = display_level,
                        limits = levels(data$subgroup_value), name = subgroup_title(subgroup),
                        guide = subgroup_legend(levels(data$subgroup_value), 2)) +
     scale_y_continuous(breaks = log10(count_ticks + 1),
                        labels = scales::comma(count_ticks)) +
-    labs(x = "fitness score, day 19\n(fraction of the stop codon drop)",
+    labs(x = "Fitness score, day 19\n(fraction of the stop codon drop)",
          y = "DE genes (count, log10 scale)",
          subtitle = if (any(missing)) paste("not plotted, missing value:",
-                                            paste(data$edit[missing], collapse = ", "))) +
+                                            paste(display_edit(data$edit[missing]), collapse = ", "))) +
     fig4_theme + bottom_legends
 }
 
@@ -396,7 +402,7 @@ control_fitness_colours <- c(intergenic = "#9db9da", synonymous = "#cfe8e2")
 panel_fitness_against_de <- function(per_edit, controls, consequence_colours, day = 19,
                                      box_padding = 0.3, force = 3, min_segment = 0.2,
                                      key_levels = NULL,
-                                     band_title = sprintf("controls,\nday %d range", day)) {
+                                     band_title = sprintf("Controls,\nday %d range", day)) {
   # The wider synonymous band first, so the intergenic band stays visible on it.
   bands <- controls %>%
     group_by(variant_type) %>%
@@ -412,22 +418,22 @@ panel_fitness_against_de <- function(per_edit, controls, consequence_colours, da
   ggplot(data, aes(fitness, count_log)) +
     geom_rect(data = bands, aes(xmin = low, xmax = high, ymin = -Inf, ymax = Inf,
                                 fill = variant_type), inherit.aes = FALSE, alpha = 0.7) +
-    geom_vline(xintercept = 0, linewidth = 0.25, colour = "grey50") +
+    geom_vline(xintercept = 0, linewidth = 0.25) +
     geom_point(aes(colour = consequence), size = 1.5, show.legend = TRUE) +
-    ggrepel::geom_text_repel(aes(label = condition_id), size = minor_mm, family = font,
+    ggrepel::geom_text_repel(aes(label = display_edit(condition_id)), size = minor_mm, family = font,
                              min.segment.length = min_segment, segment.colour = "grey60",
                              segment.size = 0.25, box.padding = box_padding, point.size = 3,
                              force = force, max.iter = 1e5, max.time = 5,
                              max.overlaps = Inf, seed = 1) +
     facet_wrap(~ readout, nrow = 1) +
-    scale_fill_manual(values = control_fitness_colours, drop = FALSE,
+    scale_fill_manual(values = control_fitness_colours, drop = FALSE, labels = display_level,
                       name = band_title,
                       guide = guide_legend(order = 1, override.aes = list(shape = NA))) +
-    scale_colour_manual(values = consequence_colours, name = NULL,
+    scale_colour_manual(values = consequence_colours, labels = display_level, name = NULL,
                         limits = key_levels %||% waiver(),
                         guide = guide_legend(order = 2, override.aes = list(fill = NA))) +
     scale_y_continuous(breaks = log10(count_ticks + 1), labels = scales::comma(count_ticks)) +
-    labs(x = sprintf("fitness, day %d (log2 FC)", day), y = "count") +
+    labs(x = sprintf("Fitness, day %d (LFC)", day), y = "Count") +
     print_theme + square + bottom_legends + theme(panel.spacing = unit(4, "mm"))
 }
 
@@ -452,19 +458,20 @@ panel_fitness_trajectories <- function(features) {
     geom_hline(yintercept = 0, linewidth = 0.25, colour = "grey60") +
     geom_line(linewidth = 0.35) +
     geom_point(size = 0.9) +
-    ggrepel::geom_text_repel(data = last, aes(label = edit), size = minor_mm, family = font,
+    ggrepel::geom_text_repel(data = last, aes(label = display_edit(edit)), size = minor_mm, family = font,
                              direction = "y", nudge_x = 1.2, hjust = 0,
                              segment.size = 0.2, segment.colour = "grey60",
                              min.segment.length = 0.2, max.overlaps = Inf, seed = 1,
                              show.legend = FALSE) +
     scale_colour_manual(values = category_colours[categories], limits = categories,
-                        name = "category",
+                        labels = display_level,
+                        name = "Category",
                         guide = guide_legend(order = 1,
                                              override.aes = list(shape = 15, size = 2.6,
                                                                  linetype = 0))) +
     scale_x_continuous(breaks = fitness_days, limits = c(min(fitness_days), max(fitness_days) + 6),
                        expand = expansion(mult = c(0.03, 0))) +
-    labs(x = "day", y = "fitness score\n(fraction of the stop codon drop)") +
+    labs(x = "Day", y = "Fitness score\n(fraction of the stop codon drop)") +
     fig4_theme + bottom_legends
 }
 
@@ -543,11 +550,11 @@ unit_scales <- list(
   count = list(limits = c(0, 4), ticks = log10(c(0, 10, 100, 1000) + 1),
                tick_labels = c("0", "10", "100", "1k"),
                colours = c("#ffffff", "#e1475e"), values = c(0, 1),
-               title = "count\n(log10 scale)", short_title = "count (log10)"),
+               title = "Count\n(log10 scale)", short_title = "Count (log10)"),
   fraction = list(limits = c(0, 1), ticks = c(0, 0.5, 1),
                   tick_labels = c("0", "0.5", "1"),
                   colours = c("#ffffff", "#882d77"), values = c(0, 1),
-                  title = "fraction", short_title = "fraction"),
+                  title = "Fraction", short_title = "Fraction"),
   shift = list(limits = c(-0.1, 0.1), ticks = c(-0.1, 0, 0.1),
                tick_labels = c("-0.1", "0", "0.1"),
                colours = c("#467db8", "#f7f7f7", "#e1475e"), values = c(0, 0.5, 1),
@@ -556,21 +563,21 @@ unit_scales <- list(
                tick_labels = c("-0.5", "0", "0.5", "1"),
                colours = c("#467db8", "#f7f7f7", "#e1475e"),
                values = scales::rescale(c(-0.5, 0, 1.25)),
-               title = "score", short_title = "score"),
+               title = "Score", short_title = "Score"),
   share = list(limits = c(0, 0.3), ticks = c(0, 0.1, 0.2, 0.3),
                tick_labels = c("0", "10", "20", "30"),
                colours = c("#ffffff", "#e1475e"), values = c(0, 1),
-               title = "shared with\ncohort (%)", short_title = "cohort shared (%)"),
+               title = "Shared with\ncohort (%)", short_title = "Cohort shared (%)"),
   lfc = list(limits = c(-3, 1), ticks = c(-3, -2, -1, 0, 1),
              tick_labels = c("-3", "-2", "-1", "0", "1"),
              colours = c("#467db8", "#f7f7f7", "#e1475e"),
              values = scales::rescale(c(-3, 0, 1)),
-             title = "screen fitness\n(log2 fold change)",
-             short_title = "fitness (log2 FC)"),
+             title = "Screen fitness\n(LFC)",
+             short_title = "Fitness (LFC)"),
   angstrom = list(limits = c(0, 60), ticks = c(0, 20, 40, 60),
                   tick_labels = c("0", "20", "40", "60"),
                   colours = c("#ffffff", "#019e73"), values = c(0, 1),
-                  title = "distance\n(\u00c5)", short_title = "distance (\u00c5)"))
+                  title = "Distance\n(\u00c5)", short_title = "Distance (\u00c5)"))
 
 # Units drawn in one group of columns: the scores and the cNMF shift stay
 # among the fractions, in the order of feature_domains.
@@ -755,7 +762,7 @@ heatmap_extent_cells <- function(features, keys_per_row = NULL, cell_mm = 2.6,
 # and leaves it out of a compact strip key.
 panel_feature_heatmap <- function(features, subgroup = "splicing_profile", tree = NULL,
                                   strip_by = "category", strip_colours = category_colours,
-                                  strip_title = "category", keys_per_row = NULL,
+                                  strip_title = "Category", keys_per_row = NULL,
                                   row_order = NULL, cell_mm = 2.6, keys_compact = FALSE,
                                   strip_title_top = FALSE, key_label_chars = NULL,
                                   strip_note = TRUE) {
@@ -830,7 +837,7 @@ panel_feature_heatmap <- function(features, subgroup = "splicing_profile", tree 
                xmax = max(x) + 0.45, mid = mean(range(x)))
   }))
   keys <- heatmap_keys(geometry)
-  note <- paste("grey: no value;", order_note)
+  note <- paste("Grey: no value;", order_note)
   # Compact keys: the strip key is drawn as their last column, its levels
   # under its title and the grey note under those; otherwise it is a legend.
   strip_key <- if (keys_compact) {
@@ -841,15 +848,16 @@ panel_feature_heatmap <- function(features, subgroup = "splicing_profile", tree 
                   hjust = 0, vjust = 0, size = major_mm, family = font),
          annotate("tile", x = keys$strip_key_x + 0.5 * line, y = level_y, width = 0.8 * line,
                   height = 0.8 * line, fill = strip_colours[strip_levels]),
-         annotate("text", x = keys$strip_key_x + 1.3 * line, y = level_y, label = strip_levels,
+         annotate("text", x = keys$strip_key_x + 1.3 * line, y = level_y,
+                  label = display_level(strip_levels),
                   hjust = 0, size = minor_mm, family = font),
          annotate("text", x = keys$strip_key_x, y = min(level_y) - 0.8 * line,
-                  label = if (strip_note) "grey: no value" else "", hjust = 0, vjust = 1,
+                  label = if (strip_note) "Grey: no value" else "", hjust = 0, vjust = 1,
                   size = minor_mm, family = font))
   } else {
     list(annotate("text", x = min(keys$titles$x), y = keys$note_y, label = note,
                   hjust = 0, vjust = 1, size = minor_mm, family = font),
-         square_key(key_data(strip_levels, domains$x[1], row_y[[1]]), "colour",
+         square_key(key_data(display_level(strip_levels), domains$x[1], row_y[[1]]), "colour",
                     strip_colours[strip_levels], strip_title, 2))
   }
 
@@ -877,7 +885,8 @@ panel_feature_heatmap <- function(features, subgroup = "splicing_profile", tree 
              size = minor_mm, family = font) +
     scale_fill_identity() +
     scale_x_continuous(breaks = x_breaks, labels = NULL) +
-    scale_y_continuous(breaks = row_y, labels = names(row_y), position = "right") +
+    scale_y_continuous(breaks = row_y, labels = display_edit(names(row_y)),
+                       position = "right") +
     coord_fixed(xlim = geometry$xlim, ylim = geometry$ylim, expand = FALSE, clip = "off") +
     labs(x = NULL, y = NULL) +
     fig4_theme + tile_axes + rotated_x + bottom_legends +
@@ -925,13 +934,14 @@ panel_biplot <- function(features, subgroup = "splicing_profile", n_loadings = 1
                              segment.colour = "grey75", min.segment.length = 0.3,
                              box.padding = 0.3, max.overlaps = Inf, seed = 1) +
     geom_point(aes(colour = category), size = 1.5) +
-    ggrepel::geom_text_repel(aes(label = edit), size = minor_mm, family = font,
+    ggrepel::geom_text_repel(aes(label = display_edit(edit)), size = minor_mm, family = font,
                              segment.size = 0.2, segment.colour = "grey60",
                              min.segment.length = 0.2, box.padding = 0.35, point.size = 2.5,
                              force = 2, max.iter = 1e5, max.time = 2, max.overlaps = Inf,
                              seed = 2) +
     scale_colour_manual(values = category_colours[categories], limits = categories,
-                        name = "category",
+                        labels = display_level,
+                        name = "Category",
                         guide = guide_legend(override.aes = list(shape = 15, size = 2.6))) +
     labs(x = sprintf("PC1 (%.1f%% of variance)", explained[1]),
          y = sprintf("PC2 (%.1f%% of variance)", explained[2]),

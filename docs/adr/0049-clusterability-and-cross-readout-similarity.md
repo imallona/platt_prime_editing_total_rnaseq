@@ -50,3 +50,35 @@ On the tables of 2026-10-13:
 - Neither the DE gene count (rho 0.03, p 0.92) nor the event count (rho -0.21, p 0.47) correlates with gDNA editing efficiency. No edit has a correlation between the splicing change and the expression change of a gene at BH < 0.05. Both claims of the draft are supported.
 
 The reading for the manuscript: the truncating variants are a separated group, the variants grouped with K700E are a reproducible region at one end of the spread, and the remaining variants are ordered along one axis rather than divided into clusters, so a count of 8 is not supported. For the cross-readout claim, the screen's expression phenotypes are informative of splicing phenotypes as a continuous similarity, which figure 5 should show as the pairwise similarity.
+
+## Numbers quoted from figure 3h (2026-11-30)
+
+The text quotes correlations between edits from figure 3h. They come from `workflow/scripts/dpsi_similarity_query.R`, which builds the panel's matrix through `dpsi_profiles` of `similarity.R` and prints the median and the range of any set of pairs. It is run by hand:
+
+```
+Rscript workflow/scripts/dpsi_similarity_query.R --results <results> \
+  --group 'k700e_like=N626D,W658C,K666R,K700E,R739G,K741E,L747W' \
+  --group 'poorly_characterised=K741E,R739G,L747W' \
+  --against L544P,P363P,G915R,A1076V,A1190E,G241ter,T358A
+```
+
+The matrix is 16 edits over the 751 events of `library_psi.tsv`, which holds the events called in at least two edits (ADR 0041) and not all 6,747 called events. Pearson with pairwise complete observations, so a cell rests on 747 to 751 events. On the run of 2026-11-17:
+
+| pairs | n | median r | range |
+| --- | --- | --- | --- |
+| within the K700E-like edits, the missense H4-7 ones except A708V | 21 | 0.88 | 0.76 to 0.96 |
+| K741E, R739G, L747W against K700E, W658C, N626D, K666R | 12 | 0.86 | 0.76 to 0.94 |
+| within K741E, R739G, L747W | 3 | 0.87 | 0.84 to 0.89 |
+| within K700E, W658C, N626D, K666R | 6 | 0.89 | 0.86 to 0.96 |
+| L544P against the K700E-like edits | 7 | 0.56 | 0.49 to 0.69 |
+| G915R against the K700E-like edits | 7 | 0.24 | 0.18 to 0.31 |
+| A1076V against the K700E-like edits | 7 | 0.19 | 0.14 to 0.29 |
+| A1190E against the K700E-like edits | 7 | 0.13 | 0.10 to 0.23 |
+| G241ter against the K700E-like edits | 7 | 0.11 | 0.08 to 0.20 |
+| T358A against the K700E-like edits | 7 | 0.11 | 0.06 to 0.16 |
+| I641I against the K700E-like edits | 7 | 0.10 | 0.07 to 0.17 |
+| P363P against the K700E-like edits | 7 | 0.28 | 0.22 to 0.34 |
+
+P363P is the floor of the measure, not zero: it calls no DSE, and every edit is taken against the pooled control mean, so two edits with no effect still correlate (`similarity.R`, the same reason the expression panel averages over both control assignments). Any value quoted from this panel is read against 0.28, which is why L544P at 0.56 is worth naming and the other variants outside H4-7, all at or under the floor, are not.
+
+The synonymous I641I sits inside the H4-7 window, so a group defined as every variant in the region except A708V includes it and drags the lower bound of a range from 0.49 to 0.27. The text should say the missense variants of the region.

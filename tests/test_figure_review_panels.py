@@ -99,13 +99,13 @@ def test_a_gene_up_in_one_edit_and_down_in_another_is_in_both_sets(facts):
 
 
 def test_the_event_counts_carry_an_editing_row_on_top(facts):
-    assert facts["event_rows"][-1] == "gDNA edited (%)"
+    assert facts["event_rows"][-1] == "Edited gDNA (%)"
     assert facts["event_rows"][-2] == "Total"
 
 
 def test_the_dpsi_panel_draws_the_lower_triangle_in_tree_order(facts):
     assert facts["dpsi_cells"] == 6
-    assert facts["dpsi_columns"][-1] == "gDNA edited (%)"
+    assert facts["dpsi_columns"][-1] == "Edited gDNA (%)"
     order = facts["dpsi_columns"][:-1]
     assert abs(order.index("E1") - order.index("E2")) == 1
 

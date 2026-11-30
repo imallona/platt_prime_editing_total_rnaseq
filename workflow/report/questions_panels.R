@@ -149,7 +149,7 @@ panel_share_groups <- function(missense, p_value) {
   ggplot(data, aes(group, share)) +
     geom_boxplot(outlier.shape = NA, width = 0.45, colour = "grey50", linewidth = 0.25) +
     geom_point(size = 1.2) +
-    point_labels(data, aes(label = edit)) +
+    point_labels(data, aes(label = display_edit(edit))) +
     scale_y_continuous(limits = c(0, NA), expand = expansion(mult = c(0, 0.08))) +
     labs(title = "A3SS share by region",
          subtitle = stat_subtitle("Wilcoxon %s, n = %d and %d", format_p_value(p_value),
@@ -171,7 +171,7 @@ panel_window_direction <- function(missense, heat_window, min_events) {
              size = minor_mm, family = font, colour = "grey40") +
     geom_hline(yintercept = 50, linetype = "dashed", linewidth = 0.25, colour = "grey50") +
     geom_point(aes(size = window_total, shape = enough)) +
-    point_labels(data, aes(label = edit)) +
+    point_labels(data, aes(label = display_edit(edit))) +
     scale_size_area(max_size = 3, name = "window events (count)") +
     scale_shape_manual(values = c(`TRUE` = 16, `FALSE` = 1),
                        labels = c(`TRUE` = sprintf("%d or more", min_events),
@@ -206,7 +206,7 @@ panel_distance_events <- function(heat_edits, helix_start, low_editing, partial)
            editing_class = ifelse(edit %in% low_editing, "low editing", "editing above"))
   ggplot(data, aes(structure_pre_mrna_a, events_total)) +
     geom_point(aes(colour = position, shape = editing_class), size = 1.6) +
-    point_labels(data, aes(label = edit)) +
+    point_labels(data, aes(label = display_edit(edit))) +
     count_axis("y") +
     scale_colour_manual(values = c(`second helix start` = "#7B3294", other = "grey35"),
                         name = NULL) +
@@ -223,7 +223,7 @@ panel_distance_events <- function(heat_edits, helix_start, low_editing, partial)
 panel_counts <- function(edits, partial) {
   ggplot(edits, aes(events_total, de_total)) +
     geom_point(size = 1.2) +
-    point_labels(edits, aes(label = edit)) +
+    point_labels(edits, aes(label = display_edit(edit))) +
     count_axis("x") +
     count_axis("y") +
     labs(title = "Splicing events and DE genes",

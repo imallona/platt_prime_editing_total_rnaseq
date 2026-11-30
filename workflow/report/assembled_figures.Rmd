@@ -233,9 +233,11 @@ gene_calls <- calls %>%
 ```
 
 ```{r edit-order}
-# Edits clustered on their delta PSI profiles over every called event
-# (Pearson, average linkage), synonymous edits and G241ter included; drawn in
-# 3h. Every other panel puts the edits along the protein.
+# Edits clustered on their delta PSI profiles (Pearson, average linkage),
+# synonymous edits and G241ter included; drawn in 3h. Every other panel puts the
+# edits along the protein. library_psi.tsv holds the events called in at least
+# two edits (ADR 0041), so the profiles cover those rather than every called
+# event: 751 of 6,747 on this data.
 called_keys <- read_tsv(params$significant_events, show_col_types = FALSE) %>%
   filter(read_set == params$read_set) %>%
   pull(key) %>%

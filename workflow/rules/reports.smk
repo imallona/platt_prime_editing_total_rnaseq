@@ -256,6 +256,7 @@ rule agreed_figures:
         panels=expand(op.join(FIGURES_DIR, "agreed_panels", "{name}.{extension}"),
                       name=AGREED_PANEL_NAMES, extension=["pdf", "svg", "png"]),
         dse_de_genes=op.join(FIGURES_DIR, "agreed_dse_de_genes.tsv"),
+        panel_events=op.join(FIGURES_DIR, "agreed_panel_events.tsv"),
     params:
         **FIGURE_PARAMS,
         commit=report_version("workflow/report/agreed_figures.Rmd"),
@@ -269,6 +270,60 @@ rule agreed_figures:
         op.join(LOGS, "reports", "agreed_figures.log"),
     shell:
         FIGURE_RENDER
+
+
+rule literature_target_table:
+    """Supplementary table of the known missplicing targets and their events.
+
+    Reads the panel events the agreed figures write, so the figure_panel column
+    names the events those figures draw.
+    """
+    input:
+        literature=op.join(REFERENCE_DIR, "literature_genes.tsv"),
+        events=op.join(RMATS_DIR, "significant_events.tsv"),
+        consequence=op.join(RMATS_DIR, "event_consequence.tsv"),
+        tested=op.join(RMATS_DIR, "tested_genes.tsv"),
+        expression=expand(
+            op.join(EXPRESSION_DIR, "edger_dge_results_{contrast}.tsv"),
+            contrast=sorted(RMATS_CONTRASTS)),
+        gtf=ANNOTATION_GTF,
+        panels=op.join(FIGURES_DIR, "agreed_panel_events.tsv"),
+        references="config/sf3b1_literature_references.tsv",
+        script="workflow/scripts/literature_target_table.py",
+        consequence_script="workflow/scripts/event_consequence.py",
+    output:
+        table=results("reports", "literature_targets.tsv"),
+    params:
+        read_set=EXPRESSION["integration_read_set"],
+        assembly=REFERENCE["assembly"],
+        annotation=REFERENCE["gencode_release"],
+        fdr=RMATS["fdr"],
+        min_delta_psi=RMATS["min_delta_psi"],
+        expression_fdr=EXPRESSION["fdr"],
+    conda:
+        "../envs/qc-report.yaml"
+    log:
+        op.join(LOGS, "reports", "literature_target_table.log"),
+    shell:
+        """
+        exec > {log} 2>&1
+        python {input.script} \
+            --literature {input.literature} \
+            --events {input.events} \
+            --consequence {input.consequence} \
+            --tested {input.tested} \
+            --expression {input.expression} \
+            --gtf {input.gtf} \
+            --panels {input.panels} \
+            --references {input.references} \
+            --read-set {params.read_set} \
+            --assembly {params.assembly} \
+            --annotation {params.annotation} \
+            --fdr {params.fdr} \
+            --min-delta-psi {params.min_delta_psi} \
+            --expression-fdr {params.expression_fdr} \
+            --output {output.table}
+        """
 
 
 def report_index_inputs():
@@ -295,6 +350,8 @@ rule reports_index:
     """One page linking the reports, grouped as config/reports.tsv says."""
     input:
         reports=report_index_inputs(),
+        # Built with the figures, not linked from the index.
+        tables=[results("reports", "literature_targets.tsv")] if figures_enabled() else [],
         metadata=config["reports_index"],
         script="workflow/scripts/build_reports_index.py",
     output:

@@ -1,5 +1,25 @@
 # Changelog
 
+## 2026-12-01
+
+### Known target panels, their coordinates and a table behind them (ADR 0054)
+
+- Extended Data Figure 6a draws BRD9's poison exon against skipping (chr5:869,245-869,404, PSI 4% in the controls against 29% in K700E) instead of the shift between the two acceptors of that exon, whose PSI is read off the few reads that include it at all
+- TMEM14C's event is named rather than left to a three-way tie: the acceptor at chr6:10,724,422, the only one of the three in GENCODE and the one with the most inclusion reads
+- Every panel of figure 4c and Extended Data Figure 6a writes its event's coordinates under the gene name, from `event_coordinate_label` in `workflow/report/rmats.R`
+- `workflow/scripts/event_consequence.py` takes CDS only from protein coding transcripts. An NMD transcript annotates CDS up to its premature stop, which made a poison exon look coding and reversed the direction reported for it. 205 of the 8,749 distinct contrast and event key rows change their non-productive form, 179 their direction and 70 their consequence, so the rule has to be rerun before the figure 4c caption percentages are quoted
+- `results/reports/literature_targets.tsv`, a new rule: one row per known missplicing target and called event, with the coordinates, the GENCODE transcript types annotating each form, the prime edited variants calling it, the gene's fold changes, the assembly, the GENCODE release and the panel of the nine events the figures draw. Genes with nothing called keep a row, and coverage is counted rather than flagged: 55 of the 62 genes are tested in all 16 variant contrasts, FTCDNL1 in 8, and 6 in none. Missing values are written as NA
+- `config/sf3b1_literature_references.tsv` gives the PMID of every citation the gene curation names, and the table carries them as `literature_pmids`. The curation's "Datspak 2025" is Dastpak et al. 2025 (PMID 41406100)
+- The cNMF usage shift leaves the Extended Data Figure 6e heatmap; no other manuscript figure or Methods section introduces cNMF
+- Extended Data Figure 5f reads "Min. reads/replicate" and "Control/variant DSEs (%)"
+- `workflow/report/acceptor_distance_panel.R` is tracked. It draws the distance between the lost and the gained acceptor per edit, run by hand and used by no report
+- `workflow/scripts/render_figures_locally.R` redraws the panels from a results tree already on disk, with every parameter the Rmd declares: one left out silently becomes a placeholder panel, which is how 3d and Extended Data 5e lost the single cell screen in a hand written render call. `docs/figures.md` has the two steps and the page sizes, and a test keeps the parameter list equal to the Rmd's
+
+### Statistics for the A3SS fraction beside figure 3g (ADR 0053)
+
+- `workflow/scripts/a3ss_share_query.R` recomputes the per edit A3SS fraction inside and outside HEAT 4-7 from a results tree: the per edit table, the mean, median and interquartile range of each group, the Wilcoxon rank-sum test the figure 3g caption prints, and the Hodges-Lehmann shift
+- The text reports medians with both group sizes instead of means, since the test compares ranks: median 41% against 22%, n = 8 and 5, p = 0.019
+
 ## 2026-11-30
 
 ### Figure colours and labels, second review round (ADR 0052)

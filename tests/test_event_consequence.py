@@ -22,8 +22,10 @@ import rmats_tables as rt  # noqa: E402
 GENE = "ENSG1.1"
 
 
-def gtf_line(feature, start, end, strand="+", gene=GENE, transcript="ENST1.1"):
-    attributes = f'gene_id "{gene}"; transcript_id "{transcript}"; gene_name "AAA";'
+def gtf_line(feature, start, end, strand="+", gene=GENE, transcript="ENST1.1",
+             transcript_type="protein_coding"):
+    attributes = (f'gene_id "{gene}"; transcript_id "{transcript}"; gene_name "AAA"; '
+                  f'transcript_type "{transcript_type}";')
     return "\t".join(["chr1", "TEST", feature, str(start), str(end), ".", strand, ".",
                       attributes]) + "\n"
 
@@ -86,6 +88,17 @@ def test_an_unannotated_exon_inside_the_coding_span_is_a_poison_exon():
     length, consequence, nonproductive = ec.classify("SE", se(400, 440), GENE, annotation())
     assert length == 40
     assert consequence == "frameshift"
+    assert nonproductive == "inclusion"
+
+
+def test_the_cds_of_an_nmd_transcript_is_not_read(tmp_path):
+    """A poison exon carries CDS in the NMD transcript that holds it."""
+    poison = gtf_line("CDS", 401, 440, transcript="ENST2.1",
+                      transcript_type="nonsense_mediated_decay")
+    gtf = write_gtf(tmp_path / "nmd.gtf", PLUS + [poison])
+    coding = ec.CodingAnnotation.from_gtf(str(gtf), {GENE})
+    assert not coding.overlaps_cds(GENE, 401, 440)
+    _, _, nonproductive = ec.classify("SE", se(400, 440), GENE, coding)
     assert nonproductive == "inclusion"
 
 

@@ -52,7 +52,7 @@ def parse_key(key, event_class):
 
 
 class CodingAnnotation:
-    """CDS pieces per coding transcript, per gene, 1-based inclusive."""
+    """CDS pieces per protein coding transcript, per gene, 1-based inclusive."""
 
     def __init__(self, cds):
         self.spans = defaultdict(list)
@@ -77,6 +77,10 @@ class CodingAnnotation:
                 attributes = dict(ATTRIBUTE_PATTERN.findall(fields[8]))
                 gene = attributes.get("gene_id")
                 if gene not in genes:
+                    continue
+                # An NMD transcript annotates CDS up to its premature stop, so
+                # a poison exon looks coding unless these are left out.
+                if attributes.get("transcript_type") != "protein_coding":
                     continue
                 cds[(gene, attributes.get("transcript_id"))].append(
                     (int(fields[3]), int(fields[4])))

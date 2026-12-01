@@ -592,9 +592,11 @@ heatmap_features <- if (is.null(features) || is.null(fitness)) features else {
     as.data.frame()
 }
 # The trimmed heatmap leaves out the column groups other panels already show:
-# cohort sharing (a), the screen correlation (supplementary figure 3d) and the
-# gene sets, which no panel or claim uses.
-repeated_columns <- c("screen_rho", "gene_sets_h", "gene_sets_go_bp", "gene_sets_reactome")
+# cohort sharing (a), the screen correlation (supplementary figure 3d), the gene
+# sets, which no panel or claim uses, and the cNMF usage shift, which no other
+# figure or Methods section of the manuscript introduces.
+repeated_columns <- c("screen_rho", "gene_sets_h", "gene_sets_go_bp", "gene_sets_reactome",
+                      "cnmf_shift")
 heatmap_trimmed <- if (is.null(heatmap_features)) NULL else
   heatmap_features %>% select(-any_of(repeated_columns), -starts_with("cohort_")) %>%
     as.data.frame()

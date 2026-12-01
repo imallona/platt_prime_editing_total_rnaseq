@@ -409,7 +409,7 @@ Supplementary figure 3. (a) Experiment and analysis steps. (b) Correct edits and
 - gDNA editing in figures 3 and 4 and their supplements: the same amplicons and filter as b
 - d, g: Spearman over the edits
 - e: genes called DE both in the bulk run and in the screen; dot, the edit's own screen result; grey range and tick, every other edit's screen result against this edit's bulk result; right, the percentage of those genes with a fold change of the same sign on both platforms, for the same edit and the median of the other edits
-- f: control calls over edit calls; boxed, the threshold used
+- f: DSEs called in the control contrast over those called in the variant, as a percentage, the fill on a log1p scale; boxed, the threshold used
 - h: annotated, the gained acceptor is in GENCODE; novel, it is not
 
 </details>
@@ -425,10 +425,11 @@ agreed_cohorts <- c(`R625H, SKCM` = "R625H SKCM", `R625H, UVM` = "R625H UVM",
                     `E902K, BLCA` = "E902K BLCA")
 
 # For each gene its event called in most edits, with the PSI per library and
-# the gene's fold change in the edits calling it.
-known_target_events <- function(genes) {
+# the gene's fold change in the edits calling it. `chosen` names the key to draw
+# for a gene whose most called event is not the one wanted.
+known_target_events <- function(genes, chosen = character()) {
   main_events <- calls %>%
-    filter(gene %in% genes) %>%
+    filter(gene %in% genes, !gene %in% names(chosen) | key == chosen[gene]) %>%
     count(gene, event, key, sort = TRUE) %>%
     group_by(gene) %>%
     slice_head(n = 1) %>%
@@ -448,7 +449,23 @@ panel_known_targets <- function(events) {
 figure_4c_events <- known_target_events(c("TTI1", "PHGDH", "SUGP1", "MAP3K7"))
 # Extended Data 6a: the other known targets the text names, and the other most
 # cited ones with an edit DSE and DE.
-extended_6a_events <- known_target_events(c("DLST", "TMEM14C", "BRD9", "SEPTIN6", "SEPTIN2"))
+# BRD9's most called event is the shift between the two acceptors of its poison
+# exon, measured over the few reads that include the exon at all, so the panel
+# draws inclusion against skipping instead. TMEM14C has three acceptors called
+# in four edits each at the same deltaPSI; the drawn one is annotated.
+extended_6a_keys <- c(
+  BRD9 = "chr5:-:870553:870472:869404:869244:865581:865413",
+  TMEM14C = "chr6:+:10723241:10723124:10724631:10724421:10724631:10724575")
+extended_6a_events <- known_target_events(c("DLST", "TMEM14C", "BRD9", "SEPTIN6", "SEPTIN2"),
+                                          extended_6a_keys)
+
+# The events the two panels draw, for the supplementary table of known targets
+# (workflow/scripts/literature_target_table.py) to name the panel of each.
+drawn_events <- bind_rows(
+  figure_4c_events$usage %>% distinct(gene, event, key) %>% mutate(panel = "Figure 4c"),
+  extended_6a_events$usage %>% distinct(gene, event, key) %>%
+    mutate(panel = "Extended Data Figure 6a"))
+write_tsv(drawn_events, file.path(params$figure_dir, "agreed_panel_events.tsv"))
 
 # 4a and 4b on shared rows, as the list figure_4_row_1 takes.
 agreed_4_rows <- function(order) {
@@ -558,7 +575,7 @@ Figure 4. (a) Published cohort overlap per DSE type; in brackets, carriers; aste
 
 - a: cohorts with at least `r min_cohort_events` events of the type; black ring, overlap FDR < `r params$sharing_q` (hypergeometric)
 - b: known missplicing targets called in at least four edits; bars, known targets misspliced per edit
-- c: TTI1 and PHGDH, the known targets DSE and DE in most edits, and SUGP1 and MAP3K7, two of the most cited known targets with an edit DSE and DE; per gene its event called in most edits; PSI per library from rMATS for the controls and the edits calling the event, bar at the mean; LFC of the gene in those edits, asterisk at edgeR FDR < `r params$expression_fdr`; the schematic shows the DSE type and not the gene structure
+- c: TTI1 and PHGDH, the known targets DSE and DE in most edits, and SUGP1 and MAP3K7, two of the most cited known targets with an edit DSE and DE; per gene its event called in most edits; PSI per library from rMATS for the controls and the edits calling the event, bar at the mean; LFC of the gene in those edits, asterisk at edgeR FDR < `r params$expression_fdr`; the schematic shows the DSE type and not the gene structure; under the gene name, the alternative segment of the event in GRCh38 coordinates (the cassette exon, the intron, the two competing splice sites or the two exons); every called event of every known target in `literature_targets.tsv`, with the GENCODE transcript types annotating each form
 - d: non-synonymous edits, `r de_text`
 - e: day `r fitness_day`, mean LFC against day 2 over three replicates
 - d, e: a name next to its point has no connector
@@ -636,7 +653,7 @@ Supplementary figure 4. (a) Further known target events and the gene's expressio
 
 <details><summary>Tests</summary>
 
-- a: as figure 4c, for DLST and TMEM14C and for the other most cited known targets with an edit DSE and DE
+- a: as figure 4c, for DLST and TMEM14C and for the other most cited known targets with an edit DSE and DE; BRD9 and TMEM14C are drawn at the event named in `agreed_figures.Rmd` rather than the one called in most edits (ADR 0054)
 - b: genes measured by both edgeR and rMATS in the edit; DSE, a called rMATS event of the type; DE, edgeR FDR < `r params$expression_fdr`; expected, summed over strata of logCPM deciles by tested events per gene (1 to 5 or more), since splicing calls rise with both; Mantel-Haenszel test over the same strata, asterisk at BH q < 0.05 over the edits of a type; all edits, the edits pooled with the edit as a stratum, `r with(dse_de %>% filter(edit == "all edits", class == "all"), sprintf("%d observed against %.0f expected, odds ratio %.2f, p %s", observed, expected, odds_ratio, format.pval(p, digits = 2)))` over all types; grey, no DSE or no DE gene
 - c: genes measured by both edgeR and rMATS with a called event and DE (edgeR FDR < `r params$expression_fdr`) in the same edit; known missplicing targets with any such edit (`r n_distinct(agreed_dse_de_genes$gene[agreed_dse_de_genes$known_target])`), other genes with at least 3; edits without a gene shown are left out; right, the types of the gene's called events, in the type colours of figure 3e; `r sprintf('%.0f', dse_de_up)`% of the gene and edit pairs up; `r sprintf('%.0f', dse_de_toward)`% of their events with a known direction shift toward the nonproductive form, against `r sprintf('%.0f', dse_only_toward)`% for the genes with a DSE not DE; every event of every such gene in `agreed_dse_de_genes.tsv` (`r nrow(agreed_dse_de_genes)` events, `r n_distinct(paste(agreed_dse_de_genes$edit, agreed_dse_de_genes$gene))` gene and edit pairs)
 

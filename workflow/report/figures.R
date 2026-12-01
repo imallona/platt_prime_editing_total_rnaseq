@@ -1256,7 +1256,7 @@ gene_event_usage <- function(library_psi, samples, main_events, calls, dge, edit
       filter(key == main$key) %>%
       inner_join(samples %>% select(sample_id, condition_id), by = "sample_id") %>%
       filter(sample_id %in% controls | condition_id %in% called_in) %>%
-      transmute(gene = main$gene, event = main$event, sample_id, psi,
+      transmute(gene = main$gene, event = main$event, key = main$key, sample_id, psi,
                 column = ifelse(sample_id %in% controls, "controls", condition_id))
   })) %>%
     left_join(dge %>%
@@ -1281,10 +1281,13 @@ panel_gene_events <- function(usage, genes, edits, event_colours, consequence_co
     colours <- consequence_colours
     means <- data %>% group_by(column, consequence) %>% summarise(psi = mean(psi), .groups = "drop")
     changes <- data %>% filter(column != "controls") %>% distinct(column, consequence, logFC, de)
+    coordinates <- wrapped_coordinate_label(data$key[1], data$event[1])
     schematic <- panel_splicing_schematic(event_colours, classes = unique(data$event)) +
-      labs(title = this_gene) +
+      labs(title = this_gene, subtitle = coordinates) +
       theme(plot.title = element_text(size = major_pt, family = font, hjust = 0.5,
                                       margin = margin(b = 1, unit = "mm")),
+            plot.subtitle = element_text(size = minor_pt, family = font, hjust = 0.5,
+                                         margin = margin(b = 1, unit = "mm")),
             strip.text.y.left = element_blank(),
             plot.margin = margin(4, 3, 2, 3, "mm"))
     usage_plot <- ggplot(data, aes(column, 100 * psi)) +
@@ -1998,11 +2001,11 @@ panel_false_rate <- function(calibration, control_contrast, edit_levels,
               size = minor_mm, family = font) +
     scale_fill_gradient(low = fill_colours[1], high = fill_colours[2], trans = "log1p",
                         breaks = c(0, 5, 25, 100, 400), na.value = "grey93",
-                        name = "Control calls over\nedit calls (%, log1p)") +
+                        name = "Control/variant\nDSEs (%)") +
     scale_colour_identity() +
     scale_x_discrete(labels = display_edit, expand = c(0, 0)) +
     scale_y_discrete(expand = c(0, 0)) +
-    labs(x = NULL, y = "Minimum reads per\nreplicate (count)") +
+    labs(x = NULL, y = "Min. reads/replicate") +
     coord_fixed() +
     guides(fill = guide_colourbar(barheight = unit(18, "mm"), barwidth = unit(2, "mm"),
                                   title.position = "top")) +

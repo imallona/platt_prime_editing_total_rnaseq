@@ -13,7 +13,7 @@ Three definitions of the SF3B1 hotspot region were in use:
 - 605 to 797, H4 to H8 of the 20 repeats paired from the helices of PDB 9K1R by `sf3b1_heat_repeats.py`. Figure 3g and Figure 4 used it.
 - 605 to 797 and 802 to 965 written as numbers in `expression_splicing.Rmd`, and 643 to 840 in `cohort_comparison.Rmd`.
 
-The manuscript Methods quoted 643 to 840 as repeats 4 to 8 "following Cretu et al.", which Alessio found not to match Cretu's ranges. The residue ranges of the helix pairing are not published anywhere, so they cannot be cited.
+The manuscript Methods quoted 643 to 840 as repeats 4 to 8 "following Cretu et al.", which does not match Cretu's ranges. The residue ranges of the helix pairing are not published anywhere, so they cannot be cited.
 
 Cretu et al. 2016 (Mol Cell 64:307-319, doi:10.1016/j.molcel.2016.08.036) print the range of each of the 20 repeats over the alignment of Supplemental Data S1, panel D. The ranges are contiguous: a linker between two repeats is counted with a repeat.
 

@@ -4,11 +4,9 @@ Status: accepted
 Date: 2026-09-28
 HEAT repeats and the hotspot region superseded by ADR 0051 (2026-11-26).
 
-Supersedes ADR 0038.
-
 ## Context
 
-The ADR 0038 Sankey chained splicing and the cNMF program as successive stages, though both are readouts of the same edit. Its program stage kept one program per edit, the one with the largest mean usage difference. Usage sums to one per cell, so a rise in one program shows as falls in the others.
+The first Sankey chained splicing and the cNMF program as successive stages, though both are readouts of the same edit. Its program stage kept one program per edit, the one with the largest mean usage difference. Usage sums to one per cell, so a rise in one program shows as falls in the others.
 
 ## Decision
 

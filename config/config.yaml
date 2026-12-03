@@ -160,7 +160,7 @@ splicing:
   # rMATS-turbo is the comparison against the published SF3B1 studies, which all
   # used it, and is opt-in so its event proportions are never mistaken for the
   # discovery result. LeafCutter, the intended primary caller, is not written
-  # yet; docs/plan.md holds the design.
+  # yet.
   # rMATS tests annotated events, so it cannot see a cryptic acceptor absent
   # from every transcript model; novel_splice_sites relaxes that at the cost of
   # diverging from the published numbers.

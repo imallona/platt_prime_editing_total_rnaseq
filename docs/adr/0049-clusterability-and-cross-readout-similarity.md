@@ -7,7 +7,7 @@ Date: 2026-10-14
 
 The draft wants to say that the transcriptional phenotypes the single-cell screen recovers are informative of splicing phenotypes. Three routes were proposed in review on 2026-10-13: match the screen's cNMF clusters to splicing clusters, use the MOFA factors, or test splicing differences across the screen's clusters directly. The third needs the screen's clusters to be real.
 
-The screen's clusters come from the lab's `review_cluster_definition.py` (`/cluster/project/platt/rick_melanie/output_notebooks_validation_seeded_1/reviewer_response/cluster_definition/`): average linkage on 1 minus the Pearson correlation of the program regression coefficients, cut at the k with the best mean silhouette, k = 8 for figure 2g. Silhouette is defined for k of 2 and up, so it cannot answer "one cloud", and the cut is read as evidence of groups.
+The screen's clusters come from the screen's `review_cluster_definition.py`: average linkage on 1 minus the Pearson correlation of the program regression coefficients, cut at the k with the best mean silhouette, k = 8 for figure 2g. Silhouette is defined for k of 2 and up, so it cannot answer "one cloud", and the cut is read as evidence of groups.
 
 The MOFA route was tried first and reported in `mofa.html`: the screen tree agrees with the splicing tree at cophenetic r 0.49 at day 6, falling to 0.12 with K700E left out. That is one edit carrying the result, and both trees come from one fit, so the agreement is partly built in.
 

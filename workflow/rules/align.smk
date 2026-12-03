@@ -3,7 +3,7 @@
 Pass one keeps only junction tables. They are pooled and filtered once, a second
 index is built containing them, and pass two maps against that. Per-library
 `--twopassMode Basic` would give each library an index containing its own novel
-junctions, which biases a differential design; see docs/plan.md.
+junctions, which biases a differential design.
 
 Each sequencing pool of a library is aligned on its own, because the two pools
 differ in read length. The BAMs are merged afterwards with a read group per

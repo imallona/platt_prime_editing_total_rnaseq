@@ -214,7 +214,7 @@ ggplot(background_share, aes(condition, share, fill = event)) +
 
 ## Events on literature genes
 
-Literature means `config/sf3b1_literature_misspliced_genes.csv`: the SF3B1 misspliced genes annotated by Melanie from published work, with citations, mutants and cancer type per row. No entry is a result of this workflow.
+Literature means `config/sf3b1_literature_misspliced_genes.csv`: the SF3B1 misspliced genes annotated from published work, with citations, mutants and cancer type per row. No entry is a result of this workflow.
 
 The unit is the event: ten called events in one literature gene count ten, here and in the UpSet bars. `r length(literature_genes)` genes are on the list, against the whole annotation, so the blue fraction is small by construction and comparable between edits.
 

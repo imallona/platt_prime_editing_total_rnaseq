@@ -22,7 +22,7 @@
 
 ## 2026-11-30
 
-### Figure colours and labels, second review round (ADR 0052)
+### Figure colours and labels, second review round
 
 - The five DSE types take the lab's agreed colours in the order the legends list them: SE #f5b452, A5SS #467db8, A3SS #019e73, MXE #882d77, RI #cb78a7. They were Paul Tol's bright set
 - The nonsense consequence is #882d77, which was #e1475e. It is the colour MXE also takes; no panel keys a consequence and a DSE type at once. The ramps keep the lab red: enrichment, the signed PSI scale, the readout colours and the significance marks are neither
@@ -69,7 +69,7 @@
 
 ## 2026-11-18
 
-- The manuscript pages of figures 3 and 4 and Extended Data 5 and 6 are arranged by hand in Inkscape from the Euler render of 3d520c5 (job 21362699), published at `reports/sf3b1/for_assembly/` on bs-platt03: the one-column figures, `panels/` and an index. The pipeline makes the panels; the page layout lives in the hand-arranged SVGs, not in `agreed_figures.Rmd`. A panel change means a new render and the changed panel replaced in the page by hand.
+- The manuscript pages of figures 3 and 4 and Extended Data 5 and 6 are arranged by hand in Inkscape from the Euler render of 3d520c5 (job 21362699): the one-column figures, `panels/` and an index. The pipeline makes the panels; the page layout lives in the hand-arranged SVGs, not in `agreed_figures.Rmd`. A panel change means a new render and the changed panel replaced in the page by hand.
 - Rendered without reaching the purged alignments: `make euler FULL=1 TARGETS="agreed_figures assembled_figures" ALLOWED="edit_features expression_splicing agreed_figures assembled_figures" FORCE=edit_features`, four jobs. The other reports still show the counts under FDR <= 0.05 until they are rendered again.
 
 ## 2026-11-17
@@ -176,7 +176,7 @@
 
 ## 2026-10-28
 
-- Figures follow Alessio's order: one figure 3, S3, figure 4 and S4. Edits along the protein; clustered variants.
+- Figures follow the order of the manuscript text: one figure 3, S3, figure 4 and S4. Edits along the protein; clustered variants.
 - Two UpSets for up and down DE genes; variants with their pairwise overlap and with rows clustered on shared genes. HEAT 4-8 panels as facets. Pair scatters removed.
 - Figure 4: cohorts per event class, feature heatmap on a full row. S4: overlap coefficient.
 - `gene_concordance_sign_pairs.tsv`: sign agreement of every screen edit against every bulk edit; S3e shows the matched edit against the mismatched range.
@@ -300,7 +300,7 @@
 
 ### Edit Sankey
 
-- `sankey.R`: one ribbon per edit over screen day, pre-mRNA contact, splicing, cNMF program (ADR 0038)
+- `sankey.R`: one ribbon per edit over screen day, pre-mRNA contact, splicing, cNMF program
 - Stage titles stagger onto two rows when one is wider than its stage
 - `variant_figure_4_sankey`, edits named at the right, K700E outlined
 - `sankey_svg`: ribbons grouped per edit, named on hover, no script
@@ -652,7 +652,6 @@
 
 ### Answers to the follow-up questions of 2026-09-03
 
-- docs/answers/2026-09-03-follow-up.md carries the prose per question
 - Each answer points at its report section
 - README diagrams carry the new rules
 - config/reports.tsv describes the new sections
@@ -964,7 +963,6 @@
 - Report prose cut 15 to 18 percent
 - ADR 0019, three cryptic threshold sets
 - ADR 0018 records the screen's own analysis
-- ADR 0014 records the report set
 
 ### Environments
 

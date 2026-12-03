@@ -1,7 +1,7 @@
 """Pool the first pass SJ.out.tab files and write the junctions for the second pass.
 
-Filtering the pooled set rather than each library's own is the point: see the
-alignment section of docs/plan.md. A junction must reach a total unique read
+The pooled set is filtered, so that no library is mapped against an index with
+only its own novel junctions. A junction must reach a total unique read
 count and appear in more than one library, which drops singletons without
 dropping a condition specific junction, since every condition has three
 replicates.

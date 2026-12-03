@@ -1,8 +1,6 @@
 # Literature
 
-## sf3b1_known_mutations_slides.pdf
-
-Lab slide deck on published splicing analyses of known SF3B1 mutations, compiled by Melanie on 2026-08-06; the original filename was `total_RNA_seq_litterature.pdf`. Two slides bear on the pipeline design.
+## Published rMATS analyses of SF3B1 mutations
 
 Uguen et al. 2026 ran rMATS-turbo at FDR 0.05 and |deltaPSI| 0.1 on K700E, E722K, P780L and N829S, classifying events as SE, A5SS, A3SS, MXE and RI. The proportion of skipped exons in E722K and N829S was higher than in K700E, at the expense of A3SS events. Beusch et al. 2023 used rMATS on PHF5A Y36C, SF3B1 T1080I and SUGP1 mutants.
 
@@ -10,7 +8,7 @@ Kesarwani et al. 2017 ran rMATS on SF3B1 K700E and reported skipped exons as the
 
 ## config/sf3b1_literature_misspliced_genes.csv
 
-The gene list is under `config/`, because the workflow reads it. It carries the same publications as this deck plus others, one row per gene per citation cluster.
+The gene list is under `config/`, because the workflow reads it. It carries these publications plus others, one row per gene per citation cluster.
 
 ## openBIS download
 

@@ -223,7 +223,7 @@ Splicing and expression: same contrasts. Background: control against control.
 ## Inputs
 
 - `config/metadata_total_rnaseq.csv`: library annotation; `make samples` derives `config/samples.tsv` and `config/conditions.tsv`
-- `config/sf3b1_literature_misspliced_genes.csv`: positive control genes (Melanie)
+- `config/sf3b1_literature_misspliced_genes.csv`: positive control genes, annotated from published work
 - `config/palette.tsv`: colours
 - `docs/openbis.md`: fastq download
 - `config/config.euler.yaml`: single cell paths
@@ -256,12 +256,7 @@ Slurm (`docs/euler.md`):
 - `results/expression/`: gene counts, edgeR
 - `results/structure/`: edits in PDB 5IFE, 9K1R and 6FF7
 - `results/reports/`: html per report, MOFA per fit in `expression.mofa.fits` (`mofa.html`, `mofa_no_synonymous.html`); `figures/`: pdf, svg
-
-bs-platt03, lab password:
-
-- http://platt-bioinfo.ethz.ch/reports/sf3b1/ reports, synced from Euler
-- http://platt-bioinfo.ethz.ch/reports/sf3b1_sankey/index.html Sankey ladder (ADR 0038), hand built from the tables of 2026-09-11
-- `variant_figure_4_sankey`: split Sankey (ADR 0040)
+- `variant_figure_4_sankey` in `assembled_figures.html`: split Sankey (ADR 0040)
 
 ## Caveats
 

@@ -5,11 +5,11 @@ Date: 2026-10-27, revised 2026-10-29
 
 ## Context
 
-Alessio drafted the figures on 2026-10-20. RP commented on 2026-10-21. The draft grouped edits by dropout screen fitness calls. The screen analysis calls a quarter to a third of the intergenic controls depleted, so the calls carry no information.
+The figures were drafted on 2026-10-20 and commented on 2026-10-21. The draft grouped edits by dropout screen fitness calls. The screen analysis calls a quarter to a third of the intergenic controls depleted, so the calls carry no information.
 
 ## Decision
 
-Figures 3 and 4 and supplementary figures 3 to 6, each 180 mm wide and at most 240 mm tall (an A4 page with margins), text at 6 and 7 pt. Panels follow the order of Alessio's text. Supplementary figures and their panels are numbered and lettered in the order the story cites them. One theme. Edits along the protein in every panel except the delta PSI heatmap (3g) and S4b, which show their clustering. A clustered order depends on the readout clustered, so no single one serves every panel. Fitness is the mean log2 fold change against day 2, beside the intergenic and synonymous ranges. No fitness calls. Captions have at most five words per panel, except where a panel needs a definition (3b, 3e, 4e, S4c). Tests sit in a collapsed block under each figure. One variant, in a tab beside supplementary figure 6: the full feature heatmap.
+Figures 3 and 4 and supplementary figures 3 to 6, each 180 mm wide and at most 240 mm tall (an A4 page with margins), text at 6 and 7 pt. Panels follow the order of the manuscript text. Supplementary figures and their panels are numbered and lettered in the order the story cites them. One theme. Edits along the protein in every panel except the delta PSI heatmap (3g) and S4b, which show their clustering. A clustered order depends on the readout clustered, so no single one serves every panel. Fitness is the mean log2 fold change against day 2, beside the intergenic and synonymous ranges. No fitness calls. Captions have at most five words per panel, except where a panel needs a definition (3b, 3e, 4e, S4c). Tests sit in a collapsed block under each figure. One variant, in a tab beside supplementary figure 6: the full feature heatmap.
 
 | Panel | Change |
 |---|---|

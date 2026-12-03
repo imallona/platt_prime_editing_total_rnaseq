@@ -36,7 +36,7 @@ def write_config(root, reference_id):
         f"assembly: {reference_id}\n"
         "ucsc_db: hg38\n"
         "species: test\n"
-        "release: 0\n"
+        "gencode_release: 0\n"
         "genome_fasta_url: file:///dev/null\n"
         "annotation_gtf_url: file:///dev/null\n"
     )

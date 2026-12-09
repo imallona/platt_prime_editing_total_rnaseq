@@ -1,0 +1,8 @@
+name: page-assembly
+channels:
+  - conda-forge
+dependencies:
+  - conda-forge::python=3.12
+  - conda-forge::pillow=11.0
+  - conda-forge::poppler=24.08
+  - conda-forge::ghostscript=10.04

@@ -1,0 +1,67 @@
+﻿Name,Literature,Mutant,Cancer type
+SEPT2,"Moura 2024, Pellagatti 2018, Zhou 2020",,MDS
+SEPT6,"Darman 2015, Dolatshad 2015, Moura 2024, Uguen 2026","K700E, N626D",MDS
+TMEMC14C,"Alsafadi 2016, Beusch 2023, Choi 2024, Cusan 2023, Darman 2015, Dolatshad 2015, Obeng, Obeng 2016, Uguen 2026","K666T, K700E","BC, MDS, UM"
+DLST,"Choi 2024, Cusan 2023, Darman 2015, Datspak 2025, Uguen 2026","K666T, K700E",
+DIP2A,Darman 2015,K700E,
+ABCB7,"Choi 2024, Darman 2015, Dolatshad 2015, Obeng 2016, Ochi 2022, Zhou 2020",K700E,CLL
+AKAP8L,"Darman 2015, Pellagatti 2018",K700E,
+MZB1,Darman 2015,K700E,
+PHGDH,Darman 2015,K700E,
+BRD9,"Datspak 2025, Kesarwani 2017, Tang 2020, Zhou 2020",,"BC, CLL, MDS, UM"
+SUGP1,"Liu 2020, Zhang 2019, Zhou 2020",,MDS
+MAP3K7,"Datspak 2025, Liu 2020, Ochi 2022, Thier 2025, Uguen 2026, Wang 2016, Zhang 2019, Zhou 2020",,"CLL, MDS"
+TERC,"Wang 2016, Zhou 2020",,CLL
+KLF8,"Wang 2016, Zhou 2020",,CLL
+DVL2,"Datspak 2025, Wang 2016, Zhou 2020",,CLL
+ENOSF1,"Alsafadi 2016, Uguen 2026, Zhou 2020","K666T, K700E","MDS, UM"
+HINT2,Zhou 2020,,MDS
+DYNLL1,Zhou 2020,,"BC, MDS"
+PRL31,Zhou 2020,,BC
+ABCC5,Zhou 2020,,"BC, UM"
+CRNDE,Zhou 2020,,"BC, UM"
+UQCC,Zhou 2020,,"BC, UM"
+GUSBP11,Zhou 2020,,"BC, UM"
+ANKHD1,Zhou 2020,,"BC, UM"
+DDH5,Zhou 2020,,UM
+ZNF76,Zhou 2020,,UM
+DLST,"Alsafadi 2016, Zhou 2020",,UM
+CHTF18,Zhou 2020,,UM
+ADAM12,Zhou 2020,,UM
+F8,Zhou 2020,,UM
+GAS8,Zhou 2020,,UM
+ZDHCC16,Uguen 2026,,
+RNH1,Ochi 2022,,
+DYNLL1,Cusan 2023,,
+MTERF2,Cusan 2023,,
+HLTF,Cusan 2023,,
+TGFBR1,Cusan 2023,,
+EHMT1,Cusan 2023,,
+TRIM37,Cusan 2023,,
+ORAI2,"Cusan 2023, Zhang 2019",,
+APPL2,Datspak 2025,,
+DLG1,Datspak 2025,,
+DVL2,Datspak 2025,,CLL
+INPPL1,Datspak 2025,,
+PPOX,"Datspak 2025, Dolatshad 2015",,
+SMURF2,Datspak 2025,,
+TTI1,"Datspak 2025, Zhang 2019",,
+DPH5,Alsafadi 2016,K666T,
+CHTF18,Alsafadi 2016,K666T,
+ARMC9,Alsafadi 2016,K666T,
+ZNF76,Alsafadi 2016,K666T,
+GLRX5,Ochi 2022,,
+ALAS2,"Dolatshad 2015, Ochi 2022",,
+PPP2R5A,"Liu 2020, Zhang 2019",,
+BCL2,Roets 2025,,
+CFLAR,Roets 2025,,
+DMXL1,Liu 2020,,
+PPM1M,Liu 2020,,
+ZNF91,Zhang 2019,,
+KANSL3,Zhang 2019,,
+GCC2,Zhang 2019,,
+METTL3,Moura 2024,N626D,
+NCBP2,Moura 2024,N626D,
+SNW1,Moura 2024,N626D,
+RIPOR1,Moura 2024,K666N,
+FTCDNL1,Moura 2024,K666N,

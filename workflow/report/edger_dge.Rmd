@@ -1,0 +1,763 @@
+---
+title: "Differential gene expression"
+author: "Izaskun Mallona"
+date: "`r paste(format(Sys.time(), '%Y-%m-%d %H:%M %Z'), '| report commit', params$commit)`"
+output:
+  html_document:
+    toc: true
+    toc_float: true
+    toc_depth: 3
+    code_folding: hide
+    df_print: paged
+params:
+  matrix: "results/expression/gene_counts.tsv"
+  assignment: "results/expression/gene_assignment.tsv"
+  manifest: "results/expression/contrasts.tsv"
+  gtf: "resources/reference/human_GRCh38_gencode/annotation.gtf"
+  literature: "resources/reference/human_GRCh38_gencode/literature_genes.tsv"
+  samples: "config/samples.tsv"
+  conditions: "config/conditions.tsv"
+  palette: "config/palette.tsv"
+  outdir: "results/expression"
+  design: "~ 0 + condition_id + replicate"
+  dispersion_from: "pooled_controls"
+  min_lfc: 0.585
+  control_consequences: "intergenic"
+  fdr: 0.05
+  distance_metric: "common_logfc"
+  top_genes: 500
+  camera: TRUE
+  organism: "Homo sapiens"
+  collections: "H"
+  literature_sets: TRUE
+  min_size: 3
+  max_size: 500
+  commit: "unknown"
+references:
+- id: Robinson2010edgeR
+  title: edgeR - a Bioconductor package for differential expression analysis of digital gene expression data
+  author:
+  - family: Robinson
+    given: Mark D
+  - family: McCarthy
+    given: Davis J
+  - family: Smyth
+    given: Gordon K
+  container-title: Bioinformatics
+  volume: 26
+  page: 139-140
+  type: article-journal
+  issued:
+    year: 2010
+- id: Robinson2010TMM
+  title: A scaling normalization method for differential expression analysis of RNA-seq data
+  author:
+  - family: Robinson
+    given: Mark D
+  - family: Oshlack
+    given: Alicia
+  container-title: Genome Biology
+  volume: 11
+  page: R25
+  type: article-journal
+  issued:
+    year: 2010
+- id: Wu2012camera
+  title: Camera - a competitive gene set test accounting for inter-gene correlation
+  author:
+  - family: Wu
+    given: Di
+  - family: Smyth
+    given: Gordon K
+  container-title: Nucleic Acids Research
+  volume: 40
+  page: e133
+  type: article-journal
+  issued:
+    year: 2012
+- id: Orjuela2019ARMOR
+  title: "ARMOR: an automated reproducible modular workflow for preprocessing and differential analysis of RNA-seq data"
+  author:
+  - family: Orjuela
+    given: Stephany
+  - family: Huang
+    given: Ruizhu
+  - family: Hembach
+    given: Katharina M
+  - family: Robinson
+    given: Mark D
+  - family: Soneson
+    given: Charlotte
+  container-title: G3 Genes Genomes Genetics
+  volume: 9
+  page: 2089-2096
+  type: article-journal
+  issued:
+    year: 2019
+---
+
+```{r edgeR-setup, include = FALSE}
+knitr::opts_chunk$set(echo = TRUE, warning = FALSE, message = FALSE,
+                      fig.width = 10, fig.height = 6, dpi = 110)
+```
+
+```{r edgeR-load-pkg}
+suppressPackageStartupMessages({
+    library(dplyr)
+    library(tibble)
+    library(readr)
+    library(tidyr)
+    library(SummarizedExperiment)
+    library(edgeR)
+    library(ggplot2)
+    library(pheatmap)
+    library(ggrepel)
+    library(msigdbr)
+})
+
+source("workflow/report/palette.R")
+source("workflow/report/theme.R")
+source("workflow/report/distances.R")
+source("workflow/report/outliers.R")
+source("workflow/report/conditions.R")
+palette_table <- read_palette(params$palette)
+theme_set(markdown_theme)
+
+significance_colours <- setNames(palette_scope(palette_table, "significance"),
+                                 c("TRUE", "FALSE"))
+
+```
+
+```{r edgeR-load-counts}
+counts <- read_tsv(params$matrix, show_col_types = FALSE) %>%
+  column_to_rownames("gene_id") %>%
+  as.matrix()
+
+samples <- read_tsv(params$samples, show_col_types = FALSE) %>%
+  mutate(topped_up = grepl(",", pools),
+         editing_eff = as.numeric(editing_eff)) %>%
+  filter(sample_id %in% colnames(counts))
+
+stopifnot(setequal(samples$sample_id, colnames(counts)))
+counts <- counts[, samples$sample_id]
+
+gene_lines <- grep("\tgene\t", readLines(params$gtf), value = TRUE)
+genes <- tibble(
+  gene_id = sub('.*gene_id "([^"]+)".*', "\\1", gene_lines),
+  gene_name = sub('.*gene_name "([^"]+)".*', "\\1", gene_lines),
+  chr = sub("\t.*", "", gene_lines),
+  gene_type = sub('.*gene_type "([^"]+)".*', "\\1", gene_lines)) %>%
+  distinct(gene_id, .keep_all = TRUE)
+
+missing <- setdiff(rownames(counts), genes$gene_id)
+if (length(missing) > 0) {
+  stop(length(missing), " counted genes are absent from ", params$gtf,
+       ", first ", paste(head(missing, 3), collapse = ", "))
+}
+genes <- genes[match(rownames(counts), genes$gene_id), ]
+
+conditions_table <- read_tsv(params$conditions, show_col_types = FALSE)
+
+metadata <- samples %>%
+  left_join(conditions_table %>% select(condition_id, protein_change),
+            by = "condition_id") %>%
+  mutate(condition_id = factor(condition_id, levels = by_residue(condition_id))) %>%
+  as.data.frame()
+rownames(metadata) <- metadata$sample_id
+
+stopifnot(
+  all(counts == round(counts)),
+  all(counts >= 0),
+  !any(is.na(counts)),
+  all(colSums(counts) > 0),
+  nrow(genes) == nrow(counts),
+  identical(genes$gene_id, rownames(counts)),
+  identical(metadata$sample_id, colnames(counts)))
+
+depth <- colSums(counts)
+if (max(depth) / min(depth) > 50) {
+  stop("library depth spans ", round(max(depth) / min(depth)), " fold: ",
+       paste(names(sort(depth))[1:3], collapse = ", "), " are the smallest")
+}
+
+sg <- SummarizedExperiment(assays = list(counts = counts),
+                           rowData = genes, colData = metadata)
+sg
+```
+
+```{r edgeR-assignment, fig.height = 4.5}
+assignment_colours <- palette_scope(palette_table, "assignment")
+
+assignment <- read_tsv(params$assignment, show_col_types = FALSE) %>%
+  pivot_longer(-category, names_to = "sample_id", values_to = "reads") %>%
+  group_by(sample_id) %>%
+  mutate(share = reads / sum(reads)) %>%
+  ungroup() %>%
+  mutate(category = factor(category, levels = names(assignment_colours)))
+
+stopifnot(!any(is.na(assignment$category)))
+
+ggplot(assignment, aes(sample_id, share, fill = category)) +
+  geom_col() +
+  scale_y_continuous(labels = scales::percent) +
+  scale_fill_manual(values = assignment_colours, name = NULL) +
+  labs(x = NULL, y = "reads (fraction of the library)") +
+  theme(axis.text.x = element_text(angle = 90, hjust = 1, vjust = 0.5),
+        legend.position = "bottom")
+```
+
+```{r edgeR-plot-totalcount, fig.height = 4.5}
+ggplot(data.frame(totCount = colSums(assay(sg, "counts")),
+                  sample = colnames(assay(sg, "counts")),
+                  stringsAsFactors = FALSE),
+       aes(x = sample, y = totCount)) + geom_bar(stat = "identity") +
+    theme_bw() + xlab("") + ylab("reads (count)") +
+    theme(axis.text.x = element_text(angle = 90, hjust = 1, vjust = 0.5))
+```
+
+```{r edgeR-dge-generate}
+dge0 <- DGEList(counts = assay(sg, "counts"),
+                samples = as.data.frame(colData(sg)),
+                genes = as.data.frame(rowData(sg)))
+dge0 <- calcNormFactors(dge0)
+
+stopifnot(all(is.finite(dge0$samples$norm.factors)),
+          all(dge0$samples$norm.factors > 0))
+if (max(dge0$samples$norm.factors) / min(dge0$samples$norm.factors) > 3) {
+  stop("TMM factors span more than three fold, from ",
+       round(min(dge0$samples$norm.factors), 3), " to ",
+       round(max(dge0$samples$norm.factors), 3),
+       ", so composition differs more than TMM can correct")
+}
+
+summary(dge0$samples$norm.factors)
+```
+
+```{r edgeR-add-logcpm}
+logcpms <- edgeR::cpm(dge0, log = TRUE, prior.count = 2)
+dimnames(logcpms) <- dimnames(dge0$counts)
+
+stopifnot(all(rownames(logcpms) == rownames(sg)),
+          all(colnames(logcpms) == colnames(sg)))
+assay(sg, "logcpm") <- logcpms
+```
+
+```{r edgeR-define-design}
+stopifnot(all(colnames(dge0) == metadata$sample_id))
+
+des <- model.matrix(as.formula(params$design), data = metadata)
+
+if (qr(des)$rank < ncol(des)) {
+  stop("design ", params$design, " is rank deficient: ", ncol(des),
+       " coefficients, rank ", qr(des)$rank)
+}
+if (nrow(des) - ncol(des) < 2) {
+  stop("design ", params$design, " leaves ", nrow(des) - ncol(des),
+       " residual degrees of freedom")
+}
+
+des
+```
+
+```{r edgeR-filter-genes}
+dim(dge0)
+keep <- edgeR::filterByExpr(dge0, design = des)
+dge <- dge0[keep, ]
+dge <- calcNormFactors(dge)
+dim(dge)
+```
+
+```{r edgeR-estimate-disp}
+if (params$dispersion_from == "pooled_controls") {
+  controls <- conditions_table$condition_id[
+    conditions_table$consequence %in%
+      strsplit(params$control_consequences, ",")[[1]]]
+  pooled <- metadata
+  pooled$condition_id <- factor(ifelse(pooled$condition_id %in% controls,
+                                       "control", as.character(pooled$condition_id)))
+  des_disp <- model.matrix(as.formula(params$design), data = pooled)
+  des_disp <- des_disp[, qr(des_disp)$pivot[seq_len(qr(des_disp)$rank)],
+                       drop = FALSE]
+  dge <- estimateDisp(dge, design = des_disp)
+} else if (params$dispersion_from == "full") {
+  dge <- estimateDisp(dge, design = des)
+} else {
+  stop("unknown dispersion_from: ", params$dispersion_from)
+}
+qlfit <- glmQLFit(dge, design = des)
+
+stopifnot(
+  nrow(dge) > 1000,
+  is.finite(dge$common.dispersion),
+  dge$common.dispersion > 0,
+  !any(is.na(dge$tagwise.dispersion)))
+
+if (sqrt(dge$common.dispersion) < 0.1) {
+  message("common BCV ", round(sqrt(dge$common.dispersion), 3),
+          " is below 0.1, the range of technical replicates")
+}
+
+plotBCV(dge)
+```
+
+```{r edgeR-distances, fig.width = 11, fig.height = 9}
+kept_logcpm <- assay(sg, "logcpm")[keep, ]
+
+if (params$distance_metric == "common_logfc") {
+  distances <- as.matrix(common_logfc_distance(kept_logcpm, params$top_genes))
+  distance_label <- sprintf("log2 fold change over the %d\nmost variable genes",
+                            params$top_genes)
+} else if (params$distance_metric == "leading_logfc") {
+  distances <- as.matrix(leading_logfc_distance(kept_logcpm, params$top_genes))
+  distance_label <- sprintf("leading log2 fold change\nover %d genes",
+                            params$top_genes)
+} else if (params$distance_metric == "spearman") {
+  distances <- as.matrix(as.dist(1 - cor(kept_logcpm, method = "spearman")))
+  distance_label <- "1 - Spearman rho\nover logCPM"
+} else {
+  stop("unknown distance_metric: ", params$distance_metric)
+}
+
+stopifnot(!any(is.na(distances)), all(diag(distances) == 0))
+
+write.table(distances, file.path(params$outdir, "library_distances.tsv"),
+            sep = "\t", quote = FALSE, col.names = NA)
+
+breaks <- distance_breaks(distances, 50)
+distance_ticks <- distance_legend(distances, "")
+
+bars <- distance_bars(samples, rownames(distances))
+labels <- distance_labels(samples, rownames(distances))
+rownames(distances) <- colnames(distances) <- labels
+rownames(bars) <- labels
+
+pheatmap(
+  distances,
+  annotation_row = bars,
+  annotation_col = bars[, setdiff(names(bars), "editing"), drop = FALSE],
+  annotation_colors = annotation_colours(palette_table),
+  color = rev(viridis_ramp(palette_table, length(breaks) - 1)),
+  breaks = breaks,
+  legend_breaks = distance_ticks,
+  legend_labels = names(distance_ticks),
+  cellwidth = 9, cellheight = 9,
+  border_color = NA, fontsize_row = 7, fontsize_col = 7,
+  treeheight_row = 30, treeheight_col = 30,
+  main = sprintf("Library distances, %s\n%d genes after the expression filter",
+                 gsub("\n", " ", distance_label), nrow(dge)))
+```
+
+```{r edgeR-mds, fig.width = 11, fig.height = 6}
+mds <- mds_points(as.dist(distances[labels, labels])) %>%
+  mutate(sample_id = samples$sample_id[match(sample_id, labels)]) %>%
+  left_join(samples, by = "sample_id")
+
+isolated <- dplyr::bind_rows(
+  far_from_group(mds, dim1, dim2, condition_id, max_labels = 3),
+  outlier_rows(mds, dim1, max_labels = 4),
+  outlier_rows(mds, dim2, max_labels = 4)) %>%
+  dplyr::distinct(sample_id, .keep_all = TRUE)
+
+ggplot(mds, aes(dim1, dim2, colour = condition_id, shape = replicate)) +
+  geom_point(size = 3) +
+  repel_label(isolated, aes(label = sample_id), size = 2.4) +
+  scale_colour_manual(values = palette_scope(palette_table, "condition"),
+                      na.value = palette_fallback(palette_table),
+                      name = "condition") +
+  square +
+  labs(x = sprintf("dimension 1 (%.0f%% of the variation)", mds$share1[1]),
+       y = sprintf("dimension 2 (%.0f%% of the variation)", mds$share2[1]),
+       shape = "plate")
+```
+
+```{r edgeR-define-contrasts}
+manifest <- read_tsv(params$manifest, show_col_types = FALSE)
+
+coefficient <- function(condition) {
+  name <- paste0("condition_id", condition)
+  if (!name %in% colnames(des)) {
+    stop("no design coefficient ", name, ". The contrast builder needs a no ",
+         "intercept condition_id term, as in the default ~ 0 + condition_id")
+  }
+  name
+}
+
+contrast_string <- function(rows) {
+  test <- vapply(rows$condition_id[rows$role == "test"], coefficient, "")
+  control <- vapply(rows$condition_id[rows$role == "control"], coefficient, "")
+  side <- function(terms) {
+    if (length(terms) == 1) return(terms)
+    sprintf("(%s)/%d", paste(terms, collapse = " + "), length(terms))
+  }
+  paste(side(test), "-", side(control))
+}
+
+contrast_names <- sort(unique(manifest$contrast))
+contrast <- vapply(contrast_names,
+                   function(nm) contrast_string(manifest[manifest$contrast == nm, ]),
+                   "")
+
+for (nm in names(contrast)) {
+  tested <- sub("^([A-Za-z0-9]+)_vs_.*$", "\\1", nm)
+  stopifnot(grepl(paste0("condition_id", tested, "\\b"), contrast[[nm]]))
+}
+
+print(contrast)
+(contrasts <- as.data.frame(makeContrasts(contrasts = contrast, levels = des)))
+names(contrasts) <- names(contrast)
+
+stopifnot(ncol(contrasts) == length(contrast),
+          nrow(contrasts) == ncol(des))
+
+for (nm in names(contrasts)) {
+  weights <- contrasts[[nm]]
+  stopifnot(abs(sum(weights)) < 1e-8)
+  plate_terms <- grep("^condition_id", colnames(des), invert = TRUE)
+  stopifnot(all(weights[plate_terms] == 0))
+  tested <- sub("^([A-Za-z0-9]+)_vs_.*$", "\\1", nm)
+  stopifnot(weights[match(paste0("condition_id", tested), colnames(des))] > 0)
+}
+
+stopifnot(setequal(names(contrasts), unique(manifest$contrast)))
+```
+
+```{r edgeR-perform-tests}
+signif3 <- function(x) signif(x, digits = 3)
+edgeR_res <- lapply(contrasts, function(cm) {
+    qlf <- if (params$min_lfc > 0) {
+        glmTreat(qlfit, contrast = cm, lfc = params$min_lfc)
+    } else {
+        glmQLFTest(qlfit, contrast = cm)
+    }
+    tt <- topTags(qlf, n = Inf, sort.by = "none")$table
+    stopifnot(nrow(tt) == nrow(dge),
+              !any(is.na(tt$PValue)),
+              all(tt$PValue >= 0 & tt$PValue <= 1),
+              all(tt$FDR >= tt$PValue - 1e-9))
+    tt %>%
+        dplyr::mutate(mlog10PValue = -log10(PValue)) %>%
+        dplyr::mutate_at(vars(one_of(c("logFC", "logCPM", "F",
+                                       "PValue", "FDR", "mlog10PValue"))),
+                         list(signif3))
+})
+```
+
+```{r edgeR-null-check}
+control_contrast <- setdiff(names(edgeR_res),
+                            grep("_vs_", names(edgeR_res), value = TRUE)[
+                              grepl("_vs_intergenic", names(edgeR_res))])
+if (length(control_contrast) == 1) {
+  null_hits <- sum(edgeR_res[[control_contrast]]$FDR < params$fdr)
+  message(control_contrast, " returns ", null_hits, " genes at FDR ", params$fdr)
+}
+```
+
+```{r edgeR-counts}
+hit_counts <- tibble(contrast = names(edgeR_res),
+       tested = vapply(edgeR_res, nrow, 0L),
+       significant = vapply(edgeR_res,
+                            function(x) sum(x$FDR < params$fdr), 0L),
+       up = vapply(edgeR_res,
+                   function(x) sum(x$FDR < params$fdr & x$logFC > 0), 0L),
+       down = vapply(edgeR_res,
+                     function(x) sum(x$FDR < params$fdr & x$logFC < 0), 0L)) %>%
+  arrange(desc(significant))
+
+hit_counts
+```
+
+```{r edgeR-ma-plots, fig.width = 10, fig.height = 5}
+for (nm in names(edgeR_res)) {
+    print(ggplot(edgeR_res[[nm]], aes(x = logCPM, y = logFC,
+                                      color = FDR < params$fdr)) +
+              geom_point(size = 0.6) + theme_bw() +
+              scale_color_manual(values = significance_colours,
+                                 labels = c(`TRUE` = "significant",
+                                            `FALSE` = "not significant"),
+                                 name = NULL) +
+              labs(x = "average expression (log2 CPM)",
+                   y = "fold change (log2)") +
+              ggtitle(nm))
+}
+```
+
+```{r edgeR-volcano, fig.width = 14, fig.height = 13}
+volcano <- bind_rows(lapply(names(edgeR_res), function(nm) {
+    edgeR_res[[nm]] %>%
+        dplyr::select(gene_name, logFC, FDR, mlog10PValue) %>%
+        dplyr::mutate(contrast = nm)
+}))
+
+labelled <- volcano %>%
+    dplyr::filter(FDR < params$fdr) %>%
+    dplyr::group_by(contrast) %>%
+    dplyr::slice_max(mlog10PValue, n = 10, with_ties = FALSE) %>%
+    dplyr::ungroup()
+
+volcano_counts <- volcano %>%
+    dplyr::group_by(contrast) %>%
+    dplyr::summarise(x = max(logFC), y = 0, .groups = "drop") %>%
+    dplyr::left_join(hit_counts, by = "contrast") %>%
+    dplyr::mutate(label = sprintf("%d of %d", significant, tested))
+
+ggplot(volcano, aes(logFC, mlog10PValue)) +
+    geom_point(aes(colour = FDR < params$fdr), size = 0.5, alpha = 0.6) +
+    repel_label(labelled, aes(label = gene_name), size = 2) +
+    geom_text(data = volcano_counts, aes(x, y, label = label),
+              hjust = 1, vjust = 0, size = 2.8) +
+    facet_wrap(~ contrast, scales = "free_y", ncol = 4) +
+    scale_colour_manual(values = significance_colours,
+                        labels = c(`TRUE` = "significant",
+                                   `FALSE` = "not significant"),
+                        name = sprintf("FDR < %s", params$fdr)) +
+    labs(x = "fold change (log2)", y = "p value (-log10)") +
+    theme(legend.position = "bottom")
+```
+
+```{r edgeR-save-results}
+for (nm in names(edgeR_res)) {
+    write.table(edgeR_res[[nm]] %>% dplyr::arrange(PValue),
+                file = file.path(params$outdir,
+                                 paste0("edger_dge_results_", nm, ".tsv")),
+                sep = "\t", row.names = FALSE, col.names = TRUE, quote = FALSE)
+}
+```
+
+```{r edgeR-se}
+edgeR_resA <- lapply(seq_along(edgeR_res), FUN = function(x) {
+
+    geneA <- rowData(sg)$gene_id
+
+    resX <- edgeR_res[[x]]
+    resX <- resX %>%
+        dplyr::select(dplyr::any_of(c("gene_id", "gene_name", "logFC", "logCPM",
+                                      "F", "FDR", "PValue", "mlog10PValue")))
+    rownames(resX) <- resX$gene_id
+
+    geneO <- setdiff(geneA, resX$gene_id)
+
+    if (length(geneO) > 0) {
+        matO <- matrix(NA, nrow = length(geneO),
+                       ncol = ncol(resX),
+                       dimnames = list(geneO,
+                                       colnames(resX)))
+        resO <- data.frame(matO)
+        resO$gene_id <- geneO
+        resO$gene_name <- rowData(sg)$gene_name[match(geneO, rowData(sg)$gene_id)]
+
+        resA <- resO %>%
+            dplyr::bind_rows(resX) %>%
+            dplyr::arrange(match(gene_id, geneA)) %>%
+            dplyr::mutate(contrast = names(edgeR_res)[[x]])
+    } else {
+        resA <- resX %>%
+            dplyr::arrange(match(gene_id, geneA)) %>%
+            dplyr::mutate(contrast = names(edgeR_res)[[x]])
+    }
+
+    resA <- S4Vectors::DataFrame(resA)
+    return(resA)
+})
+names(edgeR_resA) <- names(edgeR_res)
+
+for (i in seq_along(edgeR_resA)) {
+    nam <- names(edgeR_resA)[i]
+    namI <- paste("edgeR:", nam, sep = "")
+    stopifnot(all(rowData(sg)$gene_id == edgeR_resA[[i]]$gene_id))
+    rowData(sg)[[namI]] <- edgeR_resA[[i]]
+}
+
+saveRDS(sg, file = file.path(params$outdir, "edger_dge.rds"))
+```
+
+```{r camera-setup, include = FALSE}
+genesets <- if (isTRUE(params$camera)) {
+  strsplit(params$collections, ",")[[1]]
+} else {
+  NULL
+}
+if (!is.null(genesets) && !("gene_name" %in% colnames(rowData(sg)))) {
+    genesets <- NULL
+}
+```
+
+```{r camera-text1, echo = FALSE, results = 'asis', eval = !is.null(genesets)}
+cat("## Load gene sets
+
+We will use `camera` to perform an enrichment analysis for a collection of
+gene sets from the [mSigDB](http://software.broadinstitute.org/gsea/msigdb),
+packaged in the `msigdbr` R package. Here, we load the gene set definitions
+and select which ones to include in the analysis.")
+```
+
+```{r camera-load-genesets, eval = !is.null(genesets), include = !is.null(genesets)}
+m_df <- bind_rows(lapply(genesets, function(x) {
+  parts <- regmatches(x, regexpr(":", x), invert = TRUE)[[1]]
+  if (length(parts) == 1) {
+    msigdbr(species = params$organism, category = parts[1])
+  } else {
+    msigdbr(species = params$organism, category = parts[1],
+            subcategory = parts[2])
+  }
+}))
+
+gene_set_list <- lapply(split(m_df, f = m_df$gs_name), function(w) w$gene_symbol)
+
+if (isTRUE(params$literature_sets)) {
+  literature <- read_tsv(params$literature, show_col_types = FALSE)
+  gene_set_list[["SF3B1_LITERATURE_MISSPLICED"]] <-
+    unique(literature$gencode_symbol)
+  k700e <- unique(literature$gencode_symbol[grepl("K700E",
+                                                  literature$mutants)])
+  if (length(k700e) > 0) {
+    gene_set_list[["SF3B1_LITERATURE_K700E"]] <- k700e
+  }
+}
+```
+
+```{r camera-count, echo = FALSE, results = 'asis', eval = !is.null(genesets)}
+cat(sprintf("\n%d gene sets loaded, before the size filter.\n",
+            length(gene_set_list)))
+```
+
+```{r camera-text2, echo = FALSE, results = 'asis', eval = !is.null(genesets)}
+cat("## Perform tests
+
+Next, we perform the gene set analysis. We consider only gene sets where the
+number of genes shared with the data set is not too small and not too large.
+`camera` is a competitive gene set test that accounts for correlations among
+the genes within a gene set.")
+```
+
+```{r camera-filter-gene-sets, eval = !is.null(genesets), include = !is.null(genesets)}
+minSize <- params$min_size
+maxSize <- params$max_size
+
+indexList <- limma::ids2indices(
+    gene.sets = gene_set_list,
+    identifiers = dge$genes$gene_name,
+    remove.empty = TRUE
+)
+
+gsSizes <- vapply(indexList, length, 0)
+indexList <- indexList[gsSizes >= minSize & gsSizes <= maxSize]
+```
+
+```{r camera-check-indexList-length, eval = !is.null(genesets), include = FALSE}
+if (length(indexList) == 0) {
+  genesets <- NULL
+  empty <- TRUE
+} else {
+  empty <- FALSE
+}
+```
+
+```{r camera-print-empty-list-message, echo = FALSE, results = 'asis', eval = !is.null(genesets) && empty}
+cat("**NOTE:**
+The index list is empty after filtering and `camera` cannot be run. Either try
+different gene categories, try different filtering parameters or disable the
+gene set analysis by setting expression.camera.enabled to false in
+`config/config.yaml`.")
+```
+
+```{r camera-perform-tests, eval = !is.null(genesets), include = !is.null(genesets)}
+camera_res <- lapply(contrasts, function(cm) {
+    camera(dge, index = indexList, design = des, contrast = cm,
+           inter.gene.cor = NA)
+})
+```
+
+```{r camera-collect, eval = !is.null(genesets), include = !is.null(genesets)}
+camera_table <- bind_rows(lapply(names(camera_res), function(nm) {
+    camera_res[[nm]] %>%
+        tibble::rownames_to_column("gene_set") %>%
+        dplyr::mutate(contrast = nm)
+})) %>%
+    dplyr::mutate(condition = sub("_vs_.*$", "", contrast))
+
+camera_hits <- camera_table %>% dplyr::filter(FDR < params$fdr)
+```
+
+```{r camera-shape, eval = !is.null(genesets), include = FALSE}
+short_set_name <- function(x, width = 66) {
+    tag <- dplyr::case_when(startsWith(x, "HALLMARK_") ~ "H",
+                            startsWith(x, "REACTOME_") ~ "RE",
+                            startsWith(x, "GOBP_") ~ "GO",
+                            startsWith(x, "SF3B1_LITERATURE") ~ "LIT",
+                            TRUE ~ "MS")
+    body <- tolower(gsub("_", " ", sub("^(HALLMARK|REACTOME|GOBP|GOCC|GOMF)_", "", x)))
+    vapply(paste0(tag, ": ", body),
+           function(one) paste(strwrap(one, width = width), collapse = "\n"),
+           character(1), USE.NAMES = FALSE)
+}
+
+top_sets <- camera_hits %>%
+    dplyr::group_by(contrast) %>%
+    dplyr::slice_min(FDR, n = 5, with_ties = FALSE) %>%
+    dplyr::ungroup() %>%
+    dplyr::distinct(gene_set) %>%
+    dplyr::pull(gene_set)
+
+camera_grid <- camera_table %>%
+    dplyr::filter(gene_set %in% top_sets) %>%
+    dplyr::mutate(
+        signed = ifelse(Direction == "Up", 1, -1) * -log10(FDR),
+        label = short_set_name(gene_set),
+        condition = factor(condition, levels = by_residue(condition)))
+
+label_lines <- max(vapply(strsplit(camera_grid$label, "\n"), length, integer(1)))
+camera_fig_height <- max(4, 1.5 + 0.21 * label_lines * length(top_sets))
+```
+
+```{r camera-plot, eval = !is.null(genesets), fig.width = 11, fig.height = camera_fig_height}
+if (length(top_sets) == 0) {
+    knitr::asis_output("No gene set reaches the FDR threshold in any contrast.")
+} else {
+    ramp <- palette_scope(palette_table, "ramp")
+    camera_grid %>%
+        dplyr::mutate(label = reorder(label, signed, FUN = function(x) -sum(abs(x)))) %>%
+        ggplot(aes(condition, label, fill = signed)) +
+        geom_tile(colour = "white", linewidth = 0.3) +
+        scale_fill_gradient2(
+            low = unname(ramp["viridis_25"]), mid = "grey95",
+            high = palette_scope(palette_table, "significance")[["significant"]],
+            midpoint = 0, name = "FDR (-log10)\nsigned by direction") +
+        labs(x = NULL, y = NULL, title = "Lowest FDR gene sets per edit") +
+        theme(axis.text.y = element_text(size = 10, lineheight = 0.9),
+              axis.text.x = element_text(angle = 90, hjust = 1, vjust = 0.5))
+}
+```
+
+```{r camera-table, eval = !is.null(genesets)}
+camera_hits %>%
+    dplyr::select(contrast, gene_set, Direction, NGenes, PValue, FDR) %>%
+    dplyr::arrange(FDR) %>%
+    head(200)
+```
+
+```{r camera-text3, echo = FALSE, results = 'asis', eval = !is.null(genesets)}
+cat("## Write gene set analysis results to text files
+
+The results from `camera` are written to a separate text file for each tested
+contrast.")
+```
+
+```{r camera-save-results, eval = !is.null(genesets), include = !is.null(genesets)}
+for (nm in names(camera_res)) {
+    write.table(camera_res[[nm]] %>%
+                    tibble::rownames_to_column("GeneSet") %>%
+                    dplyr::arrange(PValue),
+                file = file.path(params$outdir,
+                                 paste0("camera_gsa_results_", nm, ".tsv")),
+                sep = "\t", row.names = FALSE, col.names = TRUE, quote = FALSE)
+}
+
+geneSets <- lapply(indexList, function(i) dge$genes$gene_name[i])
+saveRDS(list(cameraRes = camera_res, geneSets = geneSets),
+        file = file.path(params$outdir, "camera_gsa.rds"))
+```
+
+```{r edgeR-session-info}
+sessionInfo()
+date()
+```

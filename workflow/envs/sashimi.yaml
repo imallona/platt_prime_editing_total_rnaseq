@@ -1,0 +1,7 @@
+name: sashimi
+channels:
+  - conda-forge
+  - bioconda
+dependencies:
+  - bioconda::rmats2sashimiplot=4.0.0
+  - conda-forge::poppler=24.08

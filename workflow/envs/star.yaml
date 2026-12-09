@@ -1,0 +1,7 @@
+name: star
+channels:
+  - conda-forge
+  - bioconda
+dependencies:
+  - bioconda::star=2.7.11b
+  - bioconda::samtools=1.21

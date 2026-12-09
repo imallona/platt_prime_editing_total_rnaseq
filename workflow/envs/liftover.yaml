@@ -1,0 +1,7 @@
+name: liftover
+channels:
+  - conda-forge
+  - bioconda
+dependencies:
+  - bioconda::ucsc-liftover=469
+  - conda-forge::python=3.12

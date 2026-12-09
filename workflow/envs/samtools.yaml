@@ -1,0 +1,8 @@
+name: samtools
+channels:
+  - conda-forge
+  - bioconda
+dependencies:
+  - bioconda::samtools=1.21
+  - conda-forge::python=3.12
+  - conda-forge::pandas=2.2

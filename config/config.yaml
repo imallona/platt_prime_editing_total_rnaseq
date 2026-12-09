@@ -1,0 +1,263 @@
+paths:
+  resources: resources
+  results: results
+  logs: logs
+  scratch: scratch
+  durable: ""
+  durable_paths: []
+samples: config/samples.tsv
+conditions: config/conditions.tsv
+palette: config/palette.tsv
+priority_only: true
+exclude_qc_flagged: true
+only_conditions: []
+reference_id: human_GRCh38_gencode
+reference_dir: config/references
+proxy:
+  url: http://proxy.service.consul:3128
+  no_proxy: localhost,127.0.0.1,.ethz.ch
+pools:
+  /BSSE_PLATT/POOL-1507:
+    read_length: 125
+    platform: AVITI24
+  /BSSE_PLATT/POOL-1532:
+    read_length: 150
+    platform: AVITI24
+star:
+  sjdb_overhang: 149
+  index_extra: ""
+  pass1_min_unique_reads: 3
+  pass1_min_samples: 1
+  extra: >-
+    --outFilterType BySJout
+    --outFilterMultimapNmax 20
+    --alignSJoverhangMin 8
+    --alignSJDBoverhangMin 1
+    --outFilterMismatchNmax 999
+    --outFilterMismatchNoverReadLmax 0.04
+    --alignIntronMin 20
+    --alignIntronMax 1000000
+    --alignMatesGapMax 1000000
+splicing:
+  rmats:
+    enabled: true
+    novel_splice_sites: true
+    fdr: 0.05
+    min_delta_psi: 0.1
+    cstat: 0.05
+    min_reads_per_replicate: 20
+    event_filter:
+      psi_floor: 0.05
+      min_mean_reads: 0
+    calibration:
+      fdr: [0.05]
+      min_delta_psi: [0.05, 0.1, 0.15, 0.2, 0.25]
+      min_reads_per_replicate: [0, 5, 10, 20, 40]
+      psi_floor: [0, 0.05]
+    cryptic:
+      enabled: true
+      min_shift_nt: 10
+      max_shift_nt: 30
+      upstream_nt: 50
+      downstream_nt: 5
+      background_per_contrast: 2000
+      seed: 1
+      extra_stringency:
+        permissive:
+          fdr: 0.05
+          min_delta_psi: 0.05
+          min_reads_per_replicate: 10
+        exploratory:
+          fdr: 0.05
+          min_delta_psi: 0.05
+          min_reads_per_replicate: 5
+    sharing:
+      control_contrast: chr10_vs_chr6a
+      min_events: 10
+      draws: 1000
+      seed: 20260904
+      q_value: 0.05
+    sashimi:
+      top_events: 2
+      track_bins: 120
+    distance_metric: mean_abs_dpsi
+    top_genes: 500
+    sharing_read_set: all_reads
+    read_length: 125
+    control_consequences:
+      - intergenic
+expression:
+  enabled: true
+  control_consequences:
+    - intergenic
+  fdr: 0.05
+  reference_condition: K700E
+  dispersion_from: full
+  min_lfc: 0
+  design: "~ 0 + condition_id + replicate"
+  distance_metric: common_logfc
+  top_genes: 500
+  integration_read_set: all_reads
+  camera:
+    enabled: true
+    organism: "Homo sapiens"
+    collections:
+      - H
+      - "C5:GO:BP"
+      - "C2:CP:REACTOME"
+    literature_sets: true
+    min_size: 3
+    max_size: 500
+  expression_splicing:
+    min_edits: 2
+    sensitivity_min_edits: 3
+    permutations: 5000
+    bootstraps: 1000
+    axes: 3
+    seed: 1
+coverage:
+  always_plot:
+    - SF3B1
+    - DYNLL1
+strandedness: reverse
+sf3b1:
+  uniprot: O75533
+  chrom: chr2
+  start: 197388515
+  end: 197435079
+  strand: "-"
+  gene_id: ENSG00000115524
+  symbol: SF3B1
+  windows:
+    heat_4_7: [606, 758]
+    cancer_hotspot: [625, 742]
+cnmf_program_markers: config/cnmf_program_markers.tsv
+screen_variant_names: config/screen_variant_names.tsv
+umbrella_metadata:
+  how: api
+  repo: plattlab/platt_sf3b1_prime_editing
+  ssh_url: git@github.com:plattlab/platt_sf3b1_prime_editing.git
+  commit: 872d6756e74e2d2952789691668cf26091b5c18d
+  files:
+    fitness:
+      path: data/paired_lfc_results.tsv
+      sha256: f7d7c22426dce52784822c4b34c85a4680558794128b3c9cd37945d5de33c3dc
+    mixscape_summary:
+      path: data/mixscape_fraction_and_editing_efficiency.tsv
+      sha256: 32c13d7814af98d863daf86a5530603e0d11e56c01d1c594be58b993bc21bb87
+    amplicons:
+      path: data/output_df_with_indel_ratio.tsv
+      sha256: 20224749bc060693f8c9f246427f67ef2aa250e7044327532c783b4831d5b33d
+amplicons:
+  day: d6
+  min_aligned_reads: 3000
+single_cell:
+  enabled: false
+  day: d6
+  cnmf_usage: ""
+  cnmf_top_genes: ""
+  cnmf_spectra_scores: ""
+  cnmf_loadings: ""
+  guide_assignments: ""
+  pegrna_names: ""
+  h5ad: ""
+  perturbed_level: KO
+  pertperm_stats: ""
+  program_betas: ""
+  lab_clusters: ""
+structure:
+  enabled: true
+  uniprot: config/sf3b1_uniprot_O75533.json
+  heat_repeats: config/sf3b1_heat_repeats_cretu2016.tsv
+  apo: 5IFE
+  bound:
+    - 9K1R
+    - 6FF7
+  entries:
+    5IFE:
+      url: https://files.rcsb.org/download/5IFE.cif.gz
+      sha256: 113b9ee93700d4093bff7705523562b16300dc26621590fbfda56b0531117bbb
+    6FF7:
+      url: https://files.rcsb.org/download/6FF7.cif.gz
+      sha256: 13b5efac75693121ffe14ede912a1452290bb8f2b72107a3888d638d7b8680f2
+    9K1R:
+      url: https://files.rcsb.org/download/9K1R.cif.gz
+      sha256: d33ed448a3a25cbfee3d5ad6af15a961b08bb6079e59b6bbfefe52510a48f509
+    9K1W:
+      url: https://files.rcsb.org/download/9K1W.cif.gz
+      sha256: 4c4c1810d619b0f0a2e36759d5c419f2eb4f46e7f1e510ba89f8c182c282a9bd
+    9K1Y:
+      url: https://files.rcsb.org/download/9K1Y.cif.gz
+      sha256: a4ff9fa8d103ec9024bf9a78548095c9526e3746746f847d265e0ae8e362485d
+    ma-cojyq:
+      url: https://www.modelarchive.org/doi/10.5452/ma-cojyq.cif.gz
+      sha256: 2315b073c86ef8b9a4779410bf105f458353b846c4ee68b41246fa8cde3e921d
+  wild_type: 9K1R
+  mutants:
+    9K1W: K700E
+    9K1Y: R625H
+literature:
+  enabled: true
+  min_shift_nt: 10
+  max_shift_nt: 30
+  sharing_min_events: 5
+  uveal:
+    accession: E-MTAB-4097
+    base_url: https://ftp.ebi.ac.uk/biostudies/fire/E-MTAB-/097/E-MTAB-4097/Files
+    sdrf: E-MTAB-4097.sdrf.txt
+    assembly: hg19
+    wild_type: wild type genotype
+    chain_url: https://hgdownload.soe.ucsc.edu/goldenPath/hg19/liftOver/hg19ToHg38.over.chain.gz
+    min_kept_fraction: 0.8
+  cll:
+    supplement_url: https://media.springernature.com/original/springer-static/esm/art%3A10.1038%2Fs41467-020-15171-6/MediaObjects/41467_2020_15171_MOESM10_ESM.xlsx
+    acceptor_sheet: Fig3a
+    distal_sheet: Fig3b
+    events_url: https://media.springernature.com/original/springer-static/esm/art%3A10.1038%2Fs41467-020-15171-6/MediaObjects/41467_2020_15171_MOESM7_ESM.xlsx
+    events_sheet: Sheet1
+    isoforms_url: https://media.springernature.com/original/springer-static/esm/art%3A10.1038%2Fs41467-020-15171-6/MediaObjects/41467_2020_15171_MOESM6_ESM.txt
+    assembly: hg38
+  pancan:
+    mutations_url: https://ars.els-cdn.com/content/image/1-s2.0-S2211124718301529-mmc3.xlsx
+    mutations_sha256: 5a498c90649eb1007b8cbb5fe55fa99d8e880e9eb94aab1806b46bea4881592f
+    mutations_sheet: Table_S2
+    junctions_url: https://ars.els-cdn.com/content/image/1-s2.0-S2211124718301529-mmc4.xlsx
+    junctions_sha256: 87586323deae299da0664ffac39bf4f873f75c68de3fb16aa802f68248197c03
+    junctions_sheet: Table_S3
+    assembly: hg19
+  min_delta_psi: 0.1
+  spladder:
+    url: http://47.98.127.64/beta/download?fileName=SplAdder_TCGA_{cohort}_PSI.txt.gz
+    checksums: config/spladder_checksums.tsv
+    cohorts: [UVM, BRCA, BLCA, LIHC, THYM, PRAD, SARC, SKCM, CESC]
+    residues: []
+    delta_psi: 0.10
+    min_present: 10
+    min_carriers: 3
+  embedding:
+    classes: [A3SS, A5SS, SE, RI]
+    min_events: 10
+    min_quantified_fraction: 0.8
+    max_fill_fraction: 0.5
+    min_wild_type: 10
+    min_carriers: 3
+    min_signature_events: 5
+    sd_floor: 0.02
+    components: 3
+    draws: 1000
+    sign_draws: 200
+    seed: 1
+    offset_ratio: 10
+    baseline_rho_floor: 0.3
+    uveal_min_reads: 10
+edit_features:
+  screen_dir: config/dropout_screen
+  background_contrast: chr10_vs_chr6a
+  read_set: all_reads
+  gene_set_fdr: 0.05
+  slope_fdr: 0.05
+  a3ss_upstream_share: 0.5
+  concordance_gene_set: responsive
+  cnmf_subset: all_moi1
+  cnmf_control_prefix: inter_
+  cohort_class: A3SS

@@ -1,0 +1,13 @@
+.snakemake/
+resources/
+results/
+/logs/
+data/
+*.pyc
+__pycache__/
+.Rhistory
+.RData
+*~
+\#*\#
+Log.out
+Rplots.pdf
